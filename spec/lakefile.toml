@@ -1,6 +1,6 @@
 name = "whorlytail-spec"
 version = "0.1.0"
-defaultTargets = ["whorlytail-spec"]
+defaultTargets = ["WhorlytailSpec"]
 
 [[lean_lib]]
 name = "WhorlytailSpec"
