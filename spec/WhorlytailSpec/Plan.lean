@@ -10,8 +10,8 @@ Goal universe with data/state components, blocking digraph, and bundled invarian
 
 structure PlanState (ι : Type) [DecidableEq ι] where
   goals : Finset (Uid Goal ι)
-  data : goals → GoalData
-  state : goals → GoalState
+  data : goals → Goal.Data
+  state : goals → Goal.State
   blocks : Digraph goals
   hWellFounded : WellFounded blocks.Adj
   parent? : (g : goals) → Option { b : goals // blocks.Adj g b }
