@@ -10,18 +10,19 @@ Goal universe with data/state components, blocking digraph, and bundled invarian
 
 structure PlanState (ι : Type) [DecidableEq ι] where
   goals : Finset (Uid Goal ι)
-  data : goals → Goal.Data
-  state : goals → Goal.State
-  blocks : Digraph goals
-  hWellFounded : WellFounded blocks.Adj
-  parent? : (g : goals) → Option { b : goals // blocks.Adj g b }
-  hNoPendingChildren : ∀ c p, parent? c = some p → (state p.val).finished → (state c).finished
+  data : goals → Goal.Payload
+  state : goals → Goal.Status
+  «blocks» : Digraph goals
+  hWellFounded : WellFounded «blocks».Adj
+  parent? : (g : goals) → Option { b : goals // «blocks».Adj g b }
+  hNoPendingChildren :
+    ∀ c p, parent? c = some p → (state p.val).isFinished → (state c).isFinished
 
 def PlanState.unfinished {ι : Type} [DecidableEq ι] {plan : PlanState ι} (g : plan.goals) : Prop :=
-  (plan.state g).unfinished
+  (plan.state g).isUnfinished
 
 def PlanState.blocked {ι : Type} [DecidableEq ι] {plan : PlanState ι} (g : plan.goals) : Prop :=
-  ∃ b : plan.goals, Relation.TransGen plan.blocks.Adj b g ∧ unfinished b
+  ∃ b : plan.goals, Relation.TransGen plan.«blocks».Adj b g ∧ unfinished b
 
 def PlanState.ready {ι : Type} [DecidableEq ι] {plan : PlanState ι} (g : plan.goals) : Prop :=
   unfinished g ∧ ¬blocked g
