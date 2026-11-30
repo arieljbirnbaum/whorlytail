@@ -1,9 +1,8 @@
 module
 
 public import Mathlib.Combinatorics.Digraph.Basic
-public import Mathlib.Data.Fintype.EquivFin
 public import Mathlib.Data.Fintype.Sets
-public import Mathlib.Order.WellFounded
+public import Mathlib.Order.WithBot
 public import WhorlytailSpec.Id
 public import WhorlytailSpec.Time
 public import WhorlytailSpec.WellFounded
@@ -39,19 +38,19 @@ public def Status.isUnfinished (status : Status) : Prop :=
 
 public section
 
-variable {ι : Type} [DecidableEq ι] {τ : Type} [Timelike τ]
+variable {ι : Type} [DecidableEq ι] {τ : Type} [Timelike τ] {Duration : Type}
 
-public structure Store {ι : Type} [DecidableEq ι] {τ : Type} [Timelike τ] where
+public structure Store {ι : Type} [DecidableEq ι] {τ : Type} [Timelike τ] {Duration : Type} where
   goals : Finset (Uid Goal ι)
   payload : goals → Payload
   status : goals → Status
   due : goals → WithTop τ
-  estimate : goals → Option (Duration (τ := τ))
+  estimate : goals → Option Duration
   dependency : Digraph goals
   hWellFoundedDependencies : WellFounded (flip dependency.Adj)
   parent? : (g : goals) → Option { b : goals // dependency.Adj b g }
 
-variable {store : Store (ι := ι) (τ := τ)}
+variable {store : Store (ι := ι) (τ := τ) (Duration := Duration)}
 
 public def Requires :=
   store.dependency.Adj
