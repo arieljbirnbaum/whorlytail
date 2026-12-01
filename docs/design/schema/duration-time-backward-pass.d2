@@ -1,0 +1,172 @@
+# Top-level view of the 2026-11-29 duration / time / backward-pass sketch.
+
+...@styles
+...@legend
+
+title: |md
+  **Duration, Time, and the backward pass**
+| {
+  shape: text
+  style.font-size: 22
+  style.font-color: "#161213"
+}
+
+page: {
+  style: {
+    fill: "#F4EFE6"
+    stroke: "#161213"
+    stroke-width: 1
+    border-radius: 12
+  }
+  direction: down
+
+  # Three commutative diagrams across the top, as in the notebook.
+  diagrams: {
+    grid-columns: 3
+    horizontal-gap: 60
+    vertical-gap: 20
+
+    due_square: {
+      label: "due"
+      style: {
+        fill: "#FFFDF8"
+        stroke: "#161213"
+        border-radius: 8
+      }
+      direction: down
+
+      order: "≤" { class: datatype }
+      TimedGoals: TimedGoals { class: derived }
+      Time: @time.Time
+      Goal: @goal.Goal
+      plus: @time."1+Time"
+
+      TimedGoals -> Time { class: operation }
+      Goal -> plus: due { class: operation }
+      TimedGoals -> Goal { class: operation }
+      Time -> plus { class: operation }
+      order -> Time { class: constraint }
+    }
+
+    step_back: {
+      label: "sub / stepBack"
+      style: {
+        fill: "#FFFDF8"
+        stroke: "#161213"
+        border-radius: 8
+      }
+      direction: down
+
+      row_finite: {
+        direction: right
+        dur_time: "Duration × Time" { class: datatype }
+        Time: "Time" { class: datatype }
+        dur_time -> Time: sub { class: operation }
+      }
+
+      mid: {
+        direction: right
+        dur_tinf: "Duration × (Time + {∞})" { class: datatype }
+        tinf: "Time + {∞}" { class: datatype }
+        dur_tinf -> tinf: Γ { class: operation }
+      }
+
+      row_ext: {
+        direction: right
+        opt_pair: "(1+Duration) × (1+Time)" { class: datatype }
+      }
+
+      src: @goal.Goal
+
+      row_finite.dur_time -> mid.dur_tinf { class: operation }
+      row_finite.Time -> mid.tinf { class: operation }
+      row_ext.opt_pair -> mid.dur_tinf { class: operation }
+      src -> row_ext.opt_pair: "estimate?" { class: operation }
+      src -> mid.tinf: "due?" { class: operation }
+    }
+
+    time_sub: {
+      label: "Time − Time"
+      style: {
+        fill: "#FFFDF8"
+        stroke: "#161213"
+        border-radius: 8
+      }
+      direction: down
+
+      row_finite: {
+        direction: right
+        tpair: "Time × Time" { class: datatype }
+        signed: @time."±Duration"
+        tpair -> signed: sub { class: operation }
+      }
+
+      row_ext: {
+        direction: right
+        tinf_pair: "(T_∞ × T_∞)" { class: datatype }
+        ext: @time.Clearance
+        tinf_pair -> ext { class: operation }
+      }
+
+      row_finite.tpair -> row_ext.tinf_pair { class: operation }
+      row_finite.signed -> row_ext.ext { class: operation }
+
+      undef: |latex
+        (\infty - \infty = \emptyset)
+      | {
+        shape: text
+        style.font-color: "#161213"
+      }
+
+      defn: |latex
+        t_2 - t_1 = \max\{ d \mid t_1 + d \le t_2 \}
+      | {
+        shape: text
+        style.font-color: "#161213"
+      }
+    }
+  }
+
+  formulas: {
+    label: "backward pass"
+    style: {
+      fill: "#FFFDF8"
+      stroke: "#161213"
+      border-radius: 8
+    }
+    direction: down
+
+    cpm: |latex
+      \displaylines{
+        \mathrm{start}^* g = \mathrm{due}^* g - \mathrm{estimate}\, g \\
+        \mathrm{due}^{\mathrm{d}} g = \min \{\, \mathrm{start}^* d \mid g\ \mathrm{blocks}\ d \,\} \\
+        \mathrm{due}^* g = \min \{\, \mathrm{due}\, g,\ \mathrm{due}^{\mathrm{d}} g \,\}
+      }
+    | {
+      shape: text
+    }
+
+    clearance: |latex
+      \displaylines{
+        \mathrm{clearance}\, g = \mathrm{due}^{\mathrm{d}} g - \mathrm{due}\, g
+          \qquad (\infty - \infty = \infty) \\
+        \mathrm{isLate}\, g \;\equiv\; \mathrm{late?} g
+          \;=\; \mathrm{clearance}\, g < 0
+      }
+    | {
+      shape: text
+    }
+
+    pred: |latex
+      \displaylines{
+        \mathrm{overdue}\, g = \lnot\,\mathrm{isFinished}\, g \;\land\; g.\mathrm{due}^* < \mathrm{now} \\
+        \mathrm{shouldHaveStarted}\, g = g.\mathrm{needsAction} \;\land\; g.\mathrm{start}^* < \mathrm{now}
+      }
+    | {
+      shape: text
+    }
+
+    now: @time.now
+    pred -> now { class: operation; style.opacity: 0 }
+  }
+}

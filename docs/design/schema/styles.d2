@@ -1,0 +1,95 @@
+# Shared visual language for Whorlytail schema diagrams.
+# Spread-import with `...@styles` so classes stay in one place.
+
+vars: {
+  d2-config: {
+    theme-id: 0
+    pad: 60
+  }
+}
+
+# Whorlytail palette (from the brand pack tokens):
+#   red #E8232A, rust #A3161B, marigold #F2A93B,
+#   warm-white #F4EFE6, cream #FFFDF8, ink #161213,
+#   tail-tip #2A1B19, wood #F7CB87
+# Marigold is reserved for highlights; fills stay cream / warm-white / wood.
+
+classes: {
+  datatype: {
+    shape: rectangle
+    style: {
+      fill: "#FFFDF8"
+      stroke: "#161213"
+      stroke-width: 2
+      font-color: "#161213"
+      border-radius: 2
+    }
+  }
+  entity: {
+    shape: rectangle
+    style: {
+      fill: "#F4EFE6"
+      stroke: "#A3161B"
+      stroke-width: 3
+      font-color: "#161213"
+      bold: true
+      border-radius: 10
+    }
+  }
+  environment: {
+    shape: hexagon
+    style: {
+      fill: "#F7CB87"
+      stroke: "#161213"
+      stroke-width: 2
+      stroke-dash: 5
+      font-color: "#161213"
+      italic: true
+    }
+  }
+  derived: {
+    shape: rectangle
+    style: {
+      fill: "#FFFDF8"
+      stroke: "#A3161B"
+      stroke-width: 2
+      stroke-dash: 4
+      font-color: "#161213"
+      border-radius: 6
+      italic: true
+    }
+  }
+  opnode: {
+    shape: rectangle
+    style: {
+      fill: "#FFFDF8"
+      stroke: "#A3161B"
+      stroke-width: 2
+      font-color: "#A3161B"
+      border-radius: 6
+    }
+  }
+  relation: {
+    style: {
+      stroke: "#161213"
+      stroke-width: 2
+      font-color: "#161213"
+    }
+  }
+  operation: {
+    style: {
+      stroke: "#A3161B"
+      stroke-width: 2
+      font-color: "#A3161B"
+    }
+  }
+  constraint: {
+    style: {
+      stroke: "#161213"
+      stroke-width: 1
+      stroke-dash: 3
+      font-color: "#161213"
+      italic: true
+    }
+  }
+}

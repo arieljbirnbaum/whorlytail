@@ -1,0 +1,82 @@
+# Top-level view of the 2026-11-29 plan–goal–cycle tower sketch.
+# Node styles come from the part files; this file places them and draws the edges.
+
+...@styles
+...@legend
+
+title: |md
+  **Plan–Goal–Cycle tower**
+| {
+  shape: text
+  style.font-size: 22
+  style.font-color: "#161213"
+}
+
+# Recreate the hand-drawn layout as three bands:
+#   now / Time / Interval at the top,
+#   Goal / Cycle / Track / Scale in the middle,
+#   Status / Prop / Plan / Calendar at the bottom.
+
+tower: {
+  style: {
+    fill: "#F4EFE6"
+    stroke: "#161213"
+    stroke-width: 1
+    border-radius: 12
+  }
+
+  direction: down
+
+  time_row: {
+    direction: right
+    now: @time.now
+    Time: @time.Time
+    Interval: @time.Interval
+    now -> Time { class: operation }
+    Interval -> Time: start { class: operation }
+    Interval -> Time: end { class: operation }
+  }
+
+  mid: {
+    direction: right
+    Goal: @goal.Goal
+    Cycle: @cycle.Cycle
+    Track: @track.Track
+    Scale: @track.Scale
+    Goal -> Cycle: schedule? { class: relation }
+    Cycle -> Track: in { class: relation }
+    Track -> Scale { class: operation }
+  }
+
+  bot: {
+    direction: right
+    Status: @goal.Status
+    Prop: @goal.Prop
+    Plan: @plan.Plan
+    Calendar: @plan.Calendar
+    Status -> Prop: isFinished { class: operation }
+    Plan -> Calendar { class: operation }
+  }
+
+  mid.Goal -> time_row.Time: due { class: operation }
+  mid.Cycle -> time_row.Interval { class: operation }
+  mid.Cycle -> mid.Track: in { class: relation }
+  mid.Track -> bot.Plan: in { class: relation }
+  mid.Scale -> bot.Calendar: in { class: relation }
+  mid.Goal -> bot.Plan: ∈ { class: relation }
+  mid.Goal -> bot.Status { class: operation }
+
+  # Goal–Goal relations, drawn as loops in the sketch.
+  mid.Goal -> mid.Goal: blocks { class: relation }
+  mid.Goal -> mid.Goal: parent { class: relation }
+  mid.Goal -> mid.Goal: comprises { class: relation }
+
+  law: |md
+    comprises ⊆ requires
+  | {
+    shape: text
+    style.font-color: "#161213"
+    style.italic: true
+  }
+  law -> mid.Goal: "" { class: constraint; style.opacity: 0 }
+}

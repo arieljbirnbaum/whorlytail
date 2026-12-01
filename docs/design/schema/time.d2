@@ -1,0 +1,24 @@
+# Time and Duration (settled 2026-12-01) plus nodes used by older views.
+# Time and Duration are preorders with decidable ≤, not a group or torsor.
+# Interval, now, and the backward-pass wrappers stay here so existing
+# views can keep importing them.
+
+Time: Time { class: datatype }
+
+Duration: Duration {
+  class: datatype
+  zero: "0" { class: datatype }
+}
+
+after: "after\nDuration × Time → Time" { class: opnode }
+before: "before\nDurationᵒᵖ × Time → Time" { class: opnode }
+
+Interval: "Interval_τ  (<)" { class: datatype }
+now: now { class: environment }
+
+# Type wrappers used in the backward-pass drawing (Lean: WithTop τ, Option Duration).
+"1+Time": "1+Time\n(WithTop Time)" { class: datatype }
+"Time+∞": "Time + {∞}" { class: datatype }
+"1+Duration": "1+Duration\n(Option Duration)" { class: datatype }
+"±Duration": "±Duration" { class: datatype }
+Clearance: "{−∞} ∪ ±Duration ∪ {+∞}" { class: datatype }
