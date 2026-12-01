@@ -37,6 +37,6 @@ public class Time (τ δ : Type) [Instant τ] [Duration δ] where
   residual : (δᵒᵈ × τ) →o τ
   after_residual : ∀ d, GaloisConnection (fun s => after (d, s)) (fun t => residual (toDual d, t))
 
-infix:50 " after " => Time.after
+infix:50 " after " => fun d t => Time.after (d, t)
 
-infix:50 " residual " => Time.residual
+infix:50 " residual " => fun d t => Time.residual (toDual d, t)
