@@ -1,29 +1,33 @@
 module
 
-public import Mathlib.Order.Defs.LinearOrder
+public import Mathlib.Order.Antisymmetrization
 
-/-!
-# Time and intervals
+open OrderDual
 
-`Timelike` is a `LinearOrder`: `compare` agrees with `<`.
--/
+public class Instant (τ : Type) extends Preorder τ where
+  [decidableEq : DecidableEq τ]
+  [decidableLE : DecidableLE τ]
 
-public class abbrev Timelike (τ : Type) :=
-  LinearOrder τ
+attribute [instance_reducible, instance] Instant.decidableEq Instant.decidableLE
 
-public structure Interval (τ : Type) [Timelike τ] where
-  start : τ
-  stop : τ -- `end` is reserved in Lean
-  valid : start < stop
+public instance Instant.setoid (τ) [Instant τ] : Setoid τ :=
+  AntisymmRel.setoid τ (· ≤ ·)
 
-public def Interval.contains {τ : Type} [Timelike τ] (outer inner : Interval τ) : Prop :=
-  outer.start ≤ inner.start ∧ inner.stop ≤ outer.stop
+public class Duration (δ : Type) extends Preorder δ, OrderBot δ where
+  [decidableEq : DecidableEq δ]
+  [decidableLE : DecidableLE δ]
 
-public def Interval.containsPoint {τ : Type} [Timelike τ] (interval : Interval τ) (point : τ) :
-    Prop :=
-  interval.start ≤ point ∧ point < interval.stop
+attribute [instance_reducible, instance] Duration.decidableEq Duration.decidableLE
 
-public theorem Interval.contains_trans {τ : Type} [Timelike τ] {outer middle inner : Interval τ}
-    (hom : outer.contains middle) (hmi : middle.contains inner) : outer.contains inner := by
-  unfold Interval.contains at *
-  exact ⟨le_trans hom.1 hmi.1, le_trans hmi.2 hom.2⟩
+public instance Duration.setoid (δ) [Duration δ] : Setoid δ :=
+  AntisymmRel.setoid δ (· ≤ ·)
+
+public class Time (τ δ : Type) [Instant τ] [Duration δ] where
+  after : (δ × τ) →o τ
+  after_strict : ∀ d t, after (d, t) ≈ t ↔ d ≈ ⊥
+  before : (δᵒᵈ × τ) →o τ
+  before_strict : ∀ d t, before (toDual d, t) ≈ t ↔ d ≈ ⊥
+
+infix:50 " after " => Time.after
+
+infix:50 " before " => Time.before
