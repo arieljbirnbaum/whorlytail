@@ -7,12 +7,16 @@ public import WhorlytailSpec.Goal.Store
 /-!
 # Derived schedule
 
-After-safe latest starts on a goal store.
+Optimistic lateness bounds on a goal store. Estimates are lower bounds,
+and a missing estimate counts as `0` (`⊥`). Estimates of parallel goals are
+not summed (unlimited capacity). Thus `finishBy` and `startBy` are necessary
+deadlines, not sufficient ones: starting after `startBy` already misses the
+due date under this lower-bound reading; starting on time does not guarantee
+success. A lateness warning from these bounds never fires falsely.
 
 * `finishBy g` is the finite meet of `g`'s due (missing ↦ `⊤`) and `startBy` of every
   goal that `g` blocks.
-* `startBy g` is `residual (estimate g, finishBy g)` (missing estimate ↦ `0`),
-  i.e. the latest start safe under `after`.
+* `startBy g` is `residual (estimate g, finishBy g)` (missing estimate ↦ `0`).
 -/
 
 namespace Goal
@@ -29,7 +33,7 @@ public def dueExt (g : store.goals.keys) : WithTop τ :=
   | some t => t
   | none => ⊤
 
-/-- Missing estimate means zero duration. -/
+/-- A missing estimate is read as `0` (`⊥`). -/
 public def estimateOrZero (g : store.goals.keys) : δ :=
   (store.get g).estimate.getD ⊥
 
@@ -41,9 +45,7 @@ public def afterExt (d : δ) (t : WithTop τ) : WithTop τ :=
 public def residualExt (d : δ) (t : WithTop τ) : WithTop τ :=
   WithTop.map (fun finite => Time.residual (toDual d, finite)) t
 
-/--
-Latest start safe under `after`, by well-founded recursion along `blocks`.
--/
+/-- Latest start that is not already late under the lower-bound estimate. -/
 public def startBy (g : store.goals.keys) : WithTop τ :=
   downstreamWellFounded.fix
     (fun g startByRec =>
@@ -52,7 +54,7 @@ public def startBy (g : store.goals.keys) : WithTop τ :=
       residualExt (estimateOrZero g) finish)
     g
 
-/-- Finish deadline: own due meet dependents' `startBy`. -/
+/-- Finish deadline past which `g` is already late: own due meet dependents' `startBy`. -/
 public def finishBy (g : store.goals.keys) : WithTop τ :=
   dueExt g ⊓ store.goals.keys.attach.inf fun d => if _ : g blocks d then startBy d else ⊤
 
@@ -67,8 +69,8 @@ public theorem finishBy_eq (g : store.goals.keys) :
       dueExt g ⊓ store.goals.keys.attach.inf fun d => if _ : g blocks d then startBy d else ⊤ := by
   simp only [finishBy]
 
-/-- Safety: starting at `startBy` finishes by `finishBy` under `after`. -/
-public theorem after_startBy_le_finishBy (g : store.goals.keys) :
+/-- The lower-bound estimate, applied after `startBy`, still meets `finishBy`. -/
+public theorem estimate_after_startBy_le_finishBy (g : store.goals.keys) :
     afterExt (estimateOrZero g) (startBy g) ≤ finishBy g := by
   rw [startBy_eq]
   cases finishBy g with
@@ -89,10 +91,13 @@ public theorem finishBy_le_startBy_of_blocks {g d : store.goals.keys} (h : g blo
       if _ : g blocks e then startBy e else ⊤)
   simpa [h] using this
 
-/-- Dependent safety: `estimate after startBy g ≤ startBy d` when `g` blocks `d`. -/
-public theorem after_startBy_le_startBy_of_blocks {g d : store.goals.keys} (h : g blocks d) :
-    afterExt (estimateOrZero g) (startBy g) ≤ startBy d :=
-  (after_startBy_le_finishBy g).trans (finishBy_le_startBy_of_blocks h)
+/--
+The lower-bound estimate, applied after `startBy`, still meets a blocked
+dependent's `startBy`.
+-/
+public theorem estimate_after_startBy_le_startBy_of_blocks {g d : store.goals.keys}
+    (h : g blocks d) : afterExt (estimateOrZero g) (startBy g) ≤ startBy d :=
+  (estimate_after_startBy_le_finishBy g).trans (finishBy_le_startBy_of_blocks h)
 
 end
 
