@@ -2,6 +2,7 @@ module
 
 public import Mathlib.Combinatorics.Digraph.Basic
 public import Mathlib.Data.Fintype.Sets
+public import WhorlytailSpec.DecidableTransGen
 public import WhorlytailSpec.Finmap
 public import WhorlytailSpec.Goal.Basic
 public import WhorlytailSpec.Id
