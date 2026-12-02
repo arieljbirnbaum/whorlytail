@@ -40,14 +40,16 @@ private def remapCycleKey {tracks tracks' : List (Track (κ := κ) (ι := ι) (�
   ⟨↑c, by
     rw [heq]; exact c.property⟩
 
-private theorem map_eraseIdx (f : α → β) (l : List α) (n : Nat) :
-    (l.eraseIdx n).map f = (l.map f).eraseIdx n := by
-  induction l generalizing n with
-  | nil => cases n <;> rfl
-  | cons a l ih =>
-    cases n with
-    | zero => rfl
-    | succ n => simp [List.eraseIdx, ih]
+/--
+Rebuild the schedule for replacement tracks `tracks'`: `move j c` is where a schedule into cycle
+`c` of old track `j` lands, or `none` to clear it.
+-/
+private def moveSchedules (tracks' : List (Track (κ := κ) (ι := ι) (τ := τ)))
+    (move :
+      (j : Fin plan.tracks.length) → (plan.tracks[j]).cycles.keys →
+        Option (Σ j' : Fin tracks'.length, (tracks'[j']).cycles.keys))
+    (g : plan.backlog.keys) : Option (Σ j' : Fin tracks'.length, (tracks'[j']).cycles.keys) :=
+  (plan.scheduled? g).bind fun ⟨j, c⟩ => move j c
 
 /-- Insert `track` at index `i`, given the result stays scale-sorted. -/
 public def addTrack (i : Fin (plan.tracks.length + 1))
@@ -60,10 +62,8 @@ public def addTrack (i : Fin (plan.tracks.length + 1))
   { tracks := tracks'
     tracks_sorted := hsorted
     backlog := plan.backlog
-    scheduled? := fun g =>
-      match plan.scheduled? g with
-      | none => none
-      | some ⟨j, c⟩ =>
+    scheduled? :=
+      plan.moveSchedules tracks' fun j c =>
         if hlt : j.val < i.val then
           let j' : Fin tracks'.length :=
             ⟨j.val, by
@@ -87,16 +87,11 @@ public def removeTrack (i : Fin plan.tracks.length) :
   have hlen : tracks'.length = plan.tracks.length - 1 := List.length_eraseIdx_of_lt i.isLt
   { tracks := tracks'
     tracks_sorted := by
-      have hmap :=
-        map_eraseIdx (fun t : Track (κ := κ) (ι := ι) (τ := τ) => t.scale) plan.tracks
-          i.val
-      rw [hmap, List.sortedLE_iff_pairwise]
+      rw [← List.eraseIdx_map, List.sortedLE_iff_pairwise]
       exact plan.tracks_sorted.pairwise.eraseIdx i.val
     backlog := plan.backlog
-    scheduled? := fun g =>
-      match plan.scheduled? g with
-      | none => none
-      | some ⟨j, c⟩ =>
+    scheduled? :=
+      plan.moveSchedules tracks' fun j c =>
         if heq : j.val = i.val then none
         else
           if hlt : j.val < i.val then
@@ -136,10 +131,8 @@ public def updateTrack (i : Fin plan.tracks.length)
       subst new
       simpa [tracks', List.map_set] using hsorted
     backlog := plan.backlog
-    scheduled? := fun g =>
-      match plan.scheduled? g with
-      | none => none
-      | some ⟨j, c⟩ =>
+    scheduled? :=
+      plan.moveSchedules tracks' fun j c =>
         if hj : j.val = i.val then
           if hmem : ↑c ∈ new.cycles.keys then
             let j' : Fin tracks'.length :=
