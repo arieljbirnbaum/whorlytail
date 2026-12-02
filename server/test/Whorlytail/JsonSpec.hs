@@ -11,24 +11,24 @@ import Hedgehog.Range qualified as Range
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 import Test.Tasty.Hedgehog (testProperty)
-import Whorlytail.Generators (acceptedPlan, genCommands, showCommands)
+import Whorlytail.Generators (acceptedBacklog, genCommands, showCommands)
 import Whorlytail.Json
-import Whorlytail.Plan
+import Whorlytail.Backlog
 
 tests :: TestTree
 tests =
   testGroup
     "Whorlytail.Json"
-    [ testProperty "a plan survives encodePlan and decodePlan" planRoundTrips,
-      testCase "decodePlan re-checks the invariants" cyclicPlanIsRejected,
-      testCase "decodePlan reports malformed input" malformedPlanIsReported
+    [ testProperty "a backlog survives encodeBacklog and decodeBacklog" backlogRoundTrips,
+      testCase "decodeBacklog re-checks the invariants" cyclicPlanIsRejected,
+      testCase "decodeBacklog reports malformed input" malformedPlanIsReported
     ]
 
-planRoundTrips :: Property
-planRoundTrips = property $ do
+backlogRoundTrips :: Property
+backlogRoundTrips = property $ do
   commands <- forAllWith showCommands (genCommands (Range.linear 0 80))
-  let plan = fst (acceptedPlan commands)
-  decodePlan (encodePlan plan) === Right plan
+  let backlog = fst (acceptedBacklog commands)
+  decodeBacklog (encodeBacklog backlog) === Right backlog
 
 goalA, goalB :: GoalId
 goalA = Uid (UUID.fromWords64 0 1)
@@ -36,17 +36,17 @@ goalB = Uid (UUID.fromWords64 0 2)
 
 cyclicPlanIsRejected :: IO ()
 cyclicPlanIsRejected =
-  decodePlan cyclic @?= Left (InvalidPlan (CyclicBlocks (DependencyCycle [goalB `Blocks` goalA, goalA `Blocks` goalB])))
+  decodeBacklog cyclic @?= Left (InvalidBacklog (CyclicBlocks (DependencyCycle [goalB `Blocks` goalA, goalA `Blocks` goalB])))
   where
     cyclic :: Value
     cyclic =
       object
-        [ "goals" .= encodeGoals (Map.fromList [(goalA, (GoalData "A" "", NeedsAction)), (goalB, (GoalData "B" "", NeedsAction))]),
+        [ "goals" .= encodeGoals (Map.fromList [(goalA, (GoalPayload "A" "", NeedsAction)), (goalB, (GoalPayload "B" "", NeedsAction))]),
           "blocks" .= encodeBlocks (Map.fromList [(goalA, Set.singleton goalB), (goalB, Set.singleton goalA)]),
           "parents" .= encodeParents Map.empty
         ]
 
 malformedPlanIsReported :: IO ()
-malformedPlanIsReported = case decodePlan (object ["goals" .= ("nope" :: String)]) of
-  Left (MalformedPlan _) -> pure ()
+malformedPlanIsReported = case decodeBacklog (object ["goals" .= ("nope" :: String)]) of
+  Left (MalformedBacklog _) -> pure ()
   other -> fail (show other)

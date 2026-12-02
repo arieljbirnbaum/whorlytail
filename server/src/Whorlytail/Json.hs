@@ -14,9 +14,9 @@ module Whorlytail.Json
     encodeBlocks,
     encodeParents,
     encodeGoalSet,
-    PlanDecodeError (..),
-    encodePlan,
-    decodePlan,
+    BacklogDecodeError (..),
+    encodeBacklog,
+    decodeBacklog,
     encodeGoalNotFound,
     encodeDependencyCycle,
     encodeUnfinishedChild,
@@ -34,7 +34,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
-import Whorlytail.Plan
+import Whorlytail.Backlog
 
 encodeGoalId :: GoalId -> Value
 encodeGoalId (Uid uuid) = toJSON uuid
@@ -42,20 +42,20 @@ encodeGoalId (Uid uuid) = toJSON uuid
 parseGoalId :: Value -> Parser GoalId
 parseGoalId = fmap Uid . parseJSON
 
-goalDataFields :: (KeyValue e kv) => GoalData -> [kv]
+goalDataFields :: (KeyValue e kv) => GoalPayload -> [kv]
 goalDataFields goalData = ["title" .= title goalData, "description" .= description goalData]
 
-parseGoalData :: Object -> Parser GoalData
-parseGoalData fields = GoalData <$> fields .: "title" <*> fields .: "description"
+parseGoalData :: Object -> Parser GoalPayload
+parseGoalData fields = GoalPayload <$> fields .: "title" <*> fields .: "description"
 
-encodeGoalState :: GoalState -> Value
+encodeGoalState :: GoalStatus -> Value
 encodeGoalState NeedsAction = "needsAction"
 encodeGoalState InProgress = "inProgress"
 encodeGoalState Completed = "completed"
 encodeGoalState Cancelled = "cancelled"
 
-parseGoalState :: Value -> Parser GoalState
-parseGoalState = withText "GoalState" $ \case
+parseGoalState :: Value -> Parser GoalStatus
+parseGoalState = withText "GoalStatus" $ \case
   "needsAction" -> pure NeedsAction
   "inProgress" -> pure InProgress
   "completed" -> pure Completed
@@ -74,7 +74,7 @@ edgeFields fromKey toKey (from `Blocks` to) = [fromKey .= encodeGoalId from, toK
 encodeEdge :: DependencyEdge -> Value
 encodeEdge = object . edgeFields "blocker" "blocked"
 
-encodeGoals :: Map GoalId (GoalData, GoalState) -> Value
+encodeGoals :: Map GoalId (GoalPayload, GoalStatus) -> Value
 encodeGoals goalMap =
   toJSON
     [ object
@@ -102,26 +102,26 @@ encodeParents parentMap =
 encodeGoalSet :: Set GoalId -> Value
 encodeGoalSet = toJSON . map encodeGoalId . Set.toList
 
-data PlanDecodeError
-  = MalformedPlan String
-  | InvalidPlan InvalidPlanError
+data BacklogDecodeError
+  = MalformedBacklog String
+  | InvalidBacklog InvalidBacklogError
   deriving (Eq, Show)
 
-encodePlan :: PlanState -> Value
-encodePlan plan =
+encodeBacklog :: Backlog -> Value
+encodeBacklog backlog =
   object
-    [ "goals" .= encodeGoals (goals plan),
-      "blocks" .= encodeBlocks (blocks plan),
-      "parents" .= encodeParents (parents plan)
+    [ "goals" .= encodeGoals (goals backlog),
+      "blocks" .= encodeBlocks (blocks backlog),
+      "parents" .= encodeParents (parents backlog)
     ]
 
-decodePlan :: Value -> Either PlanDecodeError PlanState
-decodePlan value = do
-  (goalMap, blockMap, parentMap) <- first MalformedPlan (parseEither parseParts value)
-  first InvalidPlan (fromParts goalMap blockMap parentMap)
+decodeBacklog :: Value -> Either BacklogDecodeError Backlog
+decodeBacklog value = do
+  (goalMap, blockMap, parentMap) <- first MalformedBacklog (parseEither parseParts value)
+  first InvalidBacklog (fromParts goalMap blockMap parentMap)
 
-parseParts :: Value -> Parser (Map GoalId (GoalData, GoalState), Map GoalId (Set GoalId), Map GoalId GoalId)
-parseParts = withObject "Plan" $ \fields ->
+parseParts :: Value -> Parser (Map GoalId (GoalPayload, GoalStatus), Map GoalId (Set GoalId), Map GoalId GoalId)
+parseParts = withObject "Backlog" $ \fields ->
   (,,)
     <$> (fields .: "goals" >>= mapM parseGoalEntry >>= uniqueByKey "goal")
     <*> (fields .: "blocks" >>= mapM (withObject "Block" (parseDependencyEdge "blocker" "blocked")) <&> blockMap)
@@ -130,7 +130,7 @@ parseParts = withObject "Plan" $ \fields ->
     blockMap edges = Map.fromListWith Set.union [(from, Set.singleton to) | from `Blocks` to <- edges]
     edgeEnds (from `Blocks` to) = (from, to)
 
-parseGoalEntry :: Value -> Parser (GoalId, (GoalData, GoalState))
+parseGoalEntry :: Value -> Parser (GoalId, (GoalPayload, GoalStatus))
 parseGoalEntry = withObject "Goal" $ \fields ->
   (\goalId goalData goalState -> (goalId, (goalData, goalState)))
     <$> explicitParseField parseGoalId fields "goal"
