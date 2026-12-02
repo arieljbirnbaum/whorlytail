@@ -18,19 +18,14 @@ data MigrationError = SchemaNewerThanServer
 
 migrations :: [[Query]]
 migrations =
-  [ [ "CREATE TABLE goals (\
-      \  id INTEGER PRIMARY KEY,\
-      \  title TEXT NOT NULL,\
-      \  description TEXT NOT NULL,\
-      \  state TEXT NOT NULL CHECK (state IN ('needsAction', 'inProgress', 'completed', 'cancelled')))",
-      "CREATE TABLE blocks (\
-      \  blocker INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,\
-      \  blocked INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE,\
-      \  PRIMARY KEY (blocker, blocked))",
-      "CREATE TABLE parents (\
-      \  child INTEGER PRIMARY KEY,\
-      \  parent INTEGER NOT NULL,\
-      \  FOREIGN KEY (child, parent) REFERENCES blocks(blocker, blocked) ON DELETE CASCADE)"
+  [ [ "CREATE TABLE command_log (\
+      \  sequence INTEGER PRIMARY KEY AUTOINCREMENT,\
+      \  recorded_at TEXT NOT NULL,\
+      \  command TEXT NOT NULL)",
+      "CREATE TRIGGER command_log_no_update BEFORE UPDATE ON command_log \
+      \BEGIN SELECT RAISE(ABORT, 'command_log is append-only'); END",
+      "CREATE TRIGGER command_log_no_delete BEFORE DELETE ON command_log \
+      \BEGIN SELECT RAISE(ABORT, 'command_log is append-only'); END"
     ]
   ]
 

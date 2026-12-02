@@ -4,9 +4,11 @@
 module Whorlytail.Api.Json
   ( encodeGoalId,
     parseGoalId,
+    goalDataFields,
     parseGoalData,
     encodeGoalState,
     parseGoalState,
+    edgeFields,
     parseDependencyEdge,
     encodeGoals,
     encodeBlocks,
@@ -20,7 +22,7 @@ module Whorlytail.Api.Json
   )
 where
 
-import Data.Aeson (Key, Object, Value (..), object, parseJSON, toJSON, withText, (.:), (.=))
+import Data.Aeson (Key, KeyValue, Object, Value (..), object, parseJSON, toJSON, withText, (.:), (.=))
 import Data.Aeson.Types (Parser, explicitParseField)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -33,6 +35,9 @@ encodeGoalId (Uid uuid) = toJSON uuid
 
 parseGoalId :: Value -> Parser GoalId
 parseGoalId = fmap Uid . parseJSON
+
+goalDataFields :: (KeyValue e kv) => GoalData -> [kv]
+goalDataFields goalData = ["title" .= title goalData, "description" .= description goalData]
 
 parseGoalData :: Object -> Parser GoalData
 parseGoalData fields = GoalData <$> fields .: "title" <*> fields .: "description"
@@ -57,19 +62,19 @@ parseDependencyEdge fromKey toKey fields =
     <$> explicitParseField parseGoalId fields fromKey
     <*> explicitParseField parseGoalId fields toKey
 
+edgeFields :: (KeyValue e kv) => Key -> Key -> DependencyEdge -> [kv]
+edgeFields fromKey toKey (from `Blocks` to) = [fromKey .= encodeGoalId from, toKey .= encodeGoalId to]
+
 encodeEdge :: DependencyEdge -> Value
-encodeEdge (blocker `Blocks` blocked) =
-  object ["blocker" .= encodeGoalId blocker, "blocked" .= encodeGoalId blocked]
+encodeEdge = object . edgeFields "blocker" "blocked"
 
 encodeGoals :: Map GoalId (GoalData, GoalState) -> Value
 encodeGoals goalMap =
   toJSON
     [ object
-        [ "goal" .= encodeGoalId goalId,
-          "title" .= title goalData,
-          "description" .= description goalData,
-          "state" .= encodeGoalState goalState
-        ]
+        ( ["goal" .= encodeGoalId goalId, "state" .= encodeGoalState goalState]
+            <> goalDataFields goalData
+        )
     | (goalId, (goalData, goalState)) <- Map.toList goalMap
     ]
 
