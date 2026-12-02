@@ -2,7 +2,7 @@
 
 module Whorlytail.HttpSpec (tests) where
 
-import Data.Aeson (Value (..), decode, encode, object, withObject, (.:), (.=))
+import Data.Aeson (Value (..), decode, encode, object, toJSON, withObject, (.:), (.=))
 import Data.Aeson.Types (Parser, parseMaybe)
 import Data.Aeson.Key (Key)
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -45,7 +45,8 @@ tests =
       testCase "a corrupt log is 500 JSON with no internal detail" internalErrorsAreOpaque,
       testCase "signUp requires a zone from the bundled tz database" signUpRequiresZone,
       testCase "the account's zone is read and changed through the profile" profileZone,
-      testCase "a plan's zone overrides the account's, and clearing it falls back" planZoneOverridesAccountZone
+      testCase "a plan's zone overrides the account's, and clearing it falls back" planZoneOverridesAccountZone,
+      testCase "the finishedWithUnfinishedChild query follows finishing and reopening" softWarningIsQueryable
     ]
 
 queryAuthBeforeBody :: IO ()
@@ -190,6 +191,28 @@ planZoneOverridesAccountZone = withAppAndServer $ \app testServer -> do
   jsonEq (responseBody (ClearPlanTimeZoneRefused ClearPlanTimeZoneUnknownPlan)) foreignClear
   listed >>= (@?= [(Nothing, "Europe/Berlin"), (Nothing, "Europe/Berlin")])
 
+softWarningIsQueryable :: IO ()
+softWarningIsQueryable = withAppAndServer $ \app testServer -> do
+  (token, session) <- signUpBearer testServer "ada"
+  plan <- newPlan testServer session 1
+  let auth = jsonHeaders <> bearerHeader token
+      context = UriContext (Username "ada") (ServerName "whorlytail.test")
+      planUri = renderPlanUri context plan
+      parent = renderGoalUri context plan (Uid (UUID.fromWords64 0 1))
+      child = renderGoalUri context plan (Uid (UUID.fromWords64 0 2))
+      command body = expectJson app methodPost "/rpc" auth body 200 (has "accepted")
+      warned expected = expectJson app methodPost "/query" auth (backlogQuery planUri "finishedWithUnfinishedChild") 200 (== toJSON (expected :: [Text]))
+  command (setGoal planUri parent "parent")
+  command (setGoal planUri child "child")
+  command (setParent planUri child parent)
+  warned []
+  command (setState planUri parent "completed")
+  warned [parent]
+  command (setState planUri child "cancelled")
+  warned []
+  command (setState planUri child "needsAction")
+  warned [parent]
+
 internalErrorsAreOpaque :: IO ()
 internalErrorsAreOpaque = withAppAndServer $ \app testServer -> do
   (token, session) <- signUpBearer testServer "ada"
@@ -241,6 +264,18 @@ setGoal plan goal title =
 addEdge :: Text -> Text -> Text -> LazyByteString.ByteString
 addEdge plan blocker blocked =
   encode (object ["backlog" .= object ["plan" .= plan, "command" .= ("addDependencyEdge" :: Text), "blocker" .= blocker, "blocked" .= blocked]])
+
+setParent :: Text -> Text -> Text -> LazyByteString.ByteString
+setParent plan child parent =
+  encode (object ["backlog" .= object ["plan" .= plan, "command" .= ("setParent" :: Text), "child" .= child, "parent" .= parent]])
+
+setState :: Text -> Text -> Text -> LazyByteString.ByteString
+setState plan goal state =
+  encode (object ["backlog" .= object ["plan" .= plan, "command" .= ("setState" :: Text), "goal" .= goal, "state" .= state]])
+
+backlogQuery :: Text -> Text -> LazyByteString.ByteString
+backlogQuery plan queryName =
+  encode (object ["backlog" .= object ["plan" .= plan, "query" .= queryName]])
 
 expect :: Application -> Method -> ByteString -> [Header] -> LazyByteString.ByteString -> IO SResponse
 expect app method path headers body =
