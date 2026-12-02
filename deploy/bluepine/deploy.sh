@@ -22,6 +22,17 @@ install -o root -g root -m 0755 /tmp/whorlytail-server.new /srv/whorlytail/app/b
 # Keep an existing env file: it is the live configuration.
 if [ ! -e /etc/whorlytail/server.env ]; then
   install -o root -g whorlytail -m 0640 /tmp/whorlytail-server.env /etc/whorlytail/server.env
+else
+  # Variables added to the template since the file was made are appended with the
+  # template's value. Existing values are never changed.
+  while IFS= read -r line; do
+    case $line in
+      [A-Z]*=*)
+        key=${line%%=*}
+        grep -q "^$key=" /etc/whorlytail/server.env || printf '%s\n' "$line" >> /etc/whorlytail/server.env
+        ;;
+    esac
+  done < /tmp/whorlytail-server.env
 fi
 
 install -d -o whorlytail -g whorlytail -m 0750 /srv/whorlytail/data/tenants
