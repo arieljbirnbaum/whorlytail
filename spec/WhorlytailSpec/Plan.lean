@@ -325,10 +325,6 @@ public def scheduledOnHigherTrackThanParent (g : plan.store.goals.keys) : Prop :
   ∃ parent ∈ (plan.store.parent? g).map Subtype.val,
     ∃ childTrack ∈ plan.trackOf g, ∃ parentTrack ∈ plan.trackOf parent, parentTrack < childTrack
 
-section BoundWarnings
-
-variable [DecidableRel plan.store.dependency.Adj]
-
 /--
 Soft warning: `g`'s cycle starts after `startBy g`. Work on `g` begins no earlier than
 its cycle, so under the lower-bound reading of estimates `g` is already late.
@@ -360,8 +356,6 @@ public instance decidableScheduledPastFinishBy (g : plan.store.goals.keys) :
     Decidable (plan.scheduledPastFinishBy g) :=
   inferInstanceAs <|
     Decidable (∃ cycle ∈ plan.cycleOf g, Goal.finishBy g < (cycle.endTime : WithTop τ))
-
-end BoundWarnings
 
 public instance decidableScheduledOnHigherTrackThanParent (g : plan.store.goals.keys) :
     Decidable (plan.scheduledOnHigherTrackThanParent g) :=

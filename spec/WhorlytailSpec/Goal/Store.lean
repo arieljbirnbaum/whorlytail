@@ -25,8 +25,12 @@ public structure Store {ι : Type} [DecidableEq ι] {τ δ : Type} [Instant τ] 
     [Time τ δ] where
   goals : Finmap fun _ : Uid ι => Goal τ δ
   dependency : Digraph goals.keys
+  /-- Decidable edges, carried by every mutation, so derived relations stay computable. -/
+  [decidableDependency : DecidableRel dependency.Adj]
   deps_well_founded : WellFounded (flip dependency.Adj)
   parent? : (g : goals.keys) → Option { b : goals.keys // dependency.Adj b g }
+
+attribute [instance] Store.decidableDependency
 
 variable {store : Store (ι := ι) (τ := τ) (δ := δ)}
 
@@ -73,10 +77,6 @@ public def Blocks :=
 
 infix:50 " blocks " => Blocks
 
-section DecidableBlocks
-
-variable [DecidableRel store.dependency.Adj]
-
 public instance decidableIsFinished (g : store.goals.keys) : Decidable (isFinished g) :=
   inferInstanceAs <| Decidable (store.get g).status.isFinished
 
@@ -100,8 +100,6 @@ public instance decidableImmediatelyBlocks (blocker blocked : store.goals.keys) 
 public instance decidableBlocks (g d : store.goals.keys) : Decidable (g blocks d) :=
   show Decidable (Relation.TransGen (ImmediatelyBlocks (store := store)) g d) from
     Relation.decidable_transGen (r := ImmediatelyBlocks (store := store)) g d
-
-end DecidableBlocks
 
 public theorem blocksWellFounded : WellFounded (Blocks (store := store)) :=
   WellFounded.transGen <| WellFounded.mono store.deps_well_founded fun _ _ h => h.2
@@ -170,17 +168,11 @@ Soft warning: `parent` is finished while one of its children is not.
 public def finishedWithUnfinishedChild (parent : store.goals.keys) : Prop :=
   isFinished parent ∧ ∃ child : store.goals.keys, child isChildOf parent ∧ isUnfinished child
 
-section ParentWarnings
-
-variable [DecidableRel store.dependency.Adj]
-
 public instance decidableFinishedWithUnfinishedChild (parent : store.goals.keys) :
     Decidable (finishedWithUnfinishedChild parent) :=
   inferInstanceAs <|
     Decidable
       (isFinished parent ∧ ∃ child : store.goals.keys, child isChildOf parent ∧ isUnfinished child)
-
-end ParentWarnings
 
 namespace Store
 
@@ -196,6 +188,8 @@ public def addGoal (uid : Uid ι) (goal : Goal τ δ) (_h : uid ∉ store.goals.
     exact Or.inr (Finmap.mem_keys.mp hx)
   { goals := goals'
     dependency := { Adj := fun a b => Relation.extend store.dependency.Adj ↑a ↑b }
+    decidableDependency := fun a b =>
+      inferInstanceAs <| Decidable (Relation.extend store.dependency.Adj ↑a ↑b)
     deps_well_founded :=
       Finite.wellFounded_flip_iff.mpr <|
         (WellFounded.extend (Finite.wellFounded_flip_iff.mp store.deps_well_founded)).onFun
@@ -217,6 +211,8 @@ public def updateGoal (uid : Uid ι) (f : Goal τ δ → Goal τ δ) (h : uid �
   let embed : goals'.keys → store.goals.keys := fun g => ⟨↑g, mem_old_of_new g.property⟩
   { goals := goals'
     dependency := { Adj := fun a b => store.dependency.Adj (embed a) (embed b) }
+    decidableDependency := fun a b =>
+      inferInstanceAs <| Decidable (store.dependency.Adj (embed a) (embed b))
     deps_well_founded := WellFounded.onFun (f := embed) store.deps_well_founded
     parent? := fun g =>
       (store.parent? (embed g)).map fun ⟨p, hp⟩ =>
@@ -237,6 +233,8 @@ public def removeGoal (uid : Uid ι) (_h : uid ∈ store.goals.keys) :
   let embed : goals'.keys → store.goals.keys := fun g => ⟨↑g, mem_old_of_new g.property⟩
   { goals := goals'
     dependency := { Adj := fun a b => store.dependency.Adj (embed a) (embed b) }
+    decidableDependency := fun a b =>
+      inferInstanceAs <| Decidable (store.dependency.Adj (embed a) (embed b))
     deps_well_founded := WellFounded.onFun (f := embed) store.deps_well_founded
     parent? := fun g =>
       (store.parent? (embed g)).bind fun ⟨p, hp⟩ =>
@@ -262,6 +260,9 @@ public def addDependency (e : Dependency (store := store))
     where
   goals := store.goals
   dependency := { Adj := Relation.withEdge e.dependent e.requisite store.dependency.Adj }
+  decidableDependency := fun a b =>
+    inferInstanceAs <|
+      Decidable (Relation.withEdge e.dependent e.requisite store.dependency.Adj a b)
   deps_well_founded :=
     Finite.wellFounded_flip_iff.mpr <|
       WellFounded.withEdge (Finite.wellFounded_flip_iff.mp store.deps_well_founded) hacyclic
@@ -276,6 +277,8 @@ public def removeDependency (e : Dependency (store := store)) :
   goals := store.goals
   dependency :=
     { Adj := fun a b => store.dependency.Adj a b ∧ ¬(a = e.dependent ∧ b = e.requisite) }
+  decidableDependency := fun a b =>
+    inferInstanceAs <| Decidable (store.dependency.Adj a b ∧ ¬(a = e.dependent ∧ b = e.requisite))
   deps_well_founded := WellFounded.mono store.deps_well_founded fun _ _ h => h.1
   parent? := fun g =>
     (store.parent? g).bind fun ⟨p, hp⟩ =>
@@ -296,6 +299,7 @@ public def setParent (link : ParentLink (store := store))
   let s1 := store.addDependency ⟨link.parent, link.child⟩ hacyclic
   { goals := s1.goals
     dependency := s1.dependency
+    decidableDependency := s1.decidableDependency
     deps_well_founded := s1.deps_well_founded
     parent? := fun g =>
       if h : (g : Uid ι) = (link.child : Uid ι) then
@@ -310,6 +314,7 @@ public def setParent (link : ParentLink (store := store))
 public def unsetParent (child : store.goals.keys) : Store (ι := ι) (τ := τ) (δ := δ) where
   goals := store.goals
   dependency := store.dependency
+  decidableDependency := store.decidableDependency
   deps_well_founded := store.deps_well_founded
   parent? := fun g => if (g : Uid ι) = (child : Uid ι) then none else store.parent? g
 

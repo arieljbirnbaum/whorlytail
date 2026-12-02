@@ -25,7 +25,7 @@ public section
 
 open OrderDual
 variable {ι : Type} [DecidableEq ι] {τ δ : Type} [Instant τ] [Duration δ] [Time τ δ]
-  {store : Store (ι := ι) (τ := τ) (δ := δ)} [DecidableRel store.dependency.Adj]
+  {store : Store (ι := ι) (τ := τ) (δ := δ)}
 
 /-- Missing due means no finish deadline (`⊤`). -/
 public def dueExt (g : store.goals.keys) : WithTop τ :=
