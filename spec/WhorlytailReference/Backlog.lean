@@ -176,6 +176,20 @@ instance decidableIsReady {backlog : Backlog D} (g : backlog.keys) :
     Decidable (Goal.IsReady g) :=
   decidable_of_iff _ (isReady_iff g).symm
 
+/--
+A goal is blocked exactly when one of its direct requisites is unfinished: a finished goal
+blocks nothing, so every blocking chain ends in an unfinished direct requisite.
+-/
+theorem isBlocked_iff_unfinished_requisite {backlog : Backlog D} (g : backlog.keys) :
+    Goal.IsBlocked g ↔ ∃ b : backlog.keys, Goal.ImmediatelyBlocks b g := by
+  rw [isBlocked_iff]
+  constructor
+  · rintro ⟨b, hblocks⟩
+    obtain ⟨c, -, hlast⟩ := Relation.TransGen.tail'_iff.mp hblocks
+    exact ⟨c, hlast⟩
+  · rintro ⟨b, himm⟩
+    exact ⟨b, Relation.TransGen.single himm⟩
+
 variable [LinearOrder D.ι]
 
 instance : LinearOrder D.Uid :=
@@ -213,6 +227,10 @@ def parents (backlog : Backlog D) : List (D.Uid × D.Uid) :=
 def nextGoals (backlog : Backlog D) : List D.Uid :=
   ((sortedKeys backlog).filter fun g => Goal.IsReady g).map Subtype.val
 
+/-- Goals the spec warns about: finished, with an unfinished child. -/
+def finishedWithUnfinishedChild (backlog : Backlog D) : List D.Uid :=
+  ((sortedKeys backlog).filter fun g => Goal.FinishedWithUnfinishedChild g).map Subtype.val
+
 theorem mem_blocks_iff (backlog : Backlog D) (blocker blocked : backlog.keys) :
     (blocker.val, blocked.val) ∈ blocks backlog ↔ backlog.dependency.Adj blocked blocker := by
   simp only [blocks, List.mem_flatMap, List.mem_map, List.mem_filter, decide_eq_true_eq,
@@ -232,6 +250,15 @@ theorem mem_parents_iff (backlog : Backlog D) (child parent : backlog.keys) :
     exact hp
   · intro hchild
     exact ⟨child, mem_sortedKeys _ _, parent, hchild, rfl, rfl⟩
+
+theorem mem_finishedWithUnfinishedChild_iff (backlog : Backlog D) (g : backlog.keys) :
+    g.val ∈ finishedWithUnfinishedChild backlog ↔ Goal.FinishedWithUnfinishedChild g := by
+  simp only [finishedWithUnfinishedChild, List.mem_map, List.mem_filter, decide_eq_true_eq]
+  constructor
+  · rintro ⟨k, ⟨-, hwarn⟩, hk⟩
+    rwa [Subtype.ext hk] at hwarn
+  · intro hwarn
+    exact ⟨g, ⟨mem_sortedKeys _ _, hwarn⟩, rfl⟩
 
 theorem mem_nextGoals_iff (backlog : Backlog D) (g : backlog.keys) :
     g.val ∈ nextGoals backlog ↔ Goal.IsReady g := by
