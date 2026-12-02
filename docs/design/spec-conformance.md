@@ -28,7 +28,8 @@ and query to the spec definition it stands for (see [Equivalences](#equivalences
 
 **Executable.** `lake build whorlytail-ref` (in `spec/`) builds a process that reads one JSON request
 per line on stdin and answers one JSON line on stdout. Requests are `reset`, the seven commands,
-and `state` (goals, dependency edges, parent links, next goals). The header of
+and `state` (goals, dependency edges, parent links, next goals, and the finished goals with an
+unfinished child). The header of
 `spec/RefMain.lean` documents the protocol.
 
 **Differential suite.** `core/test-differential/` (`cabal test whorlytail-core-differential`)
@@ -66,43 +67,38 @@ replacement. The bridging lemmas, all proved (no `sorry`, no axioms beyond Lean'
 | `run_addDependencyEdge` | Between existing goals, the command is `Backlog.addDependency` or a cycle refusal, decided by `Relation.ReflTransGen` on the spec's dependency relation. |
 | `run_setParent` | Between existing goals, the command is `Backlog.setParent` or a cycle refusal. |
 | `run_setStatus`, `run_setStatus_missing` | The command is `updateGoal` on an existing goal and a `goalNotFound` refusal otherwise. |
-| `mem_blocks_iff`, `mem_parents_iff`, `mem_nextGoals_iff` | The `state` lists contain exactly the dependency edges, the `IsChildOf` links, and the `IsReady` goals. |
+| `mem_blocks_iff`, `mem_parents_iff`, `mem_nextGoals_iff`, `mem_finishedWithUnfinishedChild_iff` | The `state` lists contain exactly the dependency edges, the `IsChildOf` links, the `IsReady` goals and the `FinishedWithUnfinishedChild` goals. |
+| `isBlocked_iff_unfinished_requisite` | A goal is blocked exactly when a direct requisite is unfinished. |
 
 `spec/WhorlytailReference/Examples.lean` evaluates, at build time, the spec definitions the core has
 no counterpart for yet: `Cycle.status`, `Track.cycleAt?` (through `Fintype.choose`), and
 `Goal.startBy` and `Goal.finishBy` (through `WellFounded.fix`). All of them run as written.
 
-## Known divergences
+## Former divergences
 
-Each divergence has a pinned minimal repro in the suite's `known divergences` group. The repro
-asserts both sides' current behaviour, so resolving a divergence on either side fails its test
-until the repro is updated. The property `agrees with the spec up to the known divergences` runs
-all statuses and stops comparing at the first step that triggers D1 to D3. Where only next goals
-differ, it still checks the rest of the state and that the core's next goals are a subset of the
-spec's (D4).
+The first differential run found four places where the core disagreed with the spec. The core
+now follows the spec in all four, and each one is an agreement test in the suite's
+`former divergences` group. The property `agrees with the spec on every step` runs 1000 random
+sequences over all four statuses and compares every outcome and every state, with no masking.
 
-D1 to D3 share one root cause: the core treats "a finished parent has an unfinished child" as a
-hard invariant (`fromParts` rejects it, mutations cascade or refuse). The spec treats it as a soft
-warning, `Goal.FinishedWithUnfinishedChild`, and its mutations never cascade or refuse on status.
+D1 to D3 had one root cause: the core treated "a finished parent has an unfinished child" as a
+hard invariant. Like the spec, the core now reports it as a soft warning,
+`finishedWithUnfinishedChild`, which the suite compares with the spec's
+`Goal.FinishedWithUnfinishedChild`.
 
-| Id | Repro (pool indices) | Core | Spec |
+| Id | Repro (pool indices) | Old core behaviour | Spec and current core |
 | --- | --- | --- | --- |
-| D1 | `setGoal 0; setGoal 1; setParent 1 0; setStatus completed 0` | Accepted. Goal 1 becomes `cancelled`, next goals `[]`. | Accepted. Goal 1 stays `needsAction`, next goals `[1]`. |
-| D2 | `setGoal 0; setGoal 1; setParent 1 0; setStatus completed 1; setStatus completed 0; setStatus needsAction 1` | Refused: unfinished child. | Accepted. Goal 1 is `needsAction` again. |
-| D3 | `setGoal 0; setGoal 1; setStatus completed 0; setParent 1 0` | Refused: unfinished child. | Accepted. Link `1 → 0` and edge added. |
-| D4 | `setGoal 0; setGoal 1; setGoal 2; addDependencyEdge 0 1; addDependencyEdge 1 2; setStatus completed 1` | Next goals `[0]`. Goal 2 is blocked because unfinished goal 0 reaches it through finished goal 1. | Next goals `[0, 2]`. `Blocks` is the transitive closure of `ImmediatelyBlocks`, which needs an unfinished blocker at every step, so a finished goal blocks nothing. |
+| D1 | `setGoal 0; setGoal 1; setParent 1 0; setStatus completed 0` | Goal 1 was cancelled. | Goal 1 stays `needsAction`; goal 0 is warned about. |
+| D2 | `setGoal 0; setGoal 1; setParent 1 0; setStatus completed 1; setStatus completed 0; setStatus needsAction 1` | Refused: unfinished child. | Accepted; goal 0 is warned about. |
+| D3 | `setGoal 0; setGoal 1; setStatus completed 0; setParent 1 0` | Refused: unfinished child. | Accepted; goal 0 is warned about. |
+| D4 | `setGoal 0; setGoal 1; setGoal 2; addDependencyEdge 0 1; addDependencyEdge 1 2; setStatus completed 1` | Next goals `[0]`: goal 0 reached goal 2 through finished goal 1. | Next goals `[0, 2]`: a finished goal blocks nothing. |
 
-The core test `nextGoals matches spec and satisfies progress` in
-`core/test/Whorlytail/BacklogSpec.hs` encodes the core's reading of D4 (reachability through any
-goal), not the spec's.
-
-With no goal finished, the two sides agree on every command, outcome and state. D1 to D4 are
-the only divergences the suite has found.
+For D4, `Reference.isBlocked_iff_unfinished_requisite` proves that a goal is blocked exactly when
+one of its direct requisites is unfinished. The core's `nextGoals` implements that form.
 
 ## Inventory
 
-Status key: **tested** means the differential suite compares it; **divergent** means a known
-divergence above; **gap** means the core has no counterpart yet; **n/a** means proof
+Status key: **tested** means the differential suite compares it; **gap** means the core has no counterpart yet; **n/a** means proof
 infrastructure with nothing to compare.
 
 ### Carrier assumptions
@@ -150,10 +146,10 @@ Haskell types. Two points to settle first:
 | `deps_well_founded` | Dependencies acyclic | yes (Prop) | acyclicity check in `addDependencyEdge`, `fromParts` | Differential outcomes; core-only witness check | tested |
 | `Backlog.parent?` | At most one parent per goal, carrying a dependency edge (parent requires child) | yes | `parents :: Map GoalId GoalId`; `fromParts` checks the edge | Differential state | tested |
 | empty blocker sets | not representable | — | `fromParts` rejects `EmptyBlockSet` | Core tests only | n/a |
-| `Requires`, `ImmediatelyBlocks`, `Blocks` | `Blocks` is `TransGen` of "unfinished blocker, dependent requires it" | yes | used only inside `nextGoals` | Differential, through next goals | divergent (D4) |
-| `IsBlocked`, `IsReady` | Ready is unfinished and not blocked | yes, via `isReady_iff` | `nextGoals` | Differential | divergent (D4) |
+| `Requires`, `ImmediatelyBlocks`, `Blocks` | `Blocks` is `TransGen` of "unfinished blocker, dependent requires it" | yes | used only inside `nextGoals` | Differential, through next goals | tested |
+| `IsBlocked`, `IsReady` | Ready is unfinished and not blocked | yes, via `isReady_iff` | `nextGoals` | Differential | tested |
 | `NeedsAction`, `IsChildOf`, `Comprises`, `IsDescendantOf` | Derived relations | yes | none exported | — | gap |
-| `FinishedWithUnfinishedChild` | Soft warning | yes | hard invariant: `fromParts` rejects it, `setState` cascades or refuses, `setParent` refuses | Differential | divergent (D1 to D3) |
+| `FinishedWithUnfinishedChild` | Soft warning | yes | `finishedWithUnfinishedChild` | Differential | tested |
 | `blocksWellFounded`, `not_blocks_self`, `blocks_trans`, `downstreamWellFounded` | Theorems | — | — | — | n/a |
 
 ### Backlog mutations (`Backlog/Mutations.lean`)
@@ -161,11 +157,11 @@ Haskell types. Two points to settle first:
 | Spec item | Precondition | Haskell counterpart | Test strategy | Status |
 | --- | --- | --- | --- | --- |
 | `addGoal` | uid fresh | `setGoal` on a new id | Differential | tested |
-| `updateGoal` | target exists | `setGoal` on an existing id (payload), `setState` (status) | Differential | tested; `setState` divergent (D1, D2) |
+| `updateGoal` | target exists | `setGoal` on an existing id (payload), `setState` (status) | Differential | tested |
 | `removeGoal` | target exists; drops incident edges and parent links into it | `removeGoal`, idempotent | Differential | tested |
 | `addDependency` | no path from requisite to dependent, the empty path included | `addDependencyEdge`, refuses with a cycle witness | Differential, plus witness check | tested |
 | `removeDependency` | none; clears the parent link the edge carried | `removeDependencyEdge`, idempotent | Differential | tested |
-| `setParent` | no path from child to parent; overwrites the old parent and keeps the old edge | `setParent` | Differential | divergent (D3) |
+| `setParent` | no path from child to parent; overwrites the old parent and keeps the old edge | `setParent` | Differential | tested |
 | `unsetParent` | none; keeps the dependency edge | `unsetParent`, idempotent | Differential | tested |
 | `MutationLemmas.lean` | keys and adjacency after each mutation | — | Covered by the state comparison | n/a |
 | none | — | `fromParts` validates stored parts | Core round-trip property; the spec has no counterpart, since its states are well-formed by construction | n/a |
@@ -215,9 +211,7 @@ needs a Haskell counterpart.
 
 - Carrier assumptions: 9 rows. 1 is tested (`Uid`) and 8 are gaps, because the core has no time,
   duration or calendar types.
-- Goals, statuses and backlog structure: 16 rows. 7 are tested, 3 are divergent, 3 are gaps and
-  3 are n/a.
-- Backlog mutations: 9 rows. 6 are tested (`updateGoal` is divergent through `setState`), 1 is
-  divergent and 2 are n/a. Every mutation runs as written in Lean.
+- Goals, statuses and backlog structure: 16 rows. 10 are tested, 3 are gaps and 3 are n/a.
+- Backlog mutations: 9 rows. 7 are tested and 2 are n/a. Every mutation runs as written in Lean.
 - Cycles, tracks, derived schedule and plans: 16 rows, all gaps.
-- Divergences found: 4. D1 to D3 share one root cause.
+- Divergences: none open. The core now follows the spec on all four found so far.
