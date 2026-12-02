@@ -94,5 +94,5 @@ The other settings (port, database paths, server name, allowed origin) stay envi
 | Password length, no composition rules | 8 to 255 code points |
 | Renew the session on a credential change | `changePassword` gives the caller a new token |
 
-Not covered here: timing of token lookups and rate limiting of log-in, sign-up and `changePassword`
-(separate pieces of work), and where the client keeps the token.
+Timing of log-in and rate limiting of log-in, sign-up and `changePassword` are in
+[login-hardening.md](login-hardening.md). Not covered here: where the client keeps the token.
