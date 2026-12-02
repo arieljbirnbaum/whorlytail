@@ -19,7 +19,8 @@ import Data.Aeson.Types (Parser)
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Whorlytail.Accounts.Db (AccountsDb, lookupCredentials, setAccountTimeZone)
-import Whorlytail.Accounts.Password (PasswordHashingError, hashPassword, verifyPassword)
+import Whorlytail.Accounts.Password (PasswordHashingError)
+import Whorlytail.Accounts.PasswordHasher (PasswordHasher (..))
 import Whorlytail.Accounts.Session (Session, rotateSessions, sessionAccount, sessionTimeZone, sessionUsername)
 import Whorlytail.Accounts.Types
 import Whorlytail.Time.Zone (ZoneName, parseZoneName, renderZoneName)
@@ -57,21 +58,24 @@ parseProfileQuery fields = do
     "account" -> pure (SomeProfileQuery GetProfile)
     unknown -> fail ("unknown profile query " <> show unknown)
 
-runProfileCommand :: AccountsDb -> UTCTime -> Session -> ProfileCommand r -> IO (Either PasswordHashingError r)
-runProfileCommand db now session command = case command of
+runProfileCommand :: AccountsDb -> PasswordHasher -> UTCTime -> Session -> ProfileCommand r -> IO (Either PasswordHashingError r)
+runProfileCommand db hasher now session command = case command of
   SetTimeZone (RequestedZone requested) -> case parseZoneName requested of
     Left _ -> pure (Right (Left AccountTimeZoneInvalid))
     Right zone -> Right . Right <$> setAccountTimeZone db (sessionAccount session) zone
   ChangePassword _ new | Left tooWeak <- checkPassword new -> pure (Right (Left (NewPasswordRejected tooWeak)))
   ChangePassword current new -> do
     stored <- lookupCredentials db (sessionUsername session)
-    case fmap (verifyPassword current . snd) stored of
+    case stored of
       Nothing -> pure (Right (Left CurrentPasswordWrong))
-      Just (Left err) -> pure (Left err)
-      Just (Right False) -> pure (Right (Left CurrentPasswordWrong))
-      Just (Right True) -> do
-        hashed <- hashPassword new
-        traverse (fmap Right . rotateSessions db now (sessionAccount session)) hashed
+      Just (_, storedHash) -> do
+        verified <- verify hasher current storedHash
+        case verified of
+          Left err -> pure (Left err)
+          Right False -> pure (Right (Left CurrentPasswordWrong))
+          Right True -> do
+            hashed <- hash hasher new
+            traverse (fmap Right . rotateSessions db now (sessionAccount session)) hashed
 
 runProfileQuery :: Session -> ProfileQuery r -> r
 runProfileQuery session query = case query of

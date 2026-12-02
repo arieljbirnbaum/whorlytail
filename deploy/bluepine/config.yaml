@@ -15,3 +15,38 @@ sessions:
   # A session can therefore expire up to this much earlier than inactivityTimeout. Must be
   # shorter than inactivityTimeout.
   touchInterval: "1h"
+
+# Limits on the requests that guess passwords or invite codes. Each is a token bucket: a client or a
+# name may make `attempts` tries at once, and gets them back evenly over `per`. Past that the answer is
+# 429 with Retry-After. A client is an IP address (an IPv6 client is its /64). The client's limit is
+# applied first, and a name's tries are only spent by clients that were let through, so one client
+# cannot drain another account's allowance faster than its own. Every value here is a proposal.
+rateLimits:
+  logIn:
+    perClient:
+      attempts: 10
+      per: "15m"
+    # More than perClient, so that one client alone cannot lock a name out for everyone else
+    perUsername:
+      attempts: 20
+      per: "15m"
+  signUp:
+    perClient:
+      attempts: 5
+      per: "1h"
+  changePassword:
+    perClient:
+      attempts: 5
+      per: "15m"
+    perAccount:
+      attempts: 10
+      per: "15m"
+  # What each limiter remembers at most. When it is full the keys closest to a full bucket are forgotten.
+  maxTrackedKeys: 20000
+
+# Argon2id takes 64 MiB for every password hash or check, so only so many run at once; this many more
+# wait for a turn and the rest are answered 503 with Retry-After. The service has MemoryMax=512M, so
+# maxConcurrent is 2 (128 MiB), leaving the rest for the Haskell heap and the databases.
+passwordHashing:
+  maxConcurrent: 2
+  maxQueued: 8

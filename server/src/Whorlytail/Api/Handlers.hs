@@ -9,6 +9,7 @@ module Whorlytail.Api.Handlers
   )
 where
 
+import Control.Monad (when)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (except)
@@ -25,17 +26,21 @@ import Network.HTTP.Types (hCacheControl)
 import Network.Wai (Application, Middleware, mapResponseHeaders)
 import Servant (Context (..), Handler, Server, serveWithContext, (:<|>) (..))
 import Whorlytail.Accounts.Db (AccountsDb)
+import Whorlytail.Accounts.Password (PasswordHashingError (..))
+import Whorlytail.Accounts.PasswordHasher (PasswordHasher)
 import Whorlytail.Accounts.SessionPolicy (SessionPolicy)
 import Whorlytail.Accounts.Session (Session, endSession, sessionUsername)
-import Whorlytail.Accounts.Types (PlanId)
+import Whorlytail.Accounts.Types (PlanId, Username (..), usernameIsValid)
 import Whorlytail.Api.Account (AccountCommand (..), SomeAccountCommand (..), encodeSessionToken, runAccountCommand)
 import Whorlytail.Api.Auth (AuthFailure (..), requireSession)
 import Whorlytail.Api.BacklogCommandResult (backlogCommandOutcome)
 import Whorlytail.Api.BacklogQuery (SomeBacklogQuery (..), encodeQueryResult, parseBacklogQuery, runQuery)
+import Whorlytail.Api.ClientAddress (ClientKey, clientKey)
 import Whorlytail.Api.Cors (cors)
 import Whorlytail.Api.Errors
 import Whorlytail.Api.Plans
 import Whorlytail.Api.Profile
+import Whorlytail.Api.RateLimit (Limiter, RateLimits (..), Verdict (..), attempt)
 import Whorlytail.Api.Routes (Api, PostedBody (..), api)
 import Whorlytail.Api.Uri (UriContext (..), UriRejection, goalUris, parsePlanUri, renderPlanUri)
 import Whorlytail.BacklogCommand (SomeBacklogCommand (..), parseBacklogCommand)
@@ -51,6 +56,8 @@ data Env = Env
     serverName :: ServerName,
     allowedOrigin :: AllowedOrigin,
     sessionPolicy :: SessionPolicy,
+    passwordHasher :: PasswordHasher,
+    rateLimits :: RateLimits,
     -- Every use of the time goes through here so tests can set it
     clock :: IO UTCTime
   }
@@ -81,8 +88,9 @@ rpc env authorization posted =
       SomeAccountCommand command <-
         either (throwApiError . MalformedRequest . Text.pack) pure (parseEither parseJSON payload)
       now <- liftIO (clock env)
-      liftIO (runAccountCommand (accountsDb env) (sessionPolicy env) now command) >>= \case
-        Left err -> respondInternal err
+      limitAccountCommand env now (callerOf posted) command
+      liftIO (runAccountCommand (accountsDb env) (passwordHasher env) (sessionPolicy env) now command) >>= \case
+        Left err -> hashingFailed err
         Right result -> accountResult command result
     Nothing -> do
       session <- authenticated env authorization
@@ -99,8 +107,9 @@ rpc env authorization posted =
         "profile" -> do
           SomeProfileCommand command <- decodeRequest (lift . parseProfileCommand) payload
           now <- liftIO (clock env)
-          liftIO (runProfileCommand (accountsDb env) now session command) >>= \case
-            Left err -> respondInternal err
+          limitProfileCommand env now (callerOf posted) session command
+          liftIO (runProfileCommand (accountsDb env) (passwordHasher env) now session command) >>= \case
+            Left err -> hashingFailed err
             Right result -> either throwApiError pure (profileResult command result)
         "backlog" -> do
           let context = uriContext env session
@@ -129,6 +138,36 @@ query env authorization posted = do
       withPlan env session plan $ \planDb ->
         fmap (encodeQueryResult (goalUris context plan) backlogQuery . runQuery backlogQuery . loadedBacklog) <$> loadBacklog planDb
     _ -> throwApiError (MalformedRequest ("unknown query kind " <> Text.pack (show kind)))
+
+callerOf :: PostedBody -> ClientKey
+callerOf posted = clientKey (postedPeer posted) (postedClaimedAddress posted)
+
+-- Guessing passwords and invite codes is what the limits are for. The client's limit comes
+-- first, so a client that is over it spends nothing of the name's.
+limitAccountCommand :: Env -> UTCTime -> ClientKey -> AccountCommand r -> Handler ()
+limitAccountCommand env now client command = case command of
+  SignUp {} -> limitWith now (signUpPerClient (rateLimits env)) client
+  LogIn name@(Username spelled) _ -> do
+    limitWith now (logInPerClient (rateLimits env)) client
+    -- Only names that can exist are counted, so the limiter cannot be filled with arbitrary text
+    when (usernameIsValid spelled) (limitWith now (logInPerUsername (rateLimits env)) name)
+
+limitProfileCommand :: Env -> UTCTime -> ClientKey -> Session -> ProfileCommand r -> Handler ()
+limitProfileCommand env now client session command = case command of
+  ChangePassword {} -> do
+    limitWith now (changePasswordPerClient (rateLimits env)) client
+    limitWith now (changePasswordPerAccount (rateLimits env)) (sessionUsername session)
+  SetTimeZone {} -> pure ()
+
+limitWith :: (Ord key) => UTCTime -> Limiter key -> key -> Handler ()
+limitWith now limiter key =
+  liftIO (attempt limiter now key) >>= \case
+    Allowed -> pure ()
+    TryAgainIn seconds -> throwApiError (RateLimited seconds)
+
+hashingFailed :: PasswordHashingError -> Handler a
+hashingFailed HashingBusy = throwApiError ServerBusy
+hashingFailed err = respondInternal err
 
 accountPayload :: PostedBody -> Maybe Value
 accountPayload posted =

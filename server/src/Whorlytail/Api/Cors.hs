@@ -39,7 +39,13 @@ cors (AllowedOrigin allowed) app request respond
     allowedBytes = encodeUtf8 allowed
     originHeaders :: [Header]
     originHeaders = case lookup "Origin" (requestHeaders request) of
-      Just origin | origin == allowedBytes -> [("Access-Control-Allow-Origin", allowedBytes), ("Vary", "Origin")]
+      Just origin
+        | origin == allowedBytes ->
+            [ ("Access-Control-Allow-Origin", allowedBytes),
+              -- Without this a script cannot read how long to wait after a 429 or 503
+              ("Access-Control-Expose-Headers", "Retry-After"),
+              ("Vary", "Origin")
+            ]
       _ -> [("Vary", "Origin")]
     preflightHeaders :: [Header]
     preflightHeaders = case lookup "Origin" (requestHeaders request) of

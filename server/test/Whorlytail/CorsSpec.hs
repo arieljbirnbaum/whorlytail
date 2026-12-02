@@ -12,8 +12,8 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 import Whorlytail.Api.Cors (preflightMaxAgeSeconds)
 import Whorlytail.Api.Errors (maxRequestBodyBytes)
-import Whorlytail.Api.Handlers (Env (..), application)
-import Whorlytail.Config (AllowedOrigin (..), ServerName (..), parseAllowedOrigin)
+import Whorlytail.Api.Handlers (application)
+import Whorlytail.Config (AllowedOrigin (..), parseAllowedOrigin)
 import Whorlytail.TestAccounts
 
 tests :: TestTree
@@ -152,14 +152,7 @@ withApp :: (Application -> IO a) -> IO a
 withApp action = withTestServer $ \testServer ->
   action
     ( application
-        Env
-          { accountsDb = testAccounts testServer,
-            tenantsDir = testTenantsDir testServer,
-            serverName = ServerName "whorlytail.test",
-            allowedOrigin = AllowedOrigin (decodeUtf8Lenient origin),
-            sessionPolicy = testPolicy,
-            clock = testClock testServer
-          }
+        (testEnv testServer (AllowedOrigin (decodeUtf8Lenient origin)))
     )
 
 header :: HeaderName -> SResponse -> Maybe ByteString

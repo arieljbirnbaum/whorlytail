@@ -14,7 +14,8 @@ import Data.Aeson (FromJSON (..), Value (..), object, withObject, (.:), (.=))
 import Data.Time (UTCTime)
 import Whorlytail.Accounts.Db (AccountsDb, lookupCredentials, redeemInvite)
 import Whorlytail.Accounts.Invite (inviteCodeHash)
-import Whorlytail.Accounts.Password (PasswordHashingError, hashPassword, verifyPassword)
+import Whorlytail.Accounts.Password (PasswordHashingError)
+import Whorlytail.Accounts.PasswordHasher (PasswordHasher (..))
 import Whorlytail.Accounts.Session (startSession)
 import Whorlytail.Accounts.SessionPolicy (SessionPolicy)
 import Whorlytail.Accounts.Types
@@ -28,14 +29,14 @@ data AccountCommand r where
 data SomeAccountCommand where
   SomeAccountCommand :: AccountCommand r -> SomeAccountCommand
 
-runAccountCommand :: AccountsDb -> SessionPolicy -> UTCTime -> AccountCommand r -> IO (Either PasswordHashingError r)
-runAccountCommand db policy now command = case command of
+runAccountCommand :: AccountsDb -> PasswordHasher -> SessionPolicy -> UTCTime -> AccountCommand r -> IO (Either PasswordHashingError r)
+runAccountCommand db hasher policy now command = case command of
   SignUp _ (Username name) _ _ | not (usernameIsValid name) -> pure (Right (Left UsernameInvalid))
   SignUp _ _ password _ | Left tooWeak <- checkPassword password -> pure (Right (Left (SignUpPasswordRejected tooWeak)))
   SignUp code name password (RequestedZone requested) -> case parseZoneName requested of
     Left _ -> pure (Right (Left TimeZoneInvalid))
     Right zone -> do
-      hashed <- hashPassword password
+      hashed <- hash hasher password
       case hashed of
         Left err -> pure (Left err)
         Right passwordHash -> do
@@ -43,12 +44,13 @@ runAccountCommand db policy now command = case command of
           Right <$> traverse (startSession db policy now) redeemed
   LogIn name password -> do
     found <- lookupCredentials db name
-    case found of
-      Nothing -> pure (Right (Left InvalidCredentials))
-      Just (accountId, stored) -> case verifyPassword password stored of
-        Left err -> pure (Left err)
-        Right False -> pure (Right (Left InvalidCredentials))
-        Right True -> Right . Right <$> startSession db policy now accountId
+    -- An unknown name is checked against a made-up hash, so that it costs as much as a wrong password
+    -- and gets the same answer
+    checked <- maybe (verify hasher password (unknownAccountHash hasher)) (verify hasher password . snd) found
+    case (checked, found) of
+      (Left err, _) -> pure (Left err)
+      (Right True, Just (accountId, _)) -> Right . Right <$> startSession db policy now accountId
+      _ -> pure (Right (Left InvalidCredentials))
 
 encodeAccountResult :: AccountCommand r -> r -> Value
 encodeAccountResult command = case command of

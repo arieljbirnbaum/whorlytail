@@ -5,6 +5,7 @@ module Whorlytail.Api.Errors
   ( ApiError (..),
     maxRequestBodyBytes,
     httpStatus,
+    extraHeaders,
     responseBody,
     toServerError,
     throwApiError,
@@ -30,8 +31,11 @@ import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8With)
 import Data.Text.Encoding.Error (lenientDecode)
 import Network.HTTP.Types
-  ( Status (..),
+  ( Header,
+    Status (..),
     badRequest400,
+    serviceUnavailable503,
+    tooManyRequests429,
     conflict409,
     hContentType,
     internalServerError500,
@@ -76,6 +80,9 @@ data ApiError
   | MethodNotAllowed Text
   | NotAcceptable
   | MissingOrInvalidSession
+  | -- Whole seconds until the caller may try again
+    RateLimited Int
+  | ServerBusy
   | SessionExpired
   | Internal
   | SignUpRefused SignUpRejection
@@ -112,6 +119,8 @@ httpStatus err = case err of
   MethodNotAllowed _ -> methodNotAllowed405
   NotAcceptable -> notAcceptable406
   MissingOrInvalidSession -> unauthorized401
+  RateLimited _ -> tooManyRequests429
+  ServerBusy -> serviceUnavailable503
   SessionExpired -> unauthorized401
   ChangePasswordRefused CurrentPasswordWrong -> unprocessableEntity422
   ChangePasswordRefused (NewPasswordRejected _) -> unprocessableEntity422
@@ -133,6 +142,8 @@ responseBody err = case err of
   MethodNotAllowed method -> wrapped ("methodNotAllowed" .= method)
   NotAcceptable -> wrapped ("notAcceptable" .= object [])
   MissingOrInvalidSession -> wrapped ("unauthorized" .= object [])
+  RateLimited seconds -> wrapped ("rateLimited" .= object ["retryAfterSeconds" .= seconds])
+  ServerBusy -> wrapped ("serverBusy" .= object ["retryAfterSeconds" .= busyRetryAfterSeconds])
   SessionExpired -> wrapped ("sessionExpired" .= object [])
   ChangePasswordRefused CurrentPasswordWrong -> rejected "currentPasswordWrong"
   ChangePasswordRefused (NewPasswordRejected rejection) -> rejected (renderPasswordRejection rejection)
@@ -154,13 +165,26 @@ responseBody err = case err of
     wrapped detail = object ["error" .= object [detail]]
     rejected tag = object ["rejected" .= (tag :: Text)]
 
+-- A refused request that can be repeated later says when
+extraHeaders :: ApiError -> [Header]
+extraHeaders err = case err of
+  RateLimited seconds -> [retryAfter seconds]
+  ServerBusy -> [retryAfter busyRetryAfterSeconds]
+  _ -> []
+  where
+    retryAfter seconds = ("Retry-After", Char8.pack (show seconds))
+
+-- Hashing slots free up in well under a second
+busyRetryAfterSeconds :: Int
+busyRetryAfterSeconds = 1
+
 toServerError :: ApiError -> ServerError
 toServerError err =
   ServerError
     { errHTTPCode = statusCode (httpStatus err),
       errReasonPhrase = Char8.unpack (statusMessage (httpStatus err)),
       errBody = encode (responseBody err),
-      errHeaders = [(hContentType, "application/json")]
+      errHeaders = (hContentType, "application/json") : extraHeaders err
     }
 
 throwApiError :: ApiError -> Handler a
@@ -174,7 +198,7 @@ logInternal :: (Show a) => a -> IO ()
 logInternal detail = hPutStrLn stderr ("whorlytail-server: " <> show detail)
 
 apiErrorResponse :: ApiError -> Response
-apiErrorResponse err = responseLBS (httpStatus err) [(hContentType, "application/json")] (encode (responseBody err))
+apiErrorResponse err = responseLBS (httpStatus err) ((hContentType, "application/json") : extraHeaders err) (encode (responseBody err))
 
 errorFormatters :: ErrorFormatters
 errorFormatters =

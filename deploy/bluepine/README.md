@@ -55,13 +55,16 @@ no default and no wildcard):
   `Access-Control-Max-Age: 7200`.
 - Typed JSON errors (401, 404, 405, 413 …) carry the same headers, so the
   frontend can read them.
+- Responses to the allowed origin also carry `Access-Control-Expose-Headers: Retry-After`, so
+  the site can read how long a 429 or 503 asks it to wait.
 - Credentials are not allowed: there are no cookies, the bearer token travels in
   the `Authorization` header.
 
 ### Settings file
 
-`config.yaml` holds the settings that are safe to commit, at present the session lifetimes (see
-`docs/design/sessions.md`). `deploy.sh` installs it as `/srv/whorlytail/app/config.yaml`, owner
+`config.yaml` holds the settings that are safe to commit: the session lifetimes (see
+`docs/design/sessions.md`), the rate limits and the bound on concurrent password hashing (see
+`docs/design/login-hardening.md`, which also has a proposed Cloudflare rule that is not applied). `deploy.sh` installs it as `/srv/whorlytail/app/config.yaml`, owner
 `root:whorlytail`, mode `0640`, next to the binary: the service may read it and not change it. It is
 replaced on every deploy, since the repo's copy is the live one; a setting that differs on the host
 belongs in the repo. `WHORLYTAIL_CONFIG` in `server.env` names it. The server checks the whole file

@@ -26,9 +26,11 @@ library
   import: ghc-options
   exposed-modules:
     Whorlytail.Accounts.Db
+    Whorlytail.Accounts.Gate
     Whorlytail.Accounts.Invite
     Whorlytail.Accounts.Migrations
     Whorlytail.Accounts.Password
+    Whorlytail.Accounts.PasswordHasher
     Whorlytail.Accounts.Session
     Whorlytail.Accounts.SessionPolicy
     Whorlytail.Accounts.Token
@@ -37,11 +39,13 @@ library
     Whorlytail.Api.Auth
     Whorlytail.Api.BacklogCommandResult
     Whorlytail.Api.BacklogQuery
+    Whorlytail.Api.ClientAddress
     Whorlytail.Api.Cors
     Whorlytail.Api.Errors
     Whorlytail.Api.Handlers
     Whorlytail.Api.Plans
     Whorlytail.Api.Profile
+    Whorlytail.Api.RateLimit
     Whorlytail.Api.Routes
     Whorlytail.Api.Uri
     Whorlytail.BacklogCommand
@@ -61,10 +65,13 @@ library
     directory,
     filepath,
     http-types,
+    iproute ^>=1.7.15,
+    network,
     ram,
     servant,
     servant-server,
     sqlite-simple,
+    stm,
     text,
     time,
     transformers,
@@ -96,13 +103,17 @@ test-suite whorlytail-server-test
   other-modules:
     Whorlytail.AccountsMigrationsSpec
     Whorlytail.BacklogCommandSpec
+    Whorlytail.ClientAddressSpec
     Whorlytail.ConfigSpec
     Whorlytail.CorsSpec
     Whorlytail.ErrorsSpec
     Whorlytail.Generators
+    Whorlytail.GateSpec
     Whorlytail.HttpSpec
     Whorlytail.JsonSpec
+    Whorlytail.LoginHardeningSpec
     Whorlytail.PlansSpec
+    Whorlytail.RateLimitSpec
     Whorlytail.SessionPolicySpec
     Whorlytail.SessionsSpec
     Whorlytail.Tenant.BacklogStoreSpec
@@ -118,6 +129,8 @@ test-suite whorlytail-server-test
     filepath,
     hedgehog,
     http-types,
+    iproute,
+    network,
     sqlite-simple,
     tasty,
     tasty-hedgehog,

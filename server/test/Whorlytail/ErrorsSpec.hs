@@ -39,6 +39,8 @@ everyError =
     NotAcceptable,
     MissingOrInvalidSession,
     SessionExpired,
+    RateLimited 30,
+    ServerBusy,
     ChangePasswordRefused CurrentPasswordWrong,
     ChangePasswordRefused (NewPasswordRejected PasswordTooShort),
     SignUpRefused (SignUpPasswordRejected PasswordTooLong),
@@ -70,6 +72,8 @@ expectedStatus = \case
   NotAcceptable -> 406
   MissingOrInvalidSession -> 401
   SessionExpired -> 401
+  RateLimited _ -> 429
+  ServerBusy -> 503
   ChangePasswordRefused CurrentPasswordWrong -> 422
   ChangePasswordRefused (NewPasswordRejected _) -> 422
   SignUpRefused (SignUpPasswordRejected _) -> 422

@@ -3,12 +3,16 @@ module Main (main) where
 import Test.Tasty (defaultMain, testGroup)
 import Whorlytail.AccountsMigrationsSpec qualified as AccountsMigrationsSpec
 import Whorlytail.BacklogCommandSpec qualified as BacklogCommandSpec
+import Whorlytail.ClientAddressSpec qualified as ClientAddressSpec
 import Whorlytail.ConfigSpec qualified as ConfigSpec
 import Whorlytail.CorsSpec qualified as CorsSpec
 import Whorlytail.ErrorsSpec qualified as ErrorsSpec
+import Whorlytail.GateSpec qualified as GateSpec
 import Whorlytail.HttpSpec qualified as HttpSpec
 import Whorlytail.JsonSpec qualified as JsonSpec
+import Whorlytail.LoginHardeningSpec qualified as LoginHardeningSpec
 import Whorlytail.PlansSpec qualified as PlansSpec
+import Whorlytail.RateLimitSpec qualified as RateLimitSpec
 import Whorlytail.SessionPolicySpec qualified as SessionPolicySpec
 import Whorlytail.SessionsSpec qualified as SessionsSpec
 import Whorlytail.Tenant.BacklogStoreSpec qualified as BacklogStoreSpec
@@ -21,7 +25,11 @@ main =
       "whorlytail-server"
       [ AccountsMigrationsSpec.tests,
         BacklogCommandSpec.tests,
+        ClientAddressSpec.tests,
         ConfigSpec.tests,
+        GateSpec.tests,
+        LoginHardeningSpec.tests,
+        RateLimitSpec.tests,
         CorsSpec.tests,
         ErrorsSpec.tests,
         JsonSpec.tests,

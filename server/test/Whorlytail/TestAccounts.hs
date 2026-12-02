@@ -6,6 +6,8 @@ module Whorlytail.TestAccounts
     testStart,
     advanceClock,
     testClock,
+    generousLimits,
+    testEnv,
     withTestServer,
     signUp,
     signUpBearer,
@@ -32,8 +34,12 @@ import Whorlytail.Accounts.Db (AccountsDb, createPlan, insertInvite, openAccount
 import Whorlytail.Accounts.Invite (inviteCodeHash, newInviteCode)
 import Whorlytail.Accounts.Password (hashPassword)
 import Whorlytail.Accounts.Session (Session, authenticate, sessionAccount, startSession)
+import Whorlytail.Accounts.PasswordHasher (HashingLimits (..), PasswordHasher, newPasswordHasher)
 import Whorlytail.Accounts.SessionPolicy (SessionPolicy (..))
 import Whorlytail.Accounts.Types
+import Whorlytail.Api.Handlers (Env (..))
+import Whorlytail.Api.RateLimit (RateLimits, newRateLimits)
+import Whorlytail.Config (AllowedOrigin, RateLimit (..), RateLimitConfig (..), ServerName (..))
 import Whorlytail.Tenant.Db (PlanDb, withPlanDb)
 import Whorlytail.Time.Zone (ZoneName, parseZoneName)
 
@@ -41,8 +47,38 @@ data TestServer = TestServer
   { testAccounts :: AccountsDb,
     testTenantsDir :: FilePath,
     -- The time the server sees. It stands still until a test moves it.
-    testTime :: IORef UTCTime
+    testTime :: IORef UTCTime,
+    testHasher :: PasswordHasher,
+    -- So many allowed that no test meets them; tests of the limits make their own
+    testLimits :: RateLimits
   }
+
+generousLimits :: RateLimitConfig
+generousLimits =
+  RateLimitConfig
+    { logInPerClient = plenty,
+      logInPerUsername = plenty,
+      signUpPerClient = plenty,
+      changePasswordPerClient = plenty,
+      changePasswordPerAccount = plenty,
+      maxTrackedKeys = 1000
+    }
+  where
+    plenty = RateLimit {allowedAttempts = 100000, window = 3600}
+
+-- The server as the tests mean to call it, with this server's database, clock and a hasher
+testEnv :: TestServer -> AllowedOrigin -> Env
+testEnv testServer origin =
+  Env
+    { accountsDb = testAccounts testServer,
+      tenantsDir = testTenantsDir testServer,
+      serverName = ServerName "whorlytail.test",
+      allowedOrigin = origin,
+      sessionPolicy = testPolicy,
+      passwordHasher = testHasher testServer,
+      rateLimits = testLimits testServer,
+      clock = testClock testServer
+    }
 
 -- As in the committed config
 testPolicy :: SessionPolicy
@@ -68,10 +104,12 @@ withTestServer action = withSystemTempDirectory "whorlytail-test" $ \dir -> do
   createDirectory tenantsDir
   accounts <- openAccountsDb (dir </> "accounts.sqlite") >>= either (assertFailure . show) pure
   time <- newIORef testStart
-  action (TestServer accounts tenantsDir time)
+  hasher <- newPasswordHasher HashingLimits {maxConcurrent = 2, maxQueued = 8} >>= either (assertFailure . show) pure
+  limits <- newRateLimits generousLimits
+  action (TestServer accounts tenantsDir time hasher limits)
 
 issueInvite :: TestServer -> IO Text
-issueInvite (TestServer db _ _) = do
+issueInvite (TestServer db _ _ _ _) = do
   invite <- newInviteCode
   insertInvite db (inviteCodeHash invite)
   let InviteCode code = invite
@@ -91,7 +129,7 @@ signUpBearer :: TestServer -> Text -> IO (Text, Session)
 signUpBearer server name = testZone >>= signUpIn server name
 
 signUpIn :: TestServer -> Text -> ZoneName -> IO (Text, Session)
-signUpIn server@(TestServer db _ _) name zone = do
+signUpIn server@(TestServer db _ _ _ _) name zone = do
   now <- testClock server
   invite <- newInviteCode
   insertInvite db (inviteCodeHash invite)
@@ -106,11 +144,11 @@ planIdFrom :: Word64 -> PlanId
 planIdFrom = PlanId . UUID.fromWords64 1
 
 newPlan :: TestServer -> Session -> Word64 -> IO PlanId
-newPlan (TestServer db _ _) session n = do
+newPlan (TestServer db _ _ _ _) session n = do
   let plan = planIdFrom n
   createPlan db (sessionAccount session) plan (PlanName "plan") >>= either (assertFailure . show) pure
   pure plan
 
 openPlan :: TestServer -> Session -> PlanId -> (PlanDb -> IO a) -> IO a
-openPlan (TestServer db tenantsDir _) session plan action =
+openPlan (TestServer db tenantsDir _ _ _) session plan action =
   withPlanDb db tenantsDir session plan action >>= either (assertFailure . show) pure

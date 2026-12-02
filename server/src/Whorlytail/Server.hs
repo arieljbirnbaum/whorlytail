@@ -22,10 +22,12 @@ import Network.Wai.Handler.Warp
 import System.Exit (die)
 import Whorlytail.Accounts.Db (AccountsDb, insertInvite, openAccountsDb)
 import Whorlytail.Accounts.Invite (inviteCodeHash, newInviteCode)
+import Whorlytail.Accounts.PasswordHasher (HashingLimits (..), newPasswordHasher)
 import Whorlytail.Accounts.SessionPolicy (SessionPolicy (..))
 import Whorlytail.Accounts.Types (InviteCode (..))
 import Whorlytail.Api.Errors (ApiError (Internal), apiErrorResponse, logInternal)
 import Whorlytail.Api.Handlers (Env (..), application)
+import Whorlytail.Api.RateLimit (newRateLimits)
 import Whorlytail.Config (Config, loadConfig)
 import Whorlytail.Config qualified as Config
 
@@ -40,14 +42,19 @@ runCommandLine args = do
 
 runServer :: Config -> IO ()
 runServer config = do
+  let fromFile = Config.settings config
   db <- openAccountsOrDie config
+  hasher <- newPasswordHasher (hashingLimitsFrom (Config.passwordHashing fromFile)) >>= either (die . ("whorlytail-server: " <>) . show) pure
+  limits <- newRateLimits (Config.rateLimits fromFile)
   let env =
         Env
           { accountsDb = db,
             tenantsDir = Config.tenantsDir config,
             serverName = Config.serverName config,
             allowedOrigin = Config.allowedOrigin config,
-            sessionPolicy = policyFrom (Config.sessions config),
+            sessionPolicy = policyFrom (Config.sessions fromFile),
+            passwordHasher = hasher,
+            rateLimits = limits,
             clock = getCurrentTime
           }
       settings =
@@ -73,4 +80,11 @@ policyFrom sessionConfig =
     { inactivityTimeout = Config.inactivityTimeout sessionConfig,
       absoluteLifetime = Config.absoluteLifetime sessionConfig,
       touchInterval = Config.touchInterval sessionConfig
+    }
+
+hashingLimitsFrom :: Config.HashingConfig -> HashingLimits
+hashingLimitsFrom hashingConfig =
+  HashingLimits
+    { maxConcurrent = Config.maxConcurrent hashingConfig,
+      maxQueued = Config.maxQueued hashingConfig
     }

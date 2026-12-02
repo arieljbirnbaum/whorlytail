@@ -6,8 +6,12 @@ module Whorlytail.Config
     serverNameIsValid,
     AllowedOrigin (..),
     parseAllowedOrigin,
+    FileSettings (..),
     SessionConfig (..),
-    parseSessionConfig,
+    RateLimitConfig (..),
+    RateLimit (..),
+    HashingConfig (..),
+    parseFileSettings,
     parseDuration,
     ConfigError (..),
     loadConfig,
@@ -19,6 +23,7 @@ import Control.Monad (unless, when)
 import Data.Bifunctor (first)
 import Data.Aeson (Object, Value (..), withObject, (.:))
 import Data.Aeson.Key (Key)
+import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, parseEither)
 import Data.Char (digitToInt, isAsciiLower, isDigit)
@@ -36,7 +41,7 @@ data Config = Config
     tenantsDir :: FilePath,
     serverName :: ServerName,
     allowedOrigin :: AllowedOrigin,
-    sessions :: SessionConfig
+    settings :: FileSettings
   }
   deriving (Eq, Show)
 
@@ -64,11 +69,46 @@ parseAllowedOrigin raw = do
         Just digits -> not (Text.null digits) && Text.length digits <= 5 && Text.all (\c -> c >= '0' && c <= '9') digits
   if serverNameIsValid host && portOk then Just (AllowedOrigin raw) else Nothing
 
+-- Everything the YAML file holds
+data FileSettings = FileSettings
+  { sessions :: SessionConfig,
+    rateLimits :: RateLimitConfig,
+    passwordHashing :: HashingConfig
+  }
+  deriving (Eq, Show)
+
 -- How long sessions live. See Accounts.SessionPolicy for what each value does.
 data SessionConfig = SessionConfig
   { inactivityTimeout :: NominalDiffTime,
     absoluteLifetime :: NominalDiffTime,
     touchInterval :: NominalDiffTime
+  }
+  deriving (Eq, Show)
+
+-- At most this many attempts in any window, refilling steadily: a token bucket of that size
+data RateLimit = RateLimit
+  { allowedAttempts :: Int,
+    window :: NominalDiffTime
+  }
+  deriving (Eq, Show)
+
+-- Who may try how often. A client is an IP address; usernames are only counted when they could exist.
+data RateLimitConfig = RateLimitConfig
+  { logInPerClient :: RateLimit,
+    logInPerUsername :: RateLimit,
+    signUpPerClient :: RateLimit,
+    changePasswordPerClient :: RateLimit,
+    changePasswordPerAccount :: RateLimit,
+    -- What each limiter remembers at most, so that a flood of different clients cannot fill the memory
+    maxTrackedKeys :: Int
+  }
+  deriving (Eq, Show)
+
+-- Argon2id takes 64 MiB for each password check or hash, so only so many may run at once
+data HashingConfig = HashingConfig
+  { maxConcurrent :: Int,
+    -- Requests waiting for a turn; beyond that they are turned away
+    maxQueued :: Int
   }
   deriving (Eq, Show)
 
@@ -88,10 +128,13 @@ longestDuration = 365 * 86400
 --
 -- The file is checked in full: a key it does not know, a key that is missing, a key given twice,
 -- a value of the wrong kind or an unreasonable value each stop the server from starting.
-parseSessionConfig :: Value -> Either String SessionConfig
-parseSessionConfig = parseEither $ withObject "config file" $ \top -> do
-  onlyKeys "config file" ["sessions"] top
-  top .: "sessions" >>= withObject "sessions" sessionSettings
+parseFileSettings :: Value -> Either String FileSettings
+parseFileSettings = parseEither $ withObject "config file" $ \top -> do
+  onlyKeys "config file" ["sessions", "rateLimits", "passwordHashing"] top
+  FileSettings
+    <$> (top .: "sessions" >>= withObject "sessions" sessionSettings)
+    <*> (top .: "rateLimits" >>= withObject "rateLimits" rateLimitSettings)
+    <*> (top .: "passwordHashing" >>= withObject "passwordHashing" hashingSettings)
   where
     sessionSettings fields = do
       onlyKeys "sessions" ["inactivityTimeout", "absoluteLifetime", "touchInterval"] fields
@@ -101,6 +144,39 @@ parseSessionConfig = parseEither $ withObject "config file" $ \top -> do
       unless (touch < inactivity) (fail "touchInterval must be shorter than inactivityTimeout")
       unless (inactivity <= absolute) (fail "inactivityTimeout must not be longer than absoluteLifetime")
       pure (SessionConfig inactivity absolute touch)
+    rateLimitSettings fields = do
+      onlyKeys "rateLimits" ["logIn", "signUp", "changePassword", "maxTrackedKeys"] fields
+      logIn <- subsection fields "logIn" ["perClient", "perUsername"]
+      signUp <- subsection fields "signUp" ["perClient"]
+      changePassword <- subsection fields "changePassword" ["perClient", "perAccount"]
+      RateLimitConfig
+        <$> limit logIn "perClient"
+        <*> limit logIn "perUsername"
+        <*> limit signUp "perClient"
+        <*> limit changePassword "perClient"
+        <*> limit changePassword "perAccount"
+        <*> bounded fields "maxTrackedKeys" (100, 10_000_000)
+    hashingSettings fields = do
+      onlyKeys "passwordHashing" ["maxConcurrent", "maxQueued"] fields
+      HashingConfig <$> bounded fields "maxConcurrent" (1, 64) <*> bounded fields "maxQueued" (0, 10_000)
+
+-- A section of the file that holds nothing but the named keys
+subsection :: Object -> Key -> [Key] -> Parser Object
+subsection fields name allowed = do
+  inner <- fields .: name >>= withObject (Key.toString name) pure
+  onlyKeys (Key.toString name) allowed inner
+  pure inner
+
+limit :: Object -> Key -> Parser RateLimit
+limit fields key = do
+  inner <- subsection fields key ["attempts", "per"]
+  RateLimit <$> bounded inner "attempts" (1, 100_000) <*> duration inner "per"
+
+bounded :: Object -> Key -> (Int, Int) -> Parser Int
+bounded fields key (least, most) = do
+  value <- fields .: key
+  unless (least <= value && value <= most) (fail (show key <> " must be between " <> show least <> " and " <> show most))
+  pure value
 
 onlyKeys :: String -> [Key] -> Object -> Parser ()
 onlyKeys section allowed fields = case filter (`notElem` allowed) (KeyMap.keys fields) of
@@ -125,13 +201,13 @@ parseDuration raw = do
   when (parsed > longestDuration) (Left "must be at most 365d")
   pure parsed
 
-loadConfigFile :: FilePath -> IO (Either ConfigError SessionConfig)
+loadConfigFile :: FilePath -> IO (Either ConfigError FileSettings)
 loadConfigFile path = do
   decoded <- decodeFileWithWarnings path
   pure $ case decoded of
     Left problem -> Left (UnreadableConfigFile path (prettyPrintParseException problem))
     Right (warnings@(_ : _), _) -> Left (InvalidConfigFile path (show warnings))
-    Right ([], value) -> first (InvalidConfigFile path) (parseSessionConfig value)
+    Right ([], value) -> first (InvalidConfigFile path) (parseFileSettings value)
 
 loadConfig :: IO (Either ConfigError Config)
 loadConfig = do
@@ -141,7 +217,7 @@ loadConfig = do
   serverNameVar <- required "WHORLYTAIL_SERVER_NAME"
   allowedOriginVar <- required "WHORLYTAIL_ALLOWED_ORIGIN"
   configFileVar <- required "WHORLYTAIL_CONFIG"
-  sessionsLoaded <- either (pure . Left) loadConfigFile configFileVar
+  settingsLoaded <- either (pure . Left) loadConfigFile configFileVar
   pure $
     Config
       <$> (portVar >>= parsePort "WHORLYTAIL_PORT")
@@ -149,7 +225,7 @@ loadConfig = do
       <*> tenantsVar
       <*> (serverNameVar >>= parseServerName "WHORLYTAIL_SERVER_NAME")
       <*> (allowedOriginVar >>= parseOrigin "WHORLYTAIL_ALLOWED_ORIGIN")
-      <*> sessionsLoaded
+      <*> settingsLoaded
 
 required :: String -> IO (Either ConfigError String)
 required name = maybe (Left (MissingVariable name)) Right <$> lookupEnv name
