@@ -72,13 +72,33 @@ jobs:
   spec:
     name: spec
     runs-on: ubuntu-latest
+    # actions: write is the cache scope. contents stays read-only.
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v7
 
-      # use-mathlib-cache runs `lake exe cache get` before `lake build`.
-      # The GitHub .lake cache is left off: Mathlib oleans are already
-      # fetched from cache.mathlib.org, and archiving .lake is too large
-      # for the hosted runner.
+      # Packages include Mathlib oleans under mathlib/.lake/build.
+      # ~/.cache/mathlib is the .ltar download cache `lake exe cache get`
+      # reads. The project's own spec/.lake/build is left uncached.
+      # On a local checkout packages are ~8.3 GB raw, ~2.4 GB zstd-1;
+      # the .ltars add ~458 MB raw / ~452 MB zstd. Together ~2.85 GB,
+      # under the 10 GB repo cap with the Cabal store still in budget.
+      - name: Cache Lean packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            spec/.lake/packages
+            ~/.cache/mathlib
+          key: lean-pkgs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-${{ hashFiles('spec/lake-manifest.json') }}
+          restore-keys: |
+            lean-pkgs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-
+            lean-pkgs-${{ runner.os }}-${{ runner.arch }}-
+
+      # use-mathlib-cache still runs `lake exe cache get` before
+      # `lake build`. With a restored package tree that is a cheap
+      # fallback, not a full Mathlib download.
       - uses: leanprover/lean-action@v1
         with:
           lake-package-directory: spec
@@ -87,6 +107,22 @@ jobs:
           lint: "false"
           use-mathlib-cache: "true"
           use-github-cache: "false"
+
+      # Restore after lean-action so a fresh package checkout cannot
+      # wipe the build directory. The key follows the pinned revision
+      # in lake-manifest.json, not the whole manifest, so a Mathlib
+      # bump does not rebuild lean-fmt.
+      - name: lean-fmt revision
+        id: lean-fmt
+        run: |
+          rev=$(jq -r '.packages[] | select(.name | test("lean-fmt")) | .rev' spec/lake-manifest.json)
+          echo "rev=$rev" >> "$GITHUB_OUTPUT"
+
+      - name: Cache lean-fmt
+        uses: actions/cache@v6
+        with:
+          path: spec/.lake/packages/lean-fmt/.lake/build
+          key: lean-fmt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-${{ steps.lean-fmt.outputs.rev }}
 
       # lean-fmt v4.36.0-fmt.2: `check` lints the project in the working
       # directory. Exit 0 is clean, 1 is findings (or unbuilt/broken
