@@ -124,8 +124,8 @@ public def updateCycle (uid : Uid ι) (f : Cycle τ → Cycle τ) (hmem : uid �
 /-! ### `cycleAt` -/
 
 /-- At most one cycle on a track can contain a given instant. -/
-public theorem contains_unique (time : τ) {k1 k2 : track.cycles.keys}
-    (h1 : (lookup track.cycles k1).contains time) (h2 : (lookup track.cycles k2).contains time) :
+public theorem mem_unique (time : τ) {k1 k2 : track.cycles.keys}
+    (h1 : time ∈ lookup track.cycles k1) (h2 : time ∈ lookup track.cycles k2) :
     k1 = k2 := by
   by_contra hne
   exact track.no_overlaps hne (Cycle.overlaps_of_common_point h1 h2)
@@ -134,32 +134,32 @@ public theorem contains_unique (time : τ) {k1 k2 : track.cycles.keys}
 @[expose]
 public def cycleAt (track : Track (κ := κ) (ι := ι) (σ := σ) (τ := τ)) (time : τ) :
     Option track.cycles.keys :=
-  if hexists : ∃ k : track.cycles.keys, (lookup track.cycles k).contains time then
+  if hexists : ∃ k : track.cycles.keys, time ∈ lookup track.cycles k then
     some <|
-      Fintype.choose (fun k : track.cycles.keys => (lookup track.cycles k).contains time) <|
+      Fintype.choose (fun k : track.cycles.keys => time ∈ lookup track.cycles k) <|
         let ⟨k, hk⟩ := hexists
-        ⟨k, hk, fun _ hk' => contains_unique time hk' hk⟩
+        ⟨k, hk, fun _ hk' => mem_unique time hk' hk⟩
   else none
 
-private theorem contains_choose (time : τ)
-    (hunique : ∃! k : track.cycles.keys, (lookup track.cycles k).contains time) :
-    (lookup track.cycles (Fintype.choose _ hunique)).contains time :=
+private theorem mem_choose (time : τ)
+    (hunique : ∃! k : track.cycles.keys, time ∈ lookup track.cycles k) :
+    time ∈ lookup track.cycles (Fintype.choose _ hunique) :=
   Fintype.choose_spec _ hunique
 
 /-- If a cycle contains `time`, it is exactly the key returned by `cycleAt`. -/
-public theorem cycleAt_eq_of_contains (time : τ) (k : track.cycles.keys)
-    (h : (lookup track.cycles k).contains time) : track.cycleAt time = some k := by
+public theorem cycleAt_eq_of_mem (time : τ) (k : track.cycles.keys)
+    (h : time ∈ lookup track.cycles k) : track.cycleAt time = some k := by
   rw [cycleAt, dite_eq_left_of_eq_true (eq_true ⟨k, h⟩)]
-  exact congrArg some (contains_unique time (contains_choose time _) h)
+  exact congrArg some (mem_unique time (mem_choose time _) h)
 
 /-- `cycleAt` finds exactly the cycle that contains the instant. -/
-public theorem cycleAt_iff_contains (time : τ) (k : track.cycles.keys) :
-    track.cycleAt time = some k ↔ (lookup track.cycles k).contains time := by
-  refine ⟨fun hat => ?_, cycleAt_eq_of_contains time k⟩
+public theorem cycleAt_iff_mem (time : τ) (k : track.cycles.keys) :
+    track.cycleAt time = some k ↔ time ∈ lookup track.cycles k := by
+  refine ⟨fun hat => ?_, cycleAt_eq_of_mem time k⟩
   unfold cycleAt at hat
   split at hat
   · rw [← Option.some.inj hat]
-    exact contains_choose time _
+    exact mem_choose time _
   · cases hat
 
 end Track
