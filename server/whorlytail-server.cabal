@@ -35,6 +35,7 @@ library
     Whorlytail.Accounts.SessionPolicy
     Whorlytail.Accounts.Token
     Whorlytail.Accounts.Types
+    Whorlytail.Admin.DeleteAccount
     Whorlytail.Api.Account
     Whorlytail.Api.Auth
     Whorlytail.Api.BacklogCommandResult
@@ -56,6 +57,7 @@ library
     Whorlytail.Server
     Whorlytail.Tenant.BacklogStore
     Whorlytail.Tenant.Db
+    Whorlytail.Tenant.Erasure
     Whorlytail.Tenant.Migrations
 
   build-depends:
@@ -110,6 +112,7 @@ test-suite whorlytail-server-test
     Whorlytail.ConfigSpec
     Whorlytail.CookieSessionSpec
     Whorlytail.CorsSpec
+    Whorlytail.DeleteAccountSpec
     Whorlytail.ErrorsSpec
     Whorlytail.Generators
     Whorlytail.GateSpec
