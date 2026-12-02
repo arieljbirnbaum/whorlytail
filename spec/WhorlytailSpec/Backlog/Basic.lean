@@ -19,7 +19,7 @@ public section
 
 /-- The hierarchical collection of goals, possibly with several root hierarchies. -/
 structure Backlog (D : Domain) where
-  goals : Finmap fun _ : Uid D.ι => Goal D.τ D.δ
+  goals : Finmap fun _ : D.Uid => D.Goal
   dependency : Digraph goals.keys
   /-- Decidable edges, carried by every mutation, so derived relations stay computable. -/
   [decidableDependency : DecidableRel dependency.Adj]
@@ -31,7 +31,7 @@ attribute [instance] Backlog.decidableDependency
 variable {D : Domain}
 
 /-- The uids of the goals in the backlog. -/
-abbrev Backlog.keys (backlog : Backlog D) : Finset (Uid D.ι) :=
+abbrev Backlog.keys (backlog : Backlog D) : Finset D.Uid :=
   backlog.goals.keys
 
 variable {backlog : Backlog D}

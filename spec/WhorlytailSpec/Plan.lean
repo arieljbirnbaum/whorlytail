@@ -223,10 +223,10 @@ theorem withBacklog_scheduled?_of_not_mem (backlog' : Backlog D)
 
 /-- Add a fresh goal under a caller-supplied uid; it starts unscheduled. -/
 @[expose]
-def addGoal (uid : Uid D.ι) (goal : Goal D.τ D.δ) (hfresh : uid ∉ plan.backlog.keys) : Plan D :=
+def addGoal (uid : D.Uid) (goal : D.Goal) (hfresh : uid ∉ plan.backlog.keys) : Plan D :=
   plan.withBacklog (plan.backlog.addGoal uid goal hfresh)
 
-theorem addGoal_scheduled?_new (uid : Uid D.ι) (goal : Goal D.τ D.δ)
+theorem addGoal_scheduled?_new (uid : D.Uid) (goal : D.Goal)
     (hfresh : uid ∉ plan.backlog.keys)
     (hmem : uid ∈ (plan.backlog.addGoal uid goal hfresh).keys) :
     (plan.addGoal uid goal hfresh).scheduled? ⟨uid, hmem⟩ = none :=
@@ -234,11 +234,11 @@ theorem addGoal_scheduled?_new (uid : Uid D.ι) (goal : Goal D.τ D.δ)
 
 /-- Update an existing goal by applying `f`; its schedule is kept. -/
 @[expose]
-def updateGoal (target : plan.backlog.keys) (f : Goal D.τ D.δ → Goal D.τ D.δ) : Plan D :=
+def updateGoal (target : plan.backlog.keys) (f : D.Goal → D.Goal) : Plan D :=
   plan.withBacklog (plan.backlog.updateGoal target f)
 
 /-- Every goal keeps its schedule through `updateGoal`. -/
-theorem updateGoal_scheduled? (target : plan.backlog.keys) (f : Goal D.τ D.δ → Goal D.τ D.δ)
+theorem updateGoal_scheduled? (target : plan.backlog.keys) (f : D.Goal → D.Goal)
     (g : (plan.backlog.updateGoal target f).keys)
     (hold : ↑g ∈ plan.backlog.keys) :
     (plan.updateGoal target f).scheduled? g = plan.scheduled? ⟨↑g, hold⟩ :=
@@ -286,7 +286,7 @@ def unsetParent (child : plan.backlog.keys) : Plan D :=
 
 /-- The cycle `g` is scheduled into, if any. -/
 @[expose]
-def cycleOf? (g : plan.backlog.keys) : Option (Cycle D.τ) :=
+def cycleOf? (g : plan.backlog.keys) : Option D.Cycle :=
   (plan.scheduled? g).map fun ⟨i, c⟩ => (plan.tracks[i]).cycles.get c
 
 /-- The index of the track `g` is scheduled on, if any. -/
@@ -296,7 +296,7 @@ def trackOf? (g : plan.backlog.keys) : Option (Fin plan.tracks.length) :=
 
 /-- The scale of the track `g` is scheduled on, if any. -/
 @[expose]
-def scaleOf? (g : plan.backlog.keys) : Option D.σ :=
+def scaleOf? (g : plan.backlog.keys) : Option D.Scale :=
   (plan.scheduled? g).map fun ⟨i, _⟩ => (plan.tracks[i]).scale
 
 /-- The goals scheduled into cycle `c` of track `i`. -/

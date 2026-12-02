@@ -75,60 +75,60 @@ theorem unsetParent_setParent_parentKey? (link : backlog.ParentLink)
     rfl
   · exact unsetParent_setParent_parentKey?_of_ne link hacyclic g hg
 
-theorem removeGoal_mem_keys (target : backlog.keys) {a : Uid D.ι} :
+theorem removeGoal_mem_keys (target : backlog.keys) {a : D.Uid} :
     a ∈ (backlog.removeGoal target).keys ↔ a ∈ backlog.keys ∧ a ≠ ↑target := by
   change a ∈ (backlog.goals.erase target.val).keys ↔ _
   rw [Finmap.mem_keys, Finmap.mem_erase, Finmap.mem_keys, and_comm]
 
-theorem removeGoal_adj (target : backlog.keys) {a b : Uid D.ι}
+theorem removeGoal_adj (target : backlog.keys) {a b : D.Uid}
     (ha : a ∈ (backlog.removeGoal target).keys) (hb : b ∈ (backlog.removeGoal target).keys)
     (ha₀ : a ∈ backlog.keys) (hb₀ : b ∈ backlog.keys) :
     (backlog.removeGoal target).dependency.Adj ⟨a, ha⟩ ⟨b, hb⟩ ↔
       backlog.dependency.Adj ⟨a, ha₀⟩ ⟨b, hb₀⟩ :=
   Iff.rfl
 
-theorem removeGoal_parentKey? (target : backlog.keys) {g : Uid D.ι}
+theorem removeGoal_parentKey? (target : backlog.keys) {g : D.Uid}
     (hg : g ∈ (backlog.removeGoal target).keys) (hg₀ : g ∈ backlog.keys) :
     ((backlog.removeGoal target).parentKey? ⟨g, hg⟩).map Subtype.val =
       (backlog.parentKey? ⟨g, hg₀⟩).bind fun p => if p = target then none else some ↑p := by
   simp only [parentKey?, Option.map_map, Option.bind_map]
   change
     ((backlog.parent? ⟨g, hg₀⟩).bind fun ⟨p, hp⟩ =>
-        if hp' : (p : Uid D.ι) ∈ (backlog.goals.erase target.val).keys then
-          some (⟨⟨(p : Uid D.ι), hp'⟩, _⟩ : {b : (backlog.goals.erase target.val).keys // _})
-        else none).map (fun p => (p.val : Uid D.ι)) = _
+        if hp' : (p : D.Uid) ∈ (backlog.goals.erase target.val).keys then
+          some (⟨⟨(p : D.Uid), hp'⟩, _⟩ : {b : (backlog.goals.erase target.val).keys // _})
+        else none).map (fun p => (p.val : D.Uid)) = _
   cases backlog.parent? ⟨g, hg₀⟩ with
   | none => rfl
   | some link =>
     obtain ⟨p, hp⟩ := link
     by_cases hpt : p = target <;> simp [hpt]
 
-theorem updateGoal_keys (target : backlog.keys) (f : Goal D.τ D.δ → Goal D.τ D.δ) :
+theorem updateGoal_keys (target : backlog.keys) (f : D.Goal → D.Goal) :
     (backlog.updateGoal target f).keys = backlog.keys :=
   Finmap.keys_replace _ _ _
 
-theorem updateGoal_adj (target : backlog.keys) (f : Goal D.τ D.δ → Goal D.τ D.δ) {a b : Uid D.ι}
+theorem updateGoal_adj (target : backlog.keys) (f : D.Goal → D.Goal) {a b : D.Uid}
     (ha : a ∈ (backlog.updateGoal target f).keys) (hb : b ∈ (backlog.updateGoal target f).keys)
     (ha₀ : a ∈ backlog.keys) (hb₀ : b ∈ backlog.keys) :
     (backlog.updateGoal target f).dependency.Adj ⟨a, ha⟩ ⟨b, hb⟩ ↔
       backlog.dependency.Adj ⟨a, ha₀⟩ ⟨b, hb₀⟩ :=
   Iff.rfl
 
-theorem updateGoal_parentKey? (target : backlog.keys) (f : Goal D.τ D.δ → Goal D.τ D.δ)
-    {g : Uid D.ι} (hg : g ∈ (backlog.updateGoal target f).keys) (hg₀ : g ∈ backlog.keys) :
+theorem updateGoal_parentKey? (target : backlog.keys) (f : D.Goal → D.Goal)
+    {g : D.Uid} (hg : g ∈ (backlog.updateGoal target f).keys) (hg₀ : g ∈ backlog.keys) :
     ((backlog.updateGoal target f).parentKey? ⟨g, hg⟩).map Subtype.val =
       (backlog.parentKey? ⟨g, hg₀⟩).map Subtype.val := by
   cases hparent : backlog.parent? ⟨g, hg₀⟩ with
   | none => simp [parentKey?, updateGoal, hparent]
   | some link => simp [parentKey?, updateGoal, hparent]
 
-theorem updateGoal_get_self (target : backlog.keys) (f : Goal D.τ D.δ → Goal D.τ D.δ)
+theorem updateGoal_get_self (target : backlog.keys) (f : D.Goal → D.Goal)
     (h : ↑target ∈ (backlog.updateGoal target f).keys) :
     (backlog.updateGoal target f).goals.get ⟨target, h⟩ = f (backlog.goals.get target) :=
   Finmap.get_replace_self h
 
-theorem updateGoal_get_of_ne (target : backlog.keys) (f : Goal D.τ D.δ → Goal D.τ D.δ)
-    {a : Uid D.ι} (hne : a ≠ ↑target) (ha : a ∈ (backlog.updateGoal target f).keys)
+theorem updateGoal_get_of_ne (target : backlog.keys) (f : D.Goal → D.Goal)
+    {a : D.Uid} (hne : a ≠ ↑target) (ha : a ∈ (backlog.updateGoal target f).keys)
     (ha₀ : a ∈ backlog.keys) :
     (backlog.updateGoal target f).goals.get ⟨a, ha⟩ = backlog.goals.get ⟨a, ha₀⟩ :=
   Finmap.get_replace_of_ne ⟨a, ha⟩ hne

@@ -18,9 +18,9 @@ namespace Backlog
 
 /-- Insert a fresh goal with no dependencies or parent. -/
 @[expose]
-def addGoal (uid : Uid D.ι) (goal : Goal D.τ D.δ) (_h : uid ∉ backlog.keys) : Backlog D :=
+def addGoal (uid : D.Uid) (goal : D.Goal) (_h : uid ∉ backlog.keys) : Backlog D :=
   let goals' := backlog.goals.insert uid goal
-  have mem_new_of_old {x : Uid D.ι} (hx : x ∈ backlog.keys) : x ∈ goals'.keys := by
+  have mem_new_of_old {x : D.Uid} (hx : x ∈ backlog.keys) : x ∈ goals'.keys := by
     rw [Finmap.mem_keys, Finmap.mem_insert]
     exact Or.inr (Finmap.mem_keys.mp hx)
   { goals := goals'
@@ -36,11 +36,11 @@ def addGoal (uid : Uid D.ι) (goal : Goal D.τ D.δ) (_h : uid ∉ backlog.keys)
 
 /-- Update an existing goal by applying `f`. Dependencies and parent links are unchanged. -/
 @[expose]
-def updateGoal (target : backlog.keys) (f : Goal D.τ D.δ → Goal D.τ D.δ) : Backlog D :=
+def updateGoal (target : backlog.keys) (f : D.Goal → D.Goal) : Backlog D :=
   let goals' := backlog.goals.replace target.val (f (backlog.goals.get target))
-  have mem_old_of_new {x : Uid D.ι} (hx : x ∈ goals'.keys) : x ∈ backlog.keys := by
+  have mem_old_of_new {x : D.Uid} (hx : x ∈ goals'.keys) : x ∈ backlog.keys := by
     rwa [Finmap.keys_replace] at hx
-  have mem_new_of_old {x : Uid D.ι} (hx : x ∈ backlog.keys) : x ∈ goals'.keys := by
+  have mem_new_of_old {x : D.Uid} (hx : x ∈ backlog.keys) : x ∈ goals'.keys := by
     rwa [Finmap.keys_replace]
   let embed : goals'.keys → backlog.keys := fun g => ⟨↑g, mem_old_of_new g.property⟩
   { goals := goals'
@@ -59,7 +59,7 @@ that pointed at it.
 @[expose]
 def removeGoal (target : backlog.keys) : Backlog D :=
   let goals' := backlog.goals.erase target.val
-  have mem_old_of_new {x : Uid D.ι} (hx : x ∈ goals'.keys) : x ∈ backlog.keys := by
+  have mem_old_of_new {x : D.Uid} (hx : x ∈ goals'.keys) : x ∈ backlog.keys := by
     rw [Finmap.mem_keys] at hx ⊢
     exact (Finmap.mem_erase.mp hx).2
   let embed : goals'.keys → backlog.keys := fun g => ⟨↑g, mem_old_of_new g.property⟩
