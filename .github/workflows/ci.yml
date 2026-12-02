@@ -159,6 +159,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # ~/.ghcup is where setup installs GHC and cabal on ubuntu-26.04-arm
+      # (no preinstalled toolchain). Restored before setup so ghcup can
+      # set the cached versions and skip the install.
+      - name: Cache GHCup
+        uses: actions/cache@v6
+        with:
+          path: ~/.ghcup
+          key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-9.14.1-cabal-3.16.1.0
+
       - id: setup
         uses: haskell-actions/setup@v2
         with:
