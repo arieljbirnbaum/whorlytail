@@ -139,15 +139,6 @@ public def IsDescendantOf :=
 
 scoped infix:50 " isDescendantOf " => IsDescendantOf
 
-public def children (parent : backlog.keys) :=
-  { child : backlog.keys // child isChildOf parent }
-
-public def descendants (ancestor : backlog.keys) :=
-  { descendant : backlog.keys // descendant isDescendantOf ancestor }
-
-public def unfinishedDescendants (g : backlog.keys) :=
-  { c : backlog.keys // c isDescendantOf g ∧ isUnfinished c }
-
 public def isBlocked (g : backlog.keys) : Prop :=
   ∃ b : backlog.keys, b blocks g
 
@@ -179,9 +170,6 @@ public instance decidableFinishedWithUnfinishedChild (parent : backlog.keys) :
 end Goal
 
 namespace Backlog
-
-public def nextGoals :=
-  { goal : backlog.keys // Goal.isReady goal }
 
 /-!
 ### Mutations
