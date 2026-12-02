@@ -103,14 +103,7 @@ theorem removeGoal_parentKey? (target : backlog.keys) {g : Uid ι}
   | none => rfl
   | some link =>
     obtain ⟨p, hp⟩ := link
-    by_cases hpt : p = target
-    · have hnot : (p : Uid ι) ∉ (backlog.goals.erase target.val).keys := fun hin =>
-        ((removeGoal_mem_keys target).mp hin).2 (congrArg Subtype.val hpt)
-      simp [hpt]
-    · have hpu : (p : Uid ι) ≠ target := fun h => hpt (Subtype.ext h)
-      have hin : (p : Uid ι) ∈ (backlog.goals.erase target.val).keys :=
-        (removeGoal_mem_keys target).mpr ⟨p.property, hpu⟩
-      simp [hpt]
+    by_cases hpt : p = target <;> simp [hpt]
 
 theorem updateGoal_keys (target : backlog.keys) (f : Goal τ δ → Goal τ δ) :
     (backlog.updateGoal target f).keys = backlog.keys :=
