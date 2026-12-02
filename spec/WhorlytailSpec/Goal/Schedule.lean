@@ -137,10 +137,10 @@ dependents misses its due date.
 -/
 @[expose]
 public def overdue (g : store.goals.keys) (now : τ) : Prop :=
-  isUnfinished g ∧ finishBy g < (now : WithTop τ)
+  isUnfinished g ∧ finishBy g < now
 
 public instance decidableOverdue (g : store.goals.keys) (now : τ) : Decidable (overdue g now) :=
-  inferInstanceAs <| Decidable (isUnfinished g ∧ finishBy g < (now : WithTop τ))
+  inferInstanceAs <| Decidable (isUnfinished g ∧ finishBy g < now)
 
 /--
 `g` still needs action and `now` is past its `startBy`: starting now, even the
@@ -148,11 +148,11 @@ lower-bound estimate finishes after `finishBy`.
 -/
 @[expose]
 public def shouldHaveStarted (g : store.goals.keys) (now : τ) : Prop :=
-  needsAction g ∧ startBy g < (now : WithTop τ)
+  needsAction g ∧ startBy g < now
 
 public instance decidableShouldHaveStarted (g : store.goals.keys) (now : τ) :
     Decidable (shouldHaveStarted g now) :=
-  inferInstanceAs <| Decidable (needsAction g ∧ startBy g < (now : WithTop τ))
+  inferInstanceAs <| Decidable (needsAction g ∧ startBy g < now)
 
 /-- Starting at `now` after a `shouldHaveStarted` warning cannot meet `finishBy`. -/
 public theorem finishBy_lt_estimate_after_now_of_shouldHaveStarted {g : store.goals.keys}

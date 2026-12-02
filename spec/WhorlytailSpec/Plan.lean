@@ -359,7 +359,7 @@ its cycle, so under the lower-bound reading of estimates `g` is already late.
 -/
 @[expose]
 public def scheduledAfterStartBy (g : plan.store.goals.keys) : Prop :=
-  ∃ cycle ∈ plan.cycleOf g, Goal.startBy g < (cycle.startTime : WithTop τ)
+  ∃ cycle ∈ plan.cycleOf g, Goal.startBy g < cycle.startTime
 
 /--
 Soft warning: `g`'s cycle ends after `finishBy g`. A cycle is the half-open
@@ -369,7 +369,7 @@ lateness: `g` may still finish early in its cycle.
 -/
 @[expose]
 public def scheduledPastFinishBy (g : plan.store.goals.keys) : Prop :=
-  ∃ cycle ∈ plan.cycleOf g, Goal.finishBy g < (cycle.endTime : WithTop τ)
+  ∃ cycle ∈ plan.cycleOf g, Goal.finishBy g < cycle.endTime
 
 public instance decidableUnfinishedUnscheduled (g : plan.store.goals.keys) :
     Decidable (plan.unfinishedUnscheduled g) :=
@@ -378,12 +378,12 @@ public instance decidableUnfinishedUnscheduled (g : plan.store.goals.keys) :
 public instance decidableScheduledAfterStartBy (g : plan.store.goals.keys) :
     Decidable (plan.scheduledAfterStartBy g) :=
   inferInstanceAs <|
-    Decidable (∃ cycle ∈ plan.cycleOf g, Goal.startBy g < (cycle.startTime : WithTop τ))
+    Decidable (∃ cycle ∈ plan.cycleOf g, Goal.startBy g < cycle.startTime)
 
 public instance decidableScheduledPastFinishBy (g : plan.store.goals.keys) :
     Decidable (plan.scheduledPastFinishBy g) :=
   inferInstanceAs <|
-    Decidable (∃ cycle ∈ plan.cycleOf g, Goal.finishBy g < (cycle.endTime : WithTop τ))
+    Decidable (∃ cycle ∈ plan.cycleOf g, Goal.finishBy g < cycle.endTime)
 
 public instance decidableScheduledOnHigherTrackThanParent (g : plan.store.goals.keys) :
     Decidable (plan.scheduledOnHigherTrackThanParent g) :=
