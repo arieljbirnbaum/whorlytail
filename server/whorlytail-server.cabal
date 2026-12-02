@@ -25,6 +25,9 @@ library
     Whorlytail.Accounts.Session
     Whorlytail.Accounts.Token
     Whorlytail.Accounts.Types
+    Whorlytail.Tenant.Db
+    Whorlytail.Tenant.Migrations
+    Whorlytail.Tenant.PlanStore
 
   build-depends:
     aeson,
