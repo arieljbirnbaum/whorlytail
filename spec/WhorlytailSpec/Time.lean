@@ -1,18 +1,18 @@
 module
 
 public import Mathlib.Order.Antisymmetrization
+public import Mathlib.Order.Defs.LinearOrder
 public import Mathlib.Order.GaloisConnection.Defs
 public import Mathlib.Order.Hom.Basic
 public import Mathlib.Order.Lattice
 
 open OrderDual
 
-/-- Instants form a semilattice under `⊓` (finite meets; needed for schedule `finishBy`). -/
-public class Instant (τ : Type) extends SemilatticeInf τ where
-  [decidableEq : DecidableEq τ]
-  [decidableLE : DecidableLE τ]
-
-attribute [instance_reducible, instance] Instant.decidableEq Instant.decidableLE
+/--
+Instants are linearly ordered (total, decidable `≤`).
+Meets are `min` / `⊓` via the `LinearOrder` lattice instance (needed for schedule `finishBy`).
+-/
+public class Instant (τ : Type) extends LinearOrder τ
 
 public instance Instant.setoid (τ) [Instant τ] : Setoid τ :=
   AntisymmRel.setoid τ (· ≤ ·)

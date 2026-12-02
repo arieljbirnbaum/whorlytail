@@ -1,8 +1,8 @@
 module
 
 public import Mathlib.Combinatorics.Digraph.Basic
-public import Mathlib.Data.Finmap
 public import Mathlib.Data.Fintype.Sets
+public import WhorlytailSpec.Finmap
 public import WhorlytailSpec.Goal.Basic
 public import WhorlytailSpec.Id
 public import WhorlytailSpec.Time
@@ -31,7 +31,7 @@ public structure Store {ι : Type} [DecidableEq ι] {τ δ : Type} [Instant τ] 
 variable {store : Store (ι := ι) (τ := τ) (δ := δ)}
 
 public def Store.get (g : store.goals.keys) : Goal τ δ :=
-  (store.goals.lookup ↑g).get <| Finmap.lookup_isSome.mpr (Finmap.mem_keys.mp g.property)
+  store.goals.get ↑g g.property
 
 public def Requires :=
   store.dependency.Adj
@@ -161,7 +161,7 @@ public def addGoal (uid : Uid ι) (goal : Goal τ δ) (_h : uid ∉ store.goals.
 /-- Update an existing goal by applying `f`. Dependencies and parent links are unchanged. -/
 public def updateGoal (uid : Uid ι) (f : Goal τ δ → Goal τ δ) (h : uid ∈ store.goals.keys) :
     Store (ι := ι) (τ := τ) (δ := δ) :=
-  let old := (store.goals.lookup uid).get <| Finmap.lookup_isSome.mpr (Finmap.mem_keys.mp h)
+  let old := store.goals.get uid h
   let goals' := store.goals.replace uid (f old)
   have mem_old_of_new {x : Uid ι} (hx : x ∈ goals'.keys) : x ∈ store.goals.keys := by
     rwa [Finmap.keys_replace] at hx
