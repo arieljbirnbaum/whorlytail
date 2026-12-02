@@ -79,7 +79,7 @@ public def updateCycle (target : track.cycles.keys) (f : Cycle τ → Cycle τ)
         k ≠ target → ¬(f (track.cycles.get target)).overlaps (track.cycles.get k)) :
     Track (κ := κ) (ι := ι) (σ := σ) (τ := τ) :=
   let new := f (track.cycles.get target)
-  let track₁ := removeCycle (track := track) target
+  let track₁ := track.removeCycle target
   have hfresh : target.val ∉ track₁.cycles.keys := by simp [track₁, removeCycle]
   have hdisjoint₁ : ∀ k : track₁.cycles.keys, ¬new.overlaps (track₁.cycles.get k) := by
     intro k
@@ -90,7 +90,7 @@ public def updateCycle (target : track.cycles.keys) (f : Cycle τ → Cycle τ)
       Finmap.get_erase (s := track.cycles) ⟨↑k, hk⟩
     rw [this]
     exact hdisjoint ⟨↑k, hmem₀⟩ fun heq => hne (congrArg Subtype.val heq)
-  addCycle (track := track₁) target.val new hfresh hdisjoint₁
+  track₁.addCycle target.val new hfresh hdisjoint₁
 
 /-! ### `cycleAt` -/
 

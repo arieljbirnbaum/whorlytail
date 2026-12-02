@@ -237,7 +237,7 @@ public def removeGoal (target : backlog.keys) : Backlog (ι := ι) (τ := τ) (�
         else none }
 
 /-- A dependency edge: `dependent` requires `requisite`. -/
-public structure Dependency where
+public structure Dependency (backlog : Backlog (ι := ι) (τ := τ) (δ := δ)) where
   dependent : backlog.keys
   requisite : backlog.keys
 
@@ -246,7 +246,7 @@ Add a dependency edge, given that it does not create a cycle
 (`requisite` cannot already reach `dependent` in the requires graph).
 -/
 @[expose]
-public def addDependency (e : Dependency (backlog := backlog))
+public def addDependency (e : backlog.Dependency)
     (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj e.requisite e.dependent) :
     Backlog (ι := ι) (τ := τ) (δ := δ)
     where
@@ -262,7 +262,7 @@ Remove a dependency edge (idempotent). If that edge was also the child's
 `parent?` link, the parent is cleared.
 -/
 @[expose]
-public def removeDependency (e : Dependency (backlog := backlog)) :
+public def removeDependency (e : backlog.Dependency) :
     Backlog (ι := ι) (τ := τ) (δ := δ) where
   goals := backlog.goals
   dependency :=
@@ -273,7 +273,7 @@ public def removeDependency (e : Dependency (backlog := backlog)) :
       if h : p = e.dependent ∧ g = e.requisite then none else some ⟨p, ⟨hp, h⟩⟩
 
 /-- Parent link: `parent` comprises `child` (and `parent` requires `child`). -/
-public structure ParentLink where
+public structure ParentLink (backlog : Backlog (ι := ι) (τ := τ) (δ := δ)) where
   child : backlog.keys
   parent : backlog.keys
 
@@ -282,7 +282,7 @@ Set `child`'s parent, adding the `parent → child` dependency if needed.
 Any previous parent of `child` is overwritten.
 -/
 @[expose]
-public def setParent (link : ParentLink (backlog := backlog))
+public def setParent (link : backlog.ParentLink)
     (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj link.child link.parent) :
     Backlog (ι := ι) (τ := τ) (δ := δ) :=
   let s1 := backlog.addDependency ⟨link.parent, link.child⟩ hacyclic
@@ -305,16 +305,16 @@ public def unsetParent (child : backlog.keys) : Backlog (ι := ι) (τ := τ) (�
   deps_well_founded := backlog.deps_well_founded
   parent? := fun g => if g = child then none else backlog.parent? g
 
-public theorem addDependency_keys (e : Dependency (backlog := backlog))
+public theorem addDependency_keys (e : backlog.Dependency)
     (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj e.requisite e.dependent) :
     (backlog.addDependency e hacyclic).keys = backlog.keys :=
   rfl
 
-public theorem removeDependency_keys (e : Dependency (backlog := backlog)) :
+public theorem removeDependency_keys (e : backlog.Dependency) :
     (backlog.removeDependency e).keys = backlog.keys :=
   rfl
 
-public theorem setParent_keys (link : ParentLink (backlog := backlog))
+public theorem setParent_keys (link : backlog.ParentLink)
     (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj link.child link.parent) :
     (backlog.setParent link hacyclic).keys = backlog.keys :=
   rfl
@@ -324,7 +324,7 @@ public theorem unsetParent_keys (child : backlog.keys) :
   rfl
 
 /-- Removing a freshly added edge restores the original dependency relation. -/
-public theorem removeDependency_addDependency_adj (e : Dependency (backlog := backlog))
+public theorem removeDependency_addDependency_adj (e : backlog.Dependency)
     (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj e.requisite e.dependent)
     (hfresh : ¬backlog.dependency.Adj e.dependent e.requisite) (a b : backlog.keys) :
     ((backlog.addDependency e hacyclic).removeDependency
@@ -339,12 +339,12 @@ public theorem removeDependency_addDependency_adj (e : Dependency (backlog := ba
     rintro ⟨rfl, rfl⟩
     exact hfresh hadj
 
-public theorem unsetParent_setParent_child_parent? (link : ParentLink (backlog := backlog))
+public theorem unsetParent_setParent_child_parent? (link : backlog.ParentLink)
     (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj link.child link.parent) :
     ((backlog.setParent link hacyclic).unsetParent link.child).parent? link.child = none :=
   ite_eq_left rfl
 
-public theorem unsetParent_setParent_parentKey?_of_ne (link : ParentLink (backlog := backlog))
+public theorem unsetParent_setParent_parentKey?_of_ne (link : backlog.ParentLink)
     (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj link.child link.parent)
     (g : backlog.keys) (hne : g ≠ link.child) :
     ((backlog.setParent link hacyclic).unsetParent link.child).parentKey? g =
@@ -354,7 +354,7 @@ public theorem unsetParent_setParent_parentKey?_of_ne (link : ParentLink (backlo
   | none => rfl
   | some p => rfl
 
-public theorem unsetParent_setParent_parentKey? (link : ParentLink (backlog := backlog))
+public theorem unsetParent_setParent_parentKey? (link : backlog.ParentLink)
     (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj link.child link.parent)
     (hnone : backlog.parent? link.child = none) (g : backlog.keys) :
     ((backlog.setParent link hacyclic).unsetParent link.child).parentKey? g =
