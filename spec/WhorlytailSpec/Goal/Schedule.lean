@@ -23,7 +23,7 @@ namespace Goal
 
 public section
 
-open OrderDual
+open OrderDual Time
 variable {ι : Type} [DecidableEq ι] {τ δ : Type} [Instant τ] [Duration δ] [Time τ δ]
   {store : Store (ι := ι) (τ := τ) (δ := δ)}
 
@@ -39,11 +39,11 @@ public def estimateOrZero (g : store.goals.keys) : δ :=
 
 /-- Lift `after` to `WithTop`: stepping from `⊤` stays `⊤`. -/
 public def afterExt (d : δ) (t : WithTop τ) : WithTop τ :=
-  WithTop.map (fun finite => Time.after (d, finite)) t
+  WithTop.map (fun finite => d after finite) t
 
 /-- Lift `residual` to `WithTop`: residual into `⊤` is `⊤`. -/
 public def residualExt (d : δ) (t : WithTop τ) : WithTop τ :=
-  WithTop.map (fun finite => Time.residual (toDual d, finite)) t
+  WithTop.map (fun finite => d residual finite) t
 
 /-- Latest start that is not already late under the lower-bound estimate. -/
 public def startBy (g : store.goals.keys) : WithTop τ :=

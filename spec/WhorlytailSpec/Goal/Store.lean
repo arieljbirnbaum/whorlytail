@@ -40,7 +40,7 @@ public def Store.get (g : store.goals.keys) : Goal τ δ :=
 public def Requires :=
   store.dependency.Adj
 
-infix:50 " requires " => Requires
+scoped infix:50 " requires " => Requires
 
 public def parent? :=
   store.parent?
@@ -52,7 +52,7 @@ Kept deliberately as the flipped-argument reading of `IsChildOf`, for readabilit
 public def Comprises (parent child : store.goals.keys) : Prop :=
   ∃ h, parent? child = some ⟨parent, h⟩
 
-infix:50 " comprises " => Comprises
+scoped infix:50 " comprises " => Comprises
 
 @[expose]
 public def isFinished (g : store.goals.keys) : Prop :=
@@ -69,13 +69,13 @@ public def needsAction (g : store.goals.keys) : Prop :=
 public def ImmediatelyBlocks (blocker blocked : store.goals.keys) : Prop :=
   isUnfinished blocker ∧ blocked requires blocker
 
-infix:50 " immediatelyBlocks " => ImmediatelyBlocks
+scoped infix:50 " immediatelyBlocks " => ImmediatelyBlocks
 
 @[expose]
 public def Blocks :=
   Relation.TransGen (ImmediatelyBlocks (store := store))
 
-infix:50 " blocks " => Blocks
+scoped infix:50 " blocks " => Blocks
 
 public instance decidableIsFinished (g : store.goals.keys) : Decidable (isFinished g) :=
   inferInstanceAs <| Decidable (store.get g).status.isFinished
@@ -122,12 +122,12 @@ Kept deliberately as the flipped-argument reading of `Comprises`, for readabilit
 public def IsChildOf (child parent : store.goals.keys) : Prop :=
   ∃ h, parent? child = some ⟨parent, h⟩
 
-infix:50 " isChildOf " => IsChildOf
+scoped infix:50 " isChildOf " => IsChildOf
 
 public def IsDescendantOf :=
   Relation.TransGen (IsChildOf (store := store))
 
-infix:50 " isDescendantOf " => IsDescendantOf
+scoped infix:50 " isDescendantOf " => IsDescendantOf
 
 public def children (parent : store.goals.keys) :=
   { child : store.goals.keys // child isChildOf parent }
