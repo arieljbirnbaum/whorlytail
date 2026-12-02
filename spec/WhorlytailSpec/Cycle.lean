@@ -48,7 +48,7 @@ theorem Cycle.mem_iff (cycle : Cycle τ) (time : τ) :
     time ∈ cycle ↔ cycle.startTime ≤ time ∧ time < cycle.endTime := by
   change cycle.relative time = .during ↔ _
   unfold relative
-  split_ifs <;> grind
+  split_ifs <;> grind [Instant.not_le_iff_lt, lt_iff_le_not_ge]
 
 instance Cycle.decidableMem (cycle : Cycle τ) (time : τ) : Decidable (time ∈ cycle) := by
   change Decidable (cycle.relative time = .during)
@@ -76,7 +76,7 @@ theorem Cycle.overlaps_of_common_point {c₁ c₂ : Cycle τ} {t : τ} (h₁ : t
     (h₂ : t ∈ c₂) : c₁ overlaps c₂ := by
   have h₁' := (mem_iff c₁ t).mp h₁
   have h₂' := (mem_iff c₂ t).mp h₂
-  cases le_total c₁.startTime c₂.startTime with
+  cases Instant.le_total c₁.startTime c₂.startTime with
   | inl h => exact Or.inl ((mem_iff c₁ c₂.startTime).mpr ⟨h, lt_of_le_of_lt h₂'.1 h₁'.2⟩)
   | inr h => exact Or.inr ((mem_iff c₂ c₁.startTime).mpr ⟨h, lt_of_le_of_lt h₁'.1 h₂'.2⟩)
 

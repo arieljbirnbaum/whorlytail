@@ -22,6 +22,7 @@ open OrderDual
 instance : Calendar Unit (Fin 3) where
 
 instance : Instant ℤ where
+  le_total := Int.le_total
 
 instance : Duration ℕ where
 
@@ -44,7 +45,7 @@ def Reference.residual : (ℕᵒᵈ × ℤ) →o ℤ where
 instance : Time ℤ ℕ where
   after := Reference.after
   after_strict d t := by
-    change t + (d : ℤ) = t ↔ d ≤ 0 ∧ 0 ≤ d
+    change (t + (d : ℤ) ≤ t ∧ t ≤ t + (d : ℤ)) ↔ d ≤ 0 ∧ 0 ≤ d
     omega
   residual := Reference.residual
   after_residual d s t := by

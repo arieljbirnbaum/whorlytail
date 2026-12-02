@@ -108,20 +108,20 @@ infrastructure with nothing to compare.
 | `Domain` (`Domain.lean`) | Bundles `κ σ ι τ δ` with the instances below. | yes | none; the core fixes its carriers | Reference domain instantiates it | gap |
 | `Uid ι` (`Id.lean`) | `DecidableEq ι` | yes | `Uid a = Uid UUID` with `Eq`, `Ord` | Pool bijection UUID ↔ ℕ | tested |
 | `Calendar κ σ` (`Calendar.lean`) | `Fintype σ`, `LinearOrder σ`; `σ` an `outParam`; larger scale is a longer cadence | yes | none | Haskell properties once a scale type exists | gap |
-| `Instant τ` (`Instant.lean`) | `LinearOrder τ`: total, antisymmetric, decidable `≤`, `min` | yes | none | Properties: total order laws | gap |
-| `Duration δ` (`Time.lean`) | `Preorder δ`, `OrderBot δ`, `DecidableEq δ`, `DecidableLE δ`; equivalence is `AntisymmRel (≤)` | yes | none | Properties: preorder laws, `⊥ ≤ d` | gap |
+| `Instant τ` (`Instant.lean`) | Total preorder with decidable `≤`; no `=` on instants. Meets live in `Moment τ`, the instants up to equivalence | yes | none | Properties: preorder laws, totality | gap |
+| `Duration δ` (`Time.lean`) | `Preorder δ`, `OrderBot δ`, `DecidableLE δ`; equivalence is `AntisymmRel (≤)` | yes | none | Properties: preorder laws, `⊥ ≤ d` | gap |
 | `Time τ δ` `after` | `(δ × τ) →o τ`: monotone in both arguments | yes | none | Property: monotone in each argument | gap |
-| `Time.after_strict` | `after (d, t) = t ↔ d ≈ ⊥` | yes | none | Property | gap |
+| `Time.after_strict` | `after (d, t)` is equivalent to `t` exactly when `d ≈ ⊥` | yes | none | Property | gap |
 | `Time` `residual` | `(δᵒᵈ × τ) →o τ`: antitone in `d`, monotone in `t` | yes | none | Property | gap |
 | `Time.after_residual` | Galois connection: `after (d, s) ≤ t ↔ s ≤ residual (d, t)` | yes | none | Property over random `d s t` | gap |
 
 When production time types land, each "gap" row above becomes one Hedgehog property over the
 Haskell types. Two points to settle first:
 
-- `Instant` must be a linear order, which includes antisymmetry. A zoned date-time compared by
-  instant alone is not antisymmetric when two values share an instant but differ in zone. So
-  either the spec's `τ` is the UTC instant and the zone lives beside it, or the order compares the
-  zone too.
+- `Instant` is a total preorder, so a zoned date-time compared by instant alone is lawful even
+  though two values can share an instant and differ in zone. `WhorlytailReference/Zoned.lean`
+  builds such a model and checks that its schedule matches the integer one. Equality of
+  instants is never used; Haskell code should compare them with `compare`, not `==`.
 - `Duration` needs no addition, but `after` must be monotone in the duration. Calendar durations
   such as "one month" do not compare with fixed ones such as "30 days" by a single shift, so a
   mixed duration type needs a preorder that is honest about that.
@@ -182,7 +182,7 @@ Haskell types. Two points to settle first:
 | Spec item | Meaning | Computable | Haskell counterpart | Status |
 | --- | --- | --- | --- | --- |
 | `dueExt`, `estimateOrZero`, `afterExt`, `residualExt` | Missing due is `⊤`; missing estimate is `⊥` | yes | none | gap |
-| `startBy`, `downstreamFinishBy`, `finishBy` | Latest start and finish, through `WellFounded.fix` | yes, checked in `Examples.lean` | none | gap |
+| `startBy`, `downstreamFinishBy`, `finishBy` | Latest start and finish as moments (`WithTop (Moment τ)`), through `WellFounded.fix`; any instant of the moment will do | yes, checked in `Examples.lean` | none | gap |
 | `IsLate`, `Overdue`, `ShouldHaveStarted`, `HasClearance` | Lateness warnings | yes (decidable) | none | gap |
 
 ### Plans (`Plan.lean`)
