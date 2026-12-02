@@ -1,5 +1,6 @@
 module
 
+public import Mathlib.Order.Antisymmetrization
 public import Mathlib.Order.GaloisConnection.Defs
 public import Mathlib.Order.Hom.Basic
 public import WhorlytailSpec.Instant
@@ -24,7 +25,7 @@ Time structure: `after` shifts an instant by a duration (monotone in both).
 -/
 class Time (τ δ : Type) [Instant τ] [Duration δ] where
   after : (δ × τ) →o τ
-  after_strict : ∀ d t, after (d, t) ≈ t ↔ d ≈ ⊥
+  after_strict : ∀ d t, after (d, t) = t ↔ d ≈ ⊥
   residual : (δᵒᵈ × τ) →o τ
   after_residual : ∀ d, GaloisConnection (fun s => after (d, s)) (fun t => residual (toDual d, t))
 

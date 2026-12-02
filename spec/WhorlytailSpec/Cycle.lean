@@ -48,7 +48,7 @@ theorem Cycle.mem_iff (cycle : Cycle τ) (time : τ) :
     time ∈ cycle ↔ cycle.startTime ≤ time ∧ time < cycle.endTime := by
   change cycle.relative time = .during ↔ _
   unfold relative
-  split_ifs <;> simp_all [not_le]
+  split_ifs <;> grind
 
 instance Cycle.decidableMem (cycle : Cycle τ) (time : τ) : Decidable (time ∈ cycle) := by
   change Decidable (cycle.relative time = .during)
