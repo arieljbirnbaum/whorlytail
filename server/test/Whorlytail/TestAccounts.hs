@@ -1,0 +1,59 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+module Whorlytail.TestAccounts
+  ( TestServer (..),
+    withTestServer,
+    signUp,
+    newPlan,
+    planIdFrom,
+    openPlan,
+  )
+where
+
+import Data.Text (Text)
+import Data.UUID.Types qualified as UUID
+import Data.Word (Word64)
+import System.Directory (createDirectory)
+import System.FilePath ((</>))
+import System.IO.Temp (withSystemTempDirectory)
+import Test.Tasty.HUnit (assertFailure)
+import Whorlytail.Accounts.Db (AccountsDb, createPlan, insertInvite, openAccountsDb, redeemInvite)
+import Whorlytail.Accounts.Invite (inviteCodeHash, newInviteCode)
+import Whorlytail.Accounts.Password (hashPassword)
+import Whorlytail.Accounts.Session (Session, authenticate, sessionAccount, startSession)
+import Whorlytail.Accounts.Types
+import Whorlytail.Tenant.Db (PlanDb, withPlanDb)
+
+data TestServer = TestServer
+  { testAccounts :: AccountsDb,
+    testTenantsDir :: FilePath
+  }
+
+withTestServer :: (TestServer -> IO a) -> IO a
+withTestServer action = withSystemTempDirectory "whorlytail-test" $ \dir -> do
+  let tenantsDir = dir </> "tenants"
+  createDirectory tenantsDir
+  accounts <- openAccountsDb (dir </> "accounts.sqlite")
+  action (TestServer accounts tenantsDir)
+
+signUp :: TestServer -> Text -> IO Session
+signUp (TestServer db _) name = do
+  invite <- newInviteCode
+  insertInvite db (inviteCodeHash invite)
+  hashed <- hashPassword (Password "pw") >>= either (assertFailure . show) pure
+  accountId <- redeemInvite db (inviteCodeHash invite) (Username name) hashed >>= either (assertFailure . show) pure
+  token <- startSession db accountId
+  authenticate db token >>= maybe (assertFailure "session not found") pure
+
+planIdFrom :: Word64 -> PlanId
+planIdFrom = PlanId . UUID.fromWords64 1
+
+newPlan :: TestServer -> Session -> Word64 -> IO PlanId
+newPlan (TestServer db _) session n = do
+  let plan = planIdFrom n
+  createPlan db (sessionAccount session) plan (PlanName "plan") >>= either (assertFailure . show) pure
+  pure plan
+
+openPlan :: TestServer -> Session -> PlanId -> (PlanDb -> IO a) -> IO a
+openPlan (TestServer db tenantsDir) session plan action =
+  withPlanDb db tenantsDir session plan action >>= either (assertFailure . show) pure

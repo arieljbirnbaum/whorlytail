@@ -179,15 +179,16 @@ deleteSession db (TokenHash tokenHash) =
 createPlan :: AccountsDb -> AccountId -> PlanId -> PlanName -> IO (Either CreatePlanRejection ())
 createPlan db (AccountId owner) planId (PlanName name) =
   withAccounts db $ \conn -> withImmediateTransaction conn $ do
-    owners <- query conn "SELECT account_id FROM plans WHERE id = ?" (Only (PlanIdBlob planId))
-    case owners of
+    existing <- query conn "SELECT account_id, name FROM plans WHERE id = ?" (Only (PlanIdBlob planId))
+    case existing of
       [] -> do
         execute
           conn
           "INSERT INTO plans (id, account_id, name, created_at) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
           (PlanIdBlob planId, owner, name)
         pure (Right ())
-      [Only existingOwner] | existingOwner == owner -> pure (Right ())
+      -- Retrying the same creation is accepted; anything else claiming the id is refused
+      [(existingOwner, existingName :: Text)] | existingOwner == owner && existingName == name -> pure (Right ())
       _ -> pure (Left PlanIdTaken)
 
 renamePlan :: AccountsDb -> AccountId -> PlanId -> PlanName -> IO (Either RenamePlanRejection ())

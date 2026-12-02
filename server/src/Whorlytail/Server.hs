@@ -31,7 +31,7 @@ runCommandLine args = do
 runServer :: Config -> IO ()
 runServer config = do
   db <- openAccountsDb (Config.accountsDbPath config)
-  let env = Env {accountsDb = db, tenantsDir = Config.tenantsDir config}
+  let env = Env {accountsDb = db, tenantsDir = Config.tenantsDir config, serverName = Config.serverName config}
       settings = setHost "127.0.0.1" (setPort (Config.port config) defaultSettings)
   runSettings settings (serve api (server env))
 

@@ -12,24 +12,17 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.UUID.Types qualified as UUID
 import Database.SQLite.Simple (Only (..), execute, execute_, query_)
-import System.Directory (createDirectory)
-import System.FilePath ((</>))
-import System.IO.Temp (withSystemTempDirectory)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import Hedgehog (Property, evalIO, forAllWith, property, withTests, (===))
 import Hedgehog.Range qualified as Range
 import Test.Tasty.Hedgehog (testProperty)
 import Whorlytail.Generators (acceptedBacklog, genCommands, showCommands)
-import Whorlytail.Json (BacklogDecodeError (..), encodeBlocks, encodeGoals, encodeParents, encodeBacklog)
-import Whorlytail.Accounts.Db (openAccountsDb, insertInvite, redeemInvite)
-import Whorlytail.Accounts.Invite (inviteCodeHash, newInviteCode)
-import Whorlytail.Accounts.Password (hashPassword)
-import Whorlytail.Accounts.Session (Session, authenticate, startSession)
-import Whorlytail.Accounts.Types
+import Whorlytail.Json (BacklogDecodeError (..), DecodeError (..), encodeBacklog, encodeBlocks, encodeGoals, encodeParents, plainGoalIds)
 import Whorlytail.BacklogCommand
 import Whorlytail.Backlog
-import Whorlytail.Tenant.Db (TenantDb, tenantConnection, withTenantDb)
+import Whorlytail.Tenant.Db (PlanDb, planConnection)
+import Whorlytail.TestAccounts (newPlan, openPlan, signUp, withTestServer)
 import Whorlytail.Tenant.BacklogStore
 
 tests :: TestTree
@@ -55,29 +48,18 @@ goalB = Uid (UUID.fromWords64 0 2)
 namedGoal :: Text -> GoalPayload
 namedGoal name = GoalPayload {title = name, description = ""}
 
-withTenant :: (TenantDb -> IO a) -> IO a
-withTenant action = withSystemTempDirectory "whorlytail-test" $ \dir -> do
-  let tenantsDir = dir </> "tenants"
-  createDirectory tenantsDir
-  session <- signedUpSession (dir </> "accounts.sqlite")
-  withTenantDb tenantsDir session action >>= either (assertFailure . show) pure
+withTenant :: (PlanDb -> IO a) -> IO a
+withTenant action = withTestServer $ \testServer -> do
+  session <- signUp testServer "tester"
+  plan <- newPlan testServer session 1
+  openPlan testServer session plan action
 
-signedUpSession :: FilePath -> IO Session
-signedUpSession accountsPath = do
-  db <- openAccountsDb accountsPath
-  invite <- newInviteCode
-  insertInvite db (inviteCodeHash invite)
-  hashed <- hashPassword (Password "pw") >>= either (assertFailure . show) pure
-  accountId <- redeemInvite db (inviteCodeHash invite) (Username "tester") hashed >>= either (assertFailure . show) pure
-  token <- startSession db accountId
-  authenticate db token >>= maybe (assertFailure "session not found") pure
-
-logLength :: TenantDb -> IO Int
+logLength :: PlanDb -> IO Int
 logLength tenant = do
-  rows <- query_ (tenantConnection tenant) "SELECT COUNT(*) FROM command_log"
+  rows <- query_ (planConnection tenant) "SELECT COUNT(*) FROM command_log"
   pure (sum [n | Only n <- rows :: [Only Int]])
 
-expectBacklog :: TenantDb -> IO Backlog
+expectBacklog :: PlanDb -> IO Backlog
 expectBacklog tenant = loadBacklog tenant >>= either (assertFailure . show) (pure . loadedBacklog)
 
 acceptedAreReplayed :: IO ()
@@ -99,9 +81,9 @@ refusedAreNotLogged = withTenant $ \tenant -> do
   assertBool "cycle should be refused" (either (const False) (either (const True) (const False)) refused)
   logLength tenant >>= (@?= 3)
 
-appendRaw :: TenantDb -> Text -> IO ()
+appendRaw :: PlanDb -> Text -> IO ()
 appendRaw tenant json =
-  execute (tenantConnection tenant) "INSERT INTO command_log (recorded_at, command) VALUES ('1970-01-01T00:00:00.000Z', ?)" (Only json)
+  execute (planConnection tenant) "INSERT INTO command_log (recorded_at, command) VALUES ('1970-01-01T00:00:00.000Z', ?)" (Only json)
 
 refusedLogEntryIsCorruption :: IO ()
 refusedLogEntryIsCorruption = withTenant $ \tenant -> do
@@ -120,17 +102,17 @@ undecodableLogEntryIsCorruption = withTenant $ \tenant -> do
 logIsAppendOnly :: IO ()
 logIsAppendOnly = withTenant $ \tenant -> do
   _ <- executeCommand tenant (SetGoal goalA (namedGoal "a"))
-  rewritten <- try (execute_ (tenantConnection tenant) "UPDATE command_log SET command = '{}'")
-  deleted <- try (execute_ (tenantConnection tenant) "DELETE FROM command_log")
+  rewritten <- try (execute_ (planConnection tenant) "UPDATE command_log SET command = '{}'")
+  deleted <- try (execute_ (planConnection tenant) "DELETE FROM command_log")
   assertBool "update must fail" (isFailure rewritten)
   assertBool "delete must fail" (isFailure deleted)
   where
     isFailure :: Either SomeException () -> Bool
     isFailure = either (const True) (const False)
 
-snapshotPositions :: TenantDb -> IO [Int]
+snapshotPositions :: PlanDb -> IO [Int]
 snapshotPositions tenant = do
-  rows <- query_ (tenantConnection tenant) "SELECT last_sequence FROM snapshots ORDER BY last_sequence"
+  rows <- query_ (planConnection tenant) "SELECT last_sequence FROM snapshots ORDER BY last_sequence"
   pure [n | Only n <- rows]
 
 interval :: Int
@@ -156,7 +138,7 @@ snapshotReplayMatches = withTests 8 . property $ do
   fmap skippedSnapshot (fst loaded) === Right Nothing
   snd loaded === [interval * n | n <- [1 .. accepted `div` interval]]
 
-withSnapshottedTenant :: (TenantDb -> IO ()) -> IO ()
+withSnapshottedTenant :: (PlanDb -> IO ()) -> IO ()
 withSnapshottedTenant check = withTenant $ \tenant -> do
   replicateM_ (interval - 2) (executeCommand tenant (SetGoal goalA (namedGoal "a")))
   _ <- executeCommand tenant (SetGoal goalB (namedGoal "b"))
@@ -164,23 +146,23 @@ withSnapshottedTenant check = withTenant $ \tenant -> do
   snapshotPositions tenant >>= (@?= [interval])
   check tenant
 
-replaceSnapshot :: TenantDb -> Value -> IO ()
+replaceSnapshot :: PlanDb -> Value -> IO ()
 replaceSnapshot tenant replacement =
-  execute (tenantConnection tenant) "UPDATE snapshots SET backlog = ?" (Only (decodeUtf8 (LazyByteString.toStrict (encode replacement))))
+  execute (planConnection tenant) "UPDATE snapshots SET backlog = ?" (Only (decodeUtf8 (LazyByteString.toStrict (encode replacement))))
 
 undecodableSnapshotIsSkipped :: IO ()
 undecodableSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
-  execute_ (tenantConnection tenant) "UPDATE snapshots SET backlog = 'not json'"
+  execute_ (planConnection tenant) "UPDATE snapshots SET backlog = 'not json'"
   loaded <- loadBacklog tenant
   case loaded of
-    Right LoadedBacklog {loadedBacklog, skippedSnapshot = Just (SnapshotUndecodable (SequenceNumber position) (MalformedBacklog _))} -> do
+    Right LoadedBacklog {loadedBacklog, skippedSnapshot = Just (SnapshotUndecodable (SequenceNumber position) (UndecodableBacklog (MalformedJson _)))} -> do
       position @?= fromIntegral interval
       Map.keys (goals loadedBacklog) @?= [goalA, goalB]
     other -> assertFailure (show other)
 
 invalidSnapshotIsSkipped :: IO ()
 invalidSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
-  replaceSnapshot tenant (object ["goals" .= encodeGoals Map.empty, "blocks" .= encodeBlocks (Map.singleton goalA (Set.singleton goalB)), "parents" .= encodeParents Map.empty])
+  replaceSnapshot tenant (object ["goals" .= encodeGoals plainGoalIds Map.empty, "blocks" .= encodeBlocks plainGoalIds (Map.singleton goalA (Set.singleton goalB)), "parents" .= encodeParents plainGoalIds Map.empty])
   loaded <- loadBacklog tenant
   case loaded of
     Right LoadedBacklog {loadedBacklog, skippedSnapshot = Just (SnapshotUndecodable _ (InvalidBacklog (UnknownGoalInBlocks _)))} ->
@@ -190,7 +172,7 @@ invalidSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
 contradictingSnapshotIsSkipped :: IO ()
 contradictingSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
   _ <- executeCommand tenant (AddDependencyEdge (goalA `Blocks` goalB))
-  replaceSnapshot tenant (encodeBacklog emptyBacklog)
+  replaceSnapshot tenant (encodeBacklog plainGoalIds emptyBacklog)
   loaded <- loadBacklog tenant
   case loaded of
     Right LoadedBacklog {loadedBacklog, skippedSnapshot = Just (SnapshotContradictsLog (SequenceNumber position) (ReplayRefused _ _))} -> do

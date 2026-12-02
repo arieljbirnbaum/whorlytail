@@ -3,7 +3,8 @@
 
 module Whorlytail.BacklogCommandSpec (tests) where
 
-import Data.Aeson (Result (..), Value, fromJSON)
+import Data.Aeson (Value (..))
+import Whorlytail.Json (decodeWith, plainGoalIds)
 import Data.UUID.Types qualified as UUID
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
@@ -33,6 +34,8 @@ commands =
   ]
 
 roundTrips :: SomeBacklogCommand -> IO ()
-roundTrips (SomeBacklogCommand command) = case fromJSON (encodeBacklogCommand command) of
-  Error message -> assertFailure message
-  Success (SomeBacklogCommand decoded) -> encodeBacklogCommand decoded @?= (encodeBacklogCommand command :: Value)
+roundTrips (SomeBacklogCommand command) = case encodeBacklogCommand plainGoalIds command of
+  Object fields -> case decodeWith (parseBacklogCommand plainGoalIds) fields of
+    Left err -> assertFailure (show err)
+    Right (SomeBacklogCommand decoded) -> encodeBacklogCommand plainGoalIds decoded @?= encodeBacklogCommand plainGoalIds command
+  other -> assertFailure ("not an object: " <> show other)
