@@ -30,9 +30,6 @@ public section
 variable {κ ι : Type} [DecidableEq ι] {σ τ : Type} [Calendar κ σ] [Instant τ]
 variable {track : Track (κ := κ) (ι := ι) (σ := σ) (τ := τ)}
 
-public def Track.getCycle (c : track.cycles.keys) : Cycle τ :=
-  lookup track.cycles c
-
 namespace Track
 
 private theorem overlaps_comm {c₁ c₂ : Cycle τ} : c₁.overlaps c₂ ↔ c₂.overlaps c₁ := by
