@@ -1,5 +1,6 @@
 import WhorlytailReference.Backlog
 import WhorlytailReference.Domain
+import WhorlytailReference.Zoned
 import WhorlytailSpec.Goal.Schedule
 import WhorlytailSpec.Track
 
@@ -53,5 +54,38 @@ def reviewed : Backlog Reference.domain :=
   | .ok backlog => backlog
   | .error _ => withReview
 
-#guard (sortedKeys reviewed).map (fun g => (Goal.finishBy g : WithTop ℤ)) == [some 8, some 20]
-#guard (sortedKeys reviewed).map (fun g => (Goal.startBy g : WithTop ℤ)) == [some 5, some 8]
+/-- The moment of an integer instant, as a schedule bound. -/
+def at' (t : ℤ) : WithTop (Moment ℤ) :=
+  Instant.moment t
+
+#guard (sortedKeys reviewed).map (fun g => Goal.finishBy g) == [at' 8, at' 20]
+#guard (sortedKeys reviewed).map (fun g => Goal.startBy g) == [at' 5, at' 8]
+
+/-- `reviewed` with due dates written in different zones. -/
+def reviewedZoned : Backlog Reference.zonedDomain :=
+  let withReport :=
+    (emptyBacklog (D := Reference.zonedDomain)).addGoal ⟨1⟩
+      { payload := { title := "report", description := "" }
+        status := .needsAction
+        due := some ⟨10, "Europe/Berlin"⟩
+        estimate := some 3 }
+      (by decide)
+  let withReview :=
+    withReport.addGoal ⟨2⟩
+      { payload := { title := "review", description := "" }
+        status := .needsAction
+        due := some ⟨20, "America/New_York"⟩
+        estimate := some 12 }
+      (by decide)
+  match run withReview (.addDependencyEdge ⟨1⟩ ⟨2⟩) with
+  | .ok backlog => backlog
+  | .error _ => withReview
+
+/-- The moment of a zoned instant, as a schedule bound. -/
+def atZoned (utc : ℤ) (zone : String) : WithTop (Moment Zoned) :=
+  Instant.moment (⟨utc, zone⟩ : Zoned)
+
+-- The schedule is the same whichever zone names its moments.
+#guard (sortedKeys reviewedZoned).map (fun g => Goal.startBy g) ==
+  [atZoned 5 "UTC", atZoned 8 "Asia/Tokyo"]
+#guard atZoned 0 "Europe/Berlin" == atZoned 0 "UTC"

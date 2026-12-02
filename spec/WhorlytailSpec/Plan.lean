@@ -337,7 +337,7 @@ its cycle, so under the lower-bound reading of estimates `g` is already late.
 -/
 @[expose]
 def ScheduledAfterStartBy (g : plan.backlog.keys) : Prop :=
-  ∃ cycle ∈ plan.cycleOf? g, Goal.startBy g < cycle.startTime
+  ∃ cycle ∈ plan.cycleOf? g, Goal.startBy g < Instant.moment cycle.startTime
 
 /--
 Soft warning: `g`'s cycle ends after `finishBy g`. A cycle is the half-open
@@ -347,7 +347,7 @@ lateness: `g` may still finish early in its cycle.
 -/
 @[expose]
 def ScheduledPastFinishBy (g : plan.backlog.keys) : Prop :=
-  ∃ cycle ∈ plan.cycleOf? g, Goal.finishBy g < cycle.endTime
+  ∃ cycle ∈ plan.cycleOf? g, Goal.finishBy g < Instant.moment cycle.endTime
 
 instance decidableUnfinishedUnscheduled (g : plan.backlog.keys) :
     Decidable (plan.UnfinishedUnscheduled g) := by
