@@ -3,6 +3,10 @@
 module Whorlytail.Tenant.PlanStoreSpec (tests) where
 
 import Control.Exception (SomeException, try)
+import Control.Monad (replicateM_, void)
+import Data.Aeson (Value, encode, object, (.=))
+import Data.ByteString.Lazy qualified as LazyByteString
+import Data.Text.Encoding (decodeUtf8)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -13,6 +17,11 @@ import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
+import Hedgehog (Property, evalIO, forAllWith, property, withTests, (===))
+import Hedgehog.Range qualified as Range
+import Test.Tasty.Hedgehog (testProperty)
+import Whorlytail.Generators (acceptedPlan, genCommands, showCommands)
+import Whorlytail.Json (PlanDecodeError (..), encodeBlocks, encodeGoals, encodeParents, encodePlan)
 import Whorlytail.Accounts.Db (openAccountsDb, insertInvite, redeemInvite)
 import Whorlytail.Accounts.Invite (inviteCodeHash, newInviteCode)
 import Whorlytail.Accounts.Password (hashPassword)
@@ -31,7 +40,12 @@ tests =
       testCase "refused commands are not logged" refusedAreNotLogged,
       testCase "a refused logged command is reported as corruption" refusedLogEntryIsCorruption,
       testCase "an undecodable logged command is reported as corruption" undecodableLogEntryIsCorruption,
-      testCase "the log cannot be rewritten" logIsAppendOnly
+      testCase "the log cannot be rewritten" logIsAppendOnly,
+      testCase "a snapshot is taken every snapshotInterval accepted commands" snapshotCadence,
+      testProperty "snapshot and tail replay equal the plan the commands produce" snapshotReplayMatches,
+      testCase "an undecodable snapshot is skipped and reported" undecodableSnapshotIsSkipped,
+      testCase "an invalid snapshot is skipped and reported" invalidSnapshotIsSkipped,
+      testCase "a snapshot that contradicts the log is skipped and reported" contradictingSnapshotIsSkipped
     ]
 
 goalA, goalB :: GoalId
@@ -64,7 +78,7 @@ logLength tenant = do
   pure (sum [n | Only n <- rows :: [Only Int]])
 
 expectPlan :: TenantDb -> IO PlanState
-expectPlan tenant = loadPlan tenant >>= either (assertFailure . show) pure
+expectPlan tenant = loadPlan tenant >>= either (assertFailure . show) (pure . loadedPlan)
 
 acceptedAreReplayed :: IO ()
 acceptedAreReplayed = withTenant $ \tenant -> do
@@ -113,3 +127,73 @@ logIsAppendOnly = withTenant $ \tenant -> do
   where
     isFailure :: Either SomeException () -> Bool
     isFailure = either (const True) (const False)
+
+snapshotPositions :: TenantDb -> IO [Int]
+snapshotPositions tenant = do
+  rows <- query_ (tenantConnection tenant) "SELECT last_sequence FROM snapshots ORDER BY last_sequence"
+  pure [n | Only n <- rows]
+
+interval :: Int
+interval = fromIntegral snapshotInterval
+
+snapshotCadence :: IO ()
+snapshotCadence = withTenant $ \tenant -> do
+  replicateM_ (interval - 1) (executeCommand tenant (SetGoal goalA (namedGoal "a")))
+  snapshotPositions tenant >>= (@?= [])
+  void (executeCommand tenant (AddDependencyEdge (goalA `Blocks` goalA)))
+  snapshotPositions tenant >>= (@?= [])
+  replicateM_ (interval + 1) (executeCommand tenant (SetGoal goalA (namedGoal "a")))
+  snapshotPositions tenant >>= (@?= [interval, 2 * interval])
+
+snapshotReplayMatches :: Property
+snapshotReplayMatches = withTests 8 . property $ do
+  commands <- forAllWith showCommands (genCommands (Range.linear (2 * interval) (3 * interval)))
+  let (expected, accepted) = acceptedPlan commands
+  loaded <- evalIO . withTenant $ \tenant -> do
+    mapM_ (\(SomeCommand command) -> void (executeCommand tenant command)) commands
+    (,) <$> loadPlan tenant <*> snapshotPositions tenant
+  fmap loadedPlan (fst loaded) === Right expected
+  fmap skippedSnapshot (fst loaded) === Right Nothing
+  snd loaded === [interval * n | n <- [1 .. accepted `div` interval]]
+
+withSnapshottedTenant :: (TenantDb -> IO ()) -> IO ()
+withSnapshottedTenant check = withTenant $ \tenant -> do
+  replicateM_ (interval - 2) (executeCommand tenant (SetGoal goalA (namedGoal "a")))
+  _ <- executeCommand tenant (SetGoal goalB (namedGoal "b"))
+  _ <- executeCommand tenant (SetGoal goalA (namedGoal "a"))
+  snapshotPositions tenant >>= (@?= [interval])
+  check tenant
+
+replaceSnapshot :: TenantDb -> Value -> IO ()
+replaceSnapshot tenant replacement =
+  execute (tenantConnection tenant) "UPDATE snapshots SET plan = ?" (Only (decodeUtf8 (LazyByteString.toStrict (encode replacement))))
+
+undecodableSnapshotIsSkipped :: IO ()
+undecodableSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
+  execute_ (tenantConnection tenant) "UPDATE snapshots SET plan = 'not json'"
+  loaded <- loadPlan tenant
+  case loaded of
+    Right LoadedPlan {loadedPlan, skippedSnapshot = Just (SnapshotUndecodable (SequenceNumber position) (MalformedPlan _))} -> do
+      position @?= fromIntegral interval
+      Map.keys (goals loadedPlan) @?= [goalA, goalB]
+    other -> assertFailure (show other)
+
+invalidSnapshotIsSkipped :: IO ()
+invalidSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
+  replaceSnapshot tenant (object ["goals" .= encodeGoals Map.empty, "blocks" .= encodeBlocks (Map.singleton goalA (Set.singleton goalB)), "parents" .= encodeParents Map.empty])
+  loaded <- loadPlan tenant
+  case loaded of
+    Right LoadedPlan {loadedPlan, skippedSnapshot = Just (SnapshotUndecodable _ (InvalidPlan (UnknownGoalInBlocks _)))} ->
+      Map.keys (goals loadedPlan) @?= [goalA, goalB]
+    other -> assertFailure (show other)
+
+contradictingSnapshotIsSkipped :: IO ()
+contradictingSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
+  _ <- executeCommand tenant (AddDependencyEdge (goalA `Blocks` goalB))
+  replaceSnapshot tenant (encodePlan emptyPlan)
+  loaded <- loadPlan tenant
+  case loaded of
+    Right LoadedPlan {loadedPlan, skippedSnapshot = Just (SnapshotContradictsLog (SequenceNumber position) (ReplayRefused _ _))} -> do
+      position @?= fromIntegral interval
+      nextGoals loadedPlan @?= Set.singleton goalA
+    other -> assertFailure (show other)
