@@ -7,11 +7,13 @@ module Whorlytail.BacklogCommand
     EdgeRejection,
     applyBacklogCommand,
     encodeBacklogCommand,
+    parseBacklogCommand,
   )
 where
 
-import Data.Aeson (FromJSON (..), Object, Value, object, withObject, (.:), (.=))
-import Data.Aeson.Types (Parser, explicitParseField)
+import Control.Monad.Trans.Class (lift)
+import Data.Aeson (Object, Value, object, (.:), (.=))
+import Data.Aeson.Types (explicitParseField)
 import Data.Text (Text)
 import Whorlytail.Json
 import Whorlytail.Backlog
@@ -48,32 +50,30 @@ refusable mutation backlog = case mutation backlog of
   Left rejection -> (Left rejection, Nothing)
   Right backlog' -> (Right (), Just backlog')
 
-encodeBacklogCommand :: BacklogCommand r -> Value
-encodeBacklogCommand command = object $ case command of
-  SetGoal goalId goalData -> tag "setGoal" <> ["goal" .= encodeGoalId goalId] <> goalDataFields goalData
-  RemoveGoal goalId -> tag "removeGoal" <> ["goal" .= encodeGoalId goalId]
-  AddDependencyEdge edge -> tag "addDependencyEdge" <> edgeFields "blocker" "blocked" edge
-  RemoveDependencyEdge edge -> tag "removeDependencyEdge" <> edgeFields "blocker" "blocked" edge
-  SetParent edge -> tag "setParent" <> edgeFields "child" "parent" edge
-  UnsetParent goalId -> tag "unsetParent" <> ["goal" .= encodeGoalId goalId]
-  SetState goalState goalId -> tag "setState" <> ["state" .= encodeGoalState goalState, "goal" .= encodeGoalId goalId]
+encodeBacklogCommand :: GoalIds e -> BacklogCommand r -> Value
+encodeBacklogCommand ids command = object $ case command of
+  SetGoal goalId payload -> tag "setGoal" <> [goal goalId] <> goalPayloadFields payload
+  RemoveGoal goalId -> tag "removeGoal" <> [goal goalId]
+  AddDependencyEdge edge -> tag "addDependencyEdge" <> edgeFields ids "blocker" "blocked" edge
+  RemoveDependencyEdge edge -> tag "removeDependencyEdge" <> edgeFields ids "blocker" "blocked" edge
+  SetParent edge -> tag "setParent" <> edgeFields ids "child" "parent" edge
+  UnsetParent goalId -> tag "unsetParent" <> [goal goalId]
+  SetState status goalId -> tag "setState" <> ["state" .= encodeGoalStatus status, goal goalId]
   where
     tag name = ["command" .= (name :: Text)]
+    goal goalId = "goal" .= renderGoalId ids goalId
 
-instance FromJSON SomeBacklogCommand where
-  parseJSON = withObject "BacklogCommand" $ \fields -> do
-    tag <- fields .: "command"
-    parseCommand tag fields
-
-parseCommand :: Text -> Object -> Parser SomeBacklogCommand
-parseCommand tag fields = case tag of
-  "setGoal" -> SomeBacklogCommand <$> (SetGoal <$> goal "goal" <*> parseGoalData fields)
-  "removeGoal" -> SomeBacklogCommand . RemoveGoal <$> goal "goal"
-  "addDependencyEdge" -> SomeBacklogCommand . AddDependencyEdge <$> parseDependencyEdge "blocker" "blocked" fields
-  "removeDependencyEdge" -> SomeBacklogCommand . RemoveDependencyEdge <$> parseDependencyEdge "blocker" "blocked" fields
-  "setParent" -> SomeBacklogCommand . SetParent <$> parseDependencyEdge "child" "parent" fields
-  "unsetParent" -> SomeBacklogCommand . UnsetParent <$> goal "goal"
-  "setState" -> SomeBacklogCommand <$> (SetState <$> explicitParseField parseGoalState fields "state" <*> goal "goal")
-  unknown -> fail ("unknown command " <> show unknown)
+parseBacklogCommand :: GoalIds e -> Object -> IdParser e SomeBacklogCommand
+parseBacklogCommand ids fields = do
+  tag <- lift (fields .: "command")
+  case tag :: Text of
+    "setGoal" -> SomeBacklogCommand <$> (SetGoal <$> goal "goal" <*> lift (parseGoalPayload fields))
+    "removeGoal" -> SomeBacklogCommand . RemoveGoal <$> goal "goal"
+    "addDependencyEdge" -> SomeBacklogCommand . AddDependencyEdge <$> parseDependencyEdge ids "blocker" "blocked" fields
+    "removeDependencyEdge" -> SomeBacklogCommand . RemoveDependencyEdge <$> parseDependencyEdge ids "blocker" "blocked" fields
+    "setParent" -> SomeBacklogCommand . SetParent <$> parseDependencyEdge ids "child" "parent" fields
+    "unsetParent" -> SomeBacklogCommand . UnsetParent <$> goal "goal"
+    "setState" -> SomeBacklogCommand <$> (SetState <$> lift (explicitParseField parseGoalStatus fields "state") <*> goal "goal")
+    unknown -> lift (fail ("unknown command " <> show unknown))
   where
-    goal = explicitParseField parseGoalId fields
+    goal = goalIdField ids fields

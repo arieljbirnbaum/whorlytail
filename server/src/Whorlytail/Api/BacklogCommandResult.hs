@@ -1,5 +1,4 @@
 {-# LANGUAGE GADTs #-}
-{-# LANGUAGE OverloadedStrings #-}
 
 module Whorlytail.Api.BacklogCommandResult
   ( encodeBacklogCommandResult,
@@ -10,15 +9,15 @@ import Data.Aeson (Value)
 import Whorlytail.BacklogCommand (BacklogCommand (..))
 import Whorlytail.Json
 
-encodeBacklogCommandResult :: BacklogCommand r -> r -> Value
-encodeBacklogCommandResult command = case command of
+encodeBacklogCommandResult :: GoalIds e -> BacklogCommand r -> r -> Value
+encodeBacklogCommandResult ids command = case command of
   SetGoal {} -> encodeAccepted
   RemoveGoal {} -> encodeAccepted
-  AddDependencyEdge {} -> encodeOutcome (either encodeGoalNotFound encodeDependencyCycle) encodeAccepted
+  AddDependencyEdge {} -> encodeOutcome (either (encodeGoalNotFound ids) (encodeDependencyCycle ids)) encodeAccepted
   RemoveDependencyEdge {} -> encodeAccepted
   SetParent {} ->
     encodeOutcome
-      (either encodeGoalNotFound (either encodeUnfinishedChild encodeDependencyCycle))
+      (either (encodeGoalNotFound ids) (either (encodeUnfinishedChild ids) (encodeDependencyCycle ids)))
       encodeAccepted
   UnsetParent {} -> encodeAccepted
-  SetState {} -> encodeOutcome (either encodeGoalNotFound encodeUnfinishedChild) encodeAccepted
+  SetState {} -> encodeOutcome (either (encodeGoalNotFound ids) (encodeUnfinishedChild ids)) encodeAccepted

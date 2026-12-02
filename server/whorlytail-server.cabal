@@ -36,7 +36,9 @@ library
     Whorlytail.Api.BacklogCommandResult
     Whorlytail.Api.BacklogQuery
     Whorlytail.Api.Handlers
+    Whorlytail.Api.Plans
     Whorlytail.Api.Routes
+    Whorlytail.Api.Uri
     Whorlytail.BacklogCommand
     Whorlytail.Config
     Whorlytail.Json
@@ -51,12 +53,14 @@ library
     bytestring,
     containers,
     crypton,
+    directory,
     filepath,
     ram,
     servant,
     servant-server,
     sqlite-simple,
     text,
+    transformers,
     uuid-types,
     warp,
     whorlytail-core,
@@ -84,7 +88,10 @@ test-suite whorlytail-server-test
     Whorlytail.BacklogCommandSpec
     Whorlytail.Generators
     Whorlytail.JsonSpec
+    Whorlytail.PlansSpec
     Whorlytail.Tenant.BacklogStoreSpec
+    Whorlytail.TestAccounts
+    Whorlytail.UriSpec
 
   build-depends:
     aeson,

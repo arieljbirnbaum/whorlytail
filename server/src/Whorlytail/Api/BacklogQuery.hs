@@ -6,10 +6,12 @@ module Whorlytail.Api.BacklogQuery
     SomeBacklogQuery (..),
     runQuery,
     encodeQueryResult,
+    parseBacklogQuery,
   )
 where
 
-import Data.Aeson (FromJSON (..), Value, withObject, (.:))
+import Data.Aeson (Object, Value, (.:))
+import Data.Aeson.Types (Parser)
 import Data.Map.Strict (Map)
 import Data.Set (Set)
 import Data.Text (Text)
@@ -32,19 +34,19 @@ runQuery query = case query of
   Parents -> parents
   NextGoals -> nextGoals
 
-encodeQueryResult :: BacklogQuery r -> r -> Value
-encodeQueryResult query = case query of
-  Goals -> encodeGoals
-  Blocks -> encodeBlocks
-  Parents -> encodeParents
-  NextGoals -> encodeGoalSet
+encodeQueryResult :: GoalIds e -> BacklogQuery r -> r -> Value
+encodeQueryResult ids query = case query of
+  Goals -> encodeGoals ids
+  Blocks -> encodeBlocks ids
+  Parents -> encodeParents ids
+  NextGoals -> encodeGoalSet ids
 
-instance FromJSON SomeBacklogQuery where
-  parseJSON = withObject "BacklogQuery" $ \fields -> do
-    tag <- fields .: "query"
-    case tag :: Text of
-      "goals" -> pure (SomeBacklogQuery Goals)
-      "blocks" -> pure (SomeBacklogQuery Blocks)
-      "parents" -> pure (SomeBacklogQuery Parents)
-      "nextGoals" -> pure (SomeBacklogQuery NextGoals)
-      unknown -> fail ("unknown query " <> show unknown)
+parseBacklogQuery :: Object -> Parser SomeBacklogQuery
+parseBacklogQuery fields = do
+  tag <- fields .: "query"
+  case tag :: Text of
+    "goals" -> pure (SomeBacklogQuery Goals)
+    "blocks" -> pure (SomeBacklogQuery Blocks)
+    "parents" -> pure (SomeBacklogQuery Parents)
+    "nextGoals" -> pure (SomeBacklogQuery NextGoals)
+    unknown -> fail ("unknown query " <> show unknown)

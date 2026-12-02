@@ -14,7 +14,8 @@ module Whorlytail.Tenant.BacklogStore
 where
 
 import Control.Monad (foldM, when)
-import Data.Aeson (Value, eitherDecodeStrict, encode)
+import Control.Monad.Trans.Class (lift)
+import Data.Aeson (Value (..), eitherDecodeStrict, encode)
 import Data.Bifunctor (first)
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Int (Int64)
@@ -30,21 +31,21 @@ import Database.SQLite.Simple
     withImmediateTransaction,
     withTransaction,
   )
-import Whorlytail.BacklogCommand (BacklogCommand, SomeBacklogCommand (..), applyBacklogCommand, encodeBacklogCommand)
-import Whorlytail.Json (BacklogDecodeError (..), decodeBacklog, encodeBacklog)
+import Whorlytail.BacklogCommand (BacklogCommand, SomeBacklogCommand (..), applyBacklogCommand, encodeBacklogCommand, parseBacklogCommand)
+import Whorlytail.Json (BacklogDecodeError (..), DecodeError (..), NotACanonicalUuid, decodeBacklog, decodeWith, encodeBacklog, plainGoalIds)
 import Whorlytail.Backlog (Backlog, emptyBacklog)
-import Whorlytail.Tenant.Db (TenantDb, tenantConnection)
+import Whorlytail.Tenant.Db (PlanDb, planConnection)
 
 newtype SequenceNumber = SequenceNumber Int64
   deriving (Eq, Ord, Show)
 
 data LoadError
-  = UndecodableLogEntry SequenceNumber String
+  = UndecodableLogEntry SequenceNumber (DecodeError NotACanonicalUuid)
   | ReplayRefused SequenceNumber Text
   deriving (Eq, Show)
 
 data SnapshotError
-  = SnapshotUndecodable SequenceNumber BacklogDecodeError
+  = SnapshotUndecodable SequenceNumber (BacklogDecodeError NotACanonicalUuid)
   | SnapshotContradictsLog SequenceNumber LoadError
   deriving (Eq, Show)
 
@@ -57,11 +58,11 @@ data LoadedBacklog = LoadedBacklog
 snapshotInterval :: Int64
 snapshotInterval = 100
 
-loadBacklog :: TenantDb -> IO (Either LoadError LoadedBacklog)
-loadBacklog tenant = withTransaction (tenantConnection tenant) (loadFromSnapshot (tenantConnection tenant))
+loadBacklog :: PlanDb -> IO (Either LoadError LoadedBacklog)
+loadBacklog tenant = withTransaction (planConnection tenant) (loadFromSnapshot (planConnection tenant))
 
 -- Appends the command to the log only if the backlog accepts it; the load, the decision, the append and any snapshot share one transaction.
-executeCommand :: TenantDb -> BacklogCommand r -> IO (Either LoadError r)
+executeCommand :: PlanDb -> BacklogCommand r -> IO (Either LoadError r)
 executeCommand tenant command =
   withImmediateTransaction conn $ do
     loaded <- loadFromSnapshot conn
@@ -74,7 +75,7 @@ executeCommand tenant command =
           when (position `mod` snapshotInterval == 0) (writeSnapshot conn position backlog')
           pure (Right result)
   where
-    conn = tenantConnection tenant
+    conn = planConnection tenant
 
 -- A snapshot is a cache of the log: one that is unreadable or disagrees with the log is skipped and reported, and the log decides.
 loadFromSnapshot :: Connection -> IO (Either LoadError LoadedBacklog)
@@ -105,10 +106,10 @@ latestSnapshot conn = do
     [(position, snapshotJson)] -> Just (SequenceNumber position, snapshotJson)
     _ -> Nothing
 
-decodeSnapshot :: Text -> Either BacklogDecodeError Backlog
+decodeSnapshot :: Text -> Either (BacklogDecodeError NotACanonicalUuid) Backlog
 decodeSnapshot snapshotJson = do
-  value <- first MalformedBacklog (eitherDecodeStrict (encodeUtf8 snapshotJson) :: Either String Value)
-  decodeBacklog value
+  value <- first (UndecodableBacklog . MalformedJson) (eitherDecodeStrict (encodeUtf8 snapshotJson))
+  decodeBacklog plainGoalIds value
 
 replayAfter :: Connection -> SequenceNumber -> Backlog -> IO (Either LoadError Backlog)
 replayAfter conn (SequenceNumber after) backlog = do
@@ -118,19 +119,27 @@ replayAfter conn (SequenceNumber after) backlog = do
 replayEntry :: Backlog -> (Int64, Text) -> Either LoadError Backlog
 replayEntry backlog (sequenceNumber, commandJson) = do
   SomeBacklogCommand command <-
-    first (UndecodableLogEntry position) (eitherDecodeStrict (encodeUtf8 commandJson))
+    first (UndecodableLogEntry position) (decodeLogEntry commandJson)
   case applyBacklogCommand command backlog of
     (_, Just backlog') -> Right backlog'
     (_, Nothing) -> Left (ReplayRefused position commandJson)
   where
     position = SequenceNumber sequenceNumber
 
+decodeLogEntry :: Text -> Either (DecodeError NotACanonicalUuid) SomeBacklogCommand
+decodeLogEntry commandJson = do
+  value <- first MalformedJson (eitherDecodeStrict (encodeUtf8 commandJson))
+  decodeWith (\fields -> objectFields fields >>= parseBacklogCommand plainGoalIds) value
+  where
+    objectFields (Object fields) = pure fields
+    objectFields _ = lift (fail "a logged command must be an object")
+
 appendCommand :: Connection -> BacklogCommand r -> IO Int64
 appendCommand conn command = do
   execute
     conn
     "INSERT INTO command_log (recorded_at, command) VALUES (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)"
-    (Only (jsonText (encodeBacklogCommand command)))
+    (Only (jsonText (encodeBacklogCommand plainGoalIds command)))
   lastInsertRowId conn
 
 writeSnapshot :: Connection -> Int64 -> Backlog -> IO ()
@@ -138,7 +147,7 @@ writeSnapshot conn position backlog =
   execute
     conn
     "INSERT OR REPLACE INTO snapshots (last_sequence, created_at, backlog) VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)"
-    (position, jsonText (encodeBacklog backlog))
+    (position, jsonText (encodeBacklog plainGoalIds backlog))
 
 jsonText :: Value -> Text
 jsonText = decodeUtf8 . LazyByteString.toStrict . encode
