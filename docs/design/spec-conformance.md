@@ -98,7 +98,8 @@ one of its direct requisites is unfinished. The core's `nextGoals` implements th
 
 ## Inventory
 
-Status key: **tested** means the differential suite compares it; **gap** means the core has no counterpart yet; **n/a** means proof
+Status key: **tested** means the differential suite compares it; **laws-tested** means the core has a counterpart whose laws are
+property-tested in Haskell, with nothing for the reference to compare (it computes on ℤ); **gap** means the core has no counterpart yet; **n/a** means proof
 infrastructure with nothing to compare.
 
 ### Carrier assumptions
@@ -108,20 +109,21 @@ infrastructure with nothing to compare.
 | `Domain` (`Domain.lean`) | Bundles `κ σ ι τ δ` with the instances below. | yes | none; the core fixes its carriers | Reference domain instantiates it | gap |
 | `Uid ι` (`Id.lean`) | `DecidableEq ι` | yes | `Uid a = Uid UUID` with `Eq`, `Ord` | Pool bijection UUID ↔ ℕ | tested |
 | `Calendar κ σ` (`Calendar.lean`) | `Fintype σ`, `LinearOrder σ`; `σ` an `outParam`; larger scale is a longer cadence | yes | none | Haskell properties once a scale type exists | gap |
-| `Instant τ` (`Instant.lean`) | Total preorder with decidable `≤`; no `=` on instants. Meets live in `Moment τ`, the instants up to equivalence | yes | none | Properties: preorder laws, totality | gap |
+| `Instant τ` (`Instant.lean`) | Total preorder with decidable `≤`; no `=` on instants. Meets live in `Moment τ`, the instants up to equivalence | yes | `Zoned` (instant plus zone) in `Whorlytail.Time`, compared only with `atOrBefore` and `sameMoment`; it has no `Eq` or `Ord` | `TimeSpec` properties: reflexive, transitive, total, the zone does not change the order; equivalent values are not equal | laws-tested |
 | `Duration δ` (`Time.lean`) | `Preorder δ`, `OrderBot δ`, `DecidableLE δ`; equivalence is `AntisymmRel (≤)` | yes | none | Properties: preorder laws, `⊥ ≤ d` | gap |
 | `Time τ δ` `after` | `(δ × τ) →o τ`: monotone in both arguments | yes | none | Property: monotone in each argument | gap |
 | `Time.after_strict` | `after (d, t)` is equivalent to `t` exactly when `d ≈ ⊥` | yes | none | Property | gap |
 | `Time` `residual` | `(δᵒᵈ × τ) →o τ`: antitone in `d`, monotone in `t` | yes | none | Property | gap |
 | `Time.after_residual` | Galois connection: `after (d, s) ≤ t ↔ s ≤ residual (d, t)` | yes | none | Property over random `d s t` | gap |
 
-When production time types land, each "gap" row above becomes one Hedgehog property over the
-Haskell types. Two points to settle first:
+Each remaining "gap" row becomes one Hedgehog property once the core has the matching type. Two
+points:
 
 - `Instant` is a total preorder, so a zoned date-time compared by instant alone is lawful even
   though two values can share an instant and differ in zone. `WhorlytailReference/Zoned.lean`
-  builds such a model and checks that its schedule matches the integer one. Equality of
-  instants is never used; Haskell code should compare them with `compare`, not `==`.
+  builds such a model and checks that its schedule matches the integer one. The Haskell `Zoned`
+  follows it: equality of instants is never used, and `Zoned` has no `Eq` or `Ord` to misuse.
+  How zones enter dates, and how wall-clock times become instants, is in `time-zones.md`.
 - `Duration` needs no addition, but `after` must be monotone in the duration. Calendar durations
   such as "one month" do not compare with fixed ones such as "30 days" by a single shift, so a
   mixed duration type needs a preorder that is honest about that.
@@ -209,8 +211,8 @@ needs a Haskell counterpart.
 
 ### Counts
 
-- Carrier assumptions: 9 rows. 1 is tested (`Uid`) and 8 are gaps, because the core has no time,
-  duration or calendar types.
+- Carrier assumptions: 9 rows. 1 is tested (`Uid`), 1 is laws-tested (`Instant`, through `Zoned`) and 7 are gaps, because the core
+  has no duration or calendar types.
 - Goals, statuses and backlog structure: 16 rows. 10 are tested, 3 are gaps and 3 are n/a.
 - Backlog mutations: 9 rows. 7 are tested and 2 are n/a. Every mutation runs as written in Lean.
 - Cycles, tracks, derived schedule and plans: 16 rows, all gaps.
