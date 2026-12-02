@@ -146,6 +146,42 @@ public def isBlocked (g : store.goals.keys) : Prop :=
 public def isReady (g : store.goals.keys) : Prop :=
   isUnfinished g ∧ ¬isBlocked g
 
+public instance decidableIsChildOf (child parent : store.goals.keys) :
+    Decidable (child isChildOf parent) :=
+  decidable_of_iff ((store.parent? child).map Subtype.val = some parent) <| by
+    unfold IsChildOf Goal.parent?
+    cases store.parent? child with
+    | none => simp
+    | some link =>
+      obtain ⟨linkedParent, hlink⟩ := link
+      constructor
+      · intro hsame
+        simp only [Option.map_some, Option.some.injEq] at hsame
+        subst hsame
+        exact ⟨hlink, rfl⟩
+      · rintro ⟨_, hsame⟩
+        simp only [Option.some.injEq, Subtype.mk.injEq] at hsame
+        simp [hsame]
+
+/--
+Soft warning: `parent` is finished while one of its children is not.
+-/
+@[expose]
+public def finishedWithUnfinishedChild (parent : store.goals.keys) : Prop :=
+  isFinished parent ∧ ∃ child : store.goals.keys, child isChildOf parent ∧ isUnfinished child
+
+section ParentWarnings
+
+variable [DecidableRel store.dependency.Adj]
+
+public instance decidableFinishedWithUnfinishedChild (parent : store.goals.keys) :
+    Decidable (finishedWithUnfinishedChild parent) :=
+  inferInstanceAs <|
+    Decidable
+      (isFinished parent ∧ ∃ child : store.goals.keys, child isChildOf parent ∧ isUnfinished child)
+
+end ParentWarnings
+
 namespace Store
 
 public def nextGoals :=
