@@ -17,17 +17,18 @@ where
 import Data.Aeson (Object, Value, object, (.:), (.=))
 import Data.Aeson.Types (Parser)
 import Data.Text (Text)
-import Whorlytail.Accounts.Db (AccountsDb, lookupCredentials, replacePassword, setAccountTimeZone)
+import Data.Time (UTCTime)
+import Whorlytail.Accounts.Db (AccountsDb, lookupCredentials, setAccountTimeZone)
 import Whorlytail.Accounts.Password (PasswordHashingError, hashPassword, verifyPassword)
-import Whorlytail.Accounts.Session (Session, sessionAccount, sessionTimeZone, sessionUsername)
+import Whorlytail.Accounts.Session (Session, rotateSessions, sessionAccount, sessionTimeZone, sessionUsername)
 import Whorlytail.Accounts.Types
 import Whorlytail.Time.Zone (ZoneName, parseZoneName, renderZoneName)
 
 -- The signed-in account's own settings
 data ProfileCommand r where
   SetTimeZone :: RequestedZone -> ProfileCommand (Either SetAccountTimeZoneRejection ())
-  -- Ends every session of the account, the caller's included
-  ChangePassword :: Password -> Password -> ProfileCommand (Either ChangePasswordRejection ())
+  -- Ends every session of the account and gives the caller a new one
+  ChangePassword :: Password -> Password -> ProfileCommand (Either ChangePasswordRejection SessionToken)
 
 data SomeProfileCommand where
   SomeProfileCommand :: ProfileCommand r -> SomeProfileCommand
@@ -56,11 +57,12 @@ parseProfileQuery fields = do
     "account" -> pure (SomeProfileQuery GetProfile)
     unknown -> fail ("unknown profile query " <> show unknown)
 
-runProfileCommand :: AccountsDb -> Session -> ProfileCommand r -> IO (Either PasswordHashingError r)
-runProfileCommand db session command = case command of
+runProfileCommand :: AccountsDb -> UTCTime -> Session -> ProfileCommand r -> IO (Either PasswordHashingError r)
+runProfileCommand db now session command = case command of
   SetTimeZone (RequestedZone requested) -> case parseZoneName requested of
     Left _ -> pure (Right (Left AccountTimeZoneInvalid))
     Right zone -> Right . Right <$> setAccountTimeZone db (sessionAccount session) zone
+  ChangePassword _ new | Left tooWeak <- checkPassword new -> pure (Right (Left (NewPasswordRejected tooWeak)))
   ChangePassword current new -> do
     stored <- lookupCredentials db (sessionUsername session)
     case fmap (verifyPassword current . snd) stored of
@@ -69,7 +71,7 @@ runProfileCommand db session command = case command of
       Just (Right False) -> pure (Right (Left CurrentPasswordWrong))
       Just (Right True) -> do
         hashed <- hashPassword new
-        traverse (fmap Right . replacePassword db (sessionAccount session)) hashed
+        traverse (fmap Right . rotateSessions db now (sessionAccount session)) hashed
 
 runProfileQuery :: Session -> ProfileQuery r -> r
 runProfileQuery session query = case query of

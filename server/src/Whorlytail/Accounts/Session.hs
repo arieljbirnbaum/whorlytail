@@ -7,6 +7,7 @@ module Whorlytail.Accounts.Session
     startSession,
     authenticate,
     endSession,
+    rotateSessions,
   )
 where
 
@@ -17,11 +18,12 @@ import Whorlytail.Accounts.Db
     deleteSession,
     insertSession,
     lookupSession,
+    replacePassword,
     touchSession,
   )
 import Whorlytail.Accounts.SessionPolicy (SessionPolicy, Standing (..), standing)
 import Whorlytail.Accounts.Token (hashToken, randomToken)
-import Whorlytail.Accounts.Types (AccountId, SessionToken (..), TokenHash, Username)
+import Whorlytail.Accounts.Types (AccountId, PasswordHash, SessionToken (..), TokenHash, Username)
 import Whorlytail.Time.Zone (ZoneName)
 
 data Session = Session
@@ -64,6 +66,14 @@ authenticate db policy now token = do
       NeedsTouch -> do
         touchSession db tokenHash now
         pure (Right (Session accountId name zone tokenHash))
+
+-- A new password ends every session of the account, which may be one a thief holds, and gives the
+-- caller a fresh one in its place
+rotateSessions :: AccountsDb -> UTCTime -> AccountId -> PasswordHash -> IO SessionToken
+rotateSessions db now accountId passwordHash = do
+  token <- SessionToken <$> randomToken sessionTokenBytes
+  replacePassword db accountId passwordHash (hashSessionToken token) now
+  pure token
 
 endSession :: AccountsDb -> Session -> IO ()
 endSession db = deleteSession db . sessionTokenHash

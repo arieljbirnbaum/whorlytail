@@ -38,11 +38,21 @@ through `Env.clock`, which tests replace, so no test sleeps.
 
 ## Passwords
 
-`changePassword` (profile command, `currentPassword` and `newPassword`) checks the current password,
-stores the new hash and ends **every** session of the account, the caller's included, in one
-transaction (`Accounts.Db.replacePassword`). The client logs in again afterwards. A wrong current
-password is refused as `currentPasswordWrong` (422, not 401, so a client does not mistake it for a
-lost session) and changes nothing.
+`changePassword` (profile command, `currentPassword` and `newPassword`) checks the current password
+and stores the new hash. It ends **every** session of the account and starts a new one for the
+caller in the same transaction (`Accounts.Db.replacePassword`), so every other session, which may be
+one a thief holds, is gone, and the caller's own token is rotated (OWASP: renew the session on a
+change of credentials). The response is `{"session": <new token>}`, as for a log-in; the old token no
+longer works. A wrong current password is refused as `currentPasswordWrong` (422, not 401, so a client
+does not mistake it for a lost session) and changes nothing.
+
+A new password, at sign-up and in `changePassword`, has at least 8 and at most 255 characters, counted
+as Unicode code points (so eight emoji are enough and 255 accented letters are allowed, whatever their
+bytes). There are no composition rules (OWASP and NIST 800-63B advise against them). Too short and
+too long are `passwordTooShort` and `passwordTooLong` (422). The upper bound limits what hashing one
+password can cost. The check runs before any hashing, and in `changePassword` before the current
+password is checked. The characters are not normalised: the same text typed in two Unicode forms is two
+passwords. Log-in applies no length rule, so passwords from before the rule keep working.
 
 ## Configuration
 
@@ -77,10 +87,12 @@ The other settings (port, database paths, server name, allowed origin) stay envi
 | New token on login, no token before | Every log-in and sign-up makes a new one |
 | Invalidate server side on logout | `logOut` deletes the row |
 | Idle and absolute timeouts | Above |
-| End sessions when the credential changes | `changePassword` |
+| End sessions when the credential changes | `changePassword` ends all of them |
 | Token in a header, never in a URL | `Authorization: Bearer`; no cookies, so no cookie attributes |
 | No caching of responses with tokens | `Cache-Control: no-store` on every response |
 | Re-authenticate to change the password | The current password is required |
+| Password length, no composition rules | 8 to 255 code points |
+| Renew the session on a credential change | `changePassword` gives the caller a new token |
 
-Not covered here: timing of token lookups (a separate piece of work), rate limiting of log-in and
-`changePassword` (the rate-limit item), a password policy, and where the client keeps the token.
+Not covered here: timing of token lookups and rate limiting of log-in, sign-up and `changePassword`
+(separate pieces of work), and where the client keeps the token.

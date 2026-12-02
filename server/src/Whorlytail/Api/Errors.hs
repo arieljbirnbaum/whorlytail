@@ -99,6 +99,7 @@ httpStatus err = case err of
   BadUri _ -> badRequest400
   SignUpRefused UsernameInvalid -> badRequest400
   SignUpRefused TimeZoneInvalid -> badRequest400
+  SignUpRefused (SignUpPasswordRejected _) -> unprocessableEntity422
   SetAccountTimeZoneRefused AccountTimeZoneInvalid -> badRequest400
   SetPlanTimeZoneRefused PlanTimeZoneInvalid -> badRequest400
   SetPlanTimeZoneRefused PlanTimeZoneUnknownPlan -> notFound404
@@ -113,6 +114,7 @@ httpStatus err = case err of
   MissingOrInvalidSession -> unauthorized401
   SessionExpired -> unauthorized401
   ChangePasswordRefused CurrentPasswordWrong -> unprocessableEntity422
+  ChangePasswordRefused (NewPasswordRejected _) -> unprocessableEntity422
   LogInRefused InvalidCredentials -> unauthorized401
   CreatePlanRefused PlanIdTaken -> conflict409
   SignUpRefused UsernameTaken -> conflict409
@@ -133,6 +135,8 @@ responseBody err = case err of
   MissingOrInvalidSession -> wrapped ("unauthorized" .= object [])
   SessionExpired -> wrapped ("sessionExpired" .= object [])
   ChangePasswordRefused CurrentPasswordWrong -> rejected "currentPasswordWrong"
+  ChangePasswordRefused (NewPasswordRejected rejection) -> rejected (renderPasswordRejection rejection)
+  SignUpRefused (SignUpPasswordRejected rejection) -> rejected (renderPasswordRejection rejection)
   Internal -> wrapped ("internal" .= object [])
   SignUpRefused InviteInvalid -> rejected "inviteInvalid"
   SignUpRefused UsernameInvalid -> rejected "usernameInvalid"

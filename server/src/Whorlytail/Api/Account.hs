@@ -31,6 +31,7 @@ data SomeAccountCommand where
 runAccountCommand :: AccountsDb -> SessionPolicy -> UTCTime -> AccountCommand r -> IO (Either PasswordHashingError r)
 runAccountCommand db policy now command = case command of
   SignUp _ (Username name) _ _ | not (usernameIsValid name) -> pure (Right (Left UsernameInvalid))
+  SignUp _ _ password _ | Left tooWeak <- checkPassword password -> pure (Right (Left (SignUpPasswordRejected tooWeak)))
   SignUp code name password (RequestedZone requested) -> case parseZoneName requested of
     Left _ -> pure (Right (Left TimeZoneInvalid))
     Right zone -> do
@@ -62,6 +63,7 @@ encodeSignUpRejection InviteInvalid = "inviteInvalid"
 encodeSignUpRejection UsernameInvalid = "usernameInvalid"
 encodeSignUpRejection UsernameTaken = "usernameTaken"
 encodeSignUpRejection TimeZoneInvalid = "timeZoneInvalid"
+encodeSignUpRejection (SignUpPasswordRejected rejection) = String (renderPasswordRejection rejection)
 
 encodeLogInRejection :: LogInRejection -> Value
 encodeLogInRejection InvalidCredentials = "invalidCredentials"

@@ -9,7 +9,7 @@ sessions:
   # A session unused for this long has expired. Each use of a session slides this window.
   inactivityTimeout: "7d"
   # A session older than this has expired however busy it was (OWASP Session Management
-  # cheat sheet). Not yet decided; 30d is a proposal. Must not be shorter than inactivityTimeout.
+  # cheat sheet). Must not be shorter than inactivityTimeout.
   absoluteLifetime: "30d"
   # Use of a session is recorded at most this often, to avoid a database write per request.
   # A session can therefore expire up to this much earlier than inactivityTimeout. Must be

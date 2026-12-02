@@ -202,9 +202,9 @@ deleteExpiredSessions db policy now =
   where
     cutoffs = expiryCutoffs policy now
 
--- The new password takes effect and every session of the account ends, in one step
-replacePassword :: AccountsDb -> AccountId -> PasswordHash -> IO ()
-replacePassword db (AccountId owner) passwordHash =
+-- The new password takes effect, every session of the account ends and one new session starts, in one step
+replacePassword :: AccountsDb -> AccountId -> PasswordHash -> TokenHash -> UTCTime -> IO ()
+replacePassword db (AccountId owner) passwordHash (TokenHash newTokenHash) now =
   withAccounts db $ \conn -> withImmediateTransaction conn $ do
     let Argon2Cost {iterations, memoryKiB, parallelism} = cost passwordHash
     execute
@@ -212,6 +212,10 @@ replacePassword db (AccountId owner) passwordHash =
       "UPDATE accounts SET argon2_iterations = ?, argon2_memory_kib = ?, argon2_parallelism = ?, salt = ?, digest = ? WHERE id = ?"
       (fromIntegral iterations :: Int64, fromIntegral memoryKiB :: Int64, fromIntegral parallelism :: Int64, salt passwordHash, digest passwordHash, owner)
     execute conn "DELETE FROM sessions WHERE account_id = ?" (Only owner)
+    execute
+      conn
+      "INSERT INTO sessions (token_hash, account_id, created_at, last_seen) VALUES (?, ?, ?, ?)"
+      (newTokenHash, owner, InstantColumn now, InstantColumn now)
 
 createPlan :: AccountsDb -> AccountId -> PlanId -> PlanName -> IO (Either CreatePlanRejection ())
 createPlan db (AccountId owner) planId (PlanName name) =

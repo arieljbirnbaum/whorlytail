@@ -98,7 +98,8 @@ rpc env authorization posted =
             >>= either throwApiError pure
         "profile" -> do
           SomeProfileCommand command <- decodeRequest (lift . parseProfileCommand) payload
-          liftIO (runProfileCommand (accountsDb env) session command) >>= \case
+          now <- liftIO (clock env)
+          liftIO (runProfileCommand (accountsDb env) now session command) >>= \case
             Left err -> respondInternal err
             Right result -> either throwApiError pure (profileResult command result)
         "backlog" -> do
@@ -196,7 +197,7 @@ planResult command = case command of
 profileResult :: ProfileCommand r -> r -> Either ApiError Value
 profileResult command = case command of
   SetTimeZone {} -> either (Left . SetAccountTimeZoneRefused) (Right . encodeAccepted)
-  ChangePassword {} -> either (Left . ChangePasswordRefused) (Right . encodeAccepted)
+  ChangePassword {} -> either (Left . ChangePasswordRefused) (Right . encodeSessionToken)
 
 withPlan :: Env -> Session -> PlanId -> (PlanDb -> IO (Either LoadError a)) -> Handler a
 withPlan env session plan action =

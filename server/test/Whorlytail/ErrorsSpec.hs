@@ -40,6 +40,8 @@ everyError =
     MissingOrInvalidSession,
     SessionExpired,
     ChangePasswordRefused CurrentPasswordWrong,
+    ChangePasswordRefused (NewPasswordRejected PasswordTooShort),
+    SignUpRefused (SignUpPasswordRejected PasswordTooLong),
     LogInRefused InvalidCredentials,
     CreatePlanRefused PlanIdTaken,
     SignUpRefused UsernameTaken,
@@ -69,6 +71,8 @@ expectedStatus = \case
   MissingOrInvalidSession -> 401
   SessionExpired -> 401
   ChangePasswordRefused CurrentPasswordWrong -> 422
+  ChangePasswordRefused (NewPasswordRejected _) -> 422
+  SignUpRefused (SignUpPasswordRejected _) -> 422
   LogInRefused InvalidCredentials -> 401
   CreatePlanRefused PlanIdTaken -> 409
   SignUpRefused UsernameTaken -> 409
