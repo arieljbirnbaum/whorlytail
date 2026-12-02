@@ -188,6 +188,93 @@ public def unsetSchedule (goal : plan.store.goals.keys) :
   store := plan.store
   scheduled? := fun g => if (g : Uid ι) = (goal : Uid ι) then none else plan.scheduled? g
 
+/-!
+### Goal mutations
+
+Each goal-store operation lifts to the plan by `withStore`, which keeps every
+goal's schedule by uid. Removing a goal drops its schedule with it.
+-/
+
+/--
+Replace the goal store, keeping each goal's schedule by uid.
+Goals absent from the old store start unscheduled.
+-/
+@[expose]
+public def withStore (store' : Goal.Store (ι := ι) (τ := τ) (δ := δ)) :
+    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) where
+  tracks := plan.tracks
+  tracks_sorted := plan.tracks_sorted
+  store := store'
+  scheduled? := fun g =>
+    if hold : ↑g ∈ plan.store.goals.keys then plan.scheduled? ⟨↑g, hold⟩ else none
+
+public theorem withStore_scheduled?_of_mem (store' : Goal.Store (ι := ι) (τ := τ) (δ := δ))
+    (g : store'.goals.keys) (hold : ↑g ∈ plan.store.goals.keys) :
+    (plan.withStore store').scheduled? g = plan.scheduled? ⟨↑g, hold⟩ :=
+  dite_eq_left hold
+
+public theorem withStore_scheduled?_of_not_mem (store' : Goal.Store (ι := ι) (τ := τ) (δ := δ))
+    (g : store'.goals.keys) (hnew : ↑g ∉ plan.store.goals.keys) :
+    (plan.withStore store').scheduled? g = none :=
+  dite_eq_right hnew
+
+/-- Add a fresh goal under a caller-supplied uid; it starts unscheduled. -/
+@[expose]
+public def addGoal (uid : Uid ι) (goal : Goal τ δ) (hfresh : uid ∉ plan.store.goals.keys) :
+    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+  plan.withStore (Goal.Store.addGoal (store := plan.store) uid goal hfresh)
+
+public theorem addGoal_scheduled?_new (uid : Uid ι) (goal : Goal τ δ)
+    (hfresh : uid ∉ plan.store.goals.keys)
+    (hmem : uid ∈ (Goal.Store.addGoal (store := plan.store) uid goal hfresh).goals.keys) :
+    (plan.addGoal uid goal hfresh).scheduled? ⟨uid, hmem⟩ = none :=
+  withStore_scheduled?_of_not_mem _ ⟨uid, hmem⟩ hfresh
+
+/-- Update an existing goal by applying `f`; its schedule is kept. -/
+@[expose]
+public def updateGoal (uid : Uid ι) (f : Goal τ δ → Goal τ δ) (hmem : uid ∈ plan.store.goals.keys) :
+    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+  plan.withStore (Goal.Store.updateGoal (store := plan.store) uid f hmem)
+
+/-- Remove a goal together with its dependencies, parent links into it, and its schedule. -/
+@[expose]
+public def removeGoal (uid : Uid ι) (hmem : uid ∈ plan.store.goals.keys) :
+    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+  plan.withStore (Goal.Store.removeGoal (store := plan.store) uid hmem)
+
+/-- Every goal remaining after `removeGoal` keeps its schedule. -/
+public theorem removeGoal_scheduled? (uid : Uid ι) (hmem : uid ∈ plan.store.goals.keys)
+    (g : (Goal.Store.removeGoal (store := plan.store) uid hmem).goals.keys)
+    (hold : ↑g ∈ plan.store.goals.keys) :
+    (plan.removeGoal uid hmem).scheduled? g = plan.scheduled? ⟨↑g, hold⟩ :=
+  withStore_scheduled?_of_mem _ g hold
+
+/-- Add a dependency edge that closes no cycle; schedules are kept. -/
+@[expose]
+public def addDependency (e : Goal.Store.Dependency (store := plan.store))
+    (hacyclic : ¬Relation.ReflTransGen plan.store.dependency.Adj e.requisite e.dependent) :
+    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+  plan.withStore (Goal.Store.addDependency (store := plan.store) e hacyclic)
+
+/-- Remove a dependency edge (and the parent link it carried, if any); schedules are kept. -/
+@[expose]
+public def removeDependency (e : Goal.Store.Dependency (store := plan.store)) :
+    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+  plan.withStore (Goal.Store.removeDependency (store := plan.store) e)
+
+/-- Set a child's parent (adding the dependency if needed); schedules are kept. -/
+@[expose]
+public def setParent (link : Goal.Store.ParentLink (store := plan.store))
+    (hacyclic : ¬Relation.ReflTransGen plan.store.dependency.Adj link.child link.parent) :
+    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+  plan.withStore (Goal.Store.setParent (store := plan.store) link hacyclic)
+
+/-- Clear a child's parent link, keeping the dependency edge; schedules are kept. -/
+@[expose]
+public def unsetParent (child : plan.store.goals.keys) :
+    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+  plan.withStore (Goal.Store.unsetParent (store := plan.store) child)
+
 end Plan
 
 end
