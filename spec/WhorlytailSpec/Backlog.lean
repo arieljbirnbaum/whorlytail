@@ -41,24 +41,17 @@ variable {backlog : Backlog (ι := ι) (τ := τ) (δ := δ)}
 public def Backlog.get (g : backlog.keys) : Goal τ δ :=
   backlog.goals.get ↑g g.property
 
+/-- `g`'s parent, forgetting the dependency edge that the parent link carries. -/
+@[expose]
+public def Backlog.parentKey? (g : backlog.keys) : Option backlog.keys :=
+  (backlog.parent? g).map Subtype.val
+
 namespace Goal
 
 public def Requires :=
   backlog.dependency.Adj
 
 scoped infix:50 " requires " => Requires
-
-public def parent? :=
-  backlog.parent?
-
-/--
-`parent comprises child`: `child`'s parent link points at `parent`.
-Kept deliberately as the flipped-argument reading of `IsChildOf`, for readability.
--/
-public def Comprises (parent child : backlog.keys) : Prop :=
-  ∃ h, parent? child = some ⟨parent, h⟩
-
-scoped infix:50 " comprises " => Comprises
 
 @[expose]
 public def isFinished (g : backlog.keys) : Prop :=
@@ -125,10 +118,21 @@ public theorem downstreamWellFounded : WellFounded fun (d g : backlog.keys) => g
 `child isChildOf parent`: `child`'s parent link points at `parent`.
 Kept deliberately as the flipped-argument reading of `Comprises`, for readability.
 -/
+@[expose]
 public def IsChildOf (child parent : backlog.keys) : Prop :=
-  ∃ h, parent? child = some ⟨parent, h⟩
+  backlog.parentKey? child = some parent
 
 scoped infix:50 " isChildOf " => IsChildOf
+
+/--
+`parent comprises child`: `child`'s parent link points at `parent`.
+Kept deliberately as the flipped-argument reading of `IsChildOf`, for readability.
+-/
+@[expose]
+public def Comprises (parent child : backlog.keys) : Prop :=
+  child isChildOf parent
+
+scoped infix:50 " comprises " => Comprises
 
 public def IsDescendantOf :=
   Relation.TransGen (IsChildOf (backlog := backlog))
@@ -152,20 +156,11 @@ public def isReady (g : backlog.keys) : Prop :=
 
 public instance decidableIsChildOf (child parent : backlog.keys) :
     Decidable (child isChildOf parent) :=
-  decidable_of_iff ((backlog.parent? child).map Subtype.val = some parent) <| by
-    unfold IsChildOf Goal.parent?
-    cases backlog.parent? child with
-    | none => simp
-    | some link =>
-      obtain ⟨linkedParent, hlink⟩ := link
-      constructor
-      · intro hsame
-        simp only [Option.map_some, Option.some.injEq] at hsame
-        subst hsame
-        exact ⟨hlink, rfl⟩
-      · rintro ⟨_, hsame⟩
-        simp only [Option.some.injEq, Subtype.mk.injEq] at hsame
-        simp [hsame]
+  inferInstanceAs <| Decidable (backlog.parentKey? child = some parent)
+
+public instance decidableComprises (parent child : backlog.keys) :
+    Decidable (parent comprises child) :=
+  inferInstanceAs <| Decidable (child isChildOf parent)
 
 /--
 Soft warning: `parent` is finished while one of its children is not.
@@ -367,27 +362,28 @@ public theorem unsetParent_setParent_child_parent? (link : ParentLink (backlog :
     ((backlog.setParent link hacyclic).unsetParent link.child).parent? link.child = none := by
   simp [unsetParent]
 
-public theorem unsetParent_setParent_parent?_of_ne (link : ParentLink (backlog := backlog))
+public theorem unsetParent_setParent_parentKey?_of_ne (link : ParentLink (backlog := backlog))
     (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj link.child link.parent)
     (g : backlog.keys) (hne : (g : Uid ι) ≠ link.child) :
-    (((backlog.setParent link hacyclic).unsetParent link.child).parent? g).map Subtype.val =
-      (backlog.parent? g).map Subtype.val := by
-  simp only [unsetParent, setParent, hne, ↓reduceIte, ↓reduceDIte, addDependency]
+    ((backlog.setParent link hacyclic).unsetParent link.child).parentKey? g =
+      backlog.parentKey? g := by
+  simp only [parentKey?, unsetParent, setParent, hne, ↓reduceIte, ↓reduceDIte, addDependency]
   cases backlog.parent? g with
   | none => rfl
   | some p => rfl
 
-public theorem unsetParent_setParent_parent? (link : ParentLink (backlog := backlog))
+public theorem unsetParent_setParent_parentKey? (link : ParentLink (backlog := backlog))
     (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj link.child link.parent)
     (hnone : backlog.parent? link.child = none) (g : backlog.keys) :
-    (((backlog.setParent link hacyclic).unsetParent link.child).parent? g).map Subtype.val =
-      (backlog.parent? g).map Subtype.val := by
+    ((backlog.setParent link hacyclic).unsetParent link.child).parentKey? g =
+      backlog.parentKey? g := by
   by_cases hg : (g : Uid ι) = link.child
   · have hchild : g = link.child := Subtype.ext hg
     subst hchild
+    unfold parentKey?
     rw [unsetParent_setParent_child_parent?, hnone]
     rfl
-  · exact unsetParent_setParent_parent?_of_ne link hacyclic g hg
+  · exact unsetParent_setParent_parentKey?_of_ne link hacyclic g hg
 
 public theorem removeGoal_mem_keys (uid : Uid ι) (hmem : uid ∈ backlog.keys) {a : Uid ι} :
     a ∈ (backlog.removeGoal uid hmem).keys ↔ a ∈ backlog.keys ∧ a ≠ uid := by
@@ -402,12 +398,12 @@ public theorem removeGoal_adj (uid : Uid ι) (hmem : uid ∈ backlog.keys)
       backlog.dependency.Adj ⟨a, ha₀⟩ ⟨b, hb₀⟩ :=
   Iff.rfl
 
-public theorem removeGoal_parent? (uid : Uid ι) (hmem : uid ∈ backlog.keys)
+public theorem removeGoal_parentKey? (uid : Uid ι) (hmem : uid ∈ backlog.keys)
     {g : Uid ι} (hg : g ∈ (backlog.removeGoal uid hmem).keys)
     (hg₀ : g ∈ backlog.keys) :
-    ((backlog.removeGoal uid hmem).parent? ⟨g, hg⟩).map (fun p => (p.val : Uid ι)) =
-      (backlog.parent? ⟨g, hg₀⟩).bind fun p =>
-        if (p.val : Uid ι) = uid then none else some (p.val : Uid ι) := by
+    ((backlog.removeGoal uid hmem).parentKey? ⟨g, hg⟩).map Subtype.val =
+      (backlog.parentKey? ⟨g, hg₀⟩).bind fun p => if (p : Uid ι) = uid then none else some ↑p := by
+  simp only [parentKey?, Option.map_map, Option.bind_map]
   change
     ((backlog.parent? ⟨g, hg₀⟩).bind fun ⟨p, hp⟩ =>
         if hp' : (p : Uid ι) ∈ (backlog.goals.erase uid).keys then
@@ -439,15 +435,15 @@ public theorem updateGoal_adj (uid : Uid ι) (f : Goal τ δ → Goal τ δ)
       backlog.dependency.Adj ⟨a, ha₀⟩ ⟨b, hb₀⟩ :=
   Iff.rfl
 
-public theorem updateGoal_parent? (uid : Uid ι) (f : Goal τ δ → Goal τ δ)
+public theorem updateGoal_parentKey? (uid : Uid ι) (f : Goal τ δ → Goal τ δ)
     (hmem : uid ∈ backlog.keys)
     {g : Uid ι} (hg : g ∈ (backlog.updateGoal uid f hmem).keys)
     (hg₀ : g ∈ backlog.keys) :
-    ((backlog.updateGoal uid f hmem).parent? ⟨g, hg⟩).map (fun p => (p.val : Uid ι)) =
-      (backlog.parent? ⟨g, hg₀⟩).map (fun p => (p.val : Uid ι)) := by
+    ((backlog.updateGoal uid f hmem).parentKey? ⟨g, hg⟩).map Subtype.val =
+      (backlog.parentKey? ⟨g, hg₀⟩).map Subtype.val := by
   cases hparent : backlog.parent? ⟨g, hg₀⟩ with
-  | none => simp [updateGoal, hparent]
-  | some link => simp [updateGoal, hparent]
+  | none => simp [parentKey?, updateGoal, hparent]
+  | some link => simp [parentKey?, updateGoal, hparent]
 
 public theorem updateGoal_get_self (uid : Uid ι) (f : Goal τ δ → Goal τ δ)
     (hmem : uid ∈ backlog.keys)

@@ -352,7 +352,7 @@ sprint track). The same track does not warn.
 -/
 @[expose]
 public def scheduledOnHigherTrackThanParent (g : plan.backlog.keys) : Prop :=
-  ∃ parent ∈ (plan.backlog.parent? g).map Subtype.val,
+  ∃ parent ∈ plan.backlog.parentKey? g,
     ∃ childTrack ∈ plan.trackOf g, ∃ parentTrack ∈ plan.trackOf parent, parentTrack < childTrack
 
 /--
@@ -391,7 +391,7 @@ public instance decidableScheduledOnHigherTrackThanParent (g : plan.backlog.keys
     Decidable (plan.scheduledOnHigherTrackThanParent g) :=
   inferInstanceAs <|
     Decidable
-      (∃ parent ∈ (plan.backlog.parent? g).map Subtype.val,
+      (∃ parent ∈ plan.backlog.parentKey? g,
         ∃ childTrack ∈ plan.trackOf g, ∃ parentTrack ∈ plan.trackOf parent,
           parentTrack < childTrack)
 
