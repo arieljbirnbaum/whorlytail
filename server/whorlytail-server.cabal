@@ -35,6 +35,7 @@ library
     Whorlytail.Api.Auth
     Whorlytail.Api.BacklogCommandResult
     Whorlytail.Api.BacklogQuery
+    Whorlytail.Api.Cors
     Whorlytail.Api.Errors
     Whorlytail.Api.Handlers
     Whorlytail.Api.Plans
@@ -89,6 +90,7 @@ test-suite whorlytail-server-test
   main-is: Main.hs
   other-modules:
     Whorlytail.BacklogCommandSpec
+    Whorlytail.CorsSpec
     Whorlytail.ErrorsSpec
     Whorlytail.Generators
     Whorlytail.HttpSpec
