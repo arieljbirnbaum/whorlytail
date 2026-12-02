@@ -8,3 +8,5 @@ cradle:
       component: "lib:whorlytail-server"
     - path: "server/app"
       component: "whorlytail-server:exe:whorlytail-server"
+    - path: "server/test"
+      component: "whorlytail-server:test:whorlytail-server-test"

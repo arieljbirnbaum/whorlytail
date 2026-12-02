@@ -15,7 +15,7 @@ import Whorlytail.Accounts.Invite (inviteCodeHash)
 import Whorlytail.Accounts.Password (PasswordHashingError, hashPassword, verifyPassword)
 import Whorlytail.Accounts.Session (startSession)
 import Whorlytail.Accounts.Types
-import Whorlytail.Api.Json (encodeOutcome)
+import Whorlytail.Json (encodeOutcome)
 
 data AccountCommand r where
   SignUp :: InviteCode -> Username -> Password -> AccountCommand (Either SignUpRejection SessionToken)

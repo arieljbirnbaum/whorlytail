@@ -33,12 +33,13 @@ library
     Whorlytail.Accounts.Types
     Whorlytail.Api.Account
     Whorlytail.Api.Auth
-    Whorlytail.Api.Command
+    Whorlytail.Api.CommandResult
     Whorlytail.Api.Handlers
-    Whorlytail.Api.Json
     Whorlytail.Api.Query
     Whorlytail.Api.Routes
+    Whorlytail.Command
     Whorlytail.Config
+    Whorlytail.Json
     Whorlytail.Server
     Whorlytail.Tenant.Db
     Whorlytail.Tenant.Migrations
@@ -69,4 +70,30 @@ executable whorlytail-server
   main-is: Main.hs
   build-depends:
     base ^>=4.22.0.0,
+    whorlytail-server,
+
+test-suite whorlytail-server-test
+  import: extensions
+  import: ghc-options
+  import: rts-options
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is: Main.hs
+  other-modules:
+    Whorlytail.CommandSpec
+    Whorlytail.Tenant.PlanStoreSpec
+
+  build-depends:
+    aeson,
+    base ^>=4.22.0.0,
+    containers,
+    directory,
+    filepath,
+    sqlite-simple,
+    tasty,
+    tasty-hunit,
+    temporary,
+    text,
+    uuid-types,
+    whorlytail-core,
     whorlytail-server,

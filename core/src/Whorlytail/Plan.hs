@@ -36,9 +36,9 @@ import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
-import Data.Word (Word64)
+import Data.UUID.Types (UUID)
 
-newtype Uid a = Uid Word64 deriving (Eq, Ord, Show)
+newtype Uid a = Uid UUID deriving (Eq, Ord, Show)
 
 data Goal
 
