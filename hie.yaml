@@ -4,6 +4,8 @@ cradle:
       component: "lib:whorlytail-core"
     - path: "core/test"
       component: "whorlytail-core:test:whorlytail-core-test"
+    - path: "core/test-differential"
+      component: "whorlytail-core:test:whorlytail-core-differential"
     - path: "server/src"
       component: "lib:whorlytail-server"
     - path: "server/app"

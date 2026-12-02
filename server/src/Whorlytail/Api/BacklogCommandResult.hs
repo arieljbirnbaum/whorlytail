@@ -16,10 +16,9 @@ backlogCommandOutcome ids command result = case command of
   RemoveGoal {} -> accepted
   AddDependencyEdge {} -> refused (either (encodeGoalNotFound ids) (encodeDependencyCycle ids)) result
   RemoveDependencyEdge {} -> accepted
-  SetParent {} ->
-    refused (either (encodeGoalNotFound ids) (either (encodeUnfinishedChild ids) (encodeDependencyCycle ids))) result
+  SetParent {} -> refused (either (encodeGoalNotFound ids) (encodeDependencyCycle ids)) result
   UnsetParent {} -> accepted
-  SetState {} -> refused (either (encodeGoalNotFound ids) (encodeUnfinishedChild ids)) result
+  SetState {} -> refused (encodeGoalNotFound ids) result
   where
     accepted = Right (encodeAccepted ())
     refused encodeRejection = either (Left . encodeRejection) (const (Right (encodeAccepted ())))
