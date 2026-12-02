@@ -1,0 +1,193 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+module Whorlytail.HttpSpec (tests) where
+
+import Data.Aeson (Value (..), decode, encode, object, (.=))
+import Data.Aeson.Key (Key)
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString (ByteString)
+import Data.ByteString.Lazy qualified as LazyByteString
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
+import Data.UUID.Types qualified as UUID
+import Database.SQLite.Simple (Only (..), execute)
+import Network.HTTP.Types (Header, Method, methodGet, methodPost, statusCode)
+import Network.Wai (Application, defaultRequest, requestHeaders, requestMethod)
+import Network.Wai.Test (SRequest (..), SResponse (..), runSession, setPath, simpleBody, simpleStatus, srequest)
+import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
+import Whorlytail.Accounts.Types (Username (..))
+import Whorlytail.Api.Errors (ApiError (..), maxRequestBodyBytes, responseBody)
+import Whorlytail.Api.Handlers (Env (..), application)
+import Whorlytail.Api.Uri (UriContext (..), renderGoalUri, renderPlanUri)
+import Whorlytail.Backlog (Uid (..))
+import Whorlytail.Config (AllowedOrigin (..), ServerName (..))
+import Whorlytail.Tenant.Db (planConnection)
+import Whorlytail.TestAccounts
+
+tests :: TestTree
+tests =
+  testGroup
+    "HTTP status classes"
+    [ testCase "POST /query without a token is 401, even with an empty or garbage body" queryAuthBeforeBody,
+      testCase "a missing or wrong Content-Type is 415 JSON after a session is accepted" contentTypeIsTyped,
+      testCase "a missing Content-Type on a session-less account command is 415 JSON" accountContentTypeIsTyped,
+      testCase "non-JSON bodies and unknown paths and methods are typed JSON" protocolErrorsAreTyped,
+      testCase "accepted work is 200, domain refusals and conflicts use the mapped 4xx" domainStatuses,
+      testCase "a corrupt log is 500 JSON with no internal detail" internalErrorsAreOpaque
+    ]
+
+queryAuthBeforeBody :: IO ()
+queryAuthBeforeBody = withApp $ \app -> do
+  expectJson app methodPost "/query" [] "{}" 401 (== responseBody MissingOrInvalidSession)
+  expectJson app methodPost "/query" [] "garbage" 401 (== responseBody MissingOrInvalidSession)
+  expectJson app methodPost "/query" jsonHeaders "{}" 401 (== responseBody MissingOrInvalidSession)
+  expectJson app methodPost "/query" jsonHeaders "garbage" 401 (== responseBody MissingOrInvalidSession)
+  expectJson app methodPost "/rpc" jsonHeaders "{}" 401 (== responseBody MissingOrInvalidSession)
+  expectJson app methodPost "/rpc" jsonHeaders "garbage" 401 (== responseBody MissingOrInvalidSession)
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["plans" .= object []])) 401 (== responseBody MissingOrInvalidSession)
+
+contentTypeIsTyped :: IO ()
+contentTypeIsTyped = withAppAndServer $ \app testServer -> do
+  (token, _) <- signUpBearer testServer "ada"
+  let auth = bearerHeader token
+  expectJson app methodPost "/query" auth "{}" 415 (== responseBody (UnsupportedMediaType Nothing))
+  expectJson app methodPost "/query" (("Content-Type", "text/plain") : auth) "{}" 415 (== responseBody (UnsupportedMediaType (Just "text/plain")))
+  expectJson app methodPost "/query" (("Content-Type", "application/json; charset=utf-8") : auth) "{}" 400 (errorField "malformedRequest")
+
+accountContentTypeIsTyped :: IO ()
+accountContentTypeIsTyped = withApp $ \app -> do
+  let signUpBody = "{\"account\":{\"command\":\"signUp\",\"invite\":\"x\",\"username\":\"ada\",\"password\":\"pw\"}}"
+  expectJson app methodPost "/rpc" [] (lazy signUpBody) 415 (== responseBody (UnsupportedMediaType Nothing))
+  expectJson app methodPost "/rpc" [("Content-Type", "text/plain")] (lazy signUpBody) 415 (== responseBody (UnsupportedMediaType (Just "text/plain")))
+
+protocolErrorsAreTyped :: IO ()
+protocolErrorsAreTyped = withAppAndServer $ \app testServer -> do
+  (token, _) <- signUpBearer testServer "ada"
+  let auth = jsonHeaders <> bearerHeader token
+  expectJson app methodPost "/query" auth "garbage" 400 (errorField "malformedRequest")
+  expectJson app methodPost "/rpc" auth "garbage" 400 (errorField "malformedRequest")
+  expectJson app methodPost "/nope" auth "{}" 404 (errorField "notFound")
+  expectJson app methodGet "/query" auth "{}" 405 (errorField "methodNotAllowed")
+  tooLarge <- expect app methodPost "/query" auth (LazyByteString.replicate (fromIntegral maxRequestBodyBytes + 1) 120)
+  statusCode (simpleStatus tooLarge) @?= 413
+  jsonEq (responseBody PayloadTooLarge) tooLarge
+
+domainStatuses :: IO ()
+domainStatuses = withAppAndServer $ \app testServer -> do
+  (adaToken, ada) <- signUpBearer testServer "ada"
+  (bobToken, _) <- signUpBearer testServer "bob"
+  plan <- newPlan testServer ada 1
+  let adaAuth = jsonHeaders <> bearerHeader adaToken
+      bobAuth = jsonHeaders <> bearerHeader bobToken
+      adaContext = UriContext (Username "ada") (ServerName "whorlytail.test")
+      bobContext = UriContext (Username "bob") (ServerName "whorlytail.test")
+      planUri = renderPlanUri adaContext plan
+      bobPlanUri = renderPlanUri bobContext plan
+      goalA = renderGoalUri adaContext plan (Uid (UUID.fromWords64 0 1))
+      goalB = renderGoalUri adaContext plan (Uid (UUID.fromWords64 0 2))
+  expectJson app methodPost "/query" adaAuth (encode (object ["plans" .= object ["query" .= ("listPlans" :: Text)]])) 200 isArray
+  _ <- expectJson app methodPost "/rpc" adaAuth (setGoal planUri goalA "a") 200 (has "accepted")
+  _ <- expectJson app methodPost "/rpc" adaAuth (setGoal planUri goalB "b") 200 (has "accepted")
+  _ <- expectJson app methodPost "/rpc" adaAuth (addEdge planUri goalA goalB) 200 (has "accepted")
+  expectJson app methodPost "/rpc" adaAuth (addEdge planUri goalB goalA) 422 (has "rejected")
+  expectJson app methodPost "/query" bobAuth (encode (object ["backlog" .= object ["plan" .= bobPlanUri, "query" .= ("goals" :: Text)]])) 404 (errorField "planNotFound")
+  expectJson app methodPost "/rpc" bobAuth (encode (object ["plans" .= object ["command" .= ("createPlan" :: Text), "plan" .= bobPlanUri, "name" .= ("mine" :: Text)]])) 409 (has "rejected")
+  expectJson app methodPost "/rpc" bobAuth (encode (object ["plans" .= object ["command" .= ("renamePlan" :: Text), "plan" .= bobPlanUri, "name" .= ("mine" :: Text)]])) 404 (has "rejected")
+  invite <- issueInvite testServer
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("Ada" :: Text), "password" .= ("pw" :: Text)]])) 400 (has "rejected")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= ("nope" :: Text), "username" .= ("cara" :: Text), "password" .= ("pw" :: Text)]])) 422 (has "rejected")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("ada" :: Text), "password" .= ("pw" :: Text)]])) 409 (has "rejected")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("wrong" :: Text)]])) 401 (has "rejected")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("pw" :: Text)]])) 200 (has "session")
+
+internalErrorsAreOpaque :: IO ()
+internalErrorsAreOpaque = withAppAndServer $ \app testServer -> do
+  (token, session) <- signUpBearer testServer "ada"
+  plan <- newPlan testServer session 1
+  openPlan testServer session plan $ \planDb ->
+    execute
+      (planConnection planDb)
+      "INSERT INTO command_log (recorded_at, command) VALUES ('1970-01-01T00:00:00.000Z', ?)"
+      (Only ("{\"command\":\"explode\"}" :: String))
+  let context = UriContext (Username "ada") (ServerName "whorlytail.test")
+      body = encode (object ["backlog" .= object ["plan" .= renderPlanUri context plan, "query" .= ("goals" :: Text)]])
+  response <- expect app methodPost "/query" (jsonHeaders <> bearerHeader token) body
+  statusCode (simpleStatus response) @?= 500
+  jsonEq (responseBody Internal) response
+  assertBool "500 must not include the log detail" $
+    not ("explode" `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody response)))
+
+-- helpers -------------------------------------------------------------
+
+withApp :: (Application -> IO a) -> IO a
+withApp action = withAppAndServer (\app _ -> action app)
+
+withAppAndServer :: (Application -> TestServer -> IO a) -> IO a
+withAppAndServer action = withTestServer $ \testServer ->
+  action
+    ( application
+        Env
+          { accountsDb = testAccounts testServer,
+            tenantsDir = testTenantsDir testServer,
+            serverName = ServerName "whorlytail.test",
+            allowedOrigin = AllowedOrigin "https://app.whorlytail.test"
+          }
+    )
+    testServer
+
+jsonHeaders :: [Header]
+jsonHeaders = [("Content-Type", "application/json")]
+
+bearerHeader :: Text -> [Header]
+bearerHeader token = [("Authorization", "Bearer " <> encodeUtf8 token)]
+
+lazy :: ByteString -> LazyByteString.ByteString
+lazy = LazyByteString.fromStrict
+
+setGoal :: Text -> Text -> Text -> LazyByteString.ByteString
+setGoal plan goal title =
+  encode (object ["backlog" .= object ["plan" .= plan, "command" .= ("setGoal" :: Text), "goal" .= goal, "title" .= title, "description" .= ("" :: Text)]])
+
+addEdge :: Text -> Text -> Text -> LazyByteString.ByteString
+addEdge plan blocker blocked =
+  encode (object ["backlog" .= object ["plan" .= plan, "command" .= ("addDependencyEdge" :: Text), "blocker" .= blocker, "blocked" .= blocked]])
+
+expect :: Application -> Method -> ByteString -> [Header] -> LazyByteString.ByteString -> IO SResponse
+expect app method path headers body =
+  runSession
+    ( srequest
+        SRequest
+          { simpleRequest = setPath defaultRequest {requestMethod = method, requestHeaders = headers} path,
+            simpleRequestBody = body
+          }
+    )
+    app
+
+expectJson :: Application -> Method -> ByteString -> [Header] -> LazyByteString.ByteString -> Int -> (Value -> Bool) -> IO ()
+expectJson app method path headers body code predicate = do
+  response <- expect app method path headers body
+  statusCode (simpleStatus response) @?= code
+  case decode (simpleBody response) of
+    Nothing -> assertFailure ("expected JSON, got " <> show (simpleBody response))
+    Just value -> assertBool ("unexpected body " <> show value) (predicate value)
+
+jsonEq :: Value -> SResponse -> IO ()
+jsonEq expected response = case decode (simpleBody response) of
+  Just value -> value @?= expected
+  Nothing -> assertFailure ("expected JSON, got " <> show (simpleBody response))
+
+has :: Key -> Value -> Bool
+has key (Object fields) = KeyMap.member key fields
+has _ _ = False
+
+errorField :: Key -> Value -> Bool
+errorField key (Object fields) = case KeyMap.lookup "error" fields of
+  Just (Object detail) -> KeyMap.member key detail
+  _ -> False
+errorField _ _ = False
+
+isArray :: Value -> Bool
+isArray (Array _) = True
+isArray _ = False

@@ -4,6 +4,7 @@
 
 module Whorlytail.Api.Handlers
   ( Env (..),
+    application,
     server,
   )
 where
@@ -11,70 +12,90 @@ where
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (except)
-import Data.Aeson (Object, Value (..), encode, object, parseJSON, (.:), (.=))
+import Data.Aeson (Object, Value (..), eitherDecode, parseJSON, (.:))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (parseEither)
 import Data.Text (Text)
-import Servant (Handler, Server, ServerError (..), err400, err401, err404, err500, throwError, (:<|>) (..))
+import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8With)
+import Data.Text.Encoding.Error (lenientDecode)
+import Network.Wai (Application)
+import Servant (Context (..), Handler, Server, serveWithContext, (:<|>) (..))
 import Whorlytail.Accounts.Db (AccountsDb)
 import Whorlytail.Accounts.Session (Session, endSession, sessionUsername)
 import Whorlytail.Accounts.Types (PlanId)
-import Whorlytail.Api.Account (SomeAccountCommand (..), encodeAccountResult, runAccountCommand)
+import Whorlytail.Api.Account (AccountCommand (..), SomeAccountCommand (..), encodeSessionToken, runAccountCommand)
 import Whorlytail.Api.Auth (requireSession)
-import Whorlytail.Api.BacklogCommandResult (encodeBacklogCommandResult)
+import Whorlytail.Api.BacklogCommandResult (backlogCommandOutcome)
 import Whorlytail.Api.BacklogQuery (SomeBacklogQuery (..), encodeQueryResult, parseBacklogQuery, runQuery)
+import Whorlytail.Api.Cors (cors)
+import Whorlytail.Api.Errors
 import Whorlytail.Api.Plans
-import Whorlytail.Api.Routes (Api)
-import Whorlytail.Api.Uri (UriContext (..), UriRejection, encodeUriRejection, goalUris, parsePlanUri, renderPlanUri)
+import Whorlytail.Api.Routes (Api, PostedBody (..), api)
+import Whorlytail.Api.Uri (UriContext (..), UriRejection, goalUris, parsePlanUri, renderPlanUri)
 import Whorlytail.BacklogCommand (SomeBacklogCommand (..), parseBacklogCommand)
-import Whorlytail.Config (ServerName)
+import Whorlytail.Config (AllowedOrigin, ServerName)
 import Whorlytail.Json (DecodeError (..), IdParser, decodeWith, encodeAccepted)
 import Whorlytail.Tenant.BacklogStore (LoadError, LoadedBacklog (..), executeCommand, loadBacklog)
-import Whorlytail.Tenant.Db (PlanDb, PlanOpenError (..), withPlanDb)
+import Whorlytail.Tenant.Db qualified as Tenant
+import Whorlytail.Tenant.Db (PlanDb)
 
 data Env = Env
   { accountsDb :: AccountsDb,
     tenantsDir :: FilePath,
-    serverName :: ServerName
+    serverName :: ServerName,
+    allowedOrigin :: AllowedOrigin
   }
 
-data RequestError
-  = MalformedRequest String
-  | BadUri UriRejection
-  | PlanNotFoundAt Text
+application :: Env -> Application
+application env =
+  cors (allowedOrigin env) $
+    httpErrors (serveWithContext api (errorFormatters :. EmptyContext) (server env))
 
 server :: Env -> Server Api
 server env authorization = rpc env authorization :<|> query env authorization
 
-rpc :: Env -> Maybe Text -> Value -> Handler Value
-rpc env authorization body = do
-  (kind, payload) <- either requestFailed pure (requestKind body)
-  case kind of
-    "account" -> do
-      SomeAccountCommand command <- either (requestFailed . MalformedRequest) pure (parseEither parseJSON payload)
-      liftIO (runAccountCommand (accountsDb env) command)
-        >>= either (const (throwError err500)) (pure . encodeAccountResult command)
-    "logOut" -> do
+-- /rpc carries both session-less account commands and authenticated ones.
+-- We only treat a request as an account command when the body is already a
+-- JSON object whose single key is "account"; everything else requires a
+-- session first, so a missing token is 401 even if the body is unusable.
+rpc :: Env -> Maybe Text -> PostedBody -> Handler Value
+rpc env authorization posted =
+  case accountPayload posted of
+    Just payload -> do
+      requireJsonContentType posted
+      SomeAccountCommand command <-
+        either (throwApiError . MalformedRequest . Text.pack) pure (parseEither parseJSON payload)
+      liftIO (runAccountCommand (accountsDb env) command) >>= \case
+        Left err -> respondInternal err
+        Right result -> accountResult command result
+    Nothing -> do
       session <- authenticated env authorization
-      liftIO (endSession (accountsDb env) session)
-      pure (encodeAccepted ())
-    "plans" -> do
-      session <- authenticated env authorization
-      SomePlanCommand command <- decodeRequest (parsePlanCommand (uriContext env session)) payload
-      encodePlanCommandResult command <$> liftIO (runPlanCommand (accountsDb env) session command)
-    "backlog" -> do
-      session <- authenticated env authorization
-      let context = uriContext env session
-      (plan, SomeBacklogCommand command) <- decodeRequest (addressed context (parseBacklogCommand . goalUris context)) payload
-      withPlan env session plan $ \planDb ->
-        fmap (encodeBacklogCommandResult (goalUris context plan) command) <$> executeCommand planDb command
-    _ -> requestFailed (MalformedRequest ("unknown request kind " <> show kind))
+      body <- decodePostedJson posted
+      (kind, payload) <- either throwApiError pure (requestKind body)
+      case kind of
+        "logOut" -> do
+          liftIO (endSession (accountsDb env) session)
+          pure (encodeAccepted ())
+        "plans" -> do
+          SomePlanCommand command <- decodeRequest (parsePlanCommand (uriContext env session)) payload
+          planResult command <$> liftIO (runPlanCommand (accountsDb env) session command)
+            >>= either throwApiError pure
+        "backlog" -> do
+          let context = uriContext env session
+          (plan, SomeBacklogCommand command) <- decodeRequest (addressed context (parseBacklogCommand . goalUris context)) payload
+          result <- withPlan env session plan (`executeCommand` command)
+          either (throwApiError . BacklogRefused) pure (backlogCommandOutcome (goalUris context plan) command result)
+        "account" -> throwApiError (MalformedRequest "expected exactly one request kind")
+        _ -> throwApiError (MalformedRequest ("unknown request kind " <> Text.pack (show kind)))
 
-query :: Env -> Maybe Text -> Value -> Handler Value
-query env authorization body = do
-  (kind, payload) <- either requestFailed pure (requestKind body)
+-- Every query needs a session, so auth runs before the body is inspected.
+query :: Env -> Maybe Text -> PostedBody -> Handler Value
+query env authorization posted = do
   session <- authenticated env authorization
+  body <- decodePostedJson posted
+  (kind, payload) <- either throwApiError pure (requestKind body)
   let context = uriContext env session
   case kind of
     "plans" -> do
@@ -84,10 +105,31 @@ query env authorization body = do
       (plan, SomeBacklogQuery backlogQuery) <- decodeRequest (addressed context (const (lift . parseBacklogQuery))) payload
       withPlan env session plan $ \planDb ->
         fmap (encodeQueryResult (goalUris context plan) backlogQuery . runQuery backlogQuery . loadedBacklog) <$> loadBacklog planDb
-    _ -> requestFailed (MalformedRequest ("unknown query kind " <> show kind))
+    _ -> throwApiError (MalformedRequest ("unknown query kind " <> Text.pack (show kind)))
+
+accountPayload :: PostedBody -> Maybe Value
+accountPayload posted =
+  case eitherDecode (postedBytes posted) of
+    Right (Object fields) -> case KeyMap.toList fields of
+      [("account", payload)] -> Just payload
+      _ -> Nothing
+    _ -> Nothing
+
+requireJsonContentType :: PostedBody -> Handler ()
+requireJsonContentType posted
+  | isJsonContentType (postedContentType posted) = pure ()
+  | otherwise = throwApiError (UnsupportedMediaType (mediaType posted))
+
+decodePostedJson :: PostedBody -> Handler Value
+decodePostedJson posted = do
+  requireJsonContentType posted
+  either (throwApiError . MalformedRequest . Text.pack) pure (eitherDecode (postedBytes posted))
+
+mediaType :: PostedBody -> Maybe Text
+mediaType = fmap (decodeUtf8With lenientDecode) . postedContentType
 
 -- A request body is an object with exactly one key naming its kind
-requestKind :: Value -> Either RequestError (Text, Value)
+requestKind :: Value -> Either ApiError (Text, Value)
 requestKind (Object fields) = case KeyMap.toList fields of
   [(kind, payload)] -> Right (Key.toText kind, payload)
   _ -> Left (MalformedRequest "expected exactly one request kind")
@@ -100,10 +142,10 @@ addressed context parseBody fields = do
 
 decodeRequest :: (Object -> IdParser UriRejection a) -> Value -> Handler a
 decodeRequest parser payload = case payload of
-  Object fields -> either (requestFailed . fromDecodeError) pure (decodeWith parser fields)
-  _ -> requestFailed (MalformedRequest "expected an object")
+  Object fields -> either (throwApiError . fromDecodeError) pure (decodeWith parser fields)
+  _ -> throwApiError (MalformedRequest "expected an object")
   where
-    fromDecodeError (MalformedJson message) = MalformedRequest message
+    fromDecodeError (MalformedJson message) = MalformedRequest (Text.pack message)
     fromDecodeError (BadId rejection) = BadUri rejection
 
 uriContext :: Env -> Session -> UriContext
@@ -112,20 +154,22 @@ uriContext env session = UriContext (sessionUsername session) (serverName env)
 authenticated :: Env -> Maybe Text -> Handler Session
 authenticated env authorization =
   liftIO (requireSession (accountsDb env) authorization)
-    >>= either (const (throwError err401)) pure
+    >>= either (const (throwApiError MissingOrInvalidSession)) pure
 
-withPlan :: Env -> Session -> PlanId -> (PlanDb -> IO (Either LoadError Value)) -> Handler Value
+accountResult :: AccountCommand r -> r -> Handler Value
+accountResult command = case command of
+  SignUp {} -> either (throwApiError . SignUpRefused) (pure . encodeSessionToken)
+  LogIn {} -> either (throwApiError . LogInRefused) (pure . encodeSessionToken)
+
+planResult :: PlanCommand r -> r -> Either ApiError Value
+planResult command = case command of
+  CreatePlan {} -> either (Left . CreatePlanRefused) (Right . encodeAccepted)
+  RenamePlan {} -> either (Left . RenamePlanRefused) (Right . encodeAccepted)
+
+withPlan :: Env -> Session -> PlanId -> (PlanDb -> IO (Either LoadError a)) -> Handler a
 withPlan env session plan action =
-  liftIO (withPlanDb (accountsDb env) (tenantsDir env) session plan action) >>= \case
-    Left (PlanNotFound _) -> requestFailed (PlanNotFoundAt (renderPlanUri (uriContext env session) plan))
-    Left (PlanMigrationFailed _) -> throwError err500
-    Right (Left _) -> throwError err500
+  liftIO (Tenant.withPlanDb (accountsDb env) (tenantsDir env) session plan action) >>= \case
+    Left (Tenant.PlanNotFound _) -> throwApiError (PlanNotFound (renderPlanUri (uriContext env session) plan))
+    Left (Tenant.PlanMigrationFailed err) -> respondInternal err
+    Right (Left err) -> respondInternal err
     Right (Right value) -> pure value
-
-requestFailed :: RequestError -> Handler a
-requestFailed err = throwError (status {errBody = encode (object ["error" .= detail]), errHeaders = [("Content-Type", "application/json")]})
-  where
-    (status, detail) = case err of
-      MalformedRequest message -> (err400, object ["malformedRequest" .= message])
-      BadUri rejection -> (err400, object ["uri" .= encodeUriRejection rejection])
-      PlanNotFoundAt uri -> (err404, object ["planNotFound" .= uri])
