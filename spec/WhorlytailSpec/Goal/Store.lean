@@ -41,6 +41,10 @@ infix:50 " requires " => Requires
 public def parent? :=
   store.parent?
 
+/--
+`parent comprises child`: `child`'s parent link points at `parent`.
+Kept deliberately as the flipped-argument reading of `IsChildOf`, for readability.
+-/
 public def Comprises (parent child : store.goals.keys) : Prop :=
   ∃ h, parent? child = some ⟨parent, h⟩
 
@@ -110,6 +114,10 @@ public theorem blocks_trans {a b c : store.goals.keys} (hab : a blocks b) (hbc :
 public theorem downstreamWellFounded : WellFounded fun (d g : store.goals.keys) => g blocks d :=
   Finite.wellFounded_flip_iff.mpr blocksWellFounded
 
+/--
+`child isChildOf parent`: `child`'s parent link points at `parent`.
+Kept deliberately as the flipped-argument reading of `Comprises`, for readability.
+-/
 public def IsChildOf (child parent : store.goals.keys) : Prop :=
   ∃ h, parent? child = some ⟨parent, h⟩
 
