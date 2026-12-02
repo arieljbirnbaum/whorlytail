@@ -1,0 +1,74 @@
+% Whorlytail spec, diagram 1: the order on Instant, monotonicity of `after`, and `after_strict`.
+% Lean: Instant.lean, Time.lean (class Instant, class Duration, class Time).
+% Conventions (shared by all three diagrams):
+%   hooked arrow          mono (a subobject / injective map)
+%   dashed hooked arrow   derived mono (defined from fields, not a field itself)
+%   dashed + harpoon      partial map
+%   red                   a law: a Lean field or theorem, stated as a diagram
+%   \lrcorner             pullback square;  two heads = epi
+\documentclass[tikz,border=4pt]{standalone}
+\usepackage{tikz-cd}
+\usepackage{amssymb}
+\usepackage{xcolor}
+\definecolor{ink}{HTML}{161213}
+\definecolor{law}{HTML}{A3161B}
+\def\Dpfx{D.}% write \def\Dpfx{} for the short names Instant, Duration
+\newcommand{\Inst}{\mathsf{\Dpfx Instant}}
+\newcommand{\Dur}{\mathsf{\Dpfx Duration}}
+\tikzcdset{every arrow/.append style={color=ink}, every label/.append style={color=ink, font=\normalsize}, row sep=3.2em, column sep=3.4em, font=\large}
+\tikzset{law/.style={color=law, every label/.append style={color=law, font=\normalsize}}}
+% sub: a diagram with a small caption underneath: a diagram with a small caption underneath
+\newsavebox{\cdbox}
+\newenvironment{sub}[1]{\begin{lrbox}{\cdbox}\gdef\cdcap{#1}}{\end{lrbox}\vtop{\hbox{\usebox{\cdbox}}\vskip 6pt\hbox{\small\cdcap}}}
+\begin{document}
+\color{ink}
+% standalone's `tikz` option only extracts a tikzpicture, so everything sits in one node
+\begin{tikzpicture}\node[inner sep=0]{%
+\vbox{%
+\hbox{
+\textbf{(a)}\ \ the order is a subobject of the product, with its projections}
+\vskip 6pt
+\hbox{\begin{tikzcd}
+& (\le) \arrow[d, "\iota", hook] \arrow[dl, "p_1"', dashed] \arrow[dr, "p_2", dashed] & \\
+\Inst & \Inst \times \Inst \arrow[l, "\pi_1"] \arrow[r, "\pi_2"'] & \Inst
+\end{tikzcd}}
+\vskip 14pt
+\hbox{\textbf{(b)}\ \ laws of the linear order\ \ ($\sigma$ = swap; $r$ = \texttt{le\_refl})}
+\vskip 6pt
+\hbox{\begin{sub}{antisymmetry: $(\le)\cap\sigma(\le)=\Delta$ (pullback)}\begin{tikzcd}
+\Inst \arrow[r, "r", law] \arrow[d, "r"', law] \arrow[dr, phantom, "\lrcorner", very near start] & (\le) \arrow[d, "\iota", hook] \\
+(\le) \arrow[r, "\sigma\iota"', hook] & \Inst \times \Inst
+\end{tikzcd}\end{sub}
+\hspace{2.5em}
+\begin{sub}{totality: $(\le)$ and $\sigma(\le)$ cover}\begin{tikzcd}
+(\le) + (\le) \arrow[r, "{[\iota,\;\sigma\iota]}", two heads, law] & \Inst \times \Inst
+\end{tikzcd}\end{sub}
+\hspace{2.5em}
+\begin{sub}{transitivity: composable pairs ($p_2q_1=p_1q_2$) land in $(\le)$}\begin{tikzcd}
+(\le)\times_{\Inst}(\le) \arrow[r, "c", dashed, law] \arrow[dr, "{\langle p_1q_1,\,p_2q_2\rangle}"'] & (\le) \arrow[d, "\iota", hook] \\
+& \Inst \times \Inst
+\end{tikzcd}\end{sub}}
+\vskip 14pt
+\hbox{\textbf{(c)}\ \ \texttt{after} is monotone: $(\le)_{\Dur}\times(\le)_{\Inst}$ is the product order on $\Dur\times\Inst$ (reshuffled into $(\Dur\times\Inst)^2$)}
+\vskip 6pt
+\hbox{\begin{tikzcd}
+(\le)_{\Dur} \times (\le)_{\Inst} \arrow[r, "{\iota\times\iota}", hook] \arrow[d, "\overline{\mathsf{after}}"', dashed, law] & (\Dur\times\Inst)^2 \arrow[d, "\mathsf{after}\times\mathsf{after}"] \\
+(\le) \arrow[r, "\iota"', hook] & \Inst \times \Inst
+\end{tikzcd}}
+\vskip 14pt
+\hbox{\textbf{(d)}\ \ \texttt{after\_strict}: $\mathsf{after}(d,t)=t \iff d\approx\bot$}
+\vskip 6pt
+\hbox{\begin{tikzcd}
+Z \arrow[r] \arrow[d] \arrow[dr, phantom, "\lrcorner", very near start] & (\approx) \arrow[d, "\pi_2"] \\
+1 \arrow[r, "\bot"'] & \Dur
+\end{tikzcd}
+\hspace{3em}
+\begin{tikzcd}[column sep=huge]
+Z \times \Inst \arrow[r, "j\times\mathrm{id}", hook, dashed, law] & \Dur \times \Inst \arrow[r, "\mathsf{after}", shift left=1.5] \arrow[r, "\pi_2"', shift right=1.5] & \Inst
+\end{tikzcd}}
+\vskip 2pt
+\hbox{{\small\ \ $Z=\{d\mid d\approx\bot\}$ (fibre of $(\approx)$ over $\bot$) \hspace{3em}
+$Z\times\Inst\hookrightarrow\Dur\times\Inst$ is the equalizer of \texttt{after} and $\pi_2$}}
+}};
+\end{tikzpicture}
+\end{document}
