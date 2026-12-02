@@ -23,32 +23,31 @@ public section
 namespace Goal
 
 open OrderDual Time
-variable {ι : Type} [DecidableEq ι] {τ δ : Type} [Instant τ] [Duration δ] [Time τ δ]
-  {backlog : Backlog (ι := ι) (τ := τ) (δ := δ)}
+variable {D : Domain} {backlog : Backlog D}
 
 /-- Missing due means no finish deadline (`⊤`). -/
-def dueExt (g : backlog.keys) : WithTop τ :=
+def dueExt (g : backlog.keys) : WithTop D.τ :=
   match (backlog.goals.get g).due with
   | some t => t
   | none => ⊤
 
 /-- A missing estimate is read as `0` (`⊥`). -/
-def estimateOrZero (g : backlog.keys) : δ :=
+def estimateOrZero (g : backlog.keys) : D.δ :=
   (backlog.goals.get g).estimate.getD ⊥
 
 /-- Lift `after` to `WithTop`: stepping from `⊤` stays `⊤`. -/
-def afterExt (d : δ) (t : WithTop τ) : WithTop τ :=
+def afterExt (d : D.δ) (t : WithTop D.τ) : WithTop D.τ :=
   WithTop.map (fun finite => d after finite) t
 
 /-- Lift `residual` to `WithTop`: residual into `⊤` is `⊤`. -/
-def residualExt (d : δ) (t : WithTop τ) : WithTop τ :=
+def residualExt (d : D.δ) (t : WithTop D.τ) : WithTop D.τ :=
   WithTop.map (fun finite => d residual finite) t
 
 /-- Latest start that is not already late under the lower-bound estimate. -/
-def startBy (g : backlog.keys) : WithTop τ :=
+def startBy (g : backlog.keys) : WithTop D.τ :=
   downstreamWellFounded.fix
     (fun g startByRec =>
-      let finish : WithTop τ :=
+      let finish : WithTop D.τ :=
         dueExt g ⊓
           backlog.keys.attach.inf fun d => if h : g blocks d then startByRec d h else ⊤
       residualExt (estimateOrZero g) finish)
@@ -56,11 +55,11 @@ def startBy (g : backlog.keys) : WithTop τ :=
 
 /-- The latest finish allowed by `g`'s dependents: the meet of their `startBy` (`⊤` if none). -/
 @[expose]
-def downstreamFinishBy (g : backlog.keys) : WithTop τ :=
+def downstreamFinishBy (g : backlog.keys) : WithTop D.τ :=
   backlog.keys.attach.inf fun d => if _ : g blocks d then startBy d else ⊤
 
 /-- Finish deadline past which `g` is already late: own due meet dependents' `startBy`. -/
-def finishBy (g : backlog.keys) : WithTop τ :=
+def finishBy (g : backlog.keys) : WithTop D.τ :=
   dueExt g ⊓ downstreamFinishBy g
 
 theorem startBy_eq (g : backlog.keys) :
@@ -129,10 +128,10 @@ theorem isLate_iff_downstreamFinishBy_lt_dueExt (g : backlog.keys) :
 dependents misses its due date.
 -/
 @[expose]
-def Overdue (g : backlog.keys) (now : τ) : Prop :=
+def Overdue (g : backlog.keys) (now : D.τ) : Prop :=
   IsUnfinished g ∧ finishBy g < now
 
-instance decidableOverdue (g : backlog.keys) (now : τ) : Decidable (Overdue g now) := by
+instance decidableOverdue (g : backlog.keys) (now : D.τ) : Decidable (Overdue g now) := by
   unfold Overdue
   infer_instance
 
@@ -141,17 +140,17 @@ instance decidableOverdue (g : backlog.keys) (now : τ) : Decidable (Overdue g n
 lower-bound estimate finishes after `finishBy`.
 -/
 @[expose]
-def ShouldHaveStarted (g : backlog.keys) (now : τ) : Prop :=
+def ShouldHaveStarted (g : backlog.keys) (now : D.τ) : Prop :=
   NeedsAction g ∧ startBy g < now
 
-instance decidableShouldHaveStarted (g : backlog.keys) (now : τ) :
+instance decidableShouldHaveStarted (g : backlog.keys) (now : D.τ) :
     Decidable (ShouldHaveStarted g now) := by
   unfold ShouldHaveStarted
   infer_instance
 
 /-- Starting at `now` after a `ShouldHaveStarted` warning cannot meet `finishBy`. -/
 theorem finishBy_lt_estimate_after_now_of_shouldHaveStarted {g : backlog.keys}
-    {now : τ} (hwarn : ShouldHaveStarted g now) :
+    {now : D.τ} (hwarn : ShouldHaveStarted g now) :
     finishBy g < afterExt (estimateOrZero g) now := by
   have startedTooLate := hwarn.2
   rw [startBy_eq] at startedTooLate
@@ -173,10 +172,10 @@ than a difference `downstreamFinishBy g − dueExt g`.
 With no due (`⊤`), a slip is admitted only when `downstreamFinishBy g` is also `⊤`.
 -/
 @[expose]
-def HasClearance (g : backlog.keys) (d : δ) : Prop :=
+def HasClearance (g : backlog.keys) (d : D.δ) : Prop :=
   afterExt d (dueExt g) ≤ downstreamFinishBy g
 
-instance decidableHasClearance (g : backlog.keys) (d : δ) :
+instance decidableHasClearance (g : backlog.keys) (d : D.δ) :
     Decidable (HasClearance g d) := by
   unfold HasClearance
   infer_instance

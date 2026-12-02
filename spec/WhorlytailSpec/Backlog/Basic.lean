@@ -2,10 +2,10 @@ module
 
 public import Mathlib.Combinatorics.Digraph.Basic
 public import WhorlytailSpec.DecidableTransGen
+public import WhorlytailSpec.Domain
 public import WhorlytailSpec.Finmap
 public import WhorlytailSpec.Goal.Basic
 public import WhorlytailSpec.Id
-public import WhorlytailSpec.Time
 public import WhorlytailSpec.WellFounded
 /-!
 # Backlog
@@ -17,12 +17,9 @@ relations: requirement, blocking, readiness, and the parent hierarchy.
 
 public section
 
-variable {ι : Type} [DecidableEq ι] {τ δ : Type} [Instant τ] [Duration δ] [Time τ δ]
-
 /-- The hierarchical collection of goals, possibly with several root hierarchies. -/
-structure Backlog {ι : Type} [DecidableEq ι] {τ δ : Type} [Instant τ] [Duration δ]
-    [Time τ δ] where
-  goals : Finmap fun _ : Uid ι => Goal τ δ
+structure Backlog (D : Domain) where
+  goals : Finmap fun _ : Uid D.ι => Goal D.τ D.δ
   dependency : Digraph goals.keys
   /-- Decidable edges, carried by every mutation, so derived relations stay computable. -/
   [decidableDependency : DecidableRel dependency.Adj]
@@ -31,11 +28,13 @@ structure Backlog {ι : Type} [DecidableEq ι] {τ δ : Type} [Instant τ] [Dura
 
 attribute [instance] Backlog.decidableDependency
 
+variable {D : Domain}
+
 /-- The uids of the goals in the backlog. -/
-abbrev Backlog.keys (backlog : Backlog (ι := ι) (τ := τ) (δ := δ)) : Finset (Uid ι) :=
+abbrev Backlog.keys (backlog : Backlog D) : Finset (Uid D.ι) :=
   backlog.goals.keys
 
-variable {backlog : Backlog (ι := ι) (τ := τ) (δ := δ)}
+variable {backlog : Backlog D}
 
 /-- `g`'s parent, forgetting the dependency edge that the parent link carries. -/
 @[expose]
