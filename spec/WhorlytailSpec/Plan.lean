@@ -275,6 +275,95 @@ public def unsetParent (child : plan.store.goals.keys) :
     Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
   plan.withStore (Goal.Store.unsetParent (store := plan.store) child)
 
+/-!
+### Goal–cycle relations
+-/
+
+/-- The cycle `g` is scheduled into, if any. -/
+@[expose]
+public def cycleOf (g : plan.store.goals.keys) : Option (Cycle τ) :=
+  (plan.scheduled? g).map fun ⟨i, c⟩ => lookup (plan.tracks[i]).cycles c
+
+/-- The scale of the track `g` is scheduled on, if any. -/
+@[expose]
+public def scaleOf (g : plan.store.goals.keys) : Option σ :=
+  (plan.scheduled? g).map fun ⟨i, _⟩ => (plan.tracks[i]).scale
+
+/-- The goals scheduled into cycle `c` of track `i`. -/
+@[expose]
+public def goalsInCycle (i : Fin plan.tracks.length) (c : (plan.tracks[i]).cycles.keys) :
+    Finset plan.store.goals.keys :=
+  Finset.univ.filter fun g => plan.scheduled? g = some ⟨i, c⟩
+
+public theorem mem_goalsInCycle (i : Fin plan.tracks.length) (c : (plan.tracks[i]).cycles.keys)
+    (g : plan.store.goals.keys) : g ∈ plan.goalsInCycle i c ↔ plan.scheduled? g = some ⟨i, c⟩ := by
+  simp [goalsInCycle]
+
+/-!
+### Goal–cycle warnings
+-/
+
+/-- Soft warning: `g` is unfinished and not scheduled into any cycle. -/
+@[expose]
+public def unfinishedUnscheduled (g : plan.store.goals.keys) : Prop :=
+  Goal.isUnfinished g ∧ plan.scheduled? g = none
+
+/--
+Soft warning: `g` is scheduled on a track of strictly larger scale than its parent's track.
+Larger scales are longer cadences (`year > month > week`, see `Calendar`), so this is a
+child planned at a coarser level than its parent. Equal scales do not warn.
+-/
+@[expose]
+public def scheduledCoarserThanParent (g : plan.store.goals.keys) : Prop :=
+  ∃ parent ∈ (plan.store.parent? g).map Subtype.val,
+    ∃ childScale ∈ plan.scaleOf g, ∃ parentScale ∈ plan.scaleOf parent, parentScale < childScale
+
+section BoundWarnings
+
+variable [DecidableRel plan.store.dependency.Adj]
+
+/--
+Soft warning: `g`'s cycle starts after `startBy g`. Work on `g` begins no earlier than
+its cycle, so under the lower-bound reading of estimates `g` is already late.
+-/
+@[expose]
+public def scheduledAfterStartBy (g : plan.store.goals.keys) : Prop :=
+  ∃ cycle ∈ plan.cycleOf g, Goal.startBy g < (cycle.startTime : WithTop τ)
+
+/--
+Soft warning: `g`'s cycle ends after `finishBy g`. A cycle is the half-open
+`[startTime, endTime)`, so work inside it finishes by `endTime` at the latest, and a cycle
+ending exactly at `finishBy g` does not warn. This flags risk rather than certain
+lateness: `g` may still finish early in its cycle.
+-/
+@[expose]
+public def scheduledPastFinishBy (g : plan.store.goals.keys) : Prop :=
+  ∃ cycle ∈ plan.cycleOf g, Goal.finishBy g < (cycle.endTime : WithTop τ)
+
+public instance decidableUnfinishedUnscheduled (g : plan.store.goals.keys) :
+    Decidable (plan.unfinishedUnscheduled g) :=
+  inferInstanceAs <| Decidable (Goal.isUnfinished g ∧ plan.scheduled? g = none)
+
+public instance decidableScheduledAfterStartBy (g : plan.store.goals.keys) :
+    Decidable (plan.scheduledAfterStartBy g) :=
+  inferInstanceAs <|
+    Decidable (∃ cycle ∈ plan.cycleOf g, Goal.startBy g < (cycle.startTime : WithTop τ))
+
+public instance decidableScheduledPastFinishBy (g : plan.store.goals.keys) :
+    Decidable (plan.scheduledPastFinishBy g) :=
+  inferInstanceAs <|
+    Decidable (∃ cycle ∈ plan.cycleOf g, Goal.finishBy g < (cycle.endTime : WithTop τ))
+
+end BoundWarnings
+
+public instance decidableScheduledCoarserThanParent (g : plan.store.goals.keys) :
+    Decidable (plan.scheduledCoarserThanParent g) :=
+  inferInstanceAs <|
+    Decidable
+      (∃ parent ∈ (plan.store.parent? g).map Subtype.val,
+        ∃ childScale ∈ plan.scaleOf g, ∃ parentScale ∈ plan.scaleOf parent,
+          parentScale < childScale)
+
 end Plan
 
 end
