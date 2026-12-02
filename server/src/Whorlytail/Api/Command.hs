@@ -6,11 +6,12 @@ module Whorlytail.Api.Command
     SomeCommand (..),
     EdgeRejection,
     applyCommand,
+    encodeCommand,
     encodeCommandResult,
   )
 where
 
-import Data.Aeson (FromJSON (..), Object, Value, withObject, (.:))
+import Data.Aeson (FromJSON (..), Object, Value, object, withObject, (.:), (.=))
 import Data.Aeson.Types (Parser, explicitParseField)
 import Data.Text (Text)
 import Whorlytail.Api.Json
@@ -30,7 +31,7 @@ data Command r where
 data SomeCommand where
   SomeCommand :: Command r -> SomeCommand
 
-applyCommand :: Command r -> PlanState -> (r, PlanState)
+applyCommand :: Command r -> PlanState -> (r, Maybe PlanState)
 applyCommand command = case command of
   SetGoal goalId goalData -> total (setGoal goalId goalData)
   RemoveGoal goalId -> total (removeGoal goalId)
@@ -40,13 +41,25 @@ applyCommand command = case command of
   UnsetParent goalId -> total (unsetParent goalId)
   SetState goalState goalId -> refusable (setState goalState goalId)
 
-total :: (PlanState -> PlanState) -> PlanState -> ((), PlanState)
-total mutation plan = ((), mutation plan)
+total :: (PlanState -> PlanState) -> PlanState -> ((), Maybe PlanState)
+total mutation plan = ((), Just (mutation plan))
 
-refusable :: (PlanState -> Either rejection PlanState) -> PlanState -> (Either rejection (), PlanState)
+refusable :: (PlanState -> Either rejection PlanState) -> PlanState -> (Either rejection (), Maybe PlanState)
 refusable mutation plan = case mutation plan of
-  Left rejection -> (Left rejection, plan)
-  Right plan' -> (Right (), plan')
+  Left rejection -> (Left rejection, Nothing)
+  Right plan' -> (Right (), Just plan')
+
+encodeCommand :: Command r -> Value
+encodeCommand command = object $ case command of
+  SetGoal goalId goalData -> tag "setGoal" <> ["goal" .= encodeGoalId goalId] <> goalDataFields goalData
+  RemoveGoal goalId -> tag "removeGoal" <> ["goal" .= encodeGoalId goalId]
+  AddDependencyEdge edge -> tag "addDependencyEdge" <> edgeFields "blocker" "blocked" edge
+  RemoveDependencyEdge edge -> tag "removeDependencyEdge" <> edgeFields "blocker" "blocked" edge
+  SetParent edge -> tag "setParent" <> edgeFields "child" "parent" edge
+  UnsetParent goalId -> tag "unsetParent" <> ["goal" .= encodeGoalId goalId]
+  SetState goalState goalId -> tag "setState" <> ["state" .= encodeGoalState goalState, "goal" .= encodeGoalId goalId]
+  where
+    tag name = ["command" .= (name :: Text)]
 
 encodeCommandResult :: Command r -> r -> Value
 encodeCommandResult command = case command of

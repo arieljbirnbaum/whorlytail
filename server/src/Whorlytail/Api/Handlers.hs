@@ -9,17 +9,17 @@ where
 import Control.Monad.IO.Class (liftIO)
 import Data.Aeson (Value)
 import Data.Text (Text)
-import Servant (Handler, Server, err401, err500, err501, throwError, (:<|>) (..))
+import Servant (Handler, Server, err401, err500, throwError, (:<|>) (..))
 import Whorlytail.Accounts.Db (AccountsDb)
 import Whorlytail.Accounts.Session (Session, endSession)
 import Whorlytail.Api.Account (SomeAccountCommand (..), encodeAccountResult, runAccountCommand)
 import Whorlytail.Api.Auth (requireSession)
-import Whorlytail.Api.Command (SomeCommand (..), applyCommand, encodeCommandResult)
+import Whorlytail.Api.Command (SomeCommand (..), encodeCommandResult)
 import Whorlytail.Api.Json (encodeAccepted)
 import Whorlytail.Api.Query (SomeQuery (..), encodeQueryResult, runQuery)
 import Whorlytail.Api.Routes (Api, RpcRequest (..))
 import Whorlytail.Tenant.Db (TenantDb, TenantOpenError, withTenantDb)
-import Whorlytail.Tenant.PlanStore (PlanStoreError (..), loadPlan, modifyPlan)
+import Whorlytail.Tenant.PlanStore (LoadError, executeCommand, loadPlan)
 
 data Env = Env
   { accountsDb :: AccountsDb,
@@ -41,7 +41,7 @@ rpc env authorization request = case request of
   PlanRpc (SomeCommand command) -> do
     session <- authenticated env authorization
     withTenant env session $ \tenant ->
-      fmap (encodeCommandResult command) <$> modifyPlan tenant (applyCommand command)
+      fmap (encodeCommandResult command) <$> executeCommand tenant command
 
 query :: Env -> Maybe Text -> SomeQuery -> Handler Value
 query env authorization (SomeQuery planQuery) = do
@@ -54,12 +54,12 @@ authenticated env authorization =
   liftIO (requireSession (accountsDb env) authorization)
     >>= either (const (throwError err401)) pure
 
-withTenant :: Env -> Session -> (TenantDb -> IO (Either PlanStoreError Value)) -> Handler Value
+withTenant :: Env -> Session -> (TenantDb -> IO (Either LoadError Value)) -> Handler Value
 withTenant env session action =
-  liftIO (withTenantDb (tenantsDir env) session action) >>= either tenantOpenFailed (either planStoreFailed pure)
+  liftIO (withTenantDb (tenantsDir env) session action) >>= either tenantOpenFailed (either planLogCorrupt pure)
 
 tenantOpenFailed :: TenantOpenError -> Handler a
 tenantOpenFailed _ = throwError err500
 
-planStoreFailed :: PlanStoreError -> Handler a
-planStoreFailed NotYetImplemented = throwError err501
+planLogCorrupt :: LoadError -> Handler a
+planLogCorrupt _ = throwError err500
