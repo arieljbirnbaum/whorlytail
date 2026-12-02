@@ -1,31 +1,193 @@
-import Mathlib.Combinatorics.Digraph.Basic
-import WhorlytailSpec.Goal
-import WhorlytailSpec.Id
+module
+
+public import Mathlib.Data.List.Sort
+public import WhorlytailSpec.Calendar
+public import WhorlytailSpec.Goal
+public import WhorlytailSpec.Track
 
 /-!
 # Plans
 
-Goal universe with data/state components, blocking digraph, and bundled invariants.
+Global container: a calendar, scale-ordered tracks, a goal store, and a
+partial schedule of goals into cycles.
 -/
 
-structure PlanState (ι : Type) [DecidableEq ι] where
-  goals : Finset (Uid Goal ι)
-  data : goals → Goal.Payload
-  state : goals → Goal.Status
-  «blocks» : Digraph goals
-  hWellFounded : WellFounded «blocks».Adj
-  parent? : (g : goals) → Option { b : goals // «blocks».Adj g b }
-  hNoPendingChildren :
-    ∀ c p, parent? c = some p → (state p.val).isFinished → (state c).isFinished
+/--
+A plan over calendar kind `κ` / scales `σ`.
 
-def PlanState.unfinished {ι : Type} [DecidableEq ι] {plan : PlanState ι} (g : plan.goals) : Prop :=
-  (plan.state g).isUnfinished
+Tracks are nondescending in scale (larger = longer cadence; repeats allowed).
+Further well-formedness of `scheduled?` comes later.
+-/
+public structure Plan {κ ι : Type} [DecidableEq ι] {σ τ δ : Type} [Calendar κ σ] [Instant τ]
+    [Duration δ] [Time τ δ] where
+  tracks : List (Track (κ := κ) (ι := ι) (σ := σ) (τ := τ))
+  tracks_sorted : (tracks.map (·.scale)).SortedLE
+  store : Goal.Store (ι := ι) (τ := τ) (δ := δ)
+  scheduled? : (g : store.goals.keys) → Option (Σ i : Fin tracks.length, (tracks[i]).cycles.keys)
 
-def PlanState.blocked {ι : Type} [DecidableEq ι] {plan : PlanState ι} (g : plan.goals) : Prop :=
-  ∃ b : plan.goals, Relation.TransGen plan.«blocks».Adj b g ∧ unfinished b
+public section
 
-def PlanState.ready {ι : Type} [DecidableEq ι] {plan : PlanState ι} (g : plan.goals) : Prop :=
-  unfinished g ∧ ¬blocked g
+variable {κ ι : Type} [DecidableEq ι] {σ τ δ : Type} [Calendar κ σ] [Instant τ] [Duration δ]
+  [Time τ δ]
+variable {plan : Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ)}
 
-def PlanState.nextGoals {ι : Type} [DecidableEq ι] (plan : PlanState ι) :=
-  { goal : plan.goals // ready goal }
+namespace Plan
+
+/-- Rephrase a cycle key after the underlying track object is unchanged. -/
+private def remapCycleKey {tracks tracks' : List (Track (κ := κ) (ι := ι) (σ := σ) (τ := τ))}
+    {j : Fin tracks.length} {j' : Fin tracks'.length} (heq : tracks'[j'] = tracks[j])
+    (c : (tracks[j]).cycles.keys) : (tracks'[j']).cycles.keys :=
+  ⟨↑c, by
+    rw [heq]; exact c.property⟩
+
+private theorem map_eraseIdx (f : α → β) (l : List α) (n : Nat) :
+    (l.eraseIdx n).map f = (l.map f).eraseIdx n := by
+  induction l generalizing n with
+  | nil => cases n <;> rfl
+  | cons a l ih =>
+    cases n with
+    | zero => rfl
+    | succ n => simp [List.eraseIdx, ih]
+
+/-- Insert `track` at index `i`, given the result stays scale-sorted. -/
+public def addTrack (i : Fin (plan.tracks.length + 1))
+    (track : Track (κ := κ) (ι := ι) (σ := σ) (τ := τ))
+    (hsorted : ((plan.tracks.insertIdx i track).map (·.scale)).SortedLE) :
+    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+  let tracks' := plan.tracks.insertIdx i.val track
+  have hi : i.val ≤ plan.tracks.length := Nat.le_of_lt_succ i.isLt
+  have hlen : tracks'.length = plan.tracks.length + 1 := List.length_insertIdx_of_le_length hi track
+  { tracks := tracks'
+    tracks_sorted := hsorted
+    store := plan.store
+    scheduled? := fun g =>
+      match plan.scheduled? g with
+      | none => none
+      | some ⟨j, c⟩ =>
+        if hlt : j.val < i.val then
+          let j' : Fin tracks'.length :=
+            ⟨j.val, by
+              rw [hlen]; omega⟩
+          have heq : tracks'[j'] = plan.tracks[j] := List.getElem_insertIdx_of_lt hlt j'.isLt
+          some ⟨j', remapCycleKey heq c⟩
+        else
+          have hj' : j.val + 1 < tracks'.length := by
+            rw [hlen]; omega
+          let j' : Fin tracks'.length := ⟨j.val + 1, hj'⟩
+          have heq : tracks'[j'] = plan.tracks[j] := by
+            have hgt : i.val < j.val + 1 := by omega
+            simpa [j', Nat.add_one_sub_one] using
+              List.getElem_insertIdx_of_gt (l := plan.tracks) (x := track) hgt hj'
+          some ⟨j', remapCycleKey heq c⟩ }
+
+/-- Drop track `i`; clear schedules into it; reindex later tracks. -/
+public def removeTrack (i : Fin plan.tracks.length) :
+    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+  let tracks' := plan.tracks.eraseIdx i.val
+  have hlen : tracks'.length = plan.tracks.length - 1 := List.length_eraseIdx_of_lt i.isLt
+  { tracks := tracks'
+    tracks_sorted := by
+      have hmap :=
+        map_eraseIdx (fun t : Track (κ := κ) (ι := ι) (σ := σ) (τ := τ) => t.scale) plan.tracks
+          i.val
+      rw [hmap, List.sortedLE_iff_pairwise]
+      exact plan.tracks_sorted.pairwise.eraseIdx i.val
+    store := plan.store
+    scheduled? := fun g =>
+      match plan.scheduled? g with
+      | none => none
+      | some ⟨j, c⟩ =>
+        if heq : j.val = i.val then none
+        else
+          if hlt : j.val < i.val then
+            let j' : Fin tracks'.length :=
+              ⟨j.val, by
+                rw [hlen]; omega⟩
+            have teq : tracks'[j'] = plan.tracks[j] := List.getElem_eraseIdx_of_lt j'.isLt hlt
+            some ⟨j', remapCycleKey teq c⟩
+          else
+            have hj' : j.val - 1 < tracks'.length := by
+              rw [hlen]; omega
+            let j' : Fin tracks'.length := ⟨j.val - 1, hj'⟩
+            have teq : tracks'[j'] = plan.tracks[j] := by
+              have hge : i.val ≤ j.val - 1 := by omega
+              have h := List.getElem_eraseIdx_of_ge (l := plan.tracks) (i := i.val) hj' hge
+              change (plan.tracks.eraseIdx i.val)[j.val - 1] = plan.tracks[j]
+              rw [h]
+              congr 1
+              omega
+            some ⟨j', remapCycleKey teq c⟩ }
+
+/--
+Replace track `i` with `f old` in place, given the result stays scale-sorted.
+Schedules into `i` whose cycle uid still exists are kept; others into `i` clear.
+-/
+public def updateTrack (i : Fin plan.tracks.length)
+    (f : Track (κ := κ) (ι := ι) (σ := σ) (τ := τ) → Track (κ := κ) (ι := ι) (σ := σ) (τ := τ))
+    (hsorted : ((plan.tracks.set i (f plan.tracks[i])).map (·.scale)).SortedLE) :
+    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+  let old := plan.tracks[i]
+  let new := f old
+  let tracks' := plan.tracks.set i.val new
+  have hlen : tracks'.length = plan.tracks.length := List.length_set
+  { tracks := tracks'
+    tracks_sorted := by
+      subst old
+      subst new
+      simpa [tracks', List.map_set] using hsorted
+    store := plan.store
+    scheduled? := fun g =>
+      match plan.scheduled? g with
+      | none => none
+      | some ⟨j, c⟩ =>
+        if hj : j.val = i.val then
+          if hmem : ↑c ∈ new.cycles.keys then
+            let j' : Fin tracks'.length :=
+              ⟨i.val, by
+                rw [hlen]; exact i.isLt⟩
+            have heq : tracks'[j'] = new := by
+              change tracks'[i.val] = new
+              simp [tracks']
+            some
+              ⟨j',
+                ⟨↑c, by
+                  rw [heq]; exact hmem⟩⟩
+          else none
+        else
+          let j' : Fin tracks'.length :=
+            ⟨j.val, by
+              rw [hlen]; exact j.isLt⟩
+          have heq : tracks'[j'] = plan.tracks[j] := by
+            change tracks'[j.val] = plan.tracks[j.val]
+            simp [tracks', List.getElem_set_ne (Ne.symm hj)]
+          some ⟨j', remapCycleKey heq c⟩ }
+
+/-- Schedule link: `goal` is placed into `cycle` on track `trackIdx`. -/
+public structure ScheduleLink where
+  goal : plan.store.goals.keys
+  trackIdx : Fin plan.tracks.length
+  cycle : (plan.tracks[trackIdx]).cycles.keys
+
+/-- Assign `goal` to a cycle (overwrites any previous schedule). -/
+public def setSchedule (link : ScheduleLink (plan := plan)) :
+    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ)
+    where
+  tracks := plan.tracks
+  tracks_sorted := plan.tracks_sorted
+  store := plan.store
+  scheduled? := fun g =>
+    if (g : Uid ι) = (link.goal : Uid ι) then some ⟨link.trackIdx, link.cycle⟩
+    else plan.scheduled? g
+
+/-- Clear `goal`'s schedule (idempotent). -/
+public def unsetSchedule (goal : plan.store.goals.keys) :
+    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ)
+    where
+  tracks := plan.tracks
+  tracks_sorted := plan.tracks_sorted
+  store := plan.store
+  scheduled? := fun g => if (g : Uid ι) = (goal : Uid ι) then none else plan.scheduled? g
+
+end Plan
+
+end
