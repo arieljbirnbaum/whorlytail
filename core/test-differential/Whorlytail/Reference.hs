@@ -87,7 +87,6 @@ data Outcome
   = Accepted
   | GoalNotFound Int
   | DependencyCycle
-  | UnfinishedChild
   deriving (Eq, Show)
 
 data CanonicalGoal = CanonicalGoal
@@ -103,7 +102,8 @@ data CanonicalState = CanonicalState
   { canonicalGoals :: [CanonicalGoal],
     canonicalBlocks :: [(Int, Int)],
     canonicalParents :: [(Int, Int)],
-    canonicalNextGoals :: [Int]
+    canonicalNextGoals :: [Int],
+    canonicalFinishedWithUnfinishedChild :: [Int]
   }
   deriving (Eq, Show)
 
@@ -118,6 +118,7 @@ instance FromJSON CanonicalState where
       <*> o .: "blocks"
       <*> o .: "parents"
       <*> o .: "nextGoals"
+      <*> o .: "finishedWithUnfinishedChild"
 
 parseOutcome :: Value -> Parser Outcome
 parseOutcome = withObject "outcome" $ \o -> do

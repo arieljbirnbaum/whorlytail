@@ -4,7 +4,7 @@
 -- | Differential tests: the Haskell core against the Lean spec run as a reference.
 module Whorlytail.DifferentialSpec (tests) where
 
-import Control.Monad (forM_)
+import Control.Monad (forM_, unless)
 import Control.Monad.IO.Class (liftIO)
 import Data.List (nub, sort)
 import Data.Map.Strict (Map)
@@ -27,13 +27,9 @@ tests path =
   testGroup
     "differential"
     [ withReference path $ \reference ->
-        testProperty "agrees with the spec while no goal is finished" $
-          withTests 300 (agreesWithSpec Strict reference unfinishedStatuses),
-      withReference path $ \reference ->
-        testProperty "agrees with the spec up to the known divergences" $
-          withTests 1000 (agreesWithSpec UpToKnownDivergences reference allStatuses),
-      -- Each pins both sides as they behave today, so resolving a divergence fails its test.
-      testGroup "known divergences" [withReference path (divergence d) | d <- knownDivergences]
+        testProperty "agrees with the spec on every step" $
+          withTests 1000 (agreesWithSpec reference),
+      testGroup "former divergences" [withReference path (agreement a) | a <- formerDivergences]
     ]
 
 -- | Each test gets its own reference process, since a process holds a single backlog.
@@ -82,14 +78,8 @@ genPool = mkPool <$> Gen.list (Range.linear 1 5) genUuid
 genText :: Gen Text
 genText = Gen.element ["", "Make dinner", "Wäsche \"falten\"", "line\nbreak", "🦝 tail"]
 
-unfinishedStatuses :: [Core.GoalStatus]
-unfinishedStatuses = [Core.NeedsAction, Core.InProgress]
-
-allStatuses :: [Core.GoalStatus]
-allStatuses = [Core.NeedsAction, Core.InProgress, Core.Completed, Core.Cancelled]
-
-genCommand :: [Core.GoalStatus] -> Int -> Gen Command
-genCommand statuses poolSize =
+genCommand :: Int -> Gen Command
+genCommand poolSize =
   Gen.frequency
     [ (4, SetGoal <$> index <*> genText <*> genText),
       (1, RemoveGoal <$> index),
@@ -97,7 +87,7 @@ genCommand statuses poolSize =
       (1, RemoveDependencyEdge <$> index <*> index),
       (3, SetParent <$> index <*> index),
       (1, UnsetParent <$> index),
-      (3, SetStatus <$> Gen.element statuses <*> index)
+      (3, SetStatus <$> Gen.element [Core.NeedsAction, Core.InProgress, Core.Completed, Core.Cancelled] <*> index)
     ]
   where
     index = Gen.int (Range.constant 0 (poolSize - 1))
@@ -118,16 +108,11 @@ runCore pool command backlog = case command of
   RemoveGoal i -> accepted (Core.removeGoal (g i) backlog)
   AddDependencyEdge a b -> edgeResult (Core.addDependencyEdge (g a `Core.Blocks` g b) backlog)
   RemoveDependencyEdge a b -> accepted (Core.removeDependencyEdge (g a `Core.Blocks` g b) backlog)
-  SetParent child parent -> case Core.setParent (g child `Core.Blocks` g parent) backlog of
-    Right backlog' -> accepted backlog'
-    Left (Left (Core.GoalNotFound missing)) -> rejected (GoalNotFound (uidOf pool missing))
-    Left (Right (Left (Core.UnfinishedChild _))) -> rejected UnfinishedChild
-    Left (Right (Right (Core.DependencyCycle edges))) -> (DependencyCycle, backlog, Just edges)
+  SetParent child parent -> edgeResult (Core.setParent (g child `Core.Blocks` g parent) backlog)
   UnsetParent i -> accepted (Core.unsetParent (g i) backlog)
   SetStatus status i -> case Core.setState status (g i) backlog of
     Right backlog' -> accepted backlog'
-    Left (Left (Core.GoalNotFound missing)) -> rejected (GoalNotFound (uidOf pool missing))
-    Left (Right (Core.UnfinishedChild _)) -> rejected UnfinishedChild
+    Left (Core.GoalNotFound missing) -> rejected (GoalNotFound (uidOf pool missing))
   where
     g = goalId pool
     accepted backlog' = (Accepted, backlog', Nothing)
@@ -162,7 +147,8 @@ canonical pool backlog =
             blocked <- Set.toList blockedSet
           ],
       canonicalParents = sort [(uid child, uid parent) | (child, parent) <- Map.toList (Core.parents backlog)],
-      canonicalNextGoals = sort (map uid (Set.toList (Core.nextGoals backlog)))
+      canonicalNextGoals = sort (map uid (Set.toList (Core.nextGoals backlog))),
+      canonicalFinishedWithUnfinishedChild = sort (map uid (Set.toList (Core.finishedWithUnfinishedChild backlog)))
     }
   where
     uid = uidOf pool
@@ -185,23 +171,18 @@ attemptedEdge pool = \case
 
 -- The properties
 
--- | 'UpToKnownDivergences' stops comparing at the first step that triggers a divergence
--- listed in docs/design/spec-conformance.md, and compares next goals only as far as the
--- known readiness divergence allows.
-data Mode = Strict | UpToKnownDivergences
-  deriving (Eq, Show)
-
-agreesWithSpec :: Mode -> IO Reference -> [Core.GoalStatus] -> Property
-agreesWithSpec mode getReference statuses = property $ do
+agreesWithSpec :: IO Reference -> Property
+agreesWithSpec getReference = property $ do
   reference <- liftIO getReference
   pool <- forAll genPool
-  commands <- forAll (Gen.list (Range.linear 10 60) (genCommand statuses (Map.size (toUuid pool))))
+  commands <- forAll (Gen.list (Range.linear 10 60) (genCommand (Map.size (toUuid pool))))
   liftIO (resetReference reference)
-  replay mode reference pool Core.emptyBacklog (zip [0 :: Int ..] commands)
+  replay reference pool Core.emptyBacklog (zip [0 :: Int ..] commands)
 
-replay :: Mode -> Reference -> Pool -> Core.Backlog -> [(Int, Command)] -> PropertyT IO ()
-replay _ _ _ _ [] = label "compared every step"
-replay mode reference pool backlog ((step, command) : rest) = do
+-- | Run each command through both sides, comparing the outcome and the whole state after it.
+replay :: Reference -> Pool -> Core.Backlog -> [(Int, Command)] -> PropertyT IO ()
+replay _ _ _ [] = pure ()
+replay reference pool backlog ((step, command) : rest) = do
   let (coreOutcome, backlog', witness) = runCore pool command backlog
   referenceOutcome <- liftIO (runReference reference (toRefCommand command))
   referenceAfter <- liftIO (referenceState reference)
@@ -209,68 +190,44 @@ replay mode reference pool backlog ((step, command) : rest) = do
   forM_ witness $ \edges -> forM_ (attemptedEdge pool command) $ \added -> do
     annotateShow edges
     assert (validCycle backlog added edges)
-  case knownDivergence mode pool command coreOutcome backlog backlog' of
-    Just name -> label ("stopped at " <> name)
-    Nothing -> do
-      label (outcomeLabel coreOutcome)
-      case command of
-        SetStatus status _ | Core.isFinished status, coreOutcome == Accepted -> label "some goal finished"
-        _ -> pure ()
-      coreOutcome === referenceOutcome
-      let coreAfter = canonical pool backlog'
-      if mode == UpToKnownDivergences && canonicalNextGoals coreAfter /= canonicalNextGoals referenceAfter
-        then do
-          label "D4 masked: next goals differ"
-          assert (Set.fromList (canonicalNextGoals coreAfter) `Set.isSubsetOf` Set.fromList (canonicalNextGoals referenceAfter))
-          coreAfter {canonicalNextGoals = []} === referenceAfter {canonicalNextGoals = []}
-        else coreAfter === referenceAfter
-      replay mode reference pool backlog' rest
+  label (outcomeLabel coreOutcome)
+  let coreAfter = canonical pool backlog'
+  case command of
+    SetStatus status _ | Core.isFinished status, coreOutcome == Accepted -> label "some goal finished"
+    _ -> pure ()
+  unless (null (canonicalFinishedWithUnfinishedChild coreAfter)) $
+    label "some finished goal had an unfinished child"
+  coreOutcome === referenceOutcome
+  coreAfter === referenceAfter
+  replay reference pool backlog' rest
 
 outcomeLabel :: Outcome -> LabelName
 outcomeLabel = \case
   Accepted -> "some command accepted"
   GoalNotFound _ -> "some command refused: goal not found"
   DependencyCycle -> "some command refused: cycle"
-  UnfinishedChild -> "some command refused: unfinished child"
 
--- | Which known divergence, if any, this step triggers on the core side.
-knownDivergence :: Mode -> Pool -> Command -> Outcome -> Core.Backlog -> Core.Backlog -> Maybe LabelName
-knownDivergence Strict _ _ _ _ _ = Nothing
-knownDivergence UpToKnownDivergences pool command coreOutcome before after = case (command, coreOutcome) of
-  (SetParent _ _, UnfinishedChild) -> Just "D3: setParent under a finished parent"
-  (SetStatus _ _, UnfinishedChild) -> Just "D2: reopening a child of a finished parent"
-  (SetStatus status goal, Accepted)
-    | Core.isFinished status,
-      Map.delete (goalId pool goal) (Core.goals after) /= Map.delete (goalId pool goal) (Core.goals before) ->
-        Just "D1: finishing a parent cancels its descendants"
-  _ -> Nothing
+-- The four cases where the core used to diverge from the spec, as agreement tests.
 
--- Minimal repros of each known divergence, pinned as both sides behave today.
-
-data Divergence = Divergence
-  { divergenceName :: String,
-    divergenceCommands :: [Command],
-    coreResult :: (Outcome, CanonicalState),
-    specResult :: (Outcome, CanonicalState)
+data Agreement = Agreement
+  { agreementName :: String,
+    agreementCommands :: [Command],
+    expected :: (Outcome, CanonicalState)
   }
 
 plainGoal :: Int -> Text -> CanonicalGoal
 plainGoal uid = CanonicalGoal uid "" ""
 
-state :: [CanonicalGoal] -> [(Int, Int)] -> [(Int, Int)] -> [Int] -> CanonicalState
-state = CanonicalState
-
-knownDivergences :: [Divergence]
-knownDivergences =
-  [ Divergence
-      { divergenceName = "D1: finishing a parent cancels its unfinished children only in the core",
-        divergenceCommands = [SetGoal 0 "" "", SetGoal 1 "" "", SetParent 1 0, SetStatus Core.Completed 0],
-        coreResult = (Accepted, state [plainGoal 0 "completed", plainGoal 1 "cancelled"] [(1, 0)] [(1, 0)] []),
-        specResult = (Accepted, state [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)] [1])
+formerDivergences :: [Agreement]
+formerDivergences =
+  [ Agreement
+      { agreementName = "D1: finishing a parent leaves its unfinished children alone",
+        agreementCommands = [SetGoal 0 "" "", SetGoal 1 "" "", SetParent 1 0, SetStatus Core.Completed 0],
+        expected = (Accepted, CanonicalState [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)] [1] [0])
       },
-    Divergence
-      { divergenceName = "D2: reopening a child of a finished parent is refused only by the core",
-        divergenceCommands =
+    Agreement
+      { agreementName = "D2: a child of a finished parent can be reopened",
+        agreementCommands =
           [ SetGoal 0 "" "",
             SetGoal 1 "" "",
             SetParent 1 0,
@@ -278,18 +235,16 @@ knownDivergences =
             SetStatus Core.Completed 0,
             SetStatus Core.NeedsAction 1
           ],
-        coreResult = (UnfinishedChild, state [plainGoal 0 "completed", plainGoal 1 "completed"] [(1, 0)] [(1, 0)] []),
-        specResult = (Accepted, state [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)] [1])
+        expected = (Accepted, CanonicalState [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)] [1] [0])
       },
-    Divergence
-      { divergenceName = "D3: an unfinished child under a finished parent is refused only by the core",
-        divergenceCommands = [SetGoal 0 "" "", SetGoal 1 "" "", SetStatus Core.Completed 0, SetParent 1 0],
-        coreResult = (UnfinishedChild, state [plainGoal 0 "completed", plainGoal 1 "needsAction"] [] [] [1]),
-        specResult = (Accepted, state [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)] [1])
+    Agreement
+      { agreementName = "D3: an unfinished child can be put under a finished parent",
+        agreementCommands = [SetGoal 0 "" "", SetGoal 1 "" "", SetStatus Core.Completed 0, SetParent 1 0],
+        expected = (Accepted, CanonicalState [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)] [1] [0])
       },
-    Divergence
-      { divergenceName = "D4: a finished goal between two unfinished ones still blocks only in the core",
-        divergenceCommands =
+    Agreement
+      { agreementName = "D4: a finished goal between two unfinished ones blocks nothing",
+        agreementCommands =
           [ SetGoal 0 "" "",
             SetGoal 1 "" "",
             SetGoal 2 "" "",
@@ -297,20 +252,27 @@ knownDivergences =
             AddDependencyEdge 1 2,
             SetStatus Core.Completed 1
           ],
-        coreResult = (Accepted, state [plainGoal 0 "needsAction", plainGoal 1 "completed", plainGoal 2 "needsAction"] [(0, 1), (1, 2)] [] [0]),
-        specResult = (Accepted, state [plainGoal 0 "needsAction", plainGoal 1 "completed", plainGoal 2 "needsAction"] [(0, 1), (1, 2)] [] [0, 2])
+        expected =
+          ( Accepted,
+            CanonicalState
+              [plainGoal 0 "needsAction", plainGoal 1 "completed", plainGoal 2 "needsAction"]
+              [(0, 1), (1, 2)]
+              []
+              [0, 2]
+              []
+          )
       }
   ]
 
-divergence :: Divergence -> IO Reference -> TestTree
-divergence d getReference = testCase (divergenceName d) $ do
+agreement :: Agreement -> IO Reference -> TestTree
+agreement a getReference = testCase (agreementName a) $ do
   reference <- getReference
   let pool = mkPool [UUID.fromWords64 0 i | i <- [1 .. 3]]
-      (coreOutcomes, coreFinal) = foldl step ([], Core.emptyBacklog) (divergenceCommands d)
+      (coreOutcomes, coreFinal) = foldl step ([], Core.emptyBacklog) (agreementCommands a)
       step (outcomes, backlog) command =
         let (outcome, backlog', _) = runCore pool command backlog in (outcomes <> [outcome], backlog')
   resetReference reference
-  specOutcomes <- mapM (runReference reference . toRefCommand) (divergenceCommands d)
+  specOutcomes <- mapM (runReference reference . toRefCommand) (agreementCommands a)
   specFinal <- referenceState reference
-  (last coreOutcomes, canonical pool coreFinal) @?= coreResult d
-  (last specOutcomes, specFinal) @?= specResult d
+  (last coreOutcomes, canonical pool coreFinal) @?= expected a
+  (last specOutcomes, specFinal) @?= expected a
