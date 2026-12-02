@@ -41,6 +41,10 @@ infix:50 " requires " => Requires
 public def parent? :=
   store.parent?
 
+/--
+`parent comprises child`: `child`'s parent link points at `parent`.
+Kept deliberately as the flipped-argument reading of `IsChildOf`, for readability.
+-/
 public def Comprises (parent child : store.goals.keys) : Prop :=
   ∃ h, parent? child = some ⟨parent, h⟩
 
@@ -79,6 +83,9 @@ public instance decidableIsFinished (g : store.goals.keys) : Decidable (isFinish
 public instance decidableIsUnfinished (g : store.goals.keys) : Decidable (isUnfinished g) :=
   inferInstanceAs <| Decidable (¬isFinished g)
 
+public instance decidableNeedsAction (g : store.goals.keys) : Decidable (needsAction g) :=
+  inferInstanceAs <| Decidable ((store.get g).status = .needsAction)
+
 public instance decidableRequires (a b : store.goals.keys) : Decidable (a requires b) :=
   inferInstanceAs <| Decidable (store.dependency.Adj a b)
 
@@ -110,6 +117,10 @@ public theorem blocks_trans {a b c : store.goals.keys} (hab : a blocks b) (hbc :
 public theorem downstreamWellFounded : WellFounded fun (d g : store.goals.keys) => g blocks d :=
   Finite.wellFounded_flip_iff.mpr blocksWellFounded
 
+/--
+`child isChildOf parent`: `child`'s parent link points at `parent`.
+Kept deliberately as the flipped-argument reading of `Comprises`, for readability.
+-/
 public def IsChildOf (child parent : store.goals.keys) : Prop :=
   ∃ h, parent? child = some ⟨parent, h⟩
 
@@ -134,6 +145,42 @@ public def isBlocked (g : store.goals.keys) : Prop :=
 
 public def isReady (g : store.goals.keys) : Prop :=
   isUnfinished g ∧ ¬isBlocked g
+
+public instance decidableIsChildOf (child parent : store.goals.keys) :
+    Decidable (child isChildOf parent) :=
+  decidable_of_iff ((store.parent? child).map Subtype.val = some parent) <| by
+    unfold IsChildOf Goal.parent?
+    cases store.parent? child with
+    | none => simp
+    | some link =>
+      obtain ⟨linkedParent, hlink⟩ := link
+      constructor
+      · intro hsame
+        simp only [Option.map_some, Option.some.injEq] at hsame
+        subst hsame
+        exact ⟨hlink, rfl⟩
+      · rintro ⟨_, hsame⟩
+        simp only [Option.some.injEq, Subtype.mk.injEq] at hsame
+        simp [hsame]
+
+/--
+Soft warning: `parent` is finished while one of its children is not.
+-/
+@[expose]
+public def finishedWithUnfinishedChild (parent : store.goals.keys) : Prop :=
+  isFinished parent ∧ ∃ child : store.goals.keys, child isChildOf parent ∧ isUnfinished child
+
+section ParentWarnings
+
+variable [DecidableRel store.dependency.Adj]
+
+public instance decidableFinishedWithUnfinishedChild (parent : store.goals.keys) :
+    Decidable (finishedWithUnfinishedChild parent) :=
+  inferInstanceAs <|
+    Decidable
+      (isFinished parent ∧ ∃ child : store.goals.keys, child isChildOf parent ∧ isUnfinished child)
+
+end ParentWarnings
 
 namespace Store
 

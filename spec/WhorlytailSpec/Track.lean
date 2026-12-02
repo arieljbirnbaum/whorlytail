@@ -1,9 +1,9 @@
 module
 
-public import WhorlytailSpec.Finmap
 public import WhorlytailSpec.Calendar
-public import WhorlytailSpec.Id
 public import WhorlytailSpec.Cycle
+public import WhorlytailSpec.Finmap
+public import WhorlytailSpec.Id
 public import WhorlytailSpec.Time
 
 public structure Track.Payload where

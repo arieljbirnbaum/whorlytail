@@ -1,8 +1,8 @@
 module
 
 public import WhorlytailSpec.Goal.Basic
-public import WhorlytailSpec.Goal.Store
 public import WhorlytailSpec.Goal.Schedule
+public import WhorlytailSpec.Goal.Store
 
 /-!
 # Goals
