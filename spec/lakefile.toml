@@ -8,6 +8,7 @@ name = "WhorlytailSpec"
 # Runs the spec on concrete carriers; see WhorlytailReference/Domain.lean.
 [[lean_lib]]
 name = "WhorlytailReference"
+roots = ["WhorlytailReference", "WhorlytailReference.Examples"]
 
 [[lean_exe]]
 name = "whorlytail-ref"
