@@ -5,6 +5,7 @@ module Whorlytail.Accounts.Types
     PlanId (..),
     PlanName (..),
     PlanSummary (..),
+    RequestedZone (..),
     Password (..),
     InviteCode (..),
     SessionToken (..),
@@ -15,6 +16,9 @@ module Whorlytail.Accounts.Types
     LogInRejection (..),
     CreatePlanRejection (..),
     RenamePlanRejection (..),
+    SetAccountTimeZoneRejection (..),
+    SetPlanTimeZoneRejection (..),
+    ClearPlanTimeZoneRejection (..),
   )
 where
 
@@ -24,6 +28,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.UUID.Types (UUID)
 import Data.Word (Word32)
+import Whorlytail.Time.Zone (ZoneName)
 
 newtype AccountId = AccountId Int64
   deriving (Eq, Ord, Show)
@@ -44,10 +49,16 @@ newtype PlanId = PlanId UUID
 newtype PlanName = PlanName Text
   deriving (Eq, Show)
 
+-- A zone name as a client sent it, before it is checked against the bundled tz database
+newtype RequestedZone = RequestedZone Text
+  deriving (Eq, Show)
+
 data PlanSummary = PlanSummary
   { summaryId :: PlanId,
     summaryName :: PlanName,
-    summaryCreatedAt :: Text
+    summaryCreatedAt :: Text,
+    -- The plan's own override of the account's zone, if it has one
+    summaryTimeZone :: Maybe ZoneName
   }
   deriving (Eq, Show)
 
@@ -77,6 +88,7 @@ data SignUpRejection
   = InviteInvalid
   | UsernameInvalid
   | UsernameTaken
+  | TimeZoneInvalid
   deriving (Eq, Show)
 
 data LogInRejection = InvalidCredentials
@@ -86,4 +98,15 @@ data CreatePlanRejection = PlanIdTaken
   deriving (Eq, Show)
 
 data RenamePlanRejection = UnknownPlan
+  deriving (Eq, Show)
+
+data SetAccountTimeZoneRejection = AccountTimeZoneInvalid
+  deriving (Eq, Show)
+
+data SetPlanTimeZoneRejection
+  = PlanTimeZoneInvalid
+  | PlanTimeZoneUnknownPlan
+  deriving (Eq, Show)
+
+data ClearPlanTimeZoneRejection = ClearPlanTimeZoneUnknownPlan
   deriving (Eq, Show)

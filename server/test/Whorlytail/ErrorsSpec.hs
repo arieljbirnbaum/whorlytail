@@ -25,6 +25,11 @@ everyError =
   [ MalformedRequest "x",
     BadUri (MalformedUri "x"),
     SignUpRefused UsernameInvalid,
+    SignUpRefused TimeZoneInvalid,
+    SetAccountTimeZoneRefused AccountTimeZoneInvalid,
+    SetPlanTimeZoneRefused PlanTimeZoneInvalid,
+    SetPlanTimeZoneRefused PlanTimeZoneUnknownPlan,
+    ClearPlanTimeZoneRefused ClearPlanTimeZoneUnknownPlan,
     UnsupportedMediaType Nothing,
     PayloadTooLarge,
     PathNotFound "/x",
@@ -47,6 +52,11 @@ expectedStatus = \case
   MalformedRequest _ -> 400
   BadUri _ -> 400
   SignUpRefused UsernameInvalid -> 400
+  SignUpRefused TimeZoneInvalid -> 400
+  SetAccountTimeZoneRefused AccountTimeZoneInvalid -> 400
+  SetPlanTimeZoneRefused PlanTimeZoneInvalid -> 400
+  SetPlanTimeZoneRefused PlanTimeZoneUnknownPlan -> 404
+  ClearPlanTimeZoneRefused ClearPlanTimeZoneUnknownPlan -> 404
   UnsupportedMediaType _ -> 415
   PayloadTooLarge -> 413
   PathNotFound _ -> 404

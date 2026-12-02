@@ -19,7 +19,7 @@ import Network.Wai.Handler.Warp
     setPort,
   )
 import System.Exit (die)
-import Whorlytail.Accounts.Db (insertInvite, openAccountsDb)
+import Whorlytail.Accounts.Db (AccountsDb, insertInvite, openAccountsDb)
 import Whorlytail.Accounts.Invite (inviteCodeHash, newInviteCode)
 import Whorlytail.Accounts.Types (InviteCode (..))
 import Whorlytail.Api.Errors (ApiError (Internal), apiErrorResponse, logInternal)
@@ -38,7 +38,7 @@ runCommandLine args = do
 
 runServer :: Config -> IO ()
 runServer config = do
-  db <- openAccountsDb (Config.accountsDbPath config)
+  db <- openAccountsOrDie config
   let env = Env {accountsDb = db, tenantsDir = Config.tenantsDir config, serverName = Config.serverName config, allowedOrigin = Config.allowedOrigin config}
       settings =
         setOnExceptionResponse (const (apiErrorResponse Internal)) $
@@ -46,9 +46,13 @@ runServer config = do
             setHost "127.0.0.1" (setPort (Config.port config) defaultSettings)
   runSettings settings (application env)
 
+openAccountsOrDie :: Config -> IO AccountsDb
+openAccountsOrDie config =
+  openAccountsDb (Config.accountsDbPath config) >>= either (die . ("whorlytail-server: " <>) . show) pure
+
 issueInvite :: Config -> IO InviteCode
 issueInvite config = do
-  db <- openAccountsDb (Config.accountsDbPath config)
+  db <- openAccountsOrDie config
   code <- newInviteCode
   insertInvite db (inviteCodeHash code)
   pure code

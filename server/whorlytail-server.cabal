@@ -27,6 +27,7 @@ library
   exposed-modules:
     Whorlytail.Accounts.Db
     Whorlytail.Accounts.Invite
+    Whorlytail.Accounts.Migrations
     Whorlytail.Accounts.Password
     Whorlytail.Accounts.Session
     Whorlytail.Accounts.Token
@@ -39,6 +40,7 @@ library
     Whorlytail.Api.Errors
     Whorlytail.Api.Handlers
     Whorlytail.Api.Plans
+    Whorlytail.Api.Profile
     Whorlytail.Api.Routes
     Whorlytail.Api.Uri
     Whorlytail.BacklogCommand
@@ -89,6 +91,7 @@ test-suite whorlytail-server-test
   hs-source-dirs: test
   main-is: Main.hs
   other-modules:
+    Whorlytail.AccountsMigrationsSpec
     Whorlytail.BacklogCommandSpec
     Whorlytail.CorsSpec
     Whorlytail.ErrorsSpec

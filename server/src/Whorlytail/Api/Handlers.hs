@@ -32,6 +32,7 @@ import Whorlytail.Api.BacklogQuery (SomeBacklogQuery (..), encodeQueryResult, pa
 import Whorlytail.Api.Cors (cors)
 import Whorlytail.Api.Errors
 import Whorlytail.Api.Plans
+import Whorlytail.Api.Profile
 import Whorlytail.Api.Routes (Api, PostedBody (..), api)
 import Whorlytail.Api.Uri (UriContext (..), UriRejection, goalUris, parsePlanUri, renderPlanUri)
 import Whorlytail.BacklogCommand (SomeBacklogCommand (..), parseBacklogCommand)
@@ -82,6 +83,10 @@ rpc env authorization posted =
           SomePlanCommand command <- decodeRequest (parsePlanCommand (uriContext env session)) payload
           planResult command <$> liftIO (runPlanCommand (accountsDb env) session command)
             >>= either throwApiError pure
+        "profile" -> do
+          SomeProfileCommand command <- decodeRequest (lift . parseProfileCommand) payload
+          profileResult command <$> liftIO (runProfileCommand (accountsDb env) session command)
+            >>= either throwApiError pure
         "backlog" -> do
           let context = uriContext env session
           (plan, SomeBacklogCommand command) <- decodeRequest (addressed context (parseBacklogCommand . goalUris context)) payload
@@ -101,6 +106,9 @@ query env authorization posted = do
     "plans" -> do
       SomePlanQuery planQuery <- decodeRequest (lift . parsePlanQuery) payload
       encodePlanQueryResult context planQuery <$> liftIO (runPlanQuery (accountsDb env) session planQuery)
+    "profile" -> do
+      SomeProfileQuery profileQuery <- decodeRequest (lift . parseProfileQuery) payload
+      pure (encodeProfileQueryResult profileQuery (runProfileQuery session profileQuery))
     "backlog" -> do
       (plan, SomeBacklogQuery backlogQuery) <- decodeRequest (addressed context (const (lift . parseBacklogQuery))) payload
       withPlan env session plan $ \planDb ->
@@ -165,6 +173,12 @@ planResult :: PlanCommand r -> r -> Either ApiError Value
 planResult command = case command of
   CreatePlan {} -> either (Left . CreatePlanRefused) (Right . encodeAccepted)
   RenamePlan {} -> either (Left . RenamePlanRefused) (Right . encodeAccepted)
+  SetPlanTimeZone {} -> either (Left . SetPlanTimeZoneRefused) (Right . encodeAccepted)
+  ClearPlanTimeZone {} -> either (Left . ClearPlanTimeZoneRefused) (Right . encodeAccepted)
+
+profileResult :: ProfileCommand r -> r -> Either ApiError Value
+profileResult command = case command of
+  SetTimeZone {} -> either (Left . SetAccountTimeZoneRefused) (Right . encodeAccepted)
 
 withPlan :: Env -> Session -> PlanId -> (PlanDb -> IO (Either LoadError a)) -> Handler a
 withPlan env session plan action =

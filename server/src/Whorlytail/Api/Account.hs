@@ -17,9 +17,10 @@ import Whorlytail.Accounts.Password (PasswordHashingError, hashPassword, verifyP
 import Whorlytail.Accounts.Session (startSession)
 import Whorlytail.Accounts.Types
 import Whorlytail.Json (encodeOutcome)
+import Whorlytail.Time.Zone (parseZoneName)
 
 data AccountCommand r where
-  SignUp :: InviteCode -> Username -> Password -> AccountCommand (Either SignUpRejection SessionToken)
+  SignUp :: InviteCode -> Username -> Password -> RequestedZone -> AccountCommand (Either SignUpRejection SessionToken)
   LogIn :: Username -> Password -> AccountCommand (Either LogInRejection SessionToken)
 
 data SomeAccountCommand where
@@ -27,14 +28,16 @@ data SomeAccountCommand where
 
 runAccountCommand :: AccountsDb -> AccountCommand r -> IO (Either PasswordHashingError r)
 runAccountCommand db command = case command of
-  SignUp _ (Username name) _ | not (usernameIsValid name) -> pure (Right (Left UsernameInvalid))
-  SignUp code name password -> do
-    hashed <- hashPassword password
-    case hashed of
-      Left err -> pure (Left err)
-      Right passwordHash -> do
-        redeemed <- redeemInvite db (inviteCodeHash code) name passwordHash
-        Right <$> traverse (startSession db) redeemed
+  SignUp _ (Username name) _ _ | not (usernameIsValid name) -> pure (Right (Left UsernameInvalid))
+  SignUp code name password (RequestedZone requested) -> case parseZoneName requested of
+    Left _ -> pure (Right (Left TimeZoneInvalid))
+    Right zone -> do
+      hashed <- hashPassword password
+      case hashed of
+        Left err -> pure (Left err)
+        Right passwordHash -> do
+          redeemed <- redeemInvite db (inviteCodeHash code) name passwordHash zone
+          Right <$> traverse (startSession db) redeemed
   LogIn name password -> do
     found <- lookupCredentials db name
     case found of
@@ -56,6 +59,7 @@ encodeSignUpRejection :: SignUpRejection -> Value
 encodeSignUpRejection InviteInvalid = "inviteInvalid"
 encodeSignUpRejection UsernameInvalid = "usernameInvalid"
 encodeSignUpRejection UsernameTaken = "usernameTaken"
+encodeSignUpRejection TimeZoneInvalid = "timeZoneInvalid"
 
 encodeLogInRejection :: LogInRejection -> Value
 encodeLogInRejection InvalidCredentials = "invalidCredentials"
@@ -66,6 +70,6 @@ instance FromJSON SomeAccountCommand where
     let username = Username <$> fields .: "username"
         password = Password <$> fields .: "password"
     case tag of
-      "signUp" -> SomeAccountCommand <$> (SignUp . InviteCode <$> fields .: "invite" <*> username <*> password)
+      "signUp" -> SomeAccountCommand <$> (SignUp . InviteCode <$> fields .: "invite" <*> username <*> password <*> (RequestedZone <$> fields .: "timeZone"))
       "logIn" -> SomeAccountCommand <$> (LogIn <$> username <*> password)
       unknown -> fail ("unknown account command " <> show (unknown :: String))
