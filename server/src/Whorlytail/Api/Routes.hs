@@ -1,3 +1,4 @@
+{-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE MultiParamTypeClasses #-}
@@ -20,7 +21,8 @@ import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Network.HTTP.Types (hContentType)
-import Network.Wai (strictRequestBody, requestHeaders)
+import Network.Socket (SockAddr)
+import Network.Wai (remoteHost, requestHeaders, strictRequestBody)
 import Servant.API (Header', JSON, Optional, Post, Strict, (:<|>), (:>))
 import Servant.Server (HasServer (..), ServerT)
 import Servant.Server.Internal (addBodyCheck, withRequest)
@@ -32,7 +34,10 @@ data RawBody
 
 data PostedBody = PostedBody
   { postedContentType :: Maybe ByteString,
-    postedBytes :: LazyByteString.ByteString
+    postedBytes :: LazyByteString.ByteString,
+    -- The other end of the connection, and the CF-Connecting-IP header if the request has one
+    postedPeer :: SockAddr,
+    postedClaimedAddress :: Maybe ByteString
   }
 
 type Api =
@@ -57,4 +62,4 @@ instance (HasServer api context) => HasServer (RawBody :> api) context where
       readBody =
         withRequest $ \request -> liftIO $ do
           bytes <- strictRequestBody request
-          pure (PostedBody (lookup hContentType (requestHeaders request)) bytes)
+          pure (PostedBody (lookup hContentType (requestHeaders request)) bytes (remoteHost request) (lookup "CF-Connecting-IP" (requestHeaders request)))

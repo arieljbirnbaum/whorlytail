@@ -1,0 +1,69 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+module Whorlytail.ClientAddressSpec (tests) where
+
+import Data.ByteString (ByteString)
+import Data.IP (IPv4, IPv6, makeAddrRange)
+import Network.Socket (SockAddr (..), tupleToHostAddress, tupleToHostAddress6)
+import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.HUnit (testCase, (@?=))
+import Whorlytail.Api.ClientAddress (ClientKey (..), clientKey)
+
+tests :: TestTree
+tests =
+  testGroup
+    "Client address"
+    [ testCase "behind the tunnel, the client is the one Cloudflare names" trustedHeader,
+      testCase "from anywhere but the loopback interface the header is ignored" spoofedHeader,
+      testCase "a header that is missing or is not exactly one address is not believed" untrustedHeaderValues,
+      testCase "an IPv6 client is its /64" ipv6Prefix,
+      testCase "a connection that is not IP is one client" otherConnections
+    ]
+
+v4Peer :: (Int, Int, Int, Int) -> SockAddr
+v4Peer (a, b, c, d) = SockAddrInet 4000 (tupleToHostAddress (fromIntegral a, fromIntegral b, fromIntegral c, fromIntegral d))
+
+v6Peer :: [Int] -> SockAddr
+v6Peer [a, b, c, d, e, f, g, h] = SockAddrInet6 4000 0 (tupleToHostAddress6 (fromIntegral a, fromIntegral b, fromIntegral c, fromIntegral d, fromIntegral e, fromIntegral f, fromIntegral g, fromIntegral h)) 0
+v6Peer _ = error "an IPv6 address has eight groups"
+
+loopback :: SockAddr
+loopback = v4Peer (127, 0, 0, 1)
+
+v4 :: String -> ClientKey
+v4 = ClientV4 . (read :: String -> IPv4)
+
+v6Prefix :: String -> ClientKey
+v6Prefix address = ClientV6 (makeAddrRange (read address :: IPv6) 64)
+
+trustedHeader :: IO ()
+trustedHeader = do
+  clientKey loopback (Just "203.0.113.7") @?= v4 "203.0.113.7"
+  clientKey (v4Peer (127, 4, 5, 6)) (Just "203.0.113.7") @?= v4 "203.0.113.7"
+  clientKey (v6Peer [0, 0, 0, 0, 0, 0, 0, 1]) (Just "203.0.113.7") @?= v4 "203.0.113.7"
+  clientKey loopback (Just "2001:db8:1:2::9") @?= v6Prefix "2001:db8:1:2::"
+
+spoofedHeader :: IO ()
+spoofedHeader = do
+  clientKey (v4Peer (198, 51, 100, 5)) (Just "203.0.113.7") @?= v4 "198.51.100.5"
+  clientKey (v4Peer (198, 51, 100, 5)) (Just "127.0.0.1") @?= v4 "198.51.100.5"
+  clientKey (v6Peer [0x2001, 0xdb8, 0, 0, 0, 0, 0, 5]) (Just "203.0.113.7") @?= v6Prefix "2001:db8::"
+
+untrustedHeaderValues :: IO ()
+untrustedHeaderValues = do
+  let loopbackClient = v4 "127.0.0.1"
+  clientKey loopback Nothing @?= loopbackClient
+  mapM_
+    (\claim -> clientKey loopback (Just claim) @?= loopbackClient)
+    (["", "unknown", "203.0.113.7, 198.51.100.1", " 203.0.113.7", "203.0.113.7 ", "203.0.113.256", "203.0.113", "example.com", "203.0.113.7\n"] :: [ByteString])
+
+ipv6Prefix :: IO ()
+ipv6Prefix = do
+  clientKey loopback (Just "2001:db8:1:2::1") @?= clientKey loopback (Just "2001:db8:1:2:ffff:ffff:ffff:ffff")
+  clientKey loopback (Just "2001:db8:1:2::1") @?= v6Prefix "2001:db8:1:2::"
+  assertDifferent (clientKey loopback (Just "2001:db8:1:2::1")) (clientKey loopback (Just "2001:db8:1:3::1"))
+  where
+    assertDifferent a b = (a == b) @?= False
+
+otherConnections :: IO ()
+otherConnections = clientKey (SockAddrUnix "/run/whorlytail.sock") (Just "203.0.113.7") @?= ClientOther

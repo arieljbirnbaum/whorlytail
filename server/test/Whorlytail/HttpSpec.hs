@@ -29,7 +29,7 @@ import Whorlytail.Accounts.Types
     Username (..),
   )
 import Whorlytail.Api.Errors (ApiError (..), maxRequestBodyBytes, responseBody)
-import Whorlytail.Api.Handlers (Env (..), application)
+import Whorlytail.Api.Handlers (application)
 import Whorlytail.Api.Uri (UriContext (..), renderGoalUri, renderPlanUri)
 import Whorlytail.Backlog (Uid (..))
 import Whorlytail.Config (AllowedOrigin (..), ServerName (..))
@@ -337,14 +337,7 @@ withAppAndServer :: (Application -> TestServer -> IO a) -> IO a
 withAppAndServer action = withTestServer $ \testServer ->
   action
     ( application
-        Env
-          { accountsDb = testAccounts testServer,
-            tenantsDir = testTenantsDir testServer,
-            serverName = ServerName "whorlytail.test",
-            allowedOrigin = AllowedOrigin "https://app.whorlytail.test",
-            sessionPolicy = testPolicy,
-            clock = testClock testServer
-          }
+        (testEnv testServer (AllowedOrigin "https://app.whorlytail.test"))
     )
     testServer
 

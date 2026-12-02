@@ -106,6 +106,7 @@ data PasswordHash = PasswordHash
     salt :: ByteString,
     digest :: ByteString
   }
+  deriving (Eq)
 
 data SignUpRejection
   = InviteInvalid

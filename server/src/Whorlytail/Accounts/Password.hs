@@ -16,7 +16,10 @@ import Data.ByteString qualified as ByteString
 import Data.Text.Encoding (encodeUtf8)
 import Whorlytail.Accounts.Types (Argon2Cost (..), Password (..), PasswordHash (..))
 
-newtype PasswordHashingError = Argon2Failed CryptoError
+data PasswordHashingError
+  = Argon2Failed CryptoError
+  | -- Too many hashes are running or waiting; try again shortly
+    HashingBusy
   deriving (Eq, Show)
 
 currentCost :: Argon2Cost

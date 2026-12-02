@@ -1,0 +1,55 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+-- Who is calling, for rate limiting.
+--
+-- The server listens on 127.0.0.1 only, so every connection it sees comes from this machine:
+-- cloudflared, which forwards what Cloudflare received, or a local process. Cloudflare puts the
+-- address it saw the browser connect from into CF-Connecting-IP, replacing any such header the
+-- browser sent. That header is believed only when the connection itself is from the loopback
+-- interface. A connection from anywhere else (which the listening address rules out today, and
+-- which a changed listening address must not turn into a spoofing hole) is identified by its own
+-- address, and its CF-Connecting-IP is ignored. X-Forwarded-For is never used: a client can add to it.
+module Whorlytail.Api.ClientAddress
+  ( ClientKey (..),
+    clientKey,
+  )
+where
+
+import Data.ByteString (ByteString)
+import Data.ByteString.Char8 qualified as Char8
+import Data.IP (AddrRange, IP (..), IPv4, IPv6, isMatchedTo, makeAddrRange)
+import Data.IP qualified as IP
+import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8')
+import Network.Socket (SockAddr)
+import Text.Read (readMaybe)
+
+-- An IPv6 client is told apart by its /64, which is what one subscriber gets at the least;
+-- limiting single addresses would let one subscriber use billions of them
+data ClientKey
+  = ClientV4 IPv4
+  | ClientV6 (AddrRange IPv6)
+  | -- A connection that is neither IPv4 nor IPv6, all counted as one client
+    ClientOther
+  deriving (Eq, Ord, Show)
+
+-- The peer is the other end of the connection; the claim is the CF-Connecting-IP header, if any
+clientKey :: SockAddr -> Maybe ByteString -> ClientKey
+clientKey peer claim = case IP.fromSockAddr peer of
+  Nothing -> ClientOther
+  Just (peerIp, _) -> keyOf (if isLoopback peerIp then maybe peerIp id (claim >>= parseAddress) else peerIp)
+
+-- Exactly one address and nothing else. Reading is lenient about spaces around a value, so the
+-- characters of an address are checked first.
+parseAddress :: ByteString -> Maybe IP
+parseAddress raw
+  | Char8.all (`elem` ("0123456789abcdefABCDEF:." :: String)) raw = either (const Nothing) (readMaybe . Text.unpack) (decodeUtf8' raw)
+  | otherwise = Nothing
+
+keyOf :: IP -> ClientKey
+keyOf (IPv4 address) = ClientV4 address
+keyOf (IPv6 address) = ClientV6 (makeAddrRange address 64)
+
+isLoopback :: IP -> Bool
+isLoopback (IPv4 address) = address `isMatchedTo` makeAddrRange (read "127.0.0.0") 8
+isLoopback (IPv6 address) = address == read "::1"
