@@ -1,0 +1,53 @@
+[Unit]
+Description=Whorlytail server
+Documentation=https://github.com/arieljbirnbaum/whorlytail/tree/master/deploy/bluepine
+# /srv is a network block volume and the data volume is unlocked from a file on it,
+# so both paths must be mounted before the server starts.
+Requires=srv-whorlytail-data.mount
+After=srv-whorlytail-data.mount
+RequiresMountsFor=/srv/whorlytail/app /srv/whorlytail/data
+
+[Service]
+Type=simple
+User=whorlytail
+Group=whorlytail
+EnvironmentFile=/etc/whorlytail/server.env
+ExecStart=/srv/whorlytail/app/bin/whorlytail-server serve
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/whorlytail/data
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# Loopback only: a reverse proxy on this host is the way in.
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=512M
+
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
