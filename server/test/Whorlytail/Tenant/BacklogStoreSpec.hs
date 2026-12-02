@@ -38,7 +38,9 @@ tests =
       testProperty "snapshot and tail replay equal the backlog the commands produce" snapshotReplayMatches,
       testCase "an undecodable snapshot is skipped and reported" undecodableSnapshotIsSkipped,
       testCase "an invalid snapshot is skipped and reported" invalidSnapshotIsSkipped,
-      testCase "a snapshot that contradicts the log is skipped and reported" contradictingSnapshotIsSkipped
+      testCase "a snapshot that contradicts the log is skipped and reported" contradictingSnapshotIsSkipped,
+      testCase "a skipped snapshot at the end of the log is replaced in place" badSnapshotAtEndIsReplaced,
+      testCase "a skipped snapshot before the tail is replaced by one at the end of the log" badSnapshotBeforeTailIsReplaced
     ]
 
 goalA, goalB :: GoalId
@@ -178,4 +180,28 @@ contradictingSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
     Right LoadedBacklog {loadedBacklog, skippedSnapshot = Just (SnapshotContradictsLog (SequenceNumber position) (ReplayRefused _ _))} -> do
       position @?= fromIntegral interval
       nextGoals loadedBacklog @?= Set.singleton goalA
+    other -> assertFailure (show other)
+
+badSnapshotAtEndIsReplaced :: IO ()
+badSnapshotAtEndIsReplaced = withSnapshottedTenant $ \tenant -> do
+  execute_ (planConnection tenant) "UPDATE snapshots SET backlog = 'not json'"
+  expectRepairedAt tenant interval
+
+badSnapshotBeforeTailIsReplaced :: IO ()
+badSnapshotBeforeTailIsReplaced = withSnapshottedTenant $ \tenant -> do
+  _ <- executeCommand tenant (AddDependencyEdge (goalA `Blocks` goalB))
+  replaceSnapshot tenant (encodeBacklog plainGoalIds emptyBacklog)
+  expectRepairedAt tenant (interval + 1)
+
+-- The first load skips the bad snapshot and writes a fresh one; the second load uses it
+expectRepairedAt :: PlanDb -> Int -> IO ()
+expectRepairedAt tenant position = do
+  first <- loadBacklog tenant
+  replayed <- case first of
+    Right LoadedBacklog {loadedBacklog, skippedSnapshot = Just _} -> pure loadedBacklog
+    other -> assertFailure (show other)
+  snapshotPositions tenant >>= (@?= [position])
+  second <- loadBacklog tenant
+  case second of
+    Right LoadedBacklog {loadedBacklog, skippedSnapshot = Nothing} -> loadedBacklog @?= replayed
     other -> assertFailure (show other)

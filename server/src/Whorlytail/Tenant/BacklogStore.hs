@@ -29,7 +29,6 @@ import Database.SQLite.Simple
     query,
     query_,
     withImmediateTransaction,
-    withTransaction,
   )
 import Whorlytail.BacklogCommand (BacklogCommand, SomeBacklogCommand (..), applyBacklogCommand, encodeBacklogCommand, parseBacklogCommand)
 import Whorlytail.Json (BacklogDecodeError (..), DecodeError (..), NotACanonicalUuid, decodeBacklog, decodeWith, encodeBacklog, plainGoalIds)
@@ -59,7 +58,7 @@ snapshotInterval :: Int64
 snapshotInterval = 100
 
 loadBacklog :: PlanDb -> IO (Either LoadError LoadedBacklog)
-loadBacklog tenant = withTransaction (planConnection tenant) (loadFromSnapshot (planConnection tenant))
+loadBacklog tenant = withImmediateTransaction (planConnection tenant) (loadFromSnapshot (planConnection tenant))
 
 -- Appends the command to the log only if the backlog accepts it; the load, the decision, the append and any snapshot share one transaction.
 executeCommand :: PlanDb -> BacklogCommand r -> IO (Either LoadError r)
@@ -77,7 +76,7 @@ executeCommand tenant command =
   where
     conn = planConnection tenant
 
--- A snapshot is a cache of the log: one that is unreadable or disagrees with the log is skipped and reported, and the log decides.
+-- A snapshot is a cache of the log: one that is unreadable or disagrees with the log is skipped, reported and replaced by a fresh snapshot of the full replay.
 loadFromSnapshot :: Connection -> IO (Either LoadError LoadedBacklog)
 loadFromSnapshot conn =
   latestSnapshot conn >>= \case
@@ -89,7 +88,25 @@ loadFromSnapshot conn =
           Right backlog' -> pure (Right (LoadedBacklog backlog' Nothing))
           Left err -> replayInstead (SnapshotContradictsLog position err)
   where
-    replayInstead skipped = fmap (`LoadedBacklog` Just skipped) <$> replayAfter conn startOfLog emptyBacklog
+    replayInstead skipped = do
+      replayed <- replayAfter conn startOfLog emptyBacklog
+      case replayed of
+        Left err -> pure (Left err)
+        Right backlog -> do
+          replaceSnapshot conn (skippedPosition skipped) backlog
+          pure (Right (LoadedBacklog backlog (Just skipped)))
+
+skippedPosition :: SnapshotError -> SequenceNumber
+skippedPosition (SnapshotUndecodable position _) = position
+skippedPosition (SnapshotContradictsLog position _) = position
+
+replaceSnapshot :: Connection -> SequenceNumber -> Backlog -> IO ()
+replaceSnapshot conn (SequenceNumber bad) backlog = do
+  execute conn "DELETE FROM snapshots WHERE last_sequence = ?" (Only bad)
+  latest <- query_ conn "SELECT MAX(sequence) FROM command_log"
+  case latest of
+    [Only (Just position)] -> writeSnapshot conn position backlog
+    _ -> pure ()
 
 startOfLog :: SequenceNumber
 startOfLog = SequenceNumber 0
