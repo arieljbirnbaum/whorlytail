@@ -20,7 +20,7 @@ Further well-formedness of `scheduled?` comes later.
 -/
 public structure Plan {κ ι : Type} [DecidableEq ι] {σ τ δ : Type} [Calendar κ σ] [Instant τ]
     [Duration δ] [Time τ δ] where
-  tracks : List (Track (κ := κ) (ι := ι) (σ := σ) (τ := τ))
+  tracks : List (Track (κ := κ) (ι := ι) (τ := τ))
   tracks_sorted : (tracks.map (·.scale)).SortedLE
   backlog : Backlog (ι := ι) (τ := τ) (δ := δ)
   scheduled? : (g : backlog.keys) → Option (Σ i : Fin tracks.length, (tracks[i]).cycles.keys)
@@ -29,12 +29,12 @@ public section
 
 variable {κ ι : Type} [DecidableEq ι] {σ τ δ : Type} [Calendar κ σ] [Instant τ] [Duration δ]
   [Time τ δ]
-variable {plan : Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ)}
+variable {plan : Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ)}
 
 namespace Plan
 
 /-- Rephrase a cycle key after the underlying track object is unchanged. -/
-private def remapCycleKey {tracks tracks' : List (Track (κ := κ) (ι := ι) (σ := σ) (τ := τ))}
+private def remapCycleKey {tracks tracks' : List (Track (κ := κ) (ι := ι) (τ := τ))}
     {j : Fin tracks.length} {j' : Fin tracks'.length} (heq : tracks'[j'] = tracks[j])
     (c : (tracks[j]).cycles.keys) : (tracks'[j']).cycles.keys :=
   ⟨↑c, by
@@ -51,9 +51,9 @@ private theorem map_eraseIdx (f : α → β) (l : List α) (n : Nat) :
 
 /-- Insert `track` at index `i`, given the result stays scale-sorted. -/
 public def addTrack (i : Fin (plan.tracks.length + 1))
-    (track : Track (κ := κ) (ι := ι) (σ := σ) (τ := τ))
+    (track : Track (κ := κ) (ι := ι) (τ := τ))
     (hsorted : ((plan.tracks.insertIdx i track).map (·.scale)).SortedLE) :
-    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+    Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   let tracks' := plan.tracks.insertIdx i.val track
   have hi : i.val ≤ plan.tracks.length := Nat.le_of_lt_succ i.isLt
   have hlen : tracks'.length = plan.tracks.length + 1 := List.length_insertIdx_of_le_length hi track
@@ -82,13 +82,13 @@ public def addTrack (i : Fin (plan.tracks.length + 1))
 
 /-- Drop track `i`; clear schedules into it; reindex later tracks. -/
 public def removeTrack (i : Fin plan.tracks.length) :
-    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+    Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   let tracks' := plan.tracks.eraseIdx i.val
   have hlen : tracks'.length = plan.tracks.length - 1 := List.length_eraseIdx_of_lt i.isLt
   { tracks := tracks'
     tracks_sorted := by
       have hmap :=
-        map_eraseIdx (fun t : Track (κ := κ) (ι := ι) (σ := σ) (τ := τ) => t.scale) plan.tracks
+        map_eraseIdx (fun t : Track (κ := κ) (ι := ι) (τ := τ) => t.scale) plan.tracks
           i.val
       rw [hmap, List.sortedLE_iff_pairwise]
       exact plan.tracks_sorted.pairwise.eraseIdx i.val
@@ -123,9 +123,9 @@ Replace track `i` with `f old` in place, given the result stays scale-sorted.
 Schedules into `i` whose cycle uid still exists are kept; others into `i` clear.
 -/
 public def updateTrack (i : Fin plan.tracks.length)
-    (f : Track (κ := κ) (ι := ι) (σ := σ) (τ := τ) → Track (κ := κ) (ι := ι) (σ := σ) (τ := τ))
+    (f : Track (κ := κ) (ι := ι) (τ := τ) → Track (κ := κ) (ι := ι) (τ := τ))
     (hsorted : ((plan.tracks.set i (f plan.tracks[i])).map (·.scale)).SortedLE) :
-    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+    Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   let old := plan.tracks[i]
   let new := f old
   let tracks' := plan.tracks.set i.val new
@@ -163,7 +163,7 @@ public def updateTrack (i : Fin plan.tracks.length)
           some ⟨j', remapCycleKey heq c⟩ }
 
 /-- Schedule link: `goal` is placed into `cycle` on track `trackIdx`. -/
-public structure ScheduleLink (plan : Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ)) where
+public structure ScheduleLink (plan : Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ)) where
   goal : plan.backlog.keys
   trackIdx : Fin plan.tracks.length
   cycle : (plan.tracks[trackIdx]).cycles.keys
@@ -171,7 +171,7 @@ public structure ScheduleLink (plan : Plan (κ := κ) (ι := ι) (σ := σ) (τ 
 /-- Assign `goal` to a cycle (overwrites any previous schedule). -/
 @[expose]
 public def setSchedule (link : plan.ScheduleLink) :
-    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ)
+    Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ)
     where
   tracks := plan.tracks
   tracks_sorted := plan.tracks_sorted
@@ -183,7 +183,7 @@ public def setSchedule (link : plan.ScheduleLink) :
 /-- Clear `goal`'s schedule (idempotent). -/
 @[expose]
 public def unsetSchedule (goal : plan.backlog.keys) :
-    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ)
+    Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ)
     where
   tracks := plan.tracks
   tracks_sorted := plan.tracks_sorted
@@ -221,7 +221,7 @@ Goals absent from the old backlog start unscheduled.
 -/
 @[expose]
 public def withBacklog (backlog' : Backlog (ι := ι) (τ := τ) (δ := δ)) :
-    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) where
+    Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) where
   tracks := plan.tracks
   tracks_sorted := plan.tracks_sorted
   backlog := backlog'
@@ -241,7 +241,7 @@ public theorem withBacklog_scheduled?_of_not_mem (backlog' : Backlog (ι := ι) 
 /-- Add a fresh goal under a caller-supplied uid; it starts unscheduled. -/
 @[expose]
 public def addGoal (uid : Uid ι) (goal : Goal τ δ) (hfresh : uid ∉ plan.backlog.keys) :
-    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+    Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   plan.withBacklog (plan.backlog.addGoal uid goal hfresh)
 
 public theorem addGoal_scheduled?_new (uid : Uid ι) (goal : Goal τ δ)
@@ -253,7 +253,7 @@ public theorem addGoal_scheduled?_new (uid : Uid ι) (goal : Goal τ δ)
 /-- Update an existing goal by applying `f`; its schedule is kept. -/
 @[expose]
 public def updateGoal (target : plan.backlog.keys) (f : Goal τ δ → Goal τ δ) :
-    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+    Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   plan.withBacklog (plan.backlog.updateGoal target f)
 
 /-- Every goal keeps its schedule through `updateGoal`. -/
@@ -266,7 +266,7 @@ public theorem updateGoal_scheduled? (target : plan.backlog.keys) (f : Goal τ �
 /-- Remove a goal together with its dependencies, parent links into it, and its schedule. -/
 @[expose]
 public def removeGoal (target : plan.backlog.keys) :
-    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+    Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   plan.withBacklog (plan.backlog.removeGoal target)
 
 /-- Every goal remaining after `removeGoal` keeps its schedule. -/
@@ -280,26 +280,26 @@ public theorem removeGoal_scheduled? (target : plan.backlog.keys)
 @[expose]
 public def addDependency (e : plan.backlog.Dependency)
     (hacyclic : ¬Relation.ReflTransGen plan.backlog.dependency.Adj e.requisite e.dependent) :
-    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+    Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   plan.withBacklog (plan.backlog.addDependency e hacyclic)
 
 /-- Remove a dependency edge (and the parent link it carried, if any); schedules are kept. -/
 @[expose]
 public def removeDependency (e : plan.backlog.Dependency) :
-    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+    Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   plan.withBacklog (plan.backlog.removeDependency e)
 
 /-- Set a child's parent (adding the dependency if needed); schedules are kept. -/
 @[expose]
 public def setParent (link : plan.backlog.ParentLink)
     (hacyclic : ¬Relation.ReflTransGen plan.backlog.dependency.Adj link.child link.parent) :
-    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+    Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   plan.withBacklog (plan.backlog.setParent link hacyclic)
 
 /-- Clear a child's parent link, keeping the dependency edge; schedules are kept. -/
 @[expose]
 public def unsetParent (child : plan.backlog.keys) :
-    Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
+    Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   plan.withBacklog (plan.backlog.unsetParent child)
 
 /-!

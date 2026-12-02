@@ -23,7 +23,7 @@ public structure Track {κ ι : Type} [DecidableEq ι] {σ τ : Type} [Calendar 
 public section
 
 variable {κ ι : Type} [DecidableEq ι] {σ τ : Type} [Calendar κ σ] [Instant τ]
-variable {track : Track (κ := κ) (ι := ι) (σ := σ) (τ := τ)}
+variable {track : Track (κ := κ) (ι := ι) (τ := τ)}
 
 namespace Track
 
@@ -39,7 +39,7 @@ private theorem keys_ne_of_embed {s : Finset (Uid ι)} {k1 k2 : s} {mem1 : ↑k1
 /-- Insert a fresh cycle that does not overlap any existing cycle on this track. -/
 public def addCycle (uid : Uid ι) (cycle : Cycle τ) (_hfresh : uid ∉ track.cycles.keys)
     (hdisjoint : ∀ k : track.cycles.keys, ¬cycle.overlaps (track.cycles.get k)) :
-    Track (κ := κ) (ι := ι) (σ := σ) (τ := τ)
+    Track (κ := κ) (ι := ι) (τ := τ)
     where
   payload := track.payload
   scale := track.scale
@@ -62,7 +62,7 @@ public def addCycle (uid : Uid ι) (cycle : Cycle τ) (_hfresh : uid ∉ track.c
       exact track.no_overlaps (keys_ne_of_embed hne)
 
 /-- Remove a cycle (keys shrink; the remaining schedule stays non-overlapping). -/
-public def removeCycle (target : track.cycles.keys) : Track (κ := κ) (ι := ι) (σ := σ) (τ := τ)
+public def removeCycle (target : track.cycles.keys) : Track (κ := κ) (ι := ι) (τ := τ)
     where
   payload := track.payload
   scale := track.scale
@@ -77,7 +77,7 @@ public def updateCycle (target : track.cycles.keys) (f : Cycle τ → Cycle τ)
     (hdisjoint :
       ∀ k : track.cycles.keys,
         k ≠ target → ¬(f (track.cycles.get target)).overlaps (track.cycles.get k)) :
-    Track (κ := κ) (ι := ι) (σ := σ) (τ := τ) :=
+    Track (κ := κ) (ι := ι) (τ := τ) :=
   let new := f (track.cycles.get target)
   let track₁ := track.removeCycle target
   have hfresh : target.val ∉ track₁.cycles.keys := by simp [track₁, removeCycle]
@@ -103,7 +103,7 @@ public theorem mem_unique (time : τ) {k1 k2 : track.cycles.keys}
 
 /-- The unique key whose cycle contains `time`, if any. -/
 @[expose]
-public def cycleAt (track : Track (κ := κ) (ι := ι) (σ := σ) (τ := τ)) (time : τ) :
+public def cycleAt (track : Track (κ := κ) (ι := ι) (τ := τ)) (time : τ) :
     Option track.cycles.keys :=
   if hexists : ∃ k : track.cycles.keys, time ∈ track.cycles.get k then
     some <|
