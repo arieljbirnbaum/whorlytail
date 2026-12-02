@@ -1,0 +1,49 @@
+[Unit]
+Description=Cloudflare Tunnel bluepine-whorlytail (public entry for whorlytail-server)
+Documentation=https://github.com/arieljbirnbaum/whorlytail/tree/master/deploy/bluepine
+Wants=network-online.target
+After=network-online.target whorlytail-server.service
+
+[Service]
+Type=notify
+# The tunnel token is a credential. It lives in a root-only file and reaches
+# the process through a systemd credential, so it is never in the unit, in
+# the environment or in `ps`. %d is the credentials directory.
+DynamicUser=yes
+LoadCredential=tunnel-token:/etc/cloudflared/bluepine-whorlytail.token
+# The tunnel is remotely managed: the ingress rules (hostname -> origin) live in
+# Cloudflare, not here. --no-autoupdate because apt owns the binary.
+ExecStart=/usr/bin/cloudflared --no-autoupdate --metrics 127.0.0.1:20241 tunnel run --token-file %d/tunnel-token
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=30
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+UMask=0077
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target
