@@ -29,7 +29,7 @@ import Data.Set qualified as Set
 import Whorlytail.Plan
 
 encodeGoalId :: GoalId -> Value
-encodeGoalId (Uid raw) = toJSON raw
+encodeGoalId (Uid uuid) = toJSON uuid
 
 parseGoalId :: Value -> Parser GoalId
 parseGoalId = fmap Uid . parseJSON

@@ -62,6 +62,7 @@ library
     base ^>=4.22.0.0,
     containers,
     text,
+    uuid-types,
 
   hs-source-dirs: src
 
@@ -81,4 +82,5 @@ test-suite whorlytail-core-test
     tasty-hedgehog,
     tasty-hunit,
     text,
+    uuid-types,
     whorlytail-core,
