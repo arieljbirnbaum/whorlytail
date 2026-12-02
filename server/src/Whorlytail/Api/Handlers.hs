@@ -20,7 +20,7 @@ import Whorlytail.Json (encodeAccepted)
 import Whorlytail.Api.Query (SomeQuery (..), encodeQueryResult, runQuery)
 import Whorlytail.Api.Routes (Api, RpcRequest (..))
 import Whorlytail.Tenant.Db (TenantDb, TenantOpenError, withTenantDb)
-import Whorlytail.Tenant.PlanStore (LoadError, executeCommand, loadPlan)
+import Whorlytail.Tenant.PlanStore (LoadError, LoadedPlan (..), executeCommand, loadPlan)
 
 data Env = Env
   { accountsDb :: AccountsDb,
@@ -48,7 +48,7 @@ query :: Env -> Maybe Text -> SomeQuery -> Handler Value
 query env authorization (SomeQuery planQuery) = do
   session <- authenticated env authorization
   withTenant env session $ \tenant ->
-    fmap (encodeQueryResult planQuery . runQuery planQuery) <$> loadPlan tenant
+    fmap (encodeQueryResult planQuery . runQuery planQuery . loadedPlan) <$> loadPlan tenant
 
 authenticated :: Env -> Maybe Text -> Handler Session
 authenticated env authorization =

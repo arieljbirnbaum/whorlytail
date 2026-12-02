@@ -26,6 +26,11 @@ migrations =
       \BEGIN SELECT RAISE(ABORT, 'command_log is append-only'); END",
       "CREATE TRIGGER command_log_no_delete BEFORE DELETE ON command_log \
       \BEGIN SELECT RAISE(ABORT, 'command_log is append-only'); END"
+    ],
+    [ "CREATE TABLE snapshots (\
+      \  last_sequence INTEGER PRIMARY KEY REFERENCES command_log(sequence),\
+      \  created_at TEXT NOT NULL,\
+      \  plan TEXT NOT NULL)"
     ]
   ]
 
