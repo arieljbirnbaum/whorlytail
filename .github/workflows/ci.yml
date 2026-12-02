@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - "review/**"
   pull_request:
   workflow_dispatch:
 
@@ -144,3 +145,70 @@ jobs:
       - name: lean-fmt check
         working-directory: spec
         run: lake exe lean-fmt check
+
+  # Release binary for bluepine (Ubuntu 26.04, aarch64). Building on the same
+  # Ubuntu release keeps glibc and the shared libraries (libgmp, libffi) at
+  # the versions bluepine has; the check below fails if that ever drifts.
+  server-arm64:
+    name: server-arm64
+    runs-on: ubuntu-26.04-arm
+    permissions:
+      contents: read
+      actions: write
+    env:
+      BLUEPINE_GLIBC: "2.43"
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: setup
+        uses: haskell-actions/setup@v2
+        with:
+          ghc-version: "9.14.1"
+          cabal-version: "3.16.1.0"
+
+      - name: Configure
+        run: |
+          cabal configure --disable-tests --disable-documentation --enable-optimization=2
+          cabal build exe:whorlytail-server --dry-run
+
+      - name: Restore Cabal store
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: cabal-${{ runner.os }}-${{ runner.arch }}-release-ghc-${{ steps.setup.outputs.ghc-version }}-cabal-${{ steps.setup.outputs.cabal-version }}-${{ hashFiles('**/plan.json') }}
+          restore-keys: |
+            cabal-${{ runner.os }}-${{ runner.arch }}-release-ghc-${{ steps.setup.outputs.ghc-version }}-cabal-${{ steps.setup.outputs.cabal-version }}-
+
+      - name: Build dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: cabal build exe:whorlytail-server --only-dependencies
+
+      - name: Save Cabal store
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Build
+        run: |
+          cabal build exe:whorlytail-server --ghc-options=-Werror
+          mkdir -p artifact
+          cp "$(cabal list-bin exe:whorlytail-server)" artifact/whorlytail-server
+          strip artifact/whorlytail-server
+
+      - name: Check glibc and shared libraries
+        run: |
+          ldd artifact/whorlytail-server
+          needed=$(objdump -T artifact/whorlytail-server | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
+          echo "highest glibc symbol version: $needed (bluepine has $BLUEPINE_GLIBC)"
+          test "$(printf '%s\n%s\n' "$needed" "$BLUEPINE_GLIBC" | sort -V | tail -n 1)" = "$BLUEPINE_GLIBC"
+          (cd artifact && sha256sum whorlytail-server > whorlytail-server.sha256)
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: whorlytail-server-linux-arm64
+          path: artifact/
+          if-no-files-found: error
+          retention-days: 30
