@@ -39,7 +39,7 @@ runCommandLine args = do
 runServer :: Config -> IO ()
 runServer config = do
   db <- openAccountsDb (Config.accountsDbPath config)
-  let env = Env {accountsDb = db, tenantsDir = Config.tenantsDir config, serverName = Config.serverName config}
+  let env = Env {accountsDb = db, tenantsDir = Config.tenantsDir config, serverName = Config.serverName config, allowedOrigin = Config.allowedOrigin config}
       settings =
         setOnExceptionResponse (const (apiErrorResponse Internal)) $
           setOnException (\_ err -> when (defaultShouldDisplayException err) (logInternal err)) $

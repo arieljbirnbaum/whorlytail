@@ -22,7 +22,7 @@ import Whorlytail.Api.Errors (ApiError (..), maxRequestBodyBytes, responseBody)
 import Whorlytail.Api.Handlers (Env (..), application)
 import Whorlytail.Api.Uri (UriContext (..), renderGoalUri, renderPlanUri)
 import Whorlytail.Backlog (Uid (..))
-import Whorlytail.Config (ServerName (..))
+import Whorlytail.Config (AllowedOrigin (..), ServerName (..))
 import Whorlytail.Tenant.Db (planConnection)
 import Whorlytail.TestAccounts
 
@@ -131,7 +131,8 @@ withAppAndServer action = withTestServer $ \testServer ->
         Env
           { accountsDb = testAccounts testServer,
             tenantsDir = testTenantsDir testServer,
-            serverName = ServerName "whorlytail.test"
+            serverName = ServerName "whorlytail.test",
+            allowedOrigin = AllowedOrigin "https://app.whorlytail.test"
           }
     )
     testServer
