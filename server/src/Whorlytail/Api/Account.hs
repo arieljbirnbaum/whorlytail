@@ -26,6 +26,7 @@ data SomeAccountCommand where
 
 runAccountCommand :: AccountsDb -> AccountCommand r -> IO (Either PasswordHashingError r)
 runAccountCommand db command = case command of
+  SignUp _ (Username name) _ | not (usernameIsValid name) -> pure (Right (Left UsernameInvalid))
   SignUp code name password -> do
     hashed <- hashPassword password
     case hashed of
@@ -52,6 +53,7 @@ encodeSessionToken (SessionToken token) = object ["session" .= token]
 
 encodeSignUpRejection :: SignUpRejection -> Value
 encodeSignUpRejection InviteInvalid = "inviteInvalid"
+encodeSignUpRejection UsernameInvalid = "usernameInvalid"
 encodeSignUpRejection UsernameTaken = "usernameTaken"
 
 encodeLogInRejection :: LogInRejection -> Value

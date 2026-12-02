@@ -57,6 +57,7 @@ library
     servant-server,
     sqlite-simple,
     text,
+    uuid-types,
     warp,
     whorlytail-core,
 
