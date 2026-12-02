@@ -18,18 +18,18 @@ public inductive Goal.Status where
   deriving DecidableEq
 
 @[expose]
-public def Goal.Status.isFinished : Goal.Status → Prop
+public def Goal.Status.IsFinished : Goal.Status → Prop
   | .needsAction | .inProgress => False
   | .completed | .cancelled => True
 
 public instance Goal.Status.decidableIsFinished :
-    (status : Goal.Status) → Decidable (Goal.Status.isFinished status)
+    (status : Goal.Status) → Decidable (Goal.Status.IsFinished status)
   | .needsAction | .inProgress => isFalse nofun
   | .completed | .cancelled => isTrue trivial
 
 @[expose]
-public def Goal.Status.isUnfinished (status : Goal.Status) : Prop :=
-  ¬status.isFinished
+public def Goal.Status.IsUnfinished (status : Goal.Status) : Prop :=
+  ¬status.IsFinished
 
 public structure Goal (τ δ : Type) where
   payload : Goal.Payload

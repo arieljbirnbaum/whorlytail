@@ -114,42 +114,42 @@ each warning names a goal that is already late, never one that merely might be.
 already make a dependent late.
 -/
 @[expose]
-public def isLate (g : backlog.keys) : Prop :=
+public def IsLate (g : backlog.keys) : Prop :=
   finishBy g < dueExt g
 
-public instance decidableIsLate (g : backlog.keys) : Decidable (isLate g) :=
+public instance decidableIsLate (g : backlog.keys) : Decidable (IsLate g) :=
   inferInstanceAs <| Decidable (finishBy g < dueExt g)
 
 public theorem isLate_iff_downstreamFinishBy_lt_dueExt (g : backlog.keys) :
-    isLate g ↔ downstreamFinishBy g < dueExt g := by
-  rw [isLate, finishBy, inf_lt_left, not_le]
+    IsLate g ↔ downstreamFinishBy g < dueExt g := by
+  rw [IsLate, finishBy, inf_lt_left, not_le]
 
 /--
 `g` is unfinished and `now` is past its `finishBy`: `g` or one of its
 dependents misses its due date.
 -/
 @[expose]
-public def overdue (g : backlog.keys) (now : τ) : Prop :=
-  isUnfinished g ∧ finishBy g < now
+public def Overdue (g : backlog.keys) (now : τ) : Prop :=
+  IsUnfinished g ∧ finishBy g < now
 
-public instance decidableOverdue (g : backlog.keys) (now : τ) : Decidable (overdue g now) :=
-  inferInstanceAs <| Decidable (isUnfinished g ∧ finishBy g < now)
+public instance decidableOverdue (g : backlog.keys) (now : τ) : Decidable (Overdue g now) :=
+  inferInstanceAs <| Decidable (IsUnfinished g ∧ finishBy g < now)
 
 /--
 `g` still needs action and `now` is past its `startBy`: starting now, even the
 lower-bound estimate finishes after `finishBy`.
 -/
 @[expose]
-public def shouldHaveStarted (g : backlog.keys) (now : τ) : Prop :=
-  needsAction g ∧ startBy g < now
+public def ShouldHaveStarted (g : backlog.keys) (now : τ) : Prop :=
+  NeedsAction g ∧ startBy g < now
 
 public instance decidableShouldHaveStarted (g : backlog.keys) (now : τ) :
-    Decidable (shouldHaveStarted g now) :=
-  inferInstanceAs <| Decidable (needsAction g ∧ startBy g < now)
+    Decidable (ShouldHaveStarted g now) :=
+  inferInstanceAs <| Decidable (NeedsAction g ∧ startBy g < now)
 
-/-- Starting at `now` after a `shouldHaveStarted` warning cannot meet `finishBy`. -/
+/-- Starting at `now` after a `ShouldHaveStarted` warning cannot meet `finishBy`. -/
 public theorem finishBy_lt_estimate_after_now_of_shouldHaveStarted {g : backlog.keys}
-    {now : τ} (hwarn : shouldHaveStarted g now) :
+    {now : τ} (hwarn : ShouldHaveStarted g now) :
     finishBy g < afterExt (estimateOrZero g) now := by
   have startedTooLate := hwarn.2
   rw [startBy_eq] at startedTooLate
@@ -171,11 +171,11 @@ than a difference `downstreamFinishBy g − dueExt g`.
 With no due (`⊤`), a slip is admitted only when `downstreamFinishBy g` is also `⊤`.
 -/
 @[expose]
-public def hasClearance (g : backlog.keys) (d : δ) : Prop :=
+public def HasClearance (g : backlog.keys) (d : δ) : Prop :=
   afterExt d (dueExt g) ≤ downstreamFinishBy g
 
 public instance decidableHasClearance (g : backlog.keys) (d : δ) :
-    Decidable (hasClearance g d) :=
+    Decidable (HasClearance g d) :=
   inferInstanceAs <| Decidable (afterExt d (dueExt g) ≤ downstreamFinishBy g)
 
 end

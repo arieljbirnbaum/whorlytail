@@ -51,19 +51,19 @@ public def Requires :=
 scoped infix:50 " requires " => Requires
 
 @[expose]
-public def isFinished (g : backlog.keys) : Prop :=
-  (backlog.goals.get g).status.isFinished
+public def IsFinished (g : backlog.keys) : Prop :=
+  (backlog.goals.get g).status.IsFinished
 
 @[expose]
-public def isUnfinished (g : backlog.keys) : Prop :=
-  (backlog.goals.get g).status.isUnfinished
+public def IsUnfinished (g : backlog.keys) : Prop :=
+  (backlog.goals.get g).status.IsUnfinished
 
-public def needsAction (g : backlog.keys) : Prop :=
+public def NeedsAction (g : backlog.keys) : Prop :=
   (backlog.goals.get g).status = .needsAction
 
 @[expose]
 public def ImmediatelyBlocks (blocker blocked : backlog.keys) : Prop :=
-  isUnfinished blocker ∧ blocked requires blocker
+  IsUnfinished blocker ∧ blocked requires blocker
 
 scoped infix:50 " immediatelyBlocks " => ImmediatelyBlocks
 
@@ -73,13 +73,13 @@ public def Blocks :=
 
 scoped infix:50 " blocks " => Blocks
 
-public instance decidableIsFinished (g : backlog.keys) : Decidable (isFinished g) :=
-  inferInstanceAs <| Decidable (backlog.goals.get g).status.isFinished
+public instance decidableIsFinished (g : backlog.keys) : Decidable (IsFinished g) :=
+  inferInstanceAs <| Decidable (backlog.goals.get g).status.IsFinished
 
-public instance decidableIsUnfinished (g : backlog.keys) : Decidable (isUnfinished g) :=
-  inferInstanceAs <| Decidable (¬isFinished g)
+public instance decidableIsUnfinished (g : backlog.keys) : Decidable (IsUnfinished g) :=
+  inferInstanceAs <| Decidable (¬IsFinished g)
 
-public instance decidableNeedsAction (g : backlog.keys) : Decidable (needsAction g) :=
+public instance decidableNeedsAction (g : backlog.keys) : Decidable (NeedsAction g) :=
   inferInstanceAs <| Decidable ((backlog.goals.get g).status = .needsAction)
 
 public instance decidableRequires (a b : backlog.keys) : Decidable (a requires b) :=
@@ -87,7 +87,7 @@ public instance decidableRequires (a b : backlog.keys) : Decidable (a requires b
 
 public instance decidableImmediatelyBlocks (blocker blocked : backlog.keys) :
     Decidable (ImmediatelyBlocks blocker blocked) :=
-  show Decidable (isUnfinished blocker ∧ blocked requires blocker) from
+  show Decidable (IsUnfinished blocker ∧ blocked requires blocker) from
     letI := decidableIsUnfinished blocker
     letI := decidableRequires blocked blocker
     inferInstance
@@ -136,11 +136,11 @@ public def IsDescendantOf :=
 
 scoped infix:50 " isDescendantOf " => IsDescendantOf
 
-public def isBlocked (g : backlog.keys) : Prop :=
+public def IsBlocked (g : backlog.keys) : Prop :=
   ∃ b : backlog.keys, b blocks g
 
-public def isReady (g : backlog.keys) : Prop :=
-  isUnfinished g ∧ ¬isBlocked g
+public def IsReady (g : backlog.keys) : Prop :=
+  IsUnfinished g ∧ ¬IsBlocked g
 
 public instance decidableIsChildOf (child parent : backlog.keys) :
     Decidable (child isChildOf parent) :=
@@ -154,15 +154,15 @@ public instance decidableComprises (parent child : backlog.keys) :
 Soft warning: `parent` is finished while one of its children is not.
 -/
 @[expose]
-public def finishedWithUnfinishedChild (parent : backlog.keys) : Prop :=
-  isFinished parent ∧ ∃ child : backlog.keys, child isChildOf parent ∧ isUnfinished child
+public def FinishedWithUnfinishedChild (parent : backlog.keys) : Prop :=
+  IsFinished parent ∧ ∃ child : backlog.keys, child isChildOf parent ∧ IsUnfinished child
 
 public instance decidableFinishedWithUnfinishedChild (parent : backlog.keys) :
-    Decidable (finishedWithUnfinishedChild parent) :=
+    Decidable (FinishedWithUnfinishedChild parent) :=
   inferInstanceAs <|
     Decidable
-      (isFinished parent ∧
-        ∃ child : backlog.keys, child isChildOf parent ∧ isUnfinished child)
+      (IsFinished parent ∧
+        ∃ child : backlog.keys, child isChildOf parent ∧ IsUnfinished child)
 
 end Goal
 

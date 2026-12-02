@@ -308,17 +308,17 @@ public def unsetParent (child : plan.backlog.keys) :
 
 /-- The cycle `g` is scheduled into, if any. -/
 @[expose]
-public def cycleOf (g : plan.backlog.keys) : Option (Cycle τ) :=
+public def cycleOf? (g : plan.backlog.keys) : Option (Cycle τ) :=
   (plan.scheduled? g).map fun ⟨i, c⟩ => (plan.tracks[i]).cycles.get c
 
 /-- The index of the track `g` is scheduled on, if any. -/
 @[expose]
-public def trackOf (g : plan.backlog.keys) : Option (Fin plan.tracks.length) :=
+public def trackOf? (g : plan.backlog.keys) : Option (Fin plan.tracks.length) :=
   (plan.scheduled? g).map Sigma.fst
 
 /-- The scale of the track `g` is scheduled on, if any. -/
 @[expose]
-public def scaleOf (g : plan.backlog.keys) : Option σ :=
+public def scaleOf? (g : plan.backlog.keys) : Option σ :=
   (plan.scheduled? g).map fun ⟨i, _⟩ => (plan.tracks[i]).scale
 
 /-- The goals scheduled into cycle `c` of track `i`. -/
@@ -338,8 +338,8 @@ public theorem mem_goalsInCycle (i : Fin plan.tracks.length) (c : (plan.tracks[i
 
 /-- Soft warning: `g` is unfinished and not scheduled into any cycle. -/
 @[expose]
-public def unfinishedUnscheduled (g : plan.backlog.keys) : Prop :=
-  Goal.isUnfinished g ∧ plan.scheduled? g = none
+public def UnfinishedUnscheduled (g : plan.backlog.keys) : Prop :=
+  Goal.IsUnfinished g ∧ plan.scheduled? g = none
 
 /--
 Soft warning: `g` is scheduled on a track with a strictly larger index than its parent's track.
@@ -349,17 +349,17 @@ index rather than scale because several tracks may share a scale (a week track a
 sprint track). The same track does not warn.
 -/
 @[expose]
-public def scheduledOnHigherTrackThanParent (g : plan.backlog.keys) : Prop :=
+public def ScheduledOnHigherTrackThanParent (g : plan.backlog.keys) : Prop :=
   ∃ parent ∈ plan.backlog.parentKey? g,
-    ∃ childTrack ∈ plan.trackOf g, ∃ parentTrack ∈ plan.trackOf parent, parentTrack < childTrack
+    ∃ childTrack ∈ plan.trackOf? g, ∃ parentTrack ∈ plan.trackOf? parent, parentTrack < childTrack
 
 /--
 Soft warning: `g`'s cycle starts after `startBy g`. Work on `g` begins no earlier than
 its cycle, so under the lower-bound reading of estimates `g` is already late.
 -/
 @[expose]
-public def scheduledAfterStartBy (g : plan.backlog.keys) : Prop :=
-  ∃ cycle ∈ plan.cycleOf g, Goal.startBy g < cycle.startTime
+public def ScheduledAfterStartBy (g : plan.backlog.keys) : Prop :=
+  ∃ cycle ∈ plan.cycleOf? g, Goal.startBy g < cycle.startTime
 
 /--
 Soft warning: `g`'s cycle ends after `finishBy g`. A cycle is the half-open
@@ -368,29 +368,29 @@ ending exactly at `finishBy g` does not warn. This flags risk rather than certai
 lateness: `g` may still finish early in its cycle.
 -/
 @[expose]
-public def scheduledPastFinishBy (g : plan.backlog.keys) : Prop :=
-  ∃ cycle ∈ plan.cycleOf g, Goal.finishBy g < cycle.endTime
+public def ScheduledPastFinishBy (g : plan.backlog.keys) : Prop :=
+  ∃ cycle ∈ plan.cycleOf? g, Goal.finishBy g < cycle.endTime
 
 public instance decidableUnfinishedUnscheduled (g : plan.backlog.keys) :
-    Decidable (plan.unfinishedUnscheduled g) :=
-  inferInstanceAs <| Decidable (Goal.isUnfinished g ∧ plan.scheduled? g = none)
+    Decidable (plan.UnfinishedUnscheduled g) :=
+  inferInstanceAs <| Decidable (Goal.IsUnfinished g ∧ plan.scheduled? g = none)
 
 public instance decidableScheduledAfterStartBy (g : plan.backlog.keys) :
-    Decidable (plan.scheduledAfterStartBy g) :=
+    Decidable (plan.ScheduledAfterStartBy g) :=
   inferInstanceAs <|
-    Decidable (∃ cycle ∈ plan.cycleOf g, Goal.startBy g < cycle.startTime)
+    Decidable (∃ cycle ∈ plan.cycleOf? g, Goal.startBy g < cycle.startTime)
 
 public instance decidableScheduledPastFinishBy (g : plan.backlog.keys) :
-    Decidable (plan.scheduledPastFinishBy g) :=
+    Decidable (plan.ScheduledPastFinishBy g) :=
   inferInstanceAs <|
-    Decidable (∃ cycle ∈ plan.cycleOf g, Goal.finishBy g < cycle.endTime)
+    Decidable (∃ cycle ∈ plan.cycleOf? g, Goal.finishBy g < cycle.endTime)
 
 public instance decidableScheduledOnHigherTrackThanParent (g : plan.backlog.keys) :
-    Decidable (plan.scheduledOnHigherTrackThanParent g) :=
+    Decidable (plan.ScheduledOnHigherTrackThanParent g) :=
   inferInstanceAs <|
     Decidable
       (∃ parent ∈ plan.backlog.parentKey? g,
-        ∃ childTrack ∈ plan.trackOf g, ∃ parentTrack ∈ plan.trackOf parent,
+        ∃ childTrack ∈ plan.trackOf? g, ∃ parentTrack ∈ plan.trackOf? parent,
           parentTrack < childTrack)
 
 end Plan

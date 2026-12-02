@@ -53,17 +53,25 @@ public instance Cycle.decidableMem (cycle : Cycle τ) (time : τ) : Decidable (t
   infer_instance
 
 @[expose]
-public def Cycle.overlaps (cycle : Cycle τ) (other : Cycle τ) : Prop :=
+public def Cycle.Overlaps (cycle : Cycle τ) (other : Cycle τ) : Prop :=
   other.startTime ∈ cycle ∨ cycle.startTime ∈ other
 
+namespace Cycle
+
+scoped infix:50 " overlaps " => Overlaps
+
+end Cycle
+
+open scoped Cycle
+
 public instance Cycle.decidableOverlaps (cycle other : Cycle τ) :
-    Decidable (cycle.overlaps other) := by
-  unfold overlaps
+    Decidable (cycle overlaps other) := by
+  unfold Overlaps
   infer_instance
 
 /-- Half-open intervals that share a point overlap. -/
 public theorem Cycle.overlaps_of_common_point {c₁ c₂ : Cycle τ} {t : τ} (h₁ : t ∈ c₁)
-    (h₂ : t ∈ c₂) : c₁.overlaps c₂ := by
+    (h₂ : t ∈ c₂) : c₁ overlaps c₂ := by
   have h₁' := (mem_iff c₁ t).mp h₁
   have h₂' := (mem_iff c₂ t).mp h₂
   cases le_total c₁.startTime c₂.startTime with
