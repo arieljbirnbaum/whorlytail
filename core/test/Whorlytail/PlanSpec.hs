@@ -22,6 +22,7 @@ tests =
   testGroup
     "Whorlytail.Plan"
     [ unitTests,
+      fromPartsTests,
       propertyTests
     ]
 
@@ -282,12 +283,46 @@ expectedNextGoals p =
         Set.unions [reachableFrom (blocks p) u | u <- Set.toList unfinished]
    in Set.difference unfinished blockedByUnfinished
 
+fromPartsTests :: TestTree
+fromPartsTests =
+  testGroup
+    "fromParts"
+    [ testCase "accepts the parts of a valid plan" $ do
+        plan <- expectRight (setParent (a `Blocks` b) (setGoal b (gdata "B") (setGoal a (gdata "A") emptyPlan)))
+        fromParts goalsAB (Map.singleton a (Set.singleton b)) (Map.singleton a b) @?= Right plan,
+      testCase "rejects a block to an unknown goal" $
+        fromParts goalsAB (Map.singleton a (Set.singleton c)) Map.empty
+          @?= Left (UnknownGoalInBlocks (GoalNotFound c)),
+      testCase "rejects an empty block set" $
+        fromParts goalsAB (Map.singleton a Set.empty) Map.empty
+          @?= Left (EmptyBlockSet a),
+      testCase "rejects a parent that is not a block" $
+        fromParts goalsAB Map.empty (Map.singleton a b)
+          @?= Left (ParentWithoutBlock (a `Blocks` b)),
+      testCase "rejects cyclic blocks" $
+        fromParts goalsAB (Map.fromList [(a, Set.singleton b), (b, Set.singleton a)]) Map.empty
+          @?= Left (CyclicBlocks (DependencyCycle [b `Blocks` a, a `Blocks` b])),
+      testCase "rejects an unfinished child of a finished parent" $
+        fromParts
+          (Map.insert b (gdata "B", Completed) goalsAB)
+          (Map.singleton a (Set.singleton b))
+          (Map.singleton a b)
+          @?= Left (UnfinishedChildOfFinishedParent (UnfinishedChild (a `Blocks` b)))
+    ]
+  where
+    a = gid 1
+    b = gid 2
+    c = gid 3
+    goalsAB = Map.fromList [(a, (gdata "A", NeedsAction)), (b, (gdata "B", NeedsAction))]
+
 propertyTests :: TestTree
 propertyTests =
   testGroup
     "properties"
     [ testProperty "all Lean invariants hold after arbitrary operation sequences" $
         propInvariants,
+      testProperty "fromParts accepts the parts of every reachable plan" $
+        propFromPartsRoundTrips,
       testProperty "nextGoals matches spec and satisfies progress (no deadlock)" $
         propNextGoalsAndProgress
     ]
@@ -297,6 +332,12 @@ propInvariants = property $ do
   ops <- forAll (Gen.list (Range.linear 0 60) genOp)
   let states = scanl (flip applyOp) emptyPlan ops
   assert (all invariantsHold states)
+
+propFromPartsRoundTrips :: Property
+propFromPartsRoundTrips = property $ do
+  ops <- forAll (Gen.list (Range.linear 0 60) genOp)
+  let p = foldl (flip applyOp) emptyPlan ops
+  fromParts (goals p) (blocks p) (parents p) === Right p
 
 propNextGoalsAndProgress :: Property
 propNextGoalsAndProgress = property $ do

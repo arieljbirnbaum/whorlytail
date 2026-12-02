@@ -10,11 +10,13 @@ module Whorlytail.Plan
     FinishedParentWithUnfinishedChildError (..),
     SetParentError,
     SetStateError,
+    InvalidPlanError (..),
     isFinished,
     goals,
     blocks,
     parents,
     emptyPlan,
+    fromParts,
     setGoal,
     removeGoal,
     addDependencyEdge,
@@ -30,6 +32,7 @@ import Algebra.Graph.AdjacencyMap qualified as AM
 import Algebra.Graph.AdjacencyMap.Algorithm (reachable)
 import Control.Monad (MonadPlus, guard, unless)
 import Data.Bifunctor (first)
+import Data.Foldable (traverse_)
 import Data.Functor (($>))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -84,6 +87,43 @@ data DependencyEdge = GoalId `Blocks` GoalId
 infixr 5 :§
 
 type (:§) = Either
+
+data InvalidPlanError
+  = UnknownGoalInBlocks GoalNotFoundError
+  | EmptyBlockSet GoalId
+  | ParentWithoutBlock DependencyEdge
+  | CyclicBlocks DependencyCycleError
+  | UnfinishedChildOfFinishedParent FinishedParentWithUnfinishedChildError
+  deriving (Eq, Show)
+
+-- Rebuild a plan from its parts, checking every invariant the mutations maintain
+fromParts ::
+  Map GoalId (GoalData, GoalState) ->
+  Map GoalId (Set GoalId) ->
+  Map GoalId GoalId ->
+  Either InvalidPlanError PlanState
+fromParts goalMap blockMap parentMap = do
+  traverse_ checkBlockEndpoints [blocker `Blocks` blocked | (blocker, blockedSet) <- Map.toList blockMap, blocked <- Set.toList blockedSet]
+  traverse_ (Left . EmptyBlockSet) [blocker | (blocker, blockedSet) <- Map.toList blockMap, Set.null blockedSet]
+  traverse_ checkParentIsBlocked [child `Blocks` parent | (child, parent) <- Map.toList parentMap]
+  traverse_ checkNoCycle [blocker `Blocks` blocked | (blocker, blockedSet) <- Map.toList blockMap, blocked <- Set.toList blockedSet]
+  traverse_ checkChildFinished [child `Blocks` parent | (child, parent) <- Map.toList parentMap]
+  pure Plan {goals = goalMap, blocks = blockMap, parents = parentMap}
+  where
+    checkBlockEndpoints (blocker `Blocks` blocked) = do
+      unless (Map.member blocker goalMap) $ Left (UnknownGoalInBlocks (GoalNotFound blocker))
+      unless (Map.member blocked goalMap) $ Left (UnknownGoalInBlocks (GoalNotFound blocked))
+    checkParentIsBlocked edge@(child `Blocks` parent) =
+      unless (Set.member parent (Map.findWithDefault Set.empty child blockMap)) $
+        Left (ParentWithoutBlock edge)
+    checkNoCycle (blocker `Blocks` blocked) =
+      traverse_ (Left . CyclicBlocks . DependencyCycle) (cycleWitness blocker blocked blockMap)
+    checkChildFinished edge@(child `Blocks` parent) =
+      case (Map.lookup child goalMap, Map.lookup parent goalMap) of
+        (Just (_, childState), Just (_, parentState))
+          | isFinished parentState && not (isFinished childState) ->
+              Left (UnfinishedChildOfFinishedParent (UnfinishedChild edge))
+        _ -> pure ()
 
 -- Set the data for a goal, creating it if it doesn't exist
 setGoal :: GoalId -> GoalData -> PlanState -> PlanState
