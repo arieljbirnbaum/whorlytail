@@ -84,3 +84,31 @@ test-suite whorlytail-core-test
     text,
     uuid-types,
     whorlytail-core,
+-- Differential tests against the Lean spec's reference executable (spec/: lake build
+-- whorlytail-ref). Skips with a message when the executable is absent, unless
+-- WHORLYTAIL_REF_REQUIRED is set.
+test-suite whorlytail-core-differential
+  import: extensions
+  import: ghc-options
+  import: rts-options
+  type: exitcode-stdio-1.0
+  hs-source-dirs: test-differential
+  main-is: Main.hs
+  other-modules:
+    Whorlytail.DifferentialSpec
+    Whorlytail.Reference
+
+  build-depends:
+    aeson,
+    base ^>=4.22.0.0,
+    bytestring,
+    containers,
+    directory,
+    hedgehog,
+    process,
+    tasty,
+    tasty-hedgehog,
+    tasty-hunit,
+    text,
+    uuid-types,
+    whorlytail-core,
