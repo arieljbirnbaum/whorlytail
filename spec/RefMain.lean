@@ -11,7 +11,8 @@ gets exactly one response line:
 * a command (`setGoal`, `removeGoal`, `addDependencyEdge`, `removeDependencyEdge`, `setParent`,
   `unsetParent`, `setStatus`) answers `{"result":"ok"}`, `{"result":"goalNotFound","uid":n}` or
   `{"result":"dependencyCycle"}`, and a rejected command leaves the backlog unchanged;
-* `{"op":"state"}` answers the goals, dependency edges, parent links and next goals.
+* `{"op":"state"}` answers the goals, dependency edges, parent links, next goals and the goals
+  `Goal.FinishedWithUnfinishedChild` warns about.
 -/
 
 open Lean Json
@@ -71,7 +72,9 @@ def stateJson (backlog : RefBacklog) : Json :=
               ("status", toJson (statusName goal.status)) ]),
       ("blocks", toJson <| (Reference.blocks backlog).map pairJson),
       ("parents", toJson <| (Reference.parents backlog).map pairJson),
-      ("nextGoals", toJson <| (Reference.nextGoals backlog).map (·.val)) ]
+      ("nextGoals", toJson <| (Reference.nextGoals backlog).map (·.val)),
+      ("finishedWithUnfinishedChild",
+        toJson <| (Reference.finishedWithUnfinishedChild backlog).map (·.val)) ]
 
 def respond (backlog : RefBacklog) (line : String) : RefBacklog × Json :=
   match Json.parse line with
