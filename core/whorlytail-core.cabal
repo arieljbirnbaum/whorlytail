@@ -56,11 +56,20 @@ common rts-options
 library
   import: extensions
   import: ghc-options
-  exposed-modules: Whorlytail.Backlog
+  exposed-modules:
+    Whorlytail.Backlog
+    Whorlytail.Time
+    Whorlytail.Time.Zone
+
+  -- The zone database is a pinned package so zone names and offsets are the
+  -- same on every machine and in every test run.
   build-depends:
     base ^>=4.22.0.0,
     containers,
     text,
+    time,
+    tz ==0.1.3.6,
+    tzdata ==0.2.20260911.0,
     uuid-types,
 
   hs-source-dirs: src
@@ -72,7 +81,10 @@ test-suite whorlytail-core-test
   type: exitcode-stdio-1.0
   hs-source-dirs: test
   main-is: Main.hs
-  other-modules: Whorlytail.BacklogSpec
+  other-modules:
+    Whorlytail.BacklogSpec
+    Whorlytail.TimeSpec
+
   build-depends:
     base ^>=4.22.0.0,
     containers,
@@ -81,6 +93,8 @@ test-suite whorlytail-core-test
     tasty-hedgehog,
     tasty-hunit,
     text,
+    time,
+    tz ==0.1.3.6,
     uuid-types,
     whorlytail-core,
 -- Differential tests against the Lean spec's reference executable (spec/: lake build
