@@ -1,0 +1,72 @@
+cabal-version: 3.16
+name: whorlytail-server
+version: 0.0.1.0
+synopsis: HTTP backend for Whorlytail: invite-only accounts and one plan database per account.
+license: Apache-2.0
+author: ariel.j.birnbaum@gmx.com
+maintainer: ariel.j.birnbaum@gmx.com
+build-type: Simple
+
+common extensions
+  default-language: GHC2021
+
+common ghc-options
+  ghc-options:
+    -Wall
+    -Widentities
+
+common rts-options
+  ghc-options:
+    -rtsopts
+    -threaded
+    -with-rtsopts=-N
+
+library
+  import: extensions
+  import: ghc-options
+  exposed-modules:
+    Whorlytail.Accounts.Db
+    Whorlytail.Accounts.Invite
+    Whorlytail.Accounts.Password
+    Whorlytail.Accounts.Session
+    Whorlytail.Accounts.Token
+    Whorlytail.Accounts.Types
+    Whorlytail.Api.Account
+    Whorlytail.Api.Auth
+    Whorlytail.Api.Command
+    Whorlytail.Api.Handlers
+    Whorlytail.Api.Json
+    Whorlytail.Api.Query
+    Whorlytail.Api.Routes
+    Whorlytail.Config
+    Whorlytail.Server
+    Whorlytail.Tenant.Db
+    Whorlytail.Tenant.Migrations
+    Whorlytail.Tenant.PlanStore
+
+  build-depends:
+    aeson,
+    base ^>=4.22.0.0,
+    bytestring,
+    containers,
+    crypton,
+    filepath,
+    ram,
+    servant,
+    servant-server,
+    sqlite-simple,
+    text,
+    warp,
+    whorlytail-core,
+
+  hs-source-dirs: src
+
+executable whorlytail-server
+  import: extensions
+  import: ghc-options
+  import: rts-options
+  hs-source-dirs: app
+  main-is: Main.hs
+  build-depends:
+    base ^>=4.22.0.0,
+    whorlytail-server,
