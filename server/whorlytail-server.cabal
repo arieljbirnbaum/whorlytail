@@ -25,6 +25,10 @@ library
     Whorlytail.Accounts.Session
     Whorlytail.Accounts.Token
     Whorlytail.Accounts.Types
+    Whorlytail.Api.Account
+    Whorlytail.Api.Command
+    Whorlytail.Api.Json
+    Whorlytail.Api.Query
     Whorlytail.Tenant.Db
     Whorlytail.Tenant.Migrations
     Whorlytail.Tenant.PlanStore
