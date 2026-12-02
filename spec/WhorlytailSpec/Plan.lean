@@ -284,6 +284,11 @@ public def unsetParent (child : plan.store.goals.keys) :
 public def cycleOf (g : plan.store.goals.keys) : Option (Cycle τ) :=
   (plan.scheduled? g).map fun ⟨i, c⟩ => lookup (plan.tracks[i]).cycles c
 
+/-- The index of the track `g` is scheduled on, if any. -/
+@[expose]
+public def trackOf (g : plan.store.goals.keys) : Option (Fin plan.tracks.length) :=
+  (plan.scheduled? g).map Sigma.fst
+
 /-- The scale of the track `g` is scheduled on, if any. -/
 @[expose]
 public def scaleOf (g : plan.store.goals.keys) : Option σ :=
@@ -309,14 +314,16 @@ public def unfinishedUnscheduled (g : plan.store.goals.keys) : Prop :=
   Goal.isUnfinished g ∧ plan.scheduled? g = none
 
 /--
-Soft warning: `g` is scheduled on a track of strictly larger scale than its parent's track.
-Larger scales are longer cadences (`year > month > week`, see `Calendar`), so this is a
-child planned at a coarser level than its parent. Equal scales do not warn.
+Soft warning: `g` is scheduled on a track with a strictly larger index than its parent's track.
+Tracks are sorted by nondescending scale, and larger scales are longer cadences, so a higher
+track is at least as coarse; this is a child planned above its parent. Tracks are compared by
+index rather than scale because several tracks may share a scale (a week track and a 2-week
+sprint track). The same track does not warn.
 -/
 @[expose]
-public def scheduledCoarserThanParent (g : plan.store.goals.keys) : Prop :=
+public def scheduledOnHigherTrackThanParent (g : plan.store.goals.keys) : Prop :=
   ∃ parent ∈ (plan.store.parent? g).map Subtype.val,
-    ∃ childScale ∈ plan.scaleOf g, ∃ parentScale ∈ plan.scaleOf parent, parentScale < childScale
+    ∃ childTrack ∈ plan.trackOf g, ∃ parentTrack ∈ plan.trackOf parent, parentTrack < childTrack
 
 section BoundWarnings
 
@@ -356,13 +363,13 @@ public instance decidableScheduledPastFinishBy (g : plan.store.goals.keys) :
 
 end BoundWarnings
 
-public instance decidableScheduledCoarserThanParent (g : plan.store.goals.keys) :
-    Decidable (plan.scheduledCoarserThanParent g) :=
+public instance decidableScheduledOnHigherTrackThanParent (g : plan.store.goals.keys) :
+    Decidable (plan.scheduledOnHigherTrackThanParent g) :=
   inferInstanceAs <|
     Decidable
       (∃ parent ∈ (plan.store.parent? g).map Subtype.val,
-        ∃ childScale ∈ plan.scaleOf g, ∃ parentScale ∈ plan.scaleOf parent,
-          parentScale < childScale)
+        ∃ childTrack ∈ plan.trackOf g, ∃ parentTrack ∈ plan.trackOf parent,
+          parentTrack < childTrack)
 
 end Plan
 
