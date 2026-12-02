@@ -1,0 +1,109 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+module Whorlytail.Accounts.Migrations
+  ( MigrationError (..),
+    migrate,
+  )
+where
+
+import Data.Text qualified as Text
+import Database.SQLite.Simple (Connection, Only (..), Query (..), execute_, query_, withImmediateTransaction)
+
+data MigrationError
+  = SchemaNewerThanServer
+      { foundVersion :: Int,
+        knownVersion :: Int
+      }
+  | -- Accounts made before zones existed have no zone to carry over, and none is invented for them
+    AccountsWithoutTimeZone Int
+  deriving (Eq, Show)
+
+data Migration = Migration
+  { precondition :: Connection -> IO (Either MigrationError ()),
+    statements :: [Query]
+  }
+
+unconditionally :: [Query] -> Migration
+unconditionally = Migration (const (pure (Right ())))
+
+migrations :: [Migration]
+migrations =
+  [ -- The schema as it was before versions were recorded. IF NOT EXISTS adopts a database that already has it.
+    unconditionally
+      [ "CREATE TABLE IF NOT EXISTS accounts (\
+        \  id INTEGER PRIMARY KEY,\
+        \  username TEXT NOT NULL UNIQUE,\
+        \  argon2_iterations INTEGER NOT NULL,\
+        \  argon2_memory_kib INTEGER NOT NULL,\
+        \  argon2_parallelism INTEGER NOT NULL,\
+        \  salt BLOB NOT NULL,\
+        \  digest BLOB NOT NULL,\
+        \  created_at TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS invites (\
+        \  code_hash BLOB PRIMARY KEY,\
+        \  created_at TEXT NOT NULL,\
+        \  redeemed_by INTEGER REFERENCES accounts(id))",
+        "CREATE TABLE IF NOT EXISTS sessions (\
+        \  token_hash BLOB PRIMARY KEY,\
+        \  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,\
+        \  created_at TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS plans (\
+        \  id BLOB PRIMARY KEY CHECK (length(id) = 16),\
+        \  account_id INTEGER NOT NULL REFERENCES accounts(id),\
+        \  name TEXT NOT NULL,\
+        \  created_at TEXT NOT NULL)"
+      ],
+    -- Every account has a zone, so there is no column default. SQLite cannot add a NOT NULL column
+    -- without one, so the table is rebuilt; this is only possible while there are no accounts.
+    Migration
+      { precondition = refuseExistingAccounts,
+        statements =
+          [ "CREATE TABLE accounts_with_zone (\
+            \  id INTEGER PRIMARY KEY,\
+            \  username TEXT NOT NULL UNIQUE,\
+            \  argon2_iterations INTEGER NOT NULL,\
+            \  argon2_memory_kib INTEGER NOT NULL,\
+            \  argon2_parallelism INTEGER NOT NULL,\
+            \  salt BLOB NOT NULL,\
+            \  digest BLOB NOT NULL,\
+            \  created_at TEXT NOT NULL,\
+            \  time_zone TEXT NOT NULL)",
+            "DROP TABLE accounts",
+            "ALTER TABLE accounts_with_zone RENAME TO accounts",
+            "ALTER TABLE plans ADD COLUMN time_zone TEXT"
+          ]
+      }
+  ]
+
+refuseExistingAccounts :: Connection -> IO (Either MigrationError ())
+refuseExistingAccounts conn = do
+  rows <- query_ conn "SELECT COUNT(*) FROM accounts"
+  pure $ case rows of
+    [Only existing] | existing > 0 -> Left (AccountsWithoutTimeZone existing)
+    _ -> Right ()
+
+migrate :: Connection -> IO (Either MigrationError ())
+migrate conn = withImmediateTransaction conn $ do
+  found <- schemaVersion conn
+  let known = length migrations
+  if found > known
+    then pure (Left (SchemaNewerThanServer found known))
+    else applyFrom found
+  where
+    applyFrom found = go (drop found (zip [1 ..] migrations))
+    go [] = pure (Right ())
+    go ((version, migration) : later) = do
+      allowed <- precondition migration conn
+      case allowed of
+        Left refusal -> pure (Left refusal)
+        Right () -> do
+          mapM_ (execute_ conn) (statements migration)
+          execute_ conn (Query ("PRAGMA user_version = " <> Text.pack (show (version :: Int))))
+          go later
+
+schemaVersion :: Connection -> IO Int
+schemaVersion conn = do
+  rows <- query_ conn "PRAGMA user_version"
+  pure $ case rows of
+    [Only version] -> version
+    _ -> 0

@@ -5,6 +5,7 @@ module Whorlytail.Api.Plans
   ( PlanCommand (..),
     SomePlanCommand (..),
     PlanQuery (..),
+    PlanListing (..),
     SomePlanQuery (..),
     parsePlanCommand,
     parsePlanQuery,
@@ -20,21 +21,30 @@ import Control.Monad.Trans.Except (except)
 import Data.Aeson (Object, Value, object, toJSON, (.:), (.=))
 import Data.Aeson.Types (Parser)
 import Data.Text (Text)
-import Whorlytail.Accounts.Db (AccountsDb, createPlan, listPlans, renamePlan)
-import Whorlytail.Accounts.Session (Session, sessionAccount)
+import Whorlytail.Accounts.Db (AccountsDb, createPlan, listPlans, renamePlan, setPlanTimeZone)
+import Whorlytail.Accounts.Session (Session, sessionAccount, sessionTimeZone)
 import Whorlytail.Accounts.Types
 import Whorlytail.Api.Uri (UriContext, UriRejection, parsePlanUri, renderPlanUri)
 import Whorlytail.Json (IdParser, encodeAccepted, encodeOutcome)
+import Whorlytail.Time.Zone (ZoneName, effectiveZone, parseZoneName, renderZoneName)
 
 data PlanCommand r where
   CreatePlan :: PlanId -> PlanName -> PlanCommand (Either CreatePlanRejection ())
   RenamePlan :: PlanId -> PlanName -> PlanCommand (Either RenamePlanRejection ())
+  SetPlanTimeZone :: PlanId -> RequestedZone -> PlanCommand (Either SetPlanTimeZoneRejection ())
+  ClearPlanTimeZone :: PlanId -> PlanCommand (Either ClearPlanTimeZoneRejection ())
 
 data SomePlanCommand where
   SomePlanCommand :: PlanCommand r -> SomePlanCommand
 
+-- A plan as listed: its own zone override, and the zone new dates in it start in
+data PlanListing = PlanListing
+  { listedSummary :: PlanSummary,
+    listedEffectiveZone :: ZoneName
+  }
+
 data PlanQuery r where
-  ListPlans :: PlanQuery [PlanSummary]
+  ListPlans :: PlanQuery [PlanListing]
 
 data SomePlanQuery where
   SomePlanQuery :: PlanQuery r -> SomePlanQuery
@@ -43,10 +53,13 @@ parsePlanCommand :: UriContext -> Object -> IdParser UriRejection SomePlanComman
 parsePlanCommand context fields = do
   tag <- lift (fields .: "command")
   plan <- lift (fields .: "plan") >>= except . parsePlanUri context
-  name <- lift (PlanName <$> fields .: "name")
+  let name = lift (PlanName <$> fields .: "name")
+      zone = lift (RequestedZone <$> fields .: "timeZone")
   case tag :: Text of
-    "createPlan" -> pure (SomePlanCommand (CreatePlan plan name))
-    "renamePlan" -> pure (SomePlanCommand (RenamePlan plan name))
+    "createPlan" -> SomePlanCommand . CreatePlan plan <$> name
+    "renamePlan" -> SomePlanCommand . RenamePlan plan <$> name
+    "setPlanTimeZone" -> SomePlanCommand . SetPlanTimeZone plan <$> zone
+    "clearPlanTimeZone" -> pure (SomePlanCommand (ClearPlanTimeZone plan))
     unknown -> lift (fail ("unknown plan command " <> show unknown))
 
 parsePlanQuery :: Object -> Parser SomePlanQuery
@@ -60,19 +73,41 @@ runPlanCommand :: AccountsDb -> Session -> PlanCommand r -> IO r
 runPlanCommand db session command = case command of
   CreatePlan plan name -> createPlan db (sessionAccount session) plan name
   RenamePlan plan name -> renamePlan db (sessionAccount session) plan name
+  SetPlanTimeZone plan (RequestedZone requested) -> case parseZoneName requested of
+    Left _ -> pure (Left PlanTimeZoneInvalid)
+    Right zone -> do
+      found <- setPlanTimeZone db (sessionAccount session) plan (Just zone)
+      pure (if found then Right () else Left PlanTimeZoneUnknownPlan)
+  ClearPlanTimeZone plan -> do
+    found <- setPlanTimeZone db (sessionAccount session) plan Nothing
+    pure (if found then Right () else Left ClearPlanTimeZoneUnknownPlan)
 
 runPlanQuery :: AccountsDb -> Session -> PlanQuery r -> IO r
 runPlanQuery db session query = case query of
-  ListPlans -> listPlans db (sessionAccount session)
+  ListPlans -> map listing <$> listPlans db (sessionAccount session)
+    where
+      listing summary = PlanListing summary (effectiveZone (sessionTimeZone session) [summaryTimeZone summary])
 
 encodePlanCommandResult :: PlanCommand r -> r -> Value
 encodePlanCommandResult command = case command of
   CreatePlan {} -> encodeOutcome (\PlanIdTaken -> "planIdTaken") encodeAccepted
   RenamePlan {} -> encodeOutcome (\UnknownPlan -> "unknownPlan") encodeAccepted
+  SetPlanTimeZone {} -> encodeOutcome encodeSetPlanTimeZoneRejection encodeAccepted
+  ClearPlanTimeZone {} -> encodeOutcome (\ClearPlanTimeZoneUnknownPlan -> "unknownPlan") encodeAccepted
+
+encodeSetPlanTimeZoneRejection :: SetPlanTimeZoneRejection -> Value
+encodeSetPlanTimeZoneRejection PlanTimeZoneInvalid = "timeZoneInvalid"
+encodeSetPlanTimeZoneRejection PlanTimeZoneUnknownPlan = "unknownPlan"
 
 encodePlanQueryResult :: UriContext -> PlanQuery r -> r -> Value
 encodePlanQueryResult context query = case query of
   ListPlans -> toJSON . map summary
   where
-    summary (PlanSummary plan (PlanName name) createdAt) =
-      object ["plan" .= renderPlanUri context plan, "name" .= name, "createdAt" .= createdAt]
+    summary (PlanListing (PlanSummary plan (PlanName name) createdAt override) effective) =
+      object
+        [ "plan" .= renderPlanUri context plan,
+          "name" .= name,
+          "createdAt" .= createdAt,
+          "timeZone" .= fmap renderZoneName override,
+          "effectiveTimeZone" .= renderZoneName effective
+        ]

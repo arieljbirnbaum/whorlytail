@@ -5,6 +5,9 @@ module Whorlytail.TestAccounts
     withTestServer,
     signUp,
     signUpBearer,
+    signUpIn,
+    testZone,
+    zoneNamed,
     issueInvite,
     newPlan,
     planIdFrom,
@@ -25,6 +28,7 @@ import Whorlytail.Accounts.Password (hashPassword)
 import Whorlytail.Accounts.Session (Session, authenticate, sessionAccount, startSession)
 import Whorlytail.Accounts.Types
 import Whorlytail.Tenant.Db (PlanDb, withPlanDb)
+import Whorlytail.Time.Zone (ZoneName, parseZoneName)
 
 data TestServer = TestServer
   { testAccounts :: AccountsDb,
@@ -35,7 +39,7 @@ withTestServer :: (TestServer -> IO a) -> IO a
 withTestServer action = withSystemTempDirectory "whorlytail-test" $ \dir -> do
   let tenantsDir = dir </> "tenants"
   createDirectory tenantsDir
-  accounts <- openAccountsDb (dir </> "accounts.sqlite")
+  accounts <- openAccountsDb (dir </> "accounts.sqlite") >>= either (assertFailure . show) pure
   action (TestServer accounts tenantsDir)
 
 issueInvite :: TestServer -> IO Text
@@ -48,12 +52,22 @@ issueInvite (TestServer db _) = do
 signUp :: TestServer -> Text -> IO Session
 signUp server name = snd <$> signUpBearer server name
 
+-- Accounts that do not care about their zone get Berlin, so tests that do care name theirs
+testZone :: IO ZoneName
+testZone = zoneNamed "Europe/Berlin"
+
+zoneNamed :: Text -> IO ZoneName
+zoneNamed name = either (assertFailure . show) pure (parseZoneName name)
+
 signUpBearer :: TestServer -> Text -> IO (Text, Session)
-signUpBearer (TestServer db _) name = do
+signUpBearer server name = testZone >>= signUpIn server name
+
+signUpIn :: TestServer -> Text -> ZoneName -> IO (Text, Session)
+signUpIn (TestServer db _) name zone = do
   invite <- newInviteCode
   insertInvite db (inviteCodeHash invite)
   hashed <- hashPassword (Password "pw") >>= either (assertFailure . show) pure
-  accountId <- redeemInvite db (inviteCodeHash invite) (Username name) hashed >>= either (assertFailure . show) pure
+  accountId <- redeemInvite db (inviteCodeHash invite) (Username name) hashed zone >>= either (assertFailure . show) pure
   token <- startSession db accountId
   session <- authenticate db token >>= maybe (assertFailure "session not found") pure
   let SessionToken raw = token

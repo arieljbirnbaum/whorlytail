@@ -81,6 +81,9 @@ data ApiError
   | LogInRefused LogInRejection
   | CreatePlanRefused CreatePlanRejection
   | RenamePlanRefused RenamePlanRejection
+  | SetAccountTimeZoneRefused SetAccountTimeZoneRejection
+  | SetPlanTimeZoneRefused SetPlanTimeZoneRejection
+  | ClearPlanTimeZoneRefused ClearPlanTimeZoneRejection
   | BacklogRefused Value
   deriving (Eq, Show)
 
@@ -93,6 +96,11 @@ httpStatus err = case err of
   MalformedRequest _ -> badRequest400
   BadUri _ -> badRequest400
   SignUpRefused UsernameInvalid -> badRequest400
+  SignUpRefused TimeZoneInvalid -> badRequest400
+  SetAccountTimeZoneRefused AccountTimeZoneInvalid -> badRequest400
+  SetPlanTimeZoneRefused PlanTimeZoneInvalid -> badRequest400
+  SetPlanTimeZoneRefused PlanTimeZoneUnknownPlan -> notFound404
+  ClearPlanTimeZoneRefused ClearPlanTimeZoneUnknownPlan -> notFound404
   UnsupportedMediaType _ -> unsupportedMediaType415
   PayloadTooLarge -> requestEntityTooLarge413
   PathNotFound _ -> notFound404
@@ -122,6 +130,11 @@ responseBody err = case err of
   Internal -> wrapped ("internal" .= object [])
   SignUpRefused InviteInvalid -> rejected "inviteInvalid"
   SignUpRefused UsernameInvalid -> rejected "usernameInvalid"
+  SignUpRefused TimeZoneInvalid -> rejected "timeZoneInvalid"
+  SetAccountTimeZoneRefused AccountTimeZoneInvalid -> rejected "timeZoneInvalid"
+  SetPlanTimeZoneRefused PlanTimeZoneInvalid -> rejected "timeZoneInvalid"
+  SetPlanTimeZoneRefused PlanTimeZoneUnknownPlan -> rejected "unknownPlan"
+  ClearPlanTimeZoneRefused ClearPlanTimeZoneUnknownPlan -> rejected "unknownPlan"
   SignUpRefused UsernameTaken -> rejected "usernameTaken"
   LogInRefused InvalidCredentials -> rejected "invalidCredentials"
   CreatePlanRefused PlanIdTaken -> rejected "planIdTaken"

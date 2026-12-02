@@ -2,7 +2,8 @@
 
 module Whorlytail.HttpSpec (tests) where
 
-import Data.Aeson (Value (..), decode, encode, object, (.=))
+import Data.Aeson (Value (..), decode, encode, object, withObject, (.:), (.=))
+import Data.Aeson.Types (Parser, parseMaybe)
 import Data.Aeson.Key (Key)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
@@ -17,7 +18,13 @@ import Network.Wai (Application, defaultRequest, requestHeaders, requestMethod)
 import Network.Wai.Test (SRequest (..), SResponse (..), runSession, setPath, simpleBody, simpleStatus, srequest)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
-import Whorlytail.Accounts.Types (Username (..))
+import Whorlytail.Accounts.Types
+  ( ClearPlanTimeZoneRejection (..),
+    SetAccountTimeZoneRejection (..),
+    SetPlanTimeZoneRejection (..),
+    SignUpRejection (..),
+    Username (..),
+  )
 import Whorlytail.Api.Errors (ApiError (..), maxRequestBodyBytes, responseBody)
 import Whorlytail.Api.Handlers (Env (..), application)
 import Whorlytail.Api.Uri (UriContext (..), renderGoalUri, renderPlanUri)
@@ -35,7 +42,10 @@ tests =
       testCase "a missing Content-Type on a session-less account command is 415 JSON" accountContentTypeIsTyped,
       testCase "non-JSON bodies and unknown paths and methods are typed JSON" protocolErrorsAreTyped,
       testCase "accepted work is 200, domain refusals and conflicts use the mapped 4xx" domainStatuses,
-      testCase "a corrupt log is 500 JSON with no internal detail" internalErrorsAreOpaque
+      testCase "a corrupt log is 500 JSON with no internal detail" internalErrorsAreOpaque,
+      testCase "signUp requires a zone from the bundled tz database" signUpRequiresZone,
+      testCase "the account's zone is read and changed through the profile" profileZone,
+      testCase "a plan's zone overrides the account's, and clearing it falls back" planZoneOverridesAccountZone
     ]
 
 queryAuthBeforeBody :: IO ()
@@ -96,11 +106,89 @@ domainStatuses = withAppAndServer $ \app testServer -> do
   expectJson app methodPost "/rpc" bobAuth (encode (object ["plans" .= object ["command" .= ("createPlan" :: Text), "plan" .= bobPlanUri, "name" .= ("mine" :: Text)]])) 409 (has "rejected")
   expectJson app methodPost "/rpc" bobAuth (encode (object ["plans" .= object ["command" .= ("renamePlan" :: Text), "plan" .= bobPlanUri, "name" .= ("mine" :: Text)]])) 404 (has "rejected")
   invite <- issueInvite testServer
-  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("Ada" :: Text), "password" .= ("pw" :: Text)]])) 400 (has "rejected")
-  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= ("nope" :: Text), "username" .= ("cara" :: Text), "password" .= ("pw" :: Text)]])) 422 (has "rejected")
-  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("ada" :: Text), "password" .= ("pw" :: Text)]])) 409 (has "rejected")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("Ada" :: Text), "password" .= ("pw" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])) 400 (has "rejected")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= ("nope" :: Text), "username" .= ("cara" :: Text), "password" .= ("pw" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])) 422 (has "rejected")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("ada" :: Text), "password" .= ("pw" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])) 409 (has "rejected")
   expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("wrong" :: Text)]])) 401 (has "rejected")
   expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("pw" :: Text)]])) 200 (has "session")
+
+signUpRequiresZone :: IO ()
+signUpRequiresZone = withAppAndServer $ \app testServer -> do
+  invite <- issueInvite testServer
+  let signUpWith fields = encode (object ["account" .= object (["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("ada" :: Text), "password" .= ("pw" :: Text)] <> fields)])
+      refusedAs err code body = do
+        response <- expect app methodPost "/rpc" jsonHeaders body
+        statusCode (simpleStatus response) @?= code
+        jsonEq (responseBody err) response
+  refusedAs (SignUpRefused TimeZoneInvalid) 400 (signUpWith ["timeZone" .= ("Mars/Base" :: Text)])
+  refusedAs (SignUpRefused TimeZoneInvalid) 400 (signUpWith ["timeZone" .= ("europe/berlin" :: Text)])
+  refusedAs (SignUpRefused TimeZoneInvalid) 400 (signUpWith ["timeZone" .= ("+01:00" :: Text)])
+  expectJson app methodPost "/rpc" jsonHeaders (signUpWith []) 400 (errorField "malformedRequest")
+  expectJson app methodPost "/rpc" jsonHeaders (signUpWith ["timeZone" .= Null]) 400 (errorField "malformedRequest")
+  -- Refusals leave the invite unspent
+  expectJson app methodPost "/rpc" jsonHeaders (signUpWith ["timeZone" .= ("Asia/Tokyo" :: Text)]) 200 (has "session")
+
+profileZone :: IO ()
+profileZone = withAppAndServer $ \app testServer -> do
+  tokyo <- zoneNamed "Asia/Tokyo"
+  (adaToken, _) <- signUpIn testServer "ada" tokyo
+  (bobToken, _) <- signUpBearer testServer "bob"
+  let adaAuth = jsonHeaders <> bearerHeader adaToken
+      bobAuth = jsonHeaders <> bearerHeader bobToken
+      profile auth = expectJson app methodPost "/query" auth (encode (object ["profile" .= object ["query" .= ("account" :: Text)]])) 200
+      setTimeZone auth zone = expect app methodPost "/rpc" auth (encode (object ["profile" .= object ["command" .= ("setTimeZone" :: Text), "timeZone" .= (zone :: Text)]]))
+  profile adaAuth (== object ["username" .= ("ada" :: Text), "timeZone" .= ("Asia/Tokyo" :: Text)])
+  accepted <- setTimeZone adaAuth "America/New_York"
+  statusCode (simpleStatus accepted) @?= 200
+  profile adaAuth (== object ["username" .= ("ada" :: Text), "timeZone" .= ("America/New_York" :: Text)])
+  refused <- setTimeZone adaAuth "Mars/Base"
+  statusCode (simpleStatus refused) @?= 400
+  jsonEq (responseBody (SetAccountTimeZoneRefused AccountTimeZoneInvalid)) refused
+  profile adaAuth (== object ["username" .= ("ada" :: Text), "timeZone" .= ("America/New_York" :: Text)])
+  profile bobAuth (== object ["username" .= ("bob" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)])
+
+planZoneOverridesAccountZone :: IO ()
+planZoneOverridesAccountZone = withAppAndServer $ \app testServer -> do
+  tokyo <- zoneNamed "Asia/Tokyo"
+  (adaToken, ada) <- signUpIn testServer "ada" tokyo
+  (bobToken, _) <- signUpBearer testServer "bob"
+  plan <- newPlan testServer ada 1
+  other <- newPlan testServer ada 2
+  let adaAuth = jsonHeaders <> bearerHeader adaToken
+      bobAuth = jsonHeaders <> bearerHeader bobToken
+      adaContext = UriContext (Username "ada") (ServerName "whorlytail.test")
+      bobContext = UriContext (Username "bob") (ServerName "whorlytail.test")
+      planCommand context target command fields = encode (object ["plans" .= object (["command" .= (command :: Text), "plan" .= renderPlanUri context target] <> fields)])
+      setPlanZone auth context target zone = expect app methodPost "/rpc" auth (planCommand context target "setPlanTimeZone" ["timeZone" .= (zone :: Text)])
+      clearPlanZone auth context target = expect app methodPost "/rpc" auth (planCommand context target "clearPlanTimeZone" [])
+      setAccountZone zone = expectJson app methodPost "/rpc" adaAuth (encode (object ["profile" .= object ["command" .= ("setTimeZone" :: Text), "timeZone" .= (zone :: Text)]])) 200 (has "accepted")
+      listed = do
+        response <- expect app methodPost "/query" adaAuth (encode (object ["plans" .= object ["query" .= ("listPlans" :: Text)]]))
+        statusCode (simpleStatus response) @?= 200
+        case decode (simpleBody response) >>= traverse (parseMaybe zonesOf) of
+          Just zones -> pure zones
+          Nothing -> assertFailure ("unexpected listing " <> show (simpleBody response))
+      zonesOf :: Value -> Parser (Maybe Text, Text)
+      zonesOf = withObject "plan" $ \fields -> (,) <$> fields .: "timeZone" <*> fields .: "effectiveTimeZone"
+  listed >>= (@?= [(Nothing, "Asia/Tokyo"), (Nothing, "Asia/Tokyo")])
+  set <- setPlanZone adaAuth adaContext plan "America/New_York"
+  statusCode (simpleStatus set) @?= 200
+  listed >>= (@?= [(Just "America/New_York", "America/New_York"), (Nothing, "Asia/Tokyo")])
+  setAccountZone "Europe/Berlin"
+  listed >>= (@?= [(Just "America/New_York", "America/New_York"), (Nothing, "Europe/Berlin")])
+  cleared <- clearPlanZone adaAuth adaContext plan
+  statusCode (simpleStatus cleared) @?= 200
+  listed >>= (@?= [(Nothing, "Europe/Berlin"), (Nothing, "Europe/Berlin")])
+  invalid <- setPlanZone adaAuth adaContext plan "Mars/Base"
+  statusCode (simpleStatus invalid) @?= 400
+  jsonEq (responseBody (SetPlanTimeZoneRefused PlanTimeZoneInvalid)) invalid
+  foreignSet <- setPlanZone bobAuth bobContext other "Asia/Tokyo"
+  statusCode (simpleStatus foreignSet) @?= 404
+  jsonEq (responseBody (SetPlanTimeZoneRefused PlanTimeZoneUnknownPlan)) foreignSet
+  foreignClear <- clearPlanZone bobAuth bobContext other
+  statusCode (simpleStatus foreignClear) @?= 404
+  jsonEq (responseBody (ClearPlanTimeZoneRefused ClearPlanTimeZoneUnknownPlan)) foreignClear
+  listed >>= (@?= [(Nothing, "Europe/Berlin"), (Nothing, "Europe/Berlin")])
 
 internalErrorsAreOpaque :: IO ()
 internalErrorsAreOpaque = withAppAndServer $ \app testServer -> do

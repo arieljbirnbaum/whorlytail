@@ -3,9 +3,12 @@
 module Whorlytail.Accounts.Db
   ( AccountsDb,
     openAccountsDb,
+    OpenError (..),
     insertInvite,
     redeemInvite,
     lookupCredentials,
+    setAccountTimeZone,
+    setPlanTimeZone,
     insertSession,
     lookupSession,
     deleteSession,
@@ -37,14 +40,21 @@ import Database.SQLite.Simple.FromField (FromField (..), returnError)
 import Database.SQLite.Simple.Ok (Ok (..))
 import Database.SQLite.Simple.ToField (ToField (..))
 import Database.SQLite.Simple.FromField qualified as FromField
+import Whorlytail.Accounts.Migrations (MigrationError, migrate)
 import Whorlytail.Accounts.Types
+import Whorlytail.Time.Zone (ZoneName, parseZoneName, renderZoneName)
 
 newtype AccountsDb = AccountsDb FilePath
 
-openAccountsDb :: FilePath -> IO AccountsDb
+newtype OpenError = MigrationFailed MigrationError
+  deriving (Eq, Show)
+
+openAccountsDb :: FilePath -> IO (Either OpenError AccountsDb)
 openAccountsDb path = do
-  withConnection path createSchema
-  pure (AccountsDb path)
+  migrated <- withConnection path $ \conn -> do
+    execute_ conn "PRAGMA journal_mode = WAL"
+    migrate conn
+  pure (either (Left . MigrationFailed) (const (Right (AccountsDb path))) migrated)
 
 withAccounts :: AccountsDb -> (Connection -> IO a) -> IO a
 withAccounts (AccountsDb path) action =
@@ -52,39 +62,18 @@ withAccounts (AccountsDb path) action =
     execute_ conn "PRAGMA foreign_keys = ON"
     action conn
 
-createSchema :: Connection -> IO ()
-createSchema conn = do
-  execute_ conn "PRAGMA journal_mode = WAL"
-  execute_
-    conn
-    "CREATE TABLE IF NOT EXISTS accounts (\
-    \  id INTEGER PRIMARY KEY,\
-    \  username TEXT NOT NULL UNIQUE,\
-    \  argon2_iterations INTEGER NOT NULL,\
-    \  argon2_memory_kib INTEGER NOT NULL,\
-    \  argon2_parallelism INTEGER NOT NULL,\
-    \  salt BLOB NOT NULL,\
-    \  digest BLOB NOT NULL,\
-    \  created_at TEXT NOT NULL)"
-  execute_
-    conn
-    "CREATE TABLE IF NOT EXISTS invites (\
-    \  code_hash BLOB PRIMARY KEY,\
-    \  created_at TEXT NOT NULL,\
-    \  redeemed_by INTEGER REFERENCES accounts(id))"
-  execute_
-    conn
-    "CREATE TABLE IF NOT EXISTS sessions (\
-    \  token_hash BLOB PRIMARY KEY,\
-    \  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,\
-    \  created_at TEXT NOT NULL)"
-  execute_
-    conn
-    "CREATE TABLE IF NOT EXISTS plans (\
-    \  id BLOB PRIMARY KEY CHECK (length(id) = 16),\
-    \  account_id INTEGER NOT NULL REFERENCES accounts(id),\
-    \  name TEXT NOT NULL,\
-    \  created_at TEXT NOT NULL)"
+-- A zone is stored by name. A stored name the bundled database does not know is corruption, not a client error.
+newtype ZoneColumn = ZoneColumn ZoneName
+
+instance ToField ZoneColumn where
+  toField (ZoneColumn zone) = toField (renderZoneName zone)
+
+instance FromField ZoneColumn where
+  fromField field = do
+    name <- fromField field
+    case parseZoneName name of
+      Right zone -> Ok (ZoneColumn zone)
+      Left _ -> returnError FromField.ConversionFailed field "time zone is not in the bundled tz database"
 
 newtype PlanIdBlob = PlanIdBlob PlanId
 
@@ -103,8 +92,8 @@ insertInvite db (TokenHash codeHash) =
   withAccounts db $ \conn ->
     execute conn "INSERT INTO invites (code_hash, created_at) VALUES (?, datetime('now'))" (Only codeHash)
 
-redeemInvite :: AccountsDb -> TokenHash -> Username -> PasswordHash -> IO (Either SignUpRejection AccountId)
-redeemInvite db (TokenHash codeHash) (Username name) passwordHash =
+redeemInvite :: AccountsDb -> TokenHash -> Username -> PasswordHash -> ZoneName -> IO (Either SignUpRejection AccountId)
+redeemInvite db (TokenHash codeHash) (Username name) passwordHash zone =
   withAccounts db $ \conn -> withImmediateTransaction conn $ do
     openInvites <- query conn "SELECT 1 FROM invites WHERE code_hash = ? AND redeemed_by IS NULL" (Only codeHash)
     sameName <- query conn "SELECT 1 FROM accounts WHERE username = ?" (Only name)
@@ -116,9 +105,9 @@ redeemInvite db (TokenHash codeHash) (Username name) passwordHash =
         execute
           conn
           "INSERT INTO accounts \
-          \(username, argon2_iterations, argon2_memory_kib, argon2_parallelism, salt, digest, created_at) \
-          \VALUES (?, ?, ?, ?, ?, ?, datetime('now'))"
-          (name, toInt64 iterations, toInt64 memoryKiB, toInt64 parallelism, salt passwordHash, digest passwordHash)
+          \(username, argon2_iterations, argon2_memory_kib, argon2_parallelism, salt, digest, created_at, time_zone) \
+          \VALUES (?, ?, ?, ?, ?, ?, datetime('now'), ?)"
+          (name, toInt64 iterations, toInt64 memoryKiB, toInt64 parallelism, salt passwordHash, digest passwordHash, ZoneColumn zone)
         accountId <- lastInsertRowId conn
         execute conn "UPDATE invites SET redeemed_by = ? WHERE code_hash = ?" (accountId, codeHash)
         pure (Right (AccountId accountId))
@@ -158,17 +147,17 @@ insertSession db (TokenHash tokenHash) (AccountId accountId) =
   withAccounts db $ \conn ->
     execute conn "INSERT INTO sessions (token_hash, account_id, created_at) VALUES (?, ?, datetime('now'))" (tokenHash, accountId)
 
-lookupSession :: AccountsDb -> TokenHash -> IO (Maybe (AccountId, Username))
+lookupSession :: AccountsDb -> TokenHash -> IO (Maybe (AccountId, Username, ZoneName))
 lookupSession db (TokenHash tokenHash) =
   withAccounts db $ \conn -> do
     rows <-
       query
         conn
-        "SELECT sessions.account_id, accounts.username FROM sessions \
+        "SELECT sessions.account_id, accounts.username, accounts.time_zone FROM sessions \
         \JOIN accounts ON accounts.id = sessions.account_id WHERE sessions.token_hash = ?"
         (Only tokenHash)
     pure $ case rows of
-      [(accountId, name)] -> Just (AccountId accountId, Username name)
+      [(accountId, name, ZoneColumn zone)] -> Just (AccountId accountId, Username name, zone)
       _ -> Nothing
 
 deleteSession :: AccountsDb -> TokenHash -> IO ()
@@ -198,11 +187,26 @@ renamePlan db (AccountId owner) planId (PlanName name) =
     renamed <- changes conn
     pure (if renamed == 1 then Right () else Left UnknownPlan)
 
+setAccountTimeZone :: AccountsDb -> AccountId -> ZoneName -> IO ()
+setAccountTimeZone db (AccountId owner) zone =
+  withAccounts db $ \conn ->
+    execute conn "UPDATE accounts SET time_zone = ? WHERE id = ?" (ZoneColumn zone, owner)
+
+-- Nothing clears the plan's override. False means the account has no such plan.
+setPlanTimeZone :: AccountsDb -> AccountId -> PlanId -> Maybe ZoneName -> IO Bool
+setPlanTimeZone db (AccountId owner) planId override =
+  withAccounts db $ \conn -> do
+    execute conn "UPDATE plans SET time_zone = ? WHERE id = ? AND account_id = ?" (fmap ZoneColumn override, PlanIdBlob planId, owner)
+    (== 1) <$> changes conn
+
 listPlans :: AccountsDb -> AccountId -> IO [PlanSummary]
 listPlans db (AccountId owner) =
   withAccounts db $ \conn -> do
-    rows <- query conn "SELECT id, name, created_at FROM plans WHERE account_id = ? ORDER BY created_at, id" (Only owner)
-    pure [PlanSummary planId (PlanName name) createdAt | (PlanIdBlob planId, name, createdAt :: Text) <- rows]
+    rows <- query conn "SELECT id, name, created_at, time_zone FROM plans WHERE account_id = ? ORDER BY created_at, id" (Only owner)
+    pure
+      [ PlanSummary planId (PlanName name) createdAt (fmap (\(ZoneColumn zone) -> zone) override)
+      | (PlanIdBlob planId, name, createdAt :: Text, override) <- rows
+      ]
 
 planIsOwnedBy :: AccountsDb -> AccountId -> PlanId -> IO Bool
 planIsOwnedBy db (AccountId owner) planId =
