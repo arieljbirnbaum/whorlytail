@@ -1,7 +1,7 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
-module Whorlytail.Api.Json
+module Whorlytail.Json
   ( encodeGoalId,
     parseGoalId,
     goalDataFields,

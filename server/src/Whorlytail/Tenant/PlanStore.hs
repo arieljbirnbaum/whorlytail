@@ -17,7 +17,7 @@ import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Text.Encoding (decodeUtf8, encodeUtf8)
 import Database.SQLite.Simple (Connection, Only (..), execute, query_, withImmediateTransaction, withTransaction)
-import Whorlytail.Api.Command (Command, SomeCommand (..), applyCommand, encodeCommand)
+import Whorlytail.Command (Command, SomeCommand (..), applyCommand, encodeCommand)
 import Whorlytail.Plan (PlanState, emptyPlan)
 import Whorlytail.Tenant.Db (TenantDb, tenantConnection)
 

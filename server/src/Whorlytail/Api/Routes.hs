@@ -13,7 +13,7 @@ import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Servant.API (Header', JSON, Optional, Post, ReqBody, Strict, (:<|>), (:>))
 import Whorlytail.Api.Account (SomeAccountCommand)
-import Whorlytail.Api.Command (SomeCommand)
+import Whorlytail.Command (SomeCommand)
 import Whorlytail.Api.Query (SomeQuery)
 
 type Api =

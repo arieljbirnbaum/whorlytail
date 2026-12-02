@@ -13,7 +13,7 @@ import Data.Aeson (FromJSON (..), Value, withObject, (.:))
 import Data.Map.Strict (Map)
 import Data.Set (Set)
 import Data.Text (Text)
-import Whorlytail.Api.Json
+import Whorlytail.Json
 import Whorlytail.Plan (GoalData, GoalId, GoalState, PlanState, blocks, goals, nextGoals, parents)
 
 data Query r where
