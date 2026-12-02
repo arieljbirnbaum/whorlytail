@@ -1,0 +1,86 @@
+# Sessions
+
+A session is an opaque bearer token. There is no auth framework: the code is `Accounts.Session`,
+`Accounts.SessionPolicy` and the session table in `Accounts.Db`. It follows the OWASP Session
+Management and Authentication cheat sheets, as set out below.
+
+## Lifetime
+
+Every session has two clocks, and expires when either runs out.
+
+- **Inactivity timeout** (sliding): a session unused for this long has expired. Each request that
+  uses the session moves its last-seen time forward.
+- **Absolute lifetime**: a session older than this has expired however busy it was.
+- **Touch interval**: a request records its use only when the last record is older than this, so a
+  busy session costs one write per interval and not one per request. The recorded last-seen can
+  therefore lag the real last use by up to one interval, so a session can expire up to one touch
+  interval earlier than the inactivity timeout says. The last-seen only moves forward.
+
+A session expires when `now - lastSeen >= inactivityTimeout` or `now - startedAt >= absoluteLifetime`.
+`SessionPolicy.standing` is the one definition of this, and the sweep below uses the same cutoffs.
+
+An expired session is answered with a typed `sessionExpired` error (HTTP 401,
+`{"error": {"sessionExpired": {}}}`), distinct from a token the server does not know
+(`{"error": {"unauthorized": {}}}`, also 401), so a client can say "your session ran out" instead of
+"you are not signed in". Both mean the same thing for the client's next step: log in again.
+
+### Cleanup
+
+Nothing runs in the background. Starting a session (sign-up and log-in) deletes every expired session
+of every account first. Until then an expired session stays in the table and keeps answering
+`sessionExpired`; after, its token is unknown. Expired rows therefore wait for the next log-in
+anywhere, which for a server with users is soon; a server with no log-ins has nothing to clean.
+
+### Time
+
+Times are whole seconds since the epoch in the database. The server reads the clock once per request
+through `Env.clock`, which tests replace, so no test sleeps.
+
+## Passwords
+
+`changePassword` (profile command, `currentPassword` and `newPassword`) checks the current password,
+stores the new hash and ends **every** session of the account, the caller's included, in one
+transaction (`Accounts.Db.replacePassword`). The client logs in again afterwards. A wrong current
+password is refused as `currentPasswordWrong` (422, not 401, so a client does not mistake it for a
+lost session) and changes nothing.
+
+## Configuration
+
+The settings live in a YAML file, whose path is `WHORLYTAIL_CONFIG`. The committed file is
+`deploy/bluepine/config.yaml`; deploy.sh installs it next to the binary. It holds nothing secret.
+
+```yaml
+sessions:
+  inactivityTimeout: "7d"
+  absoluteLifetime: "30d"
+  touchInterval: "1h"
+```
+
+The file is checked in full at startup, and the server refuses to start if:
+
+- the file cannot be read or is not YAML, or a key is given twice;
+- it has a key the server does not know, at the top or in `sessions`;
+- a key is missing: there are no defaults, so a required value is in the file or the server does not start;
+- a value is not a string of a whole number and a unit (`s`, `m`, `h`, `d`), is zero, or is over `365d`;
+- `touchInterval` is not shorter than `inactivityTimeout`, or `inactivityTimeout` is longer than `absoluteLifetime`.
+
+The other settings (port, database paths, server name, allowed origin) stay environment variables, in
+`/etc/whorlytail/server.env`.
+
+## OWASP checklist
+
+| Practice | Here |
+| --- | --- |
+| Token from a CSPRNG, at least 128 bits | 32 random bytes, `crypton`'s `getRandomBytes`, base64url |
+| Token carries no meaning | Opaque |
+| Only a hash of the token is stored | SHA-256; a leaked database does not leak sessions |
+| New token on login, no token before | Every log-in and sign-up makes a new one |
+| Invalidate server side on logout | `logOut` deletes the row |
+| Idle and absolute timeouts | Above |
+| End sessions when the credential changes | `changePassword` |
+| Token in a header, never in a URL | `Authorization: Bearer`; no cookies, so no cookie attributes |
+| No caching of responses with tokens | `Cache-Control: no-store` on every response |
+| Re-authenticate to change the password | The current password is required |
+
+Not covered here: timing of token lookups (a separate piece of work), rate limiting of log-in and
+`changePassword` (the rate-limit item), a password policy, and where the client keeps the token.
