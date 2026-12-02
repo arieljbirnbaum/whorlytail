@@ -11,7 +11,10 @@ module Whorlytail.Accounts.Db
     setPlanTimeZone,
     insertSession,
     lookupSession,
+    touchSession,
     deleteSession,
+    deleteExpiredSessions,
+    replacePassword,
     createPlan,
     renamePlan,
     listPlans,
@@ -23,6 +26,8 @@ import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Int (Int64)
 import Data.Text (Text)
+import Data.Time (UTCTime)
+import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Data.UUID.Types qualified as UUID
 import Data.Word (Word32)
 import Database.SQLite.Simple
@@ -41,6 +46,7 @@ import Database.SQLite.Simple.Ok (Ok (..))
 import Database.SQLite.Simple.ToField (ToField (..))
 import Database.SQLite.Simple.FromField qualified as FromField
 import Whorlytail.Accounts.Migrations (MigrationError, migrate)
+import Whorlytail.Accounts.SessionPolicy (ExpiryCutoffs (..), SessionPolicy, SessionTimes (..), expiryCutoffs)
 import Whorlytail.Accounts.Types
 import Whorlytail.Time.Zone (ZoneName, parseZoneName, renderZoneName)
 
@@ -74,6 +80,17 @@ instance FromField ZoneColumn where
     case parseZoneName name of
       Right zone -> Ok (ZoneColumn zone)
       Left _ -> returnError FromField.ConversionFailed field "time zone is not in the bundled tz database"
+
+-- An instant is stored as whole seconds since the epoch
+newtype InstantColumn = InstantColumn UTCTime
+
+instance ToField InstantColumn where
+  toField (InstantColumn instant) = toField (floor (utcTimeToPOSIXSeconds instant) :: Int64)
+
+instance FromField InstantColumn where
+  fromField field = do
+    seconds <- fromField field
+    pure (InstantColumn (posixSecondsToUTCTime (fromIntegral (seconds :: Int64))))
 
 newtype PlanIdBlob = PlanIdBlob PlanId
 
@@ -142,28 +159,59 @@ lookupCredentials db (Username name) =
   where
     fromInt64 = fromIntegral :: Int64 -> Word32
 
-insertSession :: AccountsDb -> TokenHash -> AccountId -> IO ()
-insertSession db (TokenHash tokenHash) (AccountId accountId) =
+insertSession :: AccountsDb -> TokenHash -> AccountId -> UTCTime -> IO ()
+insertSession db (TokenHash tokenHash) (AccountId accountId) now =
   withAccounts db $ \conn ->
-    execute conn "INSERT INTO sessions (token_hash, account_id, created_at) VALUES (?, ?, datetime('now'))" (tokenHash, accountId)
+    execute
+      conn
+      "INSERT INTO sessions (token_hash, account_id, created_at, last_seen) VALUES (?, ?, ?, ?)"
+      (tokenHash, accountId, InstantColumn now, InstantColumn now)
 
-lookupSession :: AccountsDb -> TokenHash -> IO (Maybe (AccountId, Username, ZoneName))
+lookupSession :: AccountsDb -> TokenHash -> IO (Maybe (AccountId, Username, ZoneName, SessionTimes))
 lookupSession db (TokenHash tokenHash) =
   withAccounts db $ \conn -> do
     rows <-
       query
         conn
-        "SELECT sessions.account_id, accounts.username, accounts.time_zone FROM sessions \
+        "SELECT sessions.account_id, accounts.username, accounts.time_zone, sessions.created_at, sessions.last_seen FROM sessions \
         \JOIN accounts ON accounts.id = sessions.account_id WHERE sessions.token_hash = ?"
         (Only tokenHash)
     pure $ case rows of
-      [(accountId, name, ZoneColumn zone)] -> Just (AccountId accountId, Username name, zone)
+      [(accountId, name, ZoneColumn zone, InstantColumn started, InstantColumn seen)] ->
+        Just (AccountId accountId, Username name, zone, SessionTimes started seen)
       _ -> Nothing
+
+-- The last-seen of a session only moves forward
+touchSession :: AccountsDb -> TokenHash -> UTCTime -> IO ()
+touchSession db (TokenHash tokenHash) now =
+  withAccounts db $ \conn ->
+    execute conn "UPDATE sessions SET last_seen = ? WHERE token_hash = ? AND last_seen < ?" (InstantColumn now, tokenHash, InstantColumn now)
 
 deleteSession :: AccountsDb -> TokenHash -> IO ()
 deleteSession db (TokenHash tokenHash) =
   withAccounts db $ \conn ->
     execute conn "DELETE FROM sessions WHERE token_hash = ?" (Only tokenHash)
+
+deleteExpiredSessions :: AccountsDb -> SessionPolicy -> UTCTime -> IO ()
+deleteExpiredSessions db policy now =
+  withAccounts db $ \conn ->
+    execute
+      conn
+      "DELETE FROM sessions WHERE last_seen <= ? OR created_at <= ?"
+      (InstantColumn (seenAtOrBefore cutoffs), InstantColumn (startedAtOrBefore cutoffs))
+  where
+    cutoffs = expiryCutoffs policy now
+
+-- The new password takes effect and every session of the account ends, in one step
+replacePassword :: AccountsDb -> AccountId -> PasswordHash -> IO ()
+replacePassword db (AccountId owner) passwordHash =
+  withAccounts db $ \conn -> withImmediateTransaction conn $ do
+    let Argon2Cost {iterations, memoryKiB, parallelism} = cost passwordHash
+    execute
+      conn
+      "UPDATE accounts SET argon2_iterations = ?, argon2_memory_kib = ?, argon2_parallelism = ?, salt = ?, digest = ? WHERE id = ?"
+      (fromIntegral iterations :: Int64, fromIntegral memoryKiB :: Int64, fromIntegral parallelism :: Int64, salt passwordHash, digest passwordHash, owner)
+    execute conn "DELETE FROM sessions WHERE account_id = ?" (Only owner)
 
 createPlan :: AccountsDb -> AccountId -> PlanId -> PlanName -> IO (Either CreatePlanRejection ())
 createPlan db (AccountId owner) planId (PlanName name) =

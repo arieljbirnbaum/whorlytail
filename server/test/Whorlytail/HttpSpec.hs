@@ -11,6 +11,7 @@ import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
+import Data.Time (NominalDiffTime)
 import Data.UUID.Types qualified as UUID
 import Database.SQLite.Simple (Only (..), execute)
 import Network.HTTP.Types (Header, Method, methodGet, methodPost, statusCode)
@@ -20,6 +21,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import Whorlytail.Accounts.Types
   ( ClearPlanTimeZoneRejection (..),
+    ChangePasswordRejection (..),
     SetAccountTimeZoneRejection (..),
     SetPlanTimeZoneRejection (..),
     SignUpRejection (..),
@@ -45,7 +47,11 @@ tests =
       testCase "a corrupt log is 500 JSON with no internal detail" internalErrorsAreOpaque,
       testCase "signUp requires a zone from the bundled tz database" signUpRequiresZone,
       testCase "the account's zone is read and changed through the profile" profileZone,
-      testCase "a plan's zone overrides the account's, and clearing it falls back" planZoneOverridesAccountZone
+      testCase "a plan's zone overrides the account's, and clearing it falls back" planZoneOverridesAccountZone,
+      testCase "every response says no-store" responsesAreNotCached,
+      testCase "an expired session is 401 sessionExpired, distinct from an unknown token" expiredSessionIsTyped,
+      testCase "use over HTTP slides the expiry, and idleness ends it" useSlidesExpiryOverHttp,
+      testCase "changing the password ends every session of the account" changePasswordEndsSessions
     ]
 
 queryAuthBeforeBody :: IO ()
@@ -207,6 +213,78 @@ internalErrorsAreOpaque = withAppAndServer $ \app testServer -> do
   assertBool "500 must not include the log detail" $
     not ("explode" `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody response)))
 
+responsesAreNotCached :: IO ()
+responsesAreNotCached = withAppAndServer $ \app testServer -> do
+  (token, _) <- signUpBearer testServer "ada"
+  let profile = encode (object ["profile" .= object ["query" .= ("account" :: Text)]])
+      logIn = encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("pw" :: Text)]])
+  responses <-
+    sequence
+      [ expect app methodPost "/rpc" jsonHeaders logIn,
+        expect app methodPost "/query" (jsonHeaders <> bearerHeader token) profile,
+        expect app methodPost "/query" jsonHeaders profile,
+        expect app methodGet "/nowhere" [] ""
+      ]
+  map (lookup "Cache-Control" . simpleHeaders) responses @?= replicate 4 (Just "no-store")
+  map (statusCode . simpleStatus) responses @?= [200, 200, 401, 404]
+
+expiredSessionIsTyped :: IO ()
+expiredSessionIsTyped = withAppAndServer $ \app testServer -> do
+  (token, _) <- signUpBearer testServer "ada"
+  let auth = jsonHeaders <> bearerHeader token
+      profile = encode (object ["profile" .= object ["query" .= ("account" :: Text)]])
+      logOut = encode (object ["logOut" .= object []])
+  expectJson app methodPost "/query" auth profile 200 (has "username")
+  advanceClock testServer (8 * day)
+  expectJson app methodPost "/query" auth profile 401 (== responseBody SessionExpired)
+  expectJson app methodPost "/rpc" auth logOut 401 (== responseBody SessionExpired)
+  expectJson app methodPost "/query" (jsonHeaders <> bearerHeader "never-issued") profile 401 (== responseBody MissingOrInvalidSession)
+  assertBool "the two 401s must differ" (responseBody SessionExpired /= responseBody MissingOrInvalidSession)
+
+useSlidesExpiryOverHttp :: IO ()
+useSlidesExpiryOverHttp = withAppAndServer $ \app testServer -> do
+  (token, _) <- signUpBearer testServer "ada"
+  let auth = jsonHeaders <> bearerHeader token
+      profile = encode (object ["profile" .= object ["query" .= ("account" :: Text)]])
+  mapM_
+    (\_ -> advanceClock testServer (5 * day) >> expectJson app methodPost "/query" auth profile 200 (has "username"))
+    [1 .. 4 :: Int]
+  advanceClock testServer (8 * day)
+  expectJson app methodPost "/query" auth profile 401 (== responseBody SessionExpired)
+
+changePasswordEndsSessions :: IO ()
+changePasswordEndsSessions = withAppAndServer $ \app testServer -> do
+  (firstToken, _) <- signUpBearer testServer "ada"
+  (otherToken, _) <- signUpBearer testServer "bob"
+  let logIn password = expect app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= (password :: Text)]]))
+      changePassword token current new =
+        expect app methodPost "/rpc" (jsonHeaders <> bearerHeader token) (encode (object ["profile" .= object ["command" .= ("changePassword" :: Text), "currentPassword" .= (current :: Text), "newPassword" .= (new :: Text)]]))
+      profile token = expect app methodPost "/query" (jsonHeaders <> bearerHeader token) (encode (object ["profile" .= object ["query" .= ("account" :: Text)]]))
+      statusOf = fmap (statusCode . simpleStatus)
+      sessionIn response = case decode (simpleBody response) of
+        Just (Object fields) | Just (String token) <- KeyMap.lookup "session" fields -> pure token
+        _ -> assertFailure ("no session in " <> show (simpleBody response))
+  secondToken <- logIn "pw" >>= sessionIn
+  -- A wrong current password changes nothing
+  refused <- changePassword firstToken "not the password" "new password"
+  statusCode (simpleStatus refused) @?= 422
+  jsonEq (responseBody (ChangePasswordRefused CurrentPasswordWrong)) refused
+  statusOf (profile firstToken) >>= (@?= 200)
+  statusOf (logIn "pw") >>= (@?= 200)
+  -- A right one ends every session of the account, the caller's included, and no one else's
+  accepted <- changePassword firstToken "pw" "new password"
+  statusCode (simpleStatus accepted) @?= 200
+  statusOf (profile firstToken) >>= (@?= 401)
+  statusOf (profile secondToken) >>= (@?= 401)
+  statusOf (profile otherToken) >>= (@?= 200)
+  statusOf (logIn "pw") >>= (@?= 401)
+  newSession <- logIn "new password"
+  statusCode (simpleStatus newSession) @?= 200
+  sessionIn newSession >>= \token -> statusOf (profile token) >>= (@?= 200)
+
+day :: NominalDiffTime
+day = 86400
+
 -- helpers -------------------------------------------------------------
 
 withApp :: (Application -> IO a) -> IO a
@@ -220,7 +298,9 @@ withAppAndServer action = withTestServer $ \testServer ->
           { accountsDb = testAccounts testServer,
             tenantsDir = testTenantsDir testServer,
             serverName = ServerName "whorlytail.test",
-            allowedOrigin = AllowedOrigin "https://app.whorlytail.test"
+            allowedOrigin = AllowedOrigin "https://app.whorlytail.test",
+            sessionPolicy = testPolicy,
+            clock = testClock testServer
           }
     )
     testServer

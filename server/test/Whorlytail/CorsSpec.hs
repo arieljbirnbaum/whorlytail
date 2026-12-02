@@ -156,7 +156,9 @@ withApp action = withTestServer $ \testServer ->
           { accountsDb = testAccounts testServer,
             tenantsDir = testTenantsDir testServer,
             serverName = ServerName "whorlytail.test",
-            allowedOrigin = AllowedOrigin (decodeUtf8Lenient origin)
+            allowedOrigin = AllowedOrigin (decodeUtf8Lenient origin),
+            sessionPolicy = testPolicy,
+            clock = testClock testServer
           }
     )
 

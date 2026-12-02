@@ -6,13 +6,26 @@ module Whorlytail.Config
     serverNameIsValid,
     AllowedOrigin (..),
     parseAllowedOrigin,
+    SessionConfig (..),
+    parseSessionConfig,
+    parseDuration,
     ConfigError (..),
     loadConfig,
+    loadConfigFile,
   )
 where
 
+import Control.Monad (unless, when)
+import Data.Bifunctor (first)
+import Data.Aeson (Object, Value (..), withObject, (.:))
+import Data.Aeson.Key (Key)
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Types (Parser, parseEither)
+import Data.Char (digitToInt, isAsciiLower, isDigit)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (NominalDiffTime)
+import Data.Yaml (decodeFileWithWarnings, prettyPrintParseException)
 import Network.Wai.Handler.Warp (Port)
 import System.Environment (lookupEnv)
 import Text.Read (readMaybe)
@@ -22,7 +35,8 @@ data Config = Config
     accountsDbPath :: FilePath,
     tenantsDir :: FilePath,
     serverName :: ServerName,
-    allowedOrigin :: AllowedOrigin
+    allowedOrigin :: AllowedOrigin,
+    sessions :: SessionConfig
   }
   deriving (Eq, Show)
 
@@ -50,10 +64,74 @@ parseAllowedOrigin raw = do
         Just digits -> not (Text.null digits) && Text.length digits <= 5 && Text.all (\c -> c >= '0' && c <= '9') digits
   if serverNameIsValid host && portOk then Just (AllowedOrigin raw) else Nothing
 
+-- How long sessions live. See Accounts.SessionPolicy for what each value does.
+data SessionConfig = SessionConfig
+  { inactivityTimeout :: NominalDiffTime,
+    absoluteLifetime :: NominalDiffTime,
+    touchInterval :: NominalDiffTime
+  }
+  deriving (Eq, Show)
+
 data ConfigError
   = MissingVariable String
   | MalformedVariable String String
+  | UnreadableConfigFile FilePath String
+  | InvalidConfigFile FilePath String
   deriving (Eq, Show)
+
+-- The most any duration in the config file may be. Nothing here needs longer, and a bound keeps typos out.
+longestDuration :: NominalDiffTime
+longestDuration = 365 * 86400
+
+-- Settings that can be committed live in a YAML file, whose path is the one required variable for it.
+-- Anything secret does not belong in either: there is none yet.
+--
+-- The file is checked in full: a key it does not know, a key that is missing, a key given twice,
+-- a value of the wrong kind or an unreasonable value each stop the server from starting.
+parseSessionConfig :: Value -> Either String SessionConfig
+parseSessionConfig = parseEither $ withObject "config file" $ \top -> do
+  onlyKeys "config file" ["sessions"] top
+  top .: "sessions" >>= withObject "sessions" sessionSettings
+  where
+    sessionSettings fields = do
+      onlyKeys "sessions" ["inactivityTimeout", "absoluteLifetime", "touchInterval"] fields
+      inactivity <- duration fields "inactivityTimeout"
+      absolute <- duration fields "absoluteLifetime"
+      touch <- duration fields "touchInterval"
+      unless (touch < inactivity) (fail "touchInterval must be shorter than inactivityTimeout")
+      unless (inactivity <= absolute) (fail "inactivityTimeout must not be longer than absoluteLifetime")
+      pure (SessionConfig inactivity absolute touch)
+
+onlyKeys :: String -> [Key] -> Object -> Parser ()
+onlyKeys section allowed fields = case filter (`notElem` allowed) (KeyMap.keys fields) of
+  [] -> pure ()
+  unknown -> fail (section <> " has unknown keys " <> show unknown)
+
+duration :: Object -> Key -> Parser NominalDiffTime
+duration fields key = do
+  raw <- fields .: key
+  either (\problem -> fail (show key <> ": " <> problem)) pure (parseDuration raw)
+
+-- A whole number and a unit: "90s", "15m", "12h" or "7d". Zero and anything over a year are refused.
+parseDuration :: Text -> Either String NominalDiffTime
+parseDuration raw = do
+  let (digits, unit) = Text.span isDigit raw
+  when (Text.null digits || Text.length digits > 6) (Left "expected a whole number and a unit, like 7d")
+  seconds <- case Text.unpack unit of
+    [u] | isAsciiLower u -> maybe (Left "the unit must be s, m, h or d") Right (lookup u [('s', 1), ('m', 60), ('h', 3600), ('d', 86400)])
+    _ -> Left "expected a whole number and a unit, like 7d"
+  let parsed = fromInteger (Text.foldl' (\total digit -> total * 10 + toInteger (digitToInt digit)) 0 digits * seconds)
+  when (parsed <= 0) (Left "must be more than zero")
+  when (parsed > longestDuration) (Left "must be at most 365d")
+  pure parsed
+
+loadConfigFile :: FilePath -> IO (Either ConfigError SessionConfig)
+loadConfigFile path = do
+  decoded <- decodeFileWithWarnings path
+  pure $ case decoded of
+    Left problem -> Left (UnreadableConfigFile path (prettyPrintParseException problem))
+    Right (warnings@(_ : _), _) -> Left (InvalidConfigFile path (show warnings))
+    Right ([], value) -> first (InvalidConfigFile path) (parseSessionConfig value)
 
 loadConfig :: IO (Either ConfigError Config)
 loadConfig = do
@@ -62,6 +140,8 @@ loadConfig = do
   tenantsVar <- required "WHORLYTAIL_TENANTS_DIR"
   serverNameVar <- required "WHORLYTAIL_SERVER_NAME"
   allowedOriginVar <- required "WHORLYTAIL_ALLOWED_ORIGIN"
+  configFileVar <- required "WHORLYTAIL_CONFIG"
+  sessionsLoaded <- either (pure . Left) loadConfigFile configFileVar
   pure $
     Config
       <$> (portVar >>= parsePort "WHORLYTAIL_PORT")
@@ -69,6 +149,7 @@ loadConfig = do
       <*> tenantsVar
       <*> (serverNameVar >>= parseServerName "WHORLYTAIL_SERVER_NAME")
       <*> (allowedOriginVar >>= parseOrigin "WHORLYTAIL_ALLOWED_ORIGIN")
+      <*> sessionsLoaded
 
 required :: String -> IO (Either ConfigError String)
 required name = maybe (Left (MissingVariable name)) Right <$> lookupEnv name

@@ -2,6 +2,10 @@
 
 module Whorlytail.TestAccounts
   ( TestServer (..),
+    testPolicy,
+    testStart,
+    advanceClock,
+    testClock,
     withTestServer,
     signUp,
     signUpBearer,
@@ -15,7 +19,9 @@ module Whorlytail.TestAccounts
   )
 where
 
+import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.Text (Text)
+import Data.Time (NominalDiffTime, UTCTime (..), addUTCTime, fromGregorian)
 import Data.UUID.Types qualified as UUID
 import Data.Word (Word64)
 import System.Directory (createDirectory)
@@ -26,24 +32,46 @@ import Whorlytail.Accounts.Db (AccountsDb, createPlan, insertInvite, openAccount
 import Whorlytail.Accounts.Invite (inviteCodeHash, newInviteCode)
 import Whorlytail.Accounts.Password (hashPassword)
 import Whorlytail.Accounts.Session (Session, authenticate, sessionAccount, startSession)
+import Whorlytail.Accounts.SessionPolicy (SessionPolicy (..))
 import Whorlytail.Accounts.Types
 import Whorlytail.Tenant.Db (PlanDb, withPlanDb)
 import Whorlytail.Time.Zone (ZoneName, parseZoneName)
 
 data TestServer = TestServer
   { testAccounts :: AccountsDb,
-    testTenantsDir :: FilePath
+    testTenantsDir :: FilePath,
+    -- The time the server sees. It stands still until a test moves it.
+    testTime :: IORef UTCTime
   }
+
+-- As in the committed config
+testPolicy :: SessionPolicy
+testPolicy =
+  SessionPolicy
+    { inactivityTimeout = 7 * 86400,
+      absoluteLifetime = 30 * 86400,
+      touchInterval = 3600
+    }
+
+testStart :: UTCTime
+testStart = UTCTime (fromGregorian 2026 12 2) 0
+
+testClock :: TestServer -> IO UTCTime
+testClock = readIORef . testTime
+
+advanceClock :: TestServer -> NominalDiffTime -> IO ()
+advanceClock server by = atomicModifyIORef' (testTime server) (\now -> (addUTCTime by now, ()))
 
 withTestServer :: (TestServer -> IO a) -> IO a
 withTestServer action = withSystemTempDirectory "whorlytail-test" $ \dir -> do
   let tenantsDir = dir </> "tenants"
   createDirectory tenantsDir
   accounts <- openAccountsDb (dir </> "accounts.sqlite") >>= either (assertFailure . show) pure
-  action (TestServer accounts tenantsDir)
+  time <- newIORef testStart
+  action (TestServer accounts tenantsDir time)
 
 issueInvite :: TestServer -> IO Text
-issueInvite (TestServer db _) = do
+issueInvite (TestServer db _ _) = do
   invite <- newInviteCode
   insertInvite db (inviteCodeHash invite)
   let InviteCode code = invite
@@ -63,13 +91,14 @@ signUpBearer :: TestServer -> Text -> IO (Text, Session)
 signUpBearer server name = testZone >>= signUpIn server name
 
 signUpIn :: TestServer -> Text -> ZoneName -> IO (Text, Session)
-signUpIn (TestServer db _) name zone = do
+signUpIn server@(TestServer db _ _) name zone = do
+  now <- testClock server
   invite <- newInviteCode
   insertInvite db (inviteCodeHash invite)
   hashed <- hashPassword (Password "pw") >>= either (assertFailure . show) pure
   accountId <- redeemInvite db (inviteCodeHash invite) (Username name) hashed zone >>= either (assertFailure . show) pure
-  token <- startSession db accountId
-  session <- authenticate db token >>= maybe (assertFailure "session not found") pure
+  token <- startSession db testPolicy now accountId
+  session <- authenticate db testPolicy now token >>= either (assertFailure . show) pure
   let SessionToken raw = token
   pure (raw, session)
 
@@ -77,11 +106,11 @@ planIdFrom :: Word64 -> PlanId
 planIdFrom = PlanId . UUID.fromWords64 1
 
 newPlan :: TestServer -> Session -> Word64 -> IO PlanId
-newPlan (TestServer db _) session n = do
+newPlan (TestServer db _ _) session n = do
   let plan = planIdFrom n
   createPlan db (sessionAccount session) plan (PlanName "plan") >>= either (assertFailure . show) pure
   pure plan
 
 openPlan :: TestServer -> Session -> PlanId -> (PlanDb -> IO a) -> IO a
-openPlan (TestServer db tenantsDir) session plan action =
+openPlan (TestServer db tenantsDir _) session plan action =
   withPlanDb db tenantsDir session plan action >>= either (assertFailure . show) pure

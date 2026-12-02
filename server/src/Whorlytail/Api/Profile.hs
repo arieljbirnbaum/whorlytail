@@ -17,7 +17,8 @@ where
 import Data.Aeson (Object, Value, object, (.:), (.=))
 import Data.Aeson.Types (Parser)
 import Data.Text (Text)
-import Whorlytail.Accounts.Db (AccountsDb, setAccountTimeZone)
+import Whorlytail.Accounts.Db (AccountsDb, lookupCredentials, replacePassword, setAccountTimeZone)
+import Whorlytail.Accounts.Password (PasswordHashingError, hashPassword, verifyPassword)
 import Whorlytail.Accounts.Session (Session, sessionAccount, sessionTimeZone, sessionUsername)
 import Whorlytail.Accounts.Types
 import Whorlytail.Time.Zone (ZoneName, parseZoneName, renderZoneName)
@@ -25,6 +26,8 @@ import Whorlytail.Time.Zone (ZoneName, parseZoneName, renderZoneName)
 -- The signed-in account's own settings
 data ProfileCommand r where
   SetTimeZone :: RequestedZone -> ProfileCommand (Either SetAccountTimeZoneRejection ())
+  -- Ends every session of the account, the caller's included
+  ChangePassword :: Password -> Password -> ProfileCommand (Either ChangePasswordRejection ())
 
 data SomeProfileCommand where
   SomeProfileCommand :: ProfileCommand r -> SomeProfileCommand
@@ -40,6 +43,10 @@ parseProfileCommand fields = do
   tag <- fields .: "command"
   case tag :: Text of
     "setTimeZone" -> SomeProfileCommand . SetTimeZone . RequestedZone <$> fields .: "timeZone"
+    "changePassword" -> do
+      current <- Password <$> fields .: "currentPassword"
+      new <- Password <$> fields .: "newPassword"
+      pure (SomeProfileCommand (ChangePassword current new))
     unknown -> fail ("unknown profile command " <> show unknown)
 
 parseProfileQuery :: Object -> Parser SomeProfileQuery
@@ -49,11 +56,20 @@ parseProfileQuery fields = do
     "account" -> pure (SomeProfileQuery GetProfile)
     unknown -> fail ("unknown profile query " <> show unknown)
 
-runProfileCommand :: AccountsDb -> Session -> ProfileCommand r -> IO r
+runProfileCommand :: AccountsDb -> Session -> ProfileCommand r -> IO (Either PasswordHashingError r)
 runProfileCommand db session command = case command of
   SetTimeZone (RequestedZone requested) -> case parseZoneName requested of
-    Left _ -> pure (Left AccountTimeZoneInvalid)
-    Right zone -> Right <$> setAccountTimeZone db (sessionAccount session) zone
+    Left _ -> pure (Right (Left AccountTimeZoneInvalid))
+    Right zone -> Right . Right <$> setAccountTimeZone db (sessionAccount session) zone
+  ChangePassword current new -> do
+    stored <- lookupCredentials db (sessionUsername session)
+    case fmap (verifyPassword current . snd) stored of
+      Nothing -> pure (Right (Left CurrentPasswordWrong))
+      Just (Left err) -> pure (Left err)
+      Just (Right False) -> pure (Right (Left CurrentPasswordWrong))
+      Just (Right True) -> do
+        hashed <- hashPassword new
+        traverse (fmap Right . replacePassword db (sessionAccount session)) hashed
 
 runProfileQuery :: Session -> ProfileQuery r -> r
 runProfileQuery session query = case query of

@@ -20,13 +20,16 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8With)
 import Data.Text.Encoding.Error (lenientDecode)
-import Network.Wai (Application)
+import Data.Time (UTCTime)
+import Network.HTTP.Types (hCacheControl)
+import Network.Wai (Application, Middleware, mapResponseHeaders)
 import Servant (Context (..), Handler, Server, serveWithContext, (:<|>) (..))
 import Whorlytail.Accounts.Db (AccountsDb)
+import Whorlytail.Accounts.SessionPolicy (SessionPolicy)
 import Whorlytail.Accounts.Session (Session, endSession, sessionUsername)
 import Whorlytail.Accounts.Types (PlanId)
 import Whorlytail.Api.Account (AccountCommand (..), SomeAccountCommand (..), encodeSessionToken, runAccountCommand)
-import Whorlytail.Api.Auth (requireSession)
+import Whorlytail.Api.Auth (AuthFailure (..), requireSession)
 import Whorlytail.Api.BacklogCommandResult (backlogCommandOutcome)
 import Whorlytail.Api.BacklogQuery (SomeBacklogQuery (..), encodeQueryResult, parseBacklogQuery, runQuery)
 import Whorlytail.Api.Cors (cors)
@@ -46,13 +49,22 @@ data Env = Env
   { accountsDb :: AccountsDb,
     tenantsDir :: FilePath,
     serverName :: ServerName,
-    allowedOrigin :: AllowedOrigin
+    allowedOrigin :: AllowedOrigin,
+    sessionPolicy :: SessionPolicy,
+    -- Every use of the time goes through here so tests can set it
+    clock :: IO UTCTime
   }
 
 application :: Env -> Application
 application env =
-  cors (allowedOrigin env) $
-    httpErrors (serveWithContext api (errorFormatters :. EmptyContext) (server env))
+  noStore $
+    cors (allowedOrigin env) $
+      httpErrors (serveWithContext api (errorFormatters :. EmptyContext) (server env))
+
+-- Responses carry session tokens and private data, so no cache may keep them (OWASP Session Management)
+noStore :: Middleware
+noStore app request respond =
+  app request (respond . mapResponseHeaders ((hCacheControl, "no-store") :))
 
 server :: Env -> Server Api
 server env authorization = rpc env authorization :<|> query env authorization
@@ -68,7 +80,8 @@ rpc env authorization posted =
       requireJsonContentType posted
       SomeAccountCommand command <-
         either (throwApiError . MalformedRequest . Text.pack) pure (parseEither parseJSON payload)
-      liftIO (runAccountCommand (accountsDb env) command) >>= \case
+      now <- liftIO (clock env)
+      liftIO (runAccountCommand (accountsDb env) (sessionPolicy env) now command) >>= \case
         Left err -> respondInternal err
         Right result -> accountResult command result
     Nothing -> do
@@ -85,8 +98,9 @@ rpc env authorization posted =
             >>= either throwApiError pure
         "profile" -> do
           SomeProfileCommand command <- decodeRequest (lift . parseProfileCommand) payload
-          profileResult command <$> liftIO (runProfileCommand (accountsDb env) session command)
-            >>= either throwApiError pure
+          liftIO (runProfileCommand (accountsDb env) session command) >>= \case
+            Left err -> respondInternal err
+            Right result -> either throwApiError pure (profileResult command result)
         "backlog" -> do
           let context = uriContext env session
           (plan, SomeBacklogCommand command) <- decodeRequest (addressed context (parseBacklogCommand . goalUris context)) payload
@@ -160,9 +174,12 @@ uriContext :: Env -> Session -> UriContext
 uriContext env session = UriContext (sessionUsername session) (serverName env)
 
 authenticated :: Env -> Maybe Text -> Handler Session
-authenticated env authorization =
-  liftIO (requireSession (accountsDb env) authorization)
-    >>= either (const (throwApiError MissingOrInvalidSession)) pure
+authenticated env authorization = do
+  now <- liftIO (clock env)
+  liftIO (requireSession (accountsDb env) (sessionPolicy env) now authorization) >>= \case
+    Left ExpiredSession -> throwApiError SessionExpired
+    Left _ -> throwApiError MissingOrInvalidSession
+    Right session -> pure session
 
 accountResult :: AccountCommand r -> r -> Handler Value
 accountResult command = case command of
@@ -179,6 +196,7 @@ planResult command = case command of
 profileResult :: ProfileCommand r -> r -> Either ApiError Value
 profileResult command = case command of
   SetTimeZone {} -> either (Left . SetAccountTimeZoneRefused) (Right . encodeAccepted)
+  ChangePassword {} -> either (Left . ChangePasswordRefused) (Right . encodeAccepted)
 
 withPlan :: Env -> Session -> PlanId -> (PlanDb -> IO (Either LoadError a)) -> Handler a
 withPlan env session plan action =

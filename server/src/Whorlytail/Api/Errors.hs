@@ -76,11 +76,13 @@ data ApiError
   | MethodNotAllowed Text
   | NotAcceptable
   | MissingOrInvalidSession
+  | SessionExpired
   | Internal
   | SignUpRefused SignUpRejection
   | LogInRefused LogInRejection
   | CreatePlanRefused CreatePlanRejection
   | RenamePlanRefused RenamePlanRejection
+  | ChangePasswordRefused ChangePasswordRejection
   | SetAccountTimeZoneRefused SetAccountTimeZoneRejection
   | SetPlanTimeZoneRefused SetPlanTimeZoneRejection
   | ClearPlanTimeZoneRefused ClearPlanTimeZoneRejection
@@ -109,6 +111,8 @@ httpStatus err = case err of
   MethodNotAllowed _ -> methodNotAllowed405
   NotAcceptable -> notAcceptable406
   MissingOrInvalidSession -> unauthorized401
+  SessionExpired -> unauthorized401
+  ChangePasswordRefused CurrentPasswordWrong -> unprocessableEntity422
   LogInRefused InvalidCredentials -> unauthorized401
   CreatePlanRefused PlanIdTaken -> conflict409
   SignUpRefused UsernameTaken -> conflict409
@@ -127,6 +131,8 @@ responseBody err = case err of
   MethodNotAllowed method -> wrapped ("methodNotAllowed" .= method)
   NotAcceptable -> wrapped ("notAcceptable" .= object [])
   MissingOrInvalidSession -> wrapped ("unauthorized" .= object [])
+  SessionExpired -> wrapped ("sessionExpired" .= object [])
+  ChangePasswordRefused CurrentPasswordWrong -> rejected "currentPasswordWrong"
   Internal -> wrapped ("internal" .= object [])
   SignUpRefused InviteInvalid -> rejected "inviteInvalid"
   SignUpRefused UsernameInvalid -> rejected "usernameInvalid"

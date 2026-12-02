@@ -72,7 +72,22 @@ migrations =
             "ALTER TABLE accounts_with_zone RENAME TO accounts",
             "ALTER TABLE plans ADD COLUMN time_zone TEXT"
           ]
-      }
+      },
+    -- Sessions record when they started and were last used, as whole seconds since the epoch.
+    -- Sessions from before were only stamped with their start, which stands in for the last use.
+    unconditionally
+      [ "CREATE TABLE sessions_with_times (\
+        \  token_hash BLOB PRIMARY KEY,\
+        \  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,\
+        \  created_at INTEGER NOT NULL,\
+        \  last_seen INTEGER NOT NULL)",
+        "INSERT INTO sessions_with_times (token_hash, account_id, created_at, last_seen) \
+        \SELECT token_hash, account_id, CAST(strftime('%s', created_at) AS INTEGER), CAST(strftime('%s', created_at) AS INTEGER) \
+        \FROM sessions",
+        "DROP TABLE sessions",
+        "ALTER TABLE sessions_with_times RENAME TO sessions",
+        "CREATE INDEX sessions_by_account ON sessions (account_id)"
+      ]
   ]
 
 refuseExistingAccounts :: Connection -> IO (Either MigrationError ())

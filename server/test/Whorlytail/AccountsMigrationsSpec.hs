@@ -3,6 +3,7 @@
 module Whorlytail.AccountsMigrationsSpec (tests) where
 
 import Control.Exception (SomeException, try)
+import Data.Text (Text)
 import Database.SQLite.Simple (Connection, Only (..), Query, execute_, query_, withConnection)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
@@ -18,12 +19,13 @@ tests =
     [ testCase "a new database gets the current schema" freshDatabase,
       testCase "a database from before versions and zones, with no accounts, is upgraded" legacyEmptyDatabase,
       testCase "a legacy database with an account is refused and left as it was" legacyDatabaseWithAccount,
+      testCase "sessions from before last-use times are carried over, stamped with their start" sessionsKeepTheirStart,
       testCase "a database from a newer server is refused" newerDatabase,
       testCase "opening an up-to-date database again changes nothing" reopened
     ]
 
 currentVersion :: Int
-currentVersion = 2
+currentVersion = 3
 
 -- The tables as they were before schema versions were recorded
 legacySchema :: [Query]
@@ -108,3 +110,22 @@ reopened = withDatabase [] $ \path -> do
   opens path
   opens path
   withConnection path $ \conn -> userVersion conn >>= (@?= currentVersion)
+
+-- The schema as it was at version 2: an account with a zone, and sessions stamped only with their start
+sessionsKeepTheirStart :: IO ()
+sessionsKeepTheirStart = withDatabase (legacySchema <> versionTwo) $ \path -> do
+  opens path
+  withConnection path $ \conn -> do
+    userVersion conn >>= (@?= currentVersion)
+    rows <- query_ conn "SELECT hex(token_hash), account_id, created_at, last_seen FROM sessions"
+    rows @?= [("AB" :: Text, 1 :: Int, 1767225600 :: Int, 1767225600 :: Int)]
+    countOf conn "SELECT COUNT(*) FROM accounts" >>= (@?= 1)
+  where
+    versionTwo =
+      [ "DROP TABLE accounts",
+        "CREATE TABLE accounts (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, argon2_iterations INTEGER NOT NULL, argon2_memory_kib INTEGER NOT NULL, argon2_parallelism INTEGER NOT NULL, salt BLOB NOT NULL, digest BLOB NOT NULL, created_at TEXT NOT NULL, time_zone TEXT NOT NULL)",
+        "ALTER TABLE plans ADD COLUMN time_zone TEXT",
+        "INSERT INTO accounts VALUES (1, 'ada', 3, 65536, 1, x'00', x'00', '2026-01-01 00:00:00', 'Europe/Berlin')",
+        "INSERT INTO sessions VALUES (x'AB', 1, '2026-01-01 00:00:00')",
+        "PRAGMA user_version = 2"
+      ]

@@ -16,6 +16,7 @@ module Whorlytail.Accounts.Types
     LogInRejection (..),
     CreatePlanRejection (..),
     RenamePlanRejection (..),
+    ChangePasswordRejection (..),
     SetAccountTimeZoneRejection (..),
     SetPlanTimeZoneRejection (..),
     ClearPlanTimeZoneRejection (..),
@@ -98,6 +99,9 @@ data CreatePlanRejection = PlanIdTaken
   deriving (Eq, Show)
 
 data RenamePlanRejection = UnknownPlan
+  deriving (Eq, Show)
+
+data ChangePasswordRejection = CurrentPasswordWrong
   deriving (Eq, Show)
 
 data SetAccountTimeZoneRejection = AccountTimeZoneInvalid

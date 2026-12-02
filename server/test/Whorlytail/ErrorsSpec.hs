@@ -38,6 +38,8 @@ everyError =
     MethodNotAllowed "GET",
     NotAcceptable,
     MissingOrInvalidSession,
+    SessionExpired,
+    ChangePasswordRefused CurrentPasswordWrong,
     LogInRefused InvalidCredentials,
     CreatePlanRefused PlanIdTaken,
     SignUpRefused UsernameTaken,
@@ -65,6 +67,8 @@ expectedStatus = \case
   MethodNotAllowed _ -> 405
   NotAcceptable -> 406
   MissingOrInvalidSession -> 401
+  SessionExpired -> 401
+  ChangePasswordRefused CurrentPasswordWrong -> 422
   LogInRefused InvalidCredentials -> 401
   CreatePlanRefused PlanIdTaken -> 409
   SignUpRefused UsernameTaken -> 409
