@@ -57,8 +57,10 @@ no default and no wildcard):
   frontend can read them.
 - Responses to the allowed origin also carry `Access-Control-Expose-Headers: Retry-After`, so
   the site can read how long a 429 or 503 asks it to wait.
-- Credentials are not allowed: there are no cookies, the bearer token travels in
-  the `Authorization` header.
+- Responses to the allowed origin carry `Access-Control-Allow-Credentials: true`, so the site can
+  use the session cookie (`fetch(..., {credentials: 'include'})`). The origin is always exact, never
+  `*`; no other origin gets the header. Bearer tokens in `Authorization` keep working for clients that
+  are not browsers. See `docs/design/cookie-sessions.md`.
 
 ### Settings file
 

@@ -1,0 +1,11 @@
+[req]
+distinguished_name = dn
+x509_extensions = san
+prompt = no
+
+[dn]
+CN = whorlytail.ailurid.app
+
+[san]
+subjectAltName = DNS:whorlytail.ailurid.app, DNS:whorlytail-api.ailurid.app, DNS:sibling.ailurid.app, DNS:whorlytail.example.com
+basicConstraints = CA:FALSE
