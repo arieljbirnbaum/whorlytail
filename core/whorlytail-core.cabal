@@ -58,7 +58,6 @@ library
   import: ghc-options
   exposed-modules: Whorlytail.Backlog
   build-depends:
-    algebraic-graphs,
     base ^>=4.22.0.0,
     containers,
     text,

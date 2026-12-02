@@ -131,7 +131,7 @@ unitTests =
         p1 <- expectRight (addDependencyEdge (gid 1 `Blocks` gid 2) p0)
         _ <- expectLeft (addDependencyEdge (gid 2 `Blocks` gid 1) p1)
         pure (),
-      testCase "finishing a parent cascades Cancelled to unfinished descendants" $ do
+      testCase "finishing a parent leaves its descendants alone and warns" $ do
         let p0 =
               setGoal (gid 3) (gdata "grandchild")
                 $ setGoal (gid 2) (gdata "child")
@@ -139,14 +139,32 @@ unitTests =
         p1 <- expectRight (setParent (gid 2 `Blocks` gid 1) p0)
         p2 <- expectRight (setParent (gid 3 `Blocks` gid 2) p1)
         p3 <- expectRight (setState Completed (gid 1) p2)
-        fmap snd (Map.lookup (gid 2) (goals p3)) @?= Just Cancelled
-        fmap snd (Map.lookup (gid 3) (goals p3)) @?= Just Cancelled,
-      testCase "rejects reopening a child under a finished parent" $ do
+        fmap snd (Map.lookup (gid 2) (goals p3)) @?= Just NeedsAction
+        fmap snd (Map.lookup (gid 3) (goals p3)) @?= Just NeedsAction
+        finishedWithUnfinishedChild p3 @?= Set.singleton (gid 1),
+      testCase "reopening a child under a finished parent is allowed and warns" $ do
         let p0 = setGoal (gid 2) (gdata "child") $ setGoal (gid 1) (gdata "parent") emptyBacklog
         p1 <- expectRight (setParent (gid 2 `Blocks` gid 1) p0)
-        p2 <- expectRight (setState Completed (gid 1) p1)
-        _ <- expectLeft (setState NeedsAction (gid 2) p2)
-        pure (),
+        p2 <- expectRight (setState Completed (gid 2) p1)
+        p3 <- expectRight (setState Completed (gid 1) p2)
+        finishedWithUnfinishedChild p3 @?= Set.empty
+        p4 <- expectRight (setState NeedsAction (gid 2) p3)
+        finishedWithUnfinishedChild p4 @?= Set.singleton (gid 1),
+      testCase "setParent under a finished parent is allowed and warns" $ do
+        let p0 = setGoal (gid 2) (gdata "child") $ setGoal (gid 1) (gdata "parent") emptyBacklog
+        p1 <- expectRight (setState Completed (gid 1) p0)
+        p2 <- expectRight (setParent (gid 2 `Blocks` gid 1) p1)
+        Map.lookup (gid 2) (parents p2) @?= Just (gid 1)
+        finishedWithUnfinishedChild p2 @?= Set.singleton (gid 1),
+      testCase "a finished goal blocks nothing, even between unfinished goals" $ do
+        let p0 =
+              setGoal (gid 3) (gdata "C")
+                $ setGoal (gid 2) (gdata "B")
+                $ setGoal (gid 1) (gdata "A") emptyBacklog
+        p1 <- foldMRight addDependencyEdge p0 [gid 1 `Blocks` gid 2, gid 2 `Blocks` gid 3]
+        nextGoals p1 @?= Set.singleton (gid 1)
+        p2 <- expectRight (setState Completed (gid 2) p1)
+        nextGoals p2 @?= Set.fromList [gid 1, gid 3],
       testCase "reparenting keeps prior dependency edge" $ do
         let p0 =
               setGoal (gid 3) (gdata "p2")
@@ -262,25 +280,19 @@ invariantsHold p =
         all (\(c, par) -> Set.member par (Map.findWithDefault Set.empty c bs)) (Map.toList ps)
       acyclic =
         all (\g -> not (Set.member g (reachableFrom bs g))) (Set.toList gs)
-      noPendingChildren =
-        all
-          ( \(c, par) ->
-              case (Map.lookup par (goals p), Map.lookup c (goals p)) of
-                (Just (_, parSt), Just (_, cSt)) -> not (isFinished parSt) || isFinished cSt
-                _ -> False
-          )
-          (Map.toList ps)
    in blocksCanonical p
         && blocksEndpointsValid
         && parentsSubgraphOfBlocks
         && acyclic
-        && noPendingChildren
 
+-- The spec's IsReady: unfinished, and not reachable from an unfinished goal along edges
+-- whose blockers are all unfinished (Blocks is the TransGen of ImmediatelyBlocks)
 expectedNextGoals :: Backlog -> Set GoalId
 expectedNextGoals p =
   let unfinished = Set.fromList [g | (g, (_, st)) <- Map.toList (goals p), not (isFinished st)]
+      immediatelyBlocks = Map.filterWithKey (\blocker _ -> Set.member blocker unfinished) (blocks p)
       blockedByUnfinished =
-        Set.unions [reachableFrom (blocks p) u | u <- Set.toList unfinished]
+        Set.unions [reachableFrom immediatelyBlocks u | u <- Set.toList unfinished]
    in Set.difference unfinished blockedByUnfinished
 
 fromPartsTests :: TestTree
@@ -302,12 +314,10 @@ fromPartsTests =
       testCase "rejects cyclic blocks" $
         fromParts goalsAB (Map.fromList [(a, Set.singleton b), (b, Set.singleton a)]) Map.empty
           @?= Left (CyclicBlocks (DependencyCycle [b `Blocks` a, a `Blocks` b])),
-      testCase "rejects an unfinished child of a finished parent" $
-        fromParts
-          (Map.insert b (gdata "B", Completed) goalsAB)
-          (Map.singleton a (Set.singleton b))
-          (Map.singleton a b)
-          @?= Left (UnfinishedChildOfFinishedParent (UnfinishedChild (a `Blocks` b)))
+      testCase "accepts an unfinished child of a finished parent" $ do
+        let finishedB = Map.insert b (gdata "B", Completed) goalsAB
+        backlog <- expectRight (fromParts finishedB (Map.singleton a (Set.singleton b)) (Map.singleton a b))
+        finishedWithUnfinishedChild backlog @?= Set.singleton b
     ]
   where
     a = gid 1
