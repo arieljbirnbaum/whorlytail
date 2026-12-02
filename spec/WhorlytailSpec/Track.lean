@@ -326,6 +326,24 @@ public theorem cycleAt_eq_of_contains (time : τ) (k : track.cycles.keys)
             rw [lookup_eq_of_mem_entries he₂ m₂]; exact hc₂)
       exact absurd (congrArg Subtype.val huniq) hne
 
+/-- `cycleAt` finds exactly the cycle that contains the instant. -/
+public theorem cycleAt_iff_contains (time : τ) (k : track.cycles.keys) :
+    cycleAt (track := track) time = some k ↔ (lookup track.cycles k).contains time := by
+  refine ⟨fun hat => ?_, cycleAt_eq_of_contains time k⟩
+  have hspec := cycleAt_spec (track := track) time
+  dsimp only [cycleAt] at hat
+  cases hfold : cycleAtFold (track := track) time with
+  | none => simp [hfold] at hat
+  | conflict => simp [hfold] at hat
+  | found uid =>
+    cases show CycleAtSpec time track.cycles.entries (.found uid) from hfold ▸ hspec with
+    | found _ c he hc _ =>
+      have hmem : uid ∈ track.cycles.keys := mem_keys_of_mem_entries he
+      simp only [hfold, hmem, ↓reduceDIte, Option.some.injEq] at hat
+      subst hat
+      rw [lookup_eq_of_mem_entries he hmem]
+      exact hc
+
 end Track
 
 end
