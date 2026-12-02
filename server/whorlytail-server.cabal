@@ -33,12 +33,13 @@ library
     Whorlytail.Accounts.Types
     Whorlytail.Api.Account
     Whorlytail.Api.Auth
-    Whorlytail.Api.Command
+    Whorlytail.Api.CommandResult
     Whorlytail.Api.Handlers
-    Whorlytail.Api.Json
     Whorlytail.Api.Query
     Whorlytail.Api.Routes
+    Whorlytail.Command
     Whorlytail.Config
+    Whorlytail.Json
     Whorlytail.Server
     Whorlytail.Tenant.Db
     Whorlytail.Tenant.Migrations
@@ -79,7 +80,7 @@ test-suite whorlytail-server-test
   hs-source-dirs: test
   main-is: Main.hs
   other-modules:
-    Whorlytail.Api.CommandSpec
+    Whorlytail.CommandSpec
     Whorlytail.Tenant.PlanStoreSpec
 
   build-depends:

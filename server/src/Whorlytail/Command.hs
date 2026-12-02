@@ -1,20 +1,19 @@
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE OverloadedStrings #-}
 
-module Whorlytail.Api.Command
+module Whorlytail.Command
   ( Command (..),
     SomeCommand (..),
     EdgeRejection,
     applyCommand,
     encodeCommand,
-    encodeCommandResult,
   )
 where
 
 import Data.Aeson (FromJSON (..), Object, Value, object, withObject, (.:), (.=))
 import Data.Aeson.Types (Parser, explicitParseField)
 import Data.Text (Text)
-import Whorlytail.Api.Json
+import Whorlytail.Json
 import Whorlytail.Plan
 
 type EdgeRejection = Either GoalNotFoundError DependencyCycleError
@@ -60,19 +59,6 @@ encodeCommand command = object $ case command of
   SetState goalState goalId -> tag "setState" <> ["state" .= encodeGoalState goalState, "goal" .= encodeGoalId goalId]
   where
     tag name = ["command" .= (name :: Text)]
-
-encodeCommandResult :: Command r -> r -> Value
-encodeCommandResult command = case command of
-  SetGoal {} -> encodeAccepted
-  RemoveGoal {} -> encodeAccepted
-  AddDependencyEdge {} -> encodeOutcome (either encodeGoalNotFound encodeDependencyCycle) encodeAccepted
-  RemoveDependencyEdge {} -> encodeAccepted
-  SetParent {} ->
-    encodeOutcome
-      (either encodeGoalNotFound (either encodeUnfinishedChild encodeDependencyCycle))
-      encodeAccepted
-  UnsetParent {} -> encodeAccepted
-  SetState {} -> encodeOutcome (either encodeGoalNotFound encodeUnfinishedChild) encodeAccepted
 
 instance FromJSON SomeCommand where
   parseJSON = withObject "Command" $ \fields -> do

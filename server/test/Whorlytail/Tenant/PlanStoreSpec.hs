@@ -18,7 +18,7 @@ import Whorlytail.Accounts.Invite (inviteCodeHash, newInviteCode)
 import Whorlytail.Accounts.Password (hashPassword)
 import Whorlytail.Accounts.Session (Session, authenticate, startSession)
 import Whorlytail.Accounts.Types
-import Whorlytail.Api.Command
+import Whorlytail.Command
 import Whorlytail.Plan
 import Whorlytail.Tenant.Db (TenantDb, tenantConnection, withTenantDb)
 import Whorlytail.Tenant.PlanStore

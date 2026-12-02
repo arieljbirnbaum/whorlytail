@@ -1,19 +1,19 @@
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE OverloadedStrings #-}
 
-module Whorlytail.Api.CommandSpec (tests) where
+module Whorlytail.CommandSpec (tests) where
 
 import Data.Aeson (Result (..), Value, fromJSON)
 import Data.UUID.Types qualified as UUID
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
-import Whorlytail.Api.Command
+import Whorlytail.Command
 import Whorlytail.Plan
 
 tests :: TestTree
 tests =
   testGroup
-    "Whorlytail.Api.Command"
+    "Whorlytail.Command"
     [ testCase "every command survives encode and decode" $ mapM_ roundTrips commands
     ]
 
