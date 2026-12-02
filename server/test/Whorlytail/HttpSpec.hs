@@ -77,7 +77,7 @@ contentTypeIsTyped = withAppAndServer $ \app testServer -> do
 
 accountContentTypeIsTyped :: IO ()
 accountContentTypeIsTyped = withApp $ \app -> do
-  let signUpBody = "{\"account\":{\"command\":\"signUp\",\"invite\":\"x\",\"username\":\"ada\",\"password\":\"pw\"}}"
+  let signUpBody = "{\"account\":{\"command\":\"signUp\",\"invite\":\"x\",\"username\":\"ada\",\"password\":\"pw\",\"deliverSessionAs\":\"token\"}}"
   expectJson app methodPost "/rpc" [] (lazy signUpBody) 415 (== responseBody (UnsupportedMediaType Nothing))
   expectJson app methodPost "/rpc" [("Content-Type", "text/plain")] (lazy signUpBody) 415 (== responseBody (UnsupportedMediaType (Just "text/plain")))
 
@@ -115,16 +115,16 @@ domainStatuses = withAppAndServer $ \app testServer -> do
   expectJson app methodPost "/rpc" bobAuth (encode (object ["plans" .= object ["command" .= ("createPlan" :: Text), "plan" .= bobPlanUri, "name" .= ("mine" :: Text)]])) 409 (has "rejected")
   expectJson app methodPost "/rpc" bobAuth (encode (object ["plans" .= object ["command" .= ("renamePlan" :: Text), "plan" .= bobPlanUri, "name" .= ("mine" :: Text)]])) 404 (has "rejected")
   invite <- issueInvite testServer
-  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("Ada" :: Text), "password" .= ("a long enough password" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])) 400 (has "rejected")
-  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= ("nope" :: Text), "username" .= ("cara" :: Text), "password" .= ("a long enough password" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])) 422 (has "rejected")
-  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("ada" :: Text), "password" .= ("a long enough password" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])) 409 (has "rejected")
-  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("wrong" :: Text)]])) 401 (has "rejected")
-  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("pw" :: Text)]])) 200 (has "session")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("Ada" :: Text), "password" .= ("a long enough password" :: Text), "timeZone" .= ("Europe/Berlin" :: Text), "deliverSessionAs" .= ("token" :: Text)]])) 400 (has "rejected")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= ("nope" :: Text), "username" .= ("cara" :: Text), "password" .= ("a long enough password" :: Text), "timeZone" .= ("Europe/Berlin" :: Text), "deliverSessionAs" .= ("token" :: Text)]])) 422 (has "rejected")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("ada" :: Text), "password" .= ("a long enough password" :: Text), "timeZone" .= ("Europe/Berlin" :: Text), "deliverSessionAs" .= ("token" :: Text)]])) 409 (has "rejected")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("wrong" :: Text), "deliverSessionAs" .= ("token" :: Text)]])) 401 (has "rejected")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("pw" :: Text), "deliverSessionAs" .= ("token" :: Text)]])) 200 (has "session")
 
 signUpRequiresZone :: IO ()
 signUpRequiresZone = withAppAndServer $ \app testServer -> do
   invite <- issueInvite testServer
-  let signUpWith fields = encode (object ["account" .= object (["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("ada" :: Text), "password" .= ("a long enough password" :: Text)] <> fields)])
+  let signUpWith fields = encode (object ["account" .= object (["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("ada" :: Text), "password" .= ("a long enough password" :: Text), "deliverSessionAs" .= ("token" :: Text)] <> fields)])
       refusedAs err code body = do
         response <- expect app methodPost "/rpc" jsonHeaders body
         statusCode (simpleStatus response) @?= code
@@ -242,7 +242,7 @@ responsesAreNotCached :: IO ()
 responsesAreNotCached = withAppAndServer $ \app testServer -> do
   (token, _) <- signUpBearer testServer "ada"
   let profile = encode (object ["profile" .= object ["query" .= ("account" :: Text)]])
-      logIn = encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("pw" :: Text)]])
+      logIn = encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("pw" :: Text), "deliverSessionAs" .= ("token" :: Text)]])
   responses <-
     sequence
       [ expect app methodPost "/rpc" jsonHeaders logIn,
@@ -281,7 +281,7 @@ changePasswordEndsSessions :: IO ()
 changePasswordEndsSessions = withAppAndServer $ \app testServer -> do
   (firstToken, _) <- signUpBearer testServer "ada"
   (otherToken, _) <- signUpBearer testServer "bob"
-  let logIn password = expect app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= (password :: Text)]]))
+  let logIn password = expect app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= (password :: Text), "deliverSessionAs" .= ("token" :: Text)]]))
       changePassword token current new =
         expect app methodPost "/rpc" (jsonHeaders <> bearerHeader token) (encode (object ["profile" .= object ["command" .= ("changePassword" :: Text), "currentPassword" .= (current :: Text), "newPassword" .= (new :: Text)]]))
       profile token = expect app methodPost "/query" (jsonHeaders <> bearerHeader token) (encode (object ["profile" .= object ["query" .= ("account" :: Text)]]))
@@ -318,7 +318,7 @@ passwordPolicy :: IO ()
 passwordPolicy = withAppAndServer $ \app testServer -> do
   (token, _) <- signUpBearer testServer "ada"
   let signUpWith name invite password =
-        expect app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= (invite :: Text), "username" .= (name :: Text), "password" .= (password :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]]))
+        expect app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= (invite :: Text), "username" .= (name :: Text), "password" .= (password :: Text), "timeZone" .= ("Europe/Berlin" :: Text), "deliverSessionAs" .= ("token" :: Text)]]))
       changeTo new = expect app methodPost "/rpc" (jsonHeaders <> bearerHeader token) (encode (object ["profile" .= object ["command" .= ("changePassword" :: Text), "currentPassword" .= ("pw" :: Text), "newPassword" .= (new :: Text)]]))
       tooShort = responseBody . ChangePasswordRefused . NewPasswordRejected
       replicated n character = Text.replicate n (Text.singleton character)

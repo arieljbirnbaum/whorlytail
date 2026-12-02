@@ -3,6 +3,7 @@
 
 module Whorlytail.Api.Account
   ( AccountCommand (..),
+    SessionDelivery (..),
     SomeAccountCommand (..),
     runAccountCommand,
     encodeAccountResult,
@@ -10,7 +11,9 @@ module Whorlytail.Api.Account
   )
 where
 
+import Data.Aeson.Types (Parser)
 import Data.Aeson (FromJSON (..), Value (..), object, withObject, (.:), (.=))
+import Data.Text (Text)
 import Data.Time (UTCTime)
 import Whorlytail.Accounts.Db (AccountsDb, lookupCredentials, redeemInvite)
 import Whorlytail.Accounts.Invite (inviteCodeHash)
@@ -22,18 +25,25 @@ import Whorlytail.Accounts.Types
 import Whorlytail.Json (encodeOutcome)
 import Whorlytail.Time.Zone (parseZoneName)
 
+-- How the new session reaches the client. A browser has it set as a cookie that scripts cannot read, and
+-- other clients (the phone app, tools) get the token in the response, to send as a bearer token.
+data SessionDelivery
+  = AsToken
+  | AsCookie
+  deriving (Eq, Show)
+
 data AccountCommand r where
-  SignUp :: InviteCode -> Username -> Password -> RequestedZone -> AccountCommand (Either SignUpRejection SessionToken)
-  LogIn :: Username -> Password -> AccountCommand (Either LogInRejection SessionToken)
+  SignUp :: InviteCode -> Username -> Password -> RequestedZone -> SessionDelivery -> AccountCommand (Either SignUpRejection SessionToken)
+  LogIn :: Username -> Password -> SessionDelivery -> AccountCommand (Either LogInRejection SessionToken)
 
 data SomeAccountCommand where
   SomeAccountCommand :: AccountCommand r -> SomeAccountCommand
 
 runAccountCommand :: AccountsDb -> PasswordHasher -> SessionPolicy -> UTCTime -> AccountCommand r -> IO (Either PasswordHashingError r)
 runAccountCommand db hasher policy now command = case command of
-  SignUp _ (Username name) _ _ | not (usernameIsValid name) -> pure (Right (Left UsernameInvalid))
-  SignUp _ _ password _ | Left tooWeak <- checkPassword password -> pure (Right (Left (SignUpPasswordRejected tooWeak)))
-  SignUp code name password (RequestedZone requested) -> case parseZoneName requested of
+  SignUp _ (Username name) _ _ _ | not (usernameIsValid name) -> pure (Right (Left UsernameInvalid))
+  SignUp _ _ password _ _ | Left tooWeak <- checkPassword password -> pure (Right (Left (SignUpPasswordRejected tooWeak)))
+  SignUp code name password (RequestedZone requested) _ -> case parseZoneName requested of
     Left _ -> pure (Right (Left TimeZoneInvalid))
     Right zone -> do
       hashed <- hash hasher password
@@ -42,7 +52,7 @@ runAccountCommand db hasher policy now command = case command of
         Right passwordHash -> do
           redeemed <- redeemInvite db (inviteCodeHash code) name passwordHash zone
           Right <$> traverse (startSession db policy now) redeemed
-  LogIn name password -> do
+  LogIn name password _ -> do
     found <- lookupCredentials db name
     -- An unknown name is checked against a made-up hash, so that it costs as much as a wrong password
     -- and gets the same answer
@@ -75,7 +85,13 @@ instance FromJSON SomeAccountCommand where
     tag <- fields .: "command"
     let username = Username <$> fields .: "username"
         password = Password <$> fields .: "password"
+        delivery = fields .: "deliverSessionAs" >>= parseDelivery
     case tag of
-      "signUp" -> SomeAccountCommand <$> (SignUp . InviteCode <$> fields .: "invite" <*> username <*> password <*> (RequestedZone <$> fields .: "timeZone"))
-      "logIn" -> SomeAccountCommand <$> (LogIn <$> username <*> password)
+      "signUp" -> SomeAccountCommand <$> (SignUp . InviteCode <$> fields .: "invite" <*> username <*> password <*> (RequestedZone <$> fields .: "timeZone") <*> delivery)
+      "logIn" -> SomeAccountCommand <$> (LogIn <$> username <*> password <*> delivery)
       unknown -> fail ("unknown account command " <> show (unknown :: String))
+
+parseDelivery :: Text -> Parser SessionDelivery
+parseDelivery "token" = pure AsToken
+parseDelivery "cookie" = pure AsCookie
+parseDelivery other = fail ("deliverSessionAs must be \"token\" or \"cookie\", not " <> show other)

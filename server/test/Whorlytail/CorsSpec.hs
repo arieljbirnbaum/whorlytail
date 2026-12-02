@@ -26,7 +26,7 @@ tests =
       testCase "a preflight from another origin is 204 without any permission" foreignPreflight,
       testCase "preflight is only answered on /rpc and /query" preflightOnlyOnApiPaths,
       testCase "typed error responses carry the headers" errorsCarryHeaders,
-      testCase "credentials are never allowed" noCredentials,
+      testCase "credentials are allowed to the allowed origin only" credentialsOnlyForAllowedOrigin,
       testCase "the allowed origin must be a bare https origin" originParsing
     ]
 
@@ -128,12 +128,24 @@ errorsCarryHeaders = withApp $ \app -> do
     )
     cases
 
-noCredentials :: IO ()
-noCredentials = withApp $ \app -> do
+credentialsOnlyForAllowedOrigin :: IO ()
+credentialsOnlyForAllowedOrigin = withApp $ \app -> do
   preflight <- send app methodOptions "/rpc" [("Origin", origin)] ""
   response <- send app methodPost "/query" [("Origin", origin), jsonType] "{}"
-  header allowCredentials preflight @?= Nothing
-  header allowCredentials response @?= Nothing
+  header allowCredentials preflight @?= Just "true"
+  header allowCredentials response @?= Just "true"
+  -- Nobody else gets it, and the origin is never a wildcard when credentials are allowed
+  header allowOrigin response @?= Just origin
+  mapM_
+    ( \other -> do
+        otherPreflight <- send app methodOptions "/rpc" [("Origin", other)] ""
+        otherResponse <- send app methodPost "/query" [("Origin", other), jsonType] "{}"
+        header allowCredentials otherPreflight @?= Nothing
+        header allowCredentials otherResponse @?= Nothing
+    )
+    ["https://evil.example", "https://app.whorlytail.test.evil.example", "https://sibling.whorlytail.test", "http://app.whorlytail.test", "null"]
+  noOrigin <- send app methodPost "/query" [jsonType] "{}"
+  header allowCredentials noOrigin @?= Nothing
 
 originParsing :: IO ()
 originParsing = do

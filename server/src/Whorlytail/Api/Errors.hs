@@ -34,6 +34,7 @@ import Network.HTTP.Types
   ( Header,
     Status (..),
     badRequest400,
+    forbidden403,
     serviceUnavailable503,
     tooManyRequests429,
     conflict409,
@@ -80,6 +81,8 @@ data ApiError
   | MethodNotAllowed Text
   | NotAcceptable
   | MissingOrInvalidSession
+  | -- A request that relies on the browser's cookies came from somewhere else than the site
+    OriginNotAllowed
   | -- Whole seconds until the caller may try again
     RateLimited Int
   | ServerBusy
@@ -119,6 +122,7 @@ httpStatus err = case err of
   MethodNotAllowed _ -> methodNotAllowed405
   NotAcceptable -> notAcceptable406
   MissingOrInvalidSession -> unauthorized401
+  OriginNotAllowed -> forbidden403
   RateLimited _ -> tooManyRequests429
   ServerBusy -> serviceUnavailable503
   SessionExpired -> unauthorized401
@@ -142,6 +146,7 @@ responseBody err = case err of
   MethodNotAllowed method -> wrapped ("methodNotAllowed" .= method)
   NotAcceptable -> wrapped ("notAcceptable" .= object [])
   MissingOrInvalidSession -> wrapped ("unauthorized" .= object [])
+  OriginNotAllowed -> wrapped ("originNotAllowed" .= object [])
   RateLimited seconds -> wrapped ("rateLimited" .= object ["retryAfterSeconds" .= seconds])
   ServerBusy -> wrapped ("serverBusy" .= object ["retryAfterSeconds" .= busyRetryAfterSeconds])
   SessionExpired -> wrapped ("sessionExpired" .= object [])

@@ -48,6 +48,7 @@ library
     Whorlytail.Api.RateLimit
     Whorlytail.Api.Refusals
     Whorlytail.Api.Routes
+    Whorlytail.Api.SessionCookie
     Whorlytail.Api.Uri
     Whorlytail.BacklogCommand
     Whorlytail.Config
@@ -62,6 +63,7 @@ library
     base ^>=4.22.0.0,
     bytestring,
     containers,
+    cookie ^>=0.5.1,
     crypton,
     directory,
     filepath,
@@ -106,6 +108,7 @@ test-suite whorlytail-server-test
     Whorlytail.BacklogCommandSpec
     Whorlytail.ClientAddressSpec
     Whorlytail.ConfigSpec
+    Whorlytail.CookieSessionSpec
     Whorlytail.CorsSpec
     Whorlytail.ErrorsSpec
     Whorlytail.Generators

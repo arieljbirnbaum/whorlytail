@@ -92,7 +92,7 @@ bodyOf :: SResponse -> Maybe Value
 bodyOf = decode . simpleBody
 
 logInBody :: Text -> Text -> Value
-logInBody name password = object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= name, "password" .= password]]
+logInBody name password = object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= name, "password" .= password, "deliverSessionAs" .= ("token" :: Text)]]
 
 -- A log-in from a client behind the tunnel
 logIn :: Application -> ByteString -> Text -> Text -> IO SResponse
@@ -199,7 +199,7 @@ signUpLimits = withTestServer $ \testServer -> do
   (app, _) <- limitedApp testServer tightLimits
   let signUpAs client =
         post app loopback (forClient client) $
-          object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= ("nope" :: Text), "username" .= ("cara" :: Text), "password" .= ("a long enough password" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]]
+          object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= ("nope" :: Text), "username" .= ("cara" :: Text), "password" .= ("a long enough password" :: Text), "timeZone" .= ("Europe/Berlin" :: Text), "deliverSessionAs" .= ("token" :: Text)]]
   first <- mapM (const (signUpAs "203.0.113.1")) [1 .. 3 :: Int]
   map statusOf first @?= [422, 422, 429]
   bodyOf (last first) @?= Just (responseBody (RateLimited 1800))
