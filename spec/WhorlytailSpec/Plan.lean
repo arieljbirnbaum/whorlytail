@@ -1,8 +1,9 @@
 module
 
 public import Mathlib.Data.List.Sort
+public import WhorlytailSpec.Backlog.Mutations
 public import WhorlytailSpec.Calendar
-public import WhorlytailSpec.Goal
+public import WhorlytailSpec.Goal.Schedule
 public import WhorlytailSpec.Track
 
 /-!

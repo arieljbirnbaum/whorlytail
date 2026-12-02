@@ -2,9 +2,8 @@ module
 
 public import Mathlib.Data.Finset.Card
 public import Mathlib.Data.Finset.Union
-public import Mathlib.Data.Fintype.EquivFin
+public import Mathlib.Data.Fintype.Card
 public import Mathlib.Logic.Relation
-public import Mathlib.Order.WellFounded
 
 /-!
 # Decidable transitive closure

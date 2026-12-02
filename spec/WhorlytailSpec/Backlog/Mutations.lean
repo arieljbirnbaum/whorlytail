@@ -1,6 +1,7 @@
 module
 
 public import WhorlytailSpec.Backlog.Basic
+public import WhorlytailSpec.WellFounded
 
 /-!
 # Backlog mutations

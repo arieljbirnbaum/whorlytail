@@ -2,7 +2,6 @@ module
 
 public import Mathlib.Order.Antisymmetrization
 public import Mathlib.Order.Defs.LinearOrder
-public import Mathlib.Order.Lattice
 
 public section
 
