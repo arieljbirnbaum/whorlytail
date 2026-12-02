@@ -2,6 +2,7 @@ module Main (main) where
 
 import Test.Tasty (defaultMain, testGroup)
 import Whorlytail.BacklogCommandSpec qualified as BacklogCommandSpec
+import Whorlytail.CorsSpec qualified as CorsSpec
 import Whorlytail.ErrorsSpec qualified as ErrorsSpec
 import Whorlytail.HttpSpec qualified as HttpSpec
 import Whorlytail.JsonSpec qualified as JsonSpec
@@ -15,6 +16,7 @@ main =
     testGroup
       "whorlytail-server"
       [ BacklogCommandSpec.tests,
+        CorsSpec.tests,
         ErrorsSpec.tests,
         JsonSpec.tests,
         BacklogStoreSpec.tests,

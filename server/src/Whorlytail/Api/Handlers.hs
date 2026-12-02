@@ -29,12 +29,13 @@ import Whorlytail.Api.Account (AccountCommand (..), SomeAccountCommand (..), enc
 import Whorlytail.Api.Auth (requireSession)
 import Whorlytail.Api.BacklogCommandResult (backlogCommandOutcome)
 import Whorlytail.Api.BacklogQuery (SomeBacklogQuery (..), encodeQueryResult, parseBacklogQuery, runQuery)
+import Whorlytail.Api.Cors (cors)
 import Whorlytail.Api.Errors
 import Whorlytail.Api.Plans
 import Whorlytail.Api.Routes (Api, PostedBody (..), api)
 import Whorlytail.Api.Uri (UriContext (..), UriRejection, goalUris, parsePlanUri, renderPlanUri)
 import Whorlytail.BacklogCommand (SomeBacklogCommand (..), parseBacklogCommand)
-import Whorlytail.Config (ServerName)
+import Whorlytail.Config (AllowedOrigin, ServerName)
 import Whorlytail.Json (DecodeError (..), IdParser, decodeWith, encodeAccepted)
 import Whorlytail.Tenant.BacklogStore (LoadError, LoadedBacklog (..), executeCommand, loadBacklog)
 import Whorlytail.Tenant.Db qualified as Tenant
@@ -43,12 +44,14 @@ import Whorlytail.Tenant.Db (PlanDb)
 data Env = Env
   { accountsDb :: AccountsDb,
     tenantsDir :: FilePath,
-    serverName :: ServerName
+    serverName :: ServerName,
+    allowedOrigin :: AllowedOrigin
   }
 
 application :: Env -> Application
 application env =
-  httpErrors (serveWithContext api (errorFormatters :. EmptyContext) (server env))
+  cors (allowedOrigin env) $
+    httpErrors (serveWithContext api (errorFormatters :. EmptyContext) (server env))
 
 server :: Env -> Server Api
 server env authorization = rpc env authorization :<|> query env authorization
