@@ -54,20 +54,20 @@ public def startBy (g : store.goals.keys) : WithTop τ :=
       residualExt (estimateOrZero g) finish)
     g
 
+/-- The latest finish allowed by `g`'s dependents: the meet of their `startBy` (`⊤` if none). -/
+@[expose]
+public def downstreamFinishBy (g : store.goals.keys) : WithTop τ :=
+  store.goals.keys.attach.inf fun d => if _ : g blocks d then startBy d else ⊤
+
 /-- Finish deadline past which `g` is already late: own due meet dependents' `startBy`. -/
 public def finishBy (g : store.goals.keys) : WithTop τ :=
-  dueExt g ⊓ store.goals.keys.attach.inf fun d => if _ : g blocks d then startBy d else ⊤
+  dueExt g ⊓ downstreamFinishBy g
 
 public theorem startBy_eq (g : store.goals.keys) :
     startBy g = residualExt (estimateOrZero g) (finishBy g) := by
-  unfold startBy finishBy
+  unfold startBy finishBy downstreamFinishBy
   rw [WellFounded.fix_eq]
   rfl
-
-public theorem finishBy_eq (g : store.goals.keys) :
-    finishBy g =
-      dueExt g ⊓ store.goals.keys.attach.inf fun d => if _ : g blocks d then startBy d else ⊤ := by
-  simp only [finishBy]
 
 /-- The lower-bound estimate, applied after `startBy`, still meets `finishBy`. -/
 public theorem estimate_after_startBy_le_finishBy (g : store.goals.keys) :
@@ -86,6 +86,7 @@ public theorem finishBy_le_dueExt (g : store.goals.keys) : finishBy g ≤ dueExt
 public theorem finishBy_le_startBy_of_blocks {g d : store.goals.keys} (h : g blocks d) :
     finishBy g ≤ startBy d := by
   refine le_trans inf_le_right ?_
+  unfold downstreamFinishBy
   have :=
     Finset.inf_le (Finset.mem_attach store.goals.keys d) (f := fun e =>
       if _ : g blocks e then startBy e else ⊤)
@@ -107,15 +108,6 @@ Soft relations derived from the optimistic bounds above. Because `startBy` and
 each warning names a goal that is already late, never one that merely might be.
 -/
 
-/-- The latest finish allowed by `g`'s dependents: the meet of their `startBy` (`⊤` if none). -/
-@[expose]
-public def downstreamFinishBy (g : store.goals.keys) : WithTop τ :=
-  store.goals.keys.attach.inf fun d => if _ : g blocks d then startBy d else ⊤
-
-public theorem finishBy_eq_dueExt_inf_downstreamFinishBy (g : store.goals.keys) :
-    finishBy g = dueExt g ⊓ downstreamFinishBy g := by
-  rw [finishBy_eq, downstreamFinishBy]
-
 /--
 `g`'s own due is later than its dependents allow: meeting the due exactly would
 already make a dependent late.
@@ -129,7 +121,7 @@ public instance decidableIsLate (g : store.goals.keys) : Decidable (isLate g) :=
 
 public theorem isLate_iff_downstreamFinishBy_lt_dueExt (g : store.goals.keys) :
     isLate g ↔ downstreamFinishBy g < dueExt g := by
-  rw [isLate, finishBy_eq_dueExt_inf_downstreamFinishBy, inf_lt_left, not_le]
+  rw [isLate, finishBy, inf_lt_left, not_le]
 
 /--
 `g` is unfinished and `now` is past its `finishBy`: `g` or one of its
