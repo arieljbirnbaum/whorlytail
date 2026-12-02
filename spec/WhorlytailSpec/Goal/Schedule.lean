@@ -29,13 +29,13 @@ variable {ι : Type} [DecidableEq ι] {τ δ : Type} [Instant τ] [Duration δ] 
 
 /-- Missing due means no finish deadline (`⊤`). -/
 public def dueExt (g : backlog.keys) : WithTop τ :=
-  match (backlog.get g).due with
+  match (backlog.goals.get g).due with
   | some t => t
   | none => ⊤
 
 /-- A missing estimate is read as `0` (`⊥`). -/
 public def estimateOrZero (g : backlog.keys) : δ :=
-  (backlog.get g).estimate.getD ⊥
+  (backlog.goals.get g).estimate.getD ⊥
 
 /-- Lift `after` to `WithTop`: stepping from `⊤` stays `⊤`. -/
 public def afterExt (d : δ) (t : WithTop τ) : WithTop τ :=

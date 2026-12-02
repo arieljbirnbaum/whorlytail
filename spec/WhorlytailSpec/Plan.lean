@@ -311,7 +311,7 @@ public def unsetParent (child : plan.backlog.keys) :
 /-- The cycle `g` is scheduled into, if any. -/
 @[expose]
 public def cycleOf (g : plan.backlog.keys) : Option (Cycle τ) :=
-  (plan.scheduled? g).map fun ⟨i, c⟩ => lookup (plan.tracks[i]).cycles c
+  (plan.scheduled? g).map fun ⟨i, c⟩ => (plan.tracks[i]).cycles.get c
 
 /-- The index of the track `g` is scheduled on, if any. -/
 @[expose]

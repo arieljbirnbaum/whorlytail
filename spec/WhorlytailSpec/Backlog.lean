@@ -38,9 +38,6 @@ public abbrev Backlog.keys (backlog : Backlog (ι := ι) (τ := τ) (δ := δ)) 
 
 variable {backlog : Backlog (ι := ι) (τ := τ) (δ := δ)}
 
-public def Backlog.get (g : backlog.keys) : Goal τ δ :=
-  backlog.goals.get ↑g g.property
-
 /-- `g`'s parent, forgetting the dependency edge that the parent link carries. -/
 @[expose]
 public def Backlog.parentKey? (g : backlog.keys) : Option backlog.keys :=
@@ -55,14 +52,14 @@ scoped infix:50 " requires " => Requires
 
 @[expose]
 public def isFinished (g : backlog.keys) : Prop :=
-  (backlog.get g).status.isFinished
+  (backlog.goals.get g).status.isFinished
 
 @[expose]
 public def isUnfinished (g : backlog.keys) : Prop :=
-  (backlog.get g).status.isUnfinished
+  (backlog.goals.get g).status.isUnfinished
 
 public def needsAction (g : backlog.keys) : Prop :=
-  (backlog.get g).status = .needsAction
+  (backlog.goals.get g).status = .needsAction
 
 @[expose]
 public def ImmediatelyBlocks (blocker blocked : backlog.keys) : Prop :=
@@ -77,13 +74,13 @@ public def Blocks :=
 scoped infix:50 " blocks " => Blocks
 
 public instance decidableIsFinished (g : backlog.keys) : Decidable (isFinished g) :=
-  inferInstanceAs <| Decidable (backlog.get g).status.isFinished
+  inferInstanceAs <| Decidable (backlog.goals.get g).status.isFinished
 
 public instance decidableIsUnfinished (g : backlog.keys) : Decidable (isUnfinished g) :=
   inferInstanceAs <| Decidable (¬isFinished g)
 
 public instance decidableNeedsAction (g : backlog.keys) : Decidable (needsAction g) :=
-  inferInstanceAs <| Decidable ((backlog.get g).status = .needsAction)
+  inferInstanceAs <| Decidable ((backlog.goals.get g).status = .needsAction)
 
 public instance decidableRequires (a b : backlog.keys) : Decidable (a requires b) :=
   inferInstanceAs <| Decidable (backlog.dependency.Adj a b)
@@ -201,7 +198,7 @@ public def addGoal (uid : Uid ι) (goal : Goal τ δ) (_h : uid ∉ backlog.keys
 @[expose]
 public def updateGoal (uid : Uid ι) (f : Goal τ δ → Goal τ δ) (h : uid ∈ backlog.keys) :
     Backlog (ι := ι) (τ := τ) (δ := δ) :=
-  let old := backlog.goals.get uid h
+  let old := backlog.goals.get ⟨uid, h⟩
   let goals' := backlog.goals.replace uid (f old)
   have mem_old_of_new {x : Uid ι} (hx : x ∈ goals'.keys) : x ∈ backlog.keys := by
     rwa [Finmap.keys_replace] at hx
@@ -436,16 +433,14 @@ public theorem updateGoal_parentKey? (uid : Uid ι) (f : Goal τ δ → Goal τ 
 public theorem updateGoal_get_self (uid : Uid ι) (f : Goal τ δ → Goal τ δ)
     (hmem : uid ∈ backlog.keys)
     (hmem' : uid ∈ (backlog.updateGoal uid f hmem).keys) :
-    Backlog.get (backlog := backlog.updateGoal uid f hmem) ⟨uid, hmem'⟩ =
-      f (Backlog.get (backlog := backlog) ⟨uid, hmem⟩) :=
-  Finmap.get_replace_self uid _ backlog.goals hmem hmem'
+    (backlog.updateGoal uid f hmem).goals.get ⟨uid, hmem'⟩ = f (backlog.goals.get ⟨uid, hmem⟩) :=
+  Finmap.get_replace_self hmem'
 
 public theorem updateGoal_get_of_ne (uid : Uid ι) (f : Goal τ δ → Goal τ δ)
     (hmem : uid ∈ backlog.keys) {a : Uid ι} (hne : a ≠ uid)
     (ha : a ∈ (backlog.updateGoal uid f hmem).keys) (ha₀ : a ∈ backlog.keys) :
-    Backlog.get (backlog := backlog.updateGoal uid f hmem) ⟨a, ha⟩ =
-      Backlog.get (backlog := backlog) ⟨a, ha₀⟩ :=
-  Finmap.get_replace_of_ne hne ha ha₀
+    (backlog.updateGoal uid f hmem).goals.get ⟨a, ha⟩ = backlog.goals.get ⟨a, ha₀⟩ :=
+  Finmap.get_replace_of_ne ⟨a, ha⟩ hne
 
 end Backlog
 

@@ -5,28 +5,17 @@ public import Mathlib.Data.Finmap
 /-!
 # Finmap helpers
 
-Total lookup when the key is known to be present, plus insert/erase lemmas.
+Total lookup by a key known to be present, plus insert/erase/replace lemmas.
 -/
 
 namespace Finmap
 
 variable {α : Type*} {β : α → Type*} [DecidableEq α]
 
-/-- The value at `a`, given `a ∈ s.keys`. -/
+/-- The value at a key known to be present. -/
 @[expose]
-public def get (a : α) (s : Finmap β) (h : a ∈ s.keys) : β a :=
-  (s.lookup a).get <| lookup_isSome.mpr (mem_keys.mp h)
-
-@[simp]
-public theorem get_insert_self (a : α) (b : β a) (s : Finmap β)
-    (h : a ∈ (insert a b s).keys := by simp [mem_keys, mem_insert]) :
-    get a (insert a b s) h = b := by
-  simp [get, lookup_insert]
-
-public theorem get_insert_of_ne {a a' : α} {b : β a} {s : Finmap β} (hne : a' ≠ a)
-    (h : a' ∈ (insert a b s).keys) (h' : a' ∈ s.keys) :
-    get a' (insert a b s) h = get a' s h' := by
-  simp [get, lookup_insert_of_ne _ hne]
+public def get (s : Finmap β) (k : s.keys) : β k.val :=
+  (s.lookup k.val).get <| lookup_isSome.mpr (mem_keys.mp k.property)
 
 public theorem mem_keys_of_mem_insert_of_ne {a a' : α} {b : β a} {s : Finmap β}
     (h : a' ∈ (insert a b s).keys) (hne : a' ≠ a) : a' ∈ s.keys := by
@@ -39,10 +28,24 @@ public theorem mem_keys_of_mem_erase {a a' : α} {s : Finmap β}
   have := mem_erase.mp (mem_keys.mp h)
   exact ⟨this.1, mem_keys.mpr this.2⟩
 
-public theorem get_erase_of_ne {a a' : α} {s : Finmap β} (hne : a' ≠ a)
-    (h : a' ∈ (erase a s).keys) (h' : a' ∈ s.keys) :
-    get a' (erase a s) h = get a' s h' := by
-  simp [get, lookup_erase_ne hne]
+public theorem mem_keys_of_mem_replace {a a' : α} {b : β a} {s : Finmap β}
+    (h : a' ∈ (replace a b s).keys) : a' ∈ s.keys := by
+  rwa [keys_replace] at h
+
+@[simp]
+public theorem get_insert_self {a : α} {b : β a} {s : Finmap β}
+    (h : a ∈ (insert a b s).keys := by simp [Finmap.mem_keys, Finmap.mem_insert]) :
+    (insert a b s).get ⟨a, h⟩ = b := by
+  simp [get, lookup_insert]
+
+public theorem get_insert_of_ne {a : α} {b : β a} {s : Finmap β} (k : (insert a b s).keys)
+    (hne : ↑k ≠ a) :
+    (insert a b s).get k = s.get ⟨k, mem_keys_of_mem_insert_of_ne k.property hne⟩ := by
+  simp [get, lookup_insert_of_ne _ hne]
+
+public theorem get_erase {a : α} {s : Finmap β} (k : (erase a s).keys) :
+    (erase a s).get k = s.get ⟨k, (mem_keys_of_mem_erase k.property).2⟩ := by
+  simp [get, lookup_erase_ne (mem_keys_of_mem_erase k.property).1]
 
 private theorem dlookup_kreplace_of_ne {a a' : α} (b : β a) (hne : a' ≠ a) :
     ∀ l : List (Sigma β), (List.kreplace a b l).dlookup a' = l.dlookup a'
@@ -96,13 +99,12 @@ public theorem lookup_replace_of_ne {a a' : α} {b : β a} {s : Finmap β} (hne 
     simp only [replace_toFinmap, lookup_toFinmap, AList.lookup, AList.replace]
     exact dlookup_kreplace_of_ne b hne s.entries
 
-public theorem get_replace_self (a : α) (b : β a) (s : Finmap β) (hmem : a ∈ s.keys)
-    (h : a ∈ (replace a b s).keys) : get a (replace a b s) h = b := by
-  simp [get, lookup_replace_self (mem_keys.mp hmem)]
+public theorem get_replace_self {a : α} {b : β a} {s : Finmap β}
+    (h : a ∈ (replace a b s).keys) : (replace a b s).get ⟨a, h⟩ = b := by
+  simp [get, lookup_replace_self (mem_keys.mp (mem_keys_of_mem_replace h))]
 
-public theorem get_replace_of_ne {a a' : α} {b : β a} {s : Finmap β} (hne : a' ≠ a)
-    (h : a' ∈ (replace a b s).keys) (h' : a' ∈ s.keys) :
-    get a' (replace a b s) h = get a' s h' := by
+public theorem get_replace_of_ne {a : α} {b : β a} {s : Finmap β} (k : (replace a b s).keys)
+    (hne : ↑k ≠ a) : (replace a b s).get k = s.get ⟨k, mem_keys_of_mem_replace k.property⟩ := by
   simp [get, lookup_replace_of_ne hne]
 
 end Finmap
