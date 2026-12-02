@@ -1,0 +1,138 @@
+module
+
+public import WhorlytailSpec.Backlog.Mutations
+
+/-!
+# Backlog mutation lemmas
+
+How each mutation changes the keys, dependency edges, parent links, and goals.
+-/
+
+public section
+
+variable {D : Domain} {backlog : Backlog D}
+
+namespace Backlog
+
+theorem addDependency_keys (e : backlog.Dependency)
+    (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj e.requisite e.dependent) :
+    (backlog.addDependency e hacyclic).keys = backlog.keys :=
+  rfl
+
+theorem removeDependency_keys (e : backlog.Dependency) :
+    (backlog.removeDependency e).keys = backlog.keys :=
+  rfl
+
+theorem setParent_keys (link : backlog.ParentLink)
+    (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj link.child link.parent) :
+    (backlog.setParent link hacyclic).keys = backlog.keys :=
+  rfl
+
+theorem unsetParent_keys (child : backlog.keys) :
+    (backlog.unsetParent child).keys = backlog.keys :=
+  rfl
+
+/-- Removing a freshly added edge restores the original dependency relation. -/
+theorem removeDependency_addDependency_adj (e : backlog.Dependency)
+    (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj e.requisite e.dependent)
+    (hfresh : ¬backlog.dependency.Adj e.dependent e.requisite) (a b : backlog.keys) :
+    ((backlog.addDependency e hacyclic).removeDependency
+        { dependent := e.dependent, requisite := e.requisite }).dependency.Adj a b ↔
+      backlog.dependency.Adj a b := by
+  constructor
+  · rintro ⟨hadj | ⟨hdependent, hrequisite⟩, hne⟩
+    · exact hadj
+    · exact absurd ⟨hdependent, hrequisite⟩ hne
+  · intro hadj
+    refine ⟨Or.inl hadj, ?_⟩
+    rintro ⟨rfl, rfl⟩
+    exact hfresh hadj
+
+theorem unsetParent_setParent_child_parent? (link : backlog.ParentLink)
+    (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj link.child link.parent) :
+    ((backlog.setParent link hacyclic).unsetParent link.child).parent? link.child = none :=
+  ite_eq_left rfl
+
+theorem unsetParent_setParent_parentKey?_of_ne (link : backlog.ParentLink)
+    (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj link.child link.parent)
+    (g : backlog.keys) (hne : g ≠ link.child) :
+    ((backlog.setParent link hacyclic).unsetParent link.child).parentKey? g =
+      backlog.parentKey? g := by
+  simp only [parentKey?, unsetParent, setParent, hne, ↓reduceIte, ↓reduceDIte, addDependency]
+  cases backlog.parent? g with
+  | none => rfl
+  | some p => rfl
+
+theorem unsetParent_setParent_parentKey? (link : backlog.ParentLink)
+    (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj link.child link.parent)
+    (hnone : backlog.parent? link.child = none) (g : backlog.keys) :
+    ((backlog.setParent link hacyclic).unsetParent link.child).parentKey? g =
+      backlog.parentKey? g := by
+  by_cases hg : g = link.child
+  · subst hg
+    unfold parentKey?
+    rw [unsetParent_setParent_child_parent?, hnone]
+    rfl
+  · exact unsetParent_setParent_parentKey?_of_ne link hacyclic g hg
+
+theorem removeGoal_mem_keys (target : backlog.keys) {a : D.Uid} :
+    a ∈ (backlog.removeGoal target).keys ↔ a ∈ backlog.keys ∧ a ≠ ↑target := by
+  change a ∈ (backlog.goals.erase target.val).keys ↔ _
+  rw [Finmap.mem_keys, Finmap.mem_erase, Finmap.mem_keys, and_comm]
+
+theorem removeGoal_adj (target : backlog.keys) {a b : D.Uid}
+    (ha : a ∈ (backlog.removeGoal target).keys) (hb : b ∈ (backlog.removeGoal target).keys)
+    (ha₀ : a ∈ backlog.keys) (hb₀ : b ∈ backlog.keys) :
+    (backlog.removeGoal target).dependency.Adj ⟨a, ha⟩ ⟨b, hb⟩ ↔
+      backlog.dependency.Adj ⟨a, ha₀⟩ ⟨b, hb₀⟩ :=
+  Iff.rfl
+
+theorem removeGoal_parentKey? (target : backlog.keys) {g : D.Uid}
+    (hg : g ∈ (backlog.removeGoal target).keys) (hg₀ : g ∈ backlog.keys) :
+    ((backlog.removeGoal target).parentKey? ⟨g, hg⟩).map Subtype.val =
+      (backlog.parentKey? ⟨g, hg₀⟩).bind fun p => if p = target then none else some ↑p := by
+  simp only [parentKey?, Option.map_map, Option.bind_map]
+  change
+    ((backlog.parent? ⟨g, hg₀⟩).bind fun ⟨p, hp⟩ =>
+        if hp' : (p : D.Uid) ∈ (backlog.goals.erase target.val).keys then
+          some (⟨⟨(p : D.Uid), hp'⟩, _⟩ : {b : (backlog.goals.erase target.val).keys // _})
+        else none).map (fun p => (p.val : D.Uid)) = _
+  cases backlog.parent? ⟨g, hg₀⟩ with
+  | none => rfl
+  | some link =>
+    obtain ⟨p, hp⟩ := link
+    by_cases hpt : p = target <;> simp [hpt]
+
+theorem updateGoal_keys (target : backlog.keys) (f : D.Goal → D.Goal) :
+    (backlog.updateGoal target f).keys = backlog.keys :=
+  Finmap.keys_replace _ _ _
+
+theorem updateGoal_adj (target : backlog.keys) (f : D.Goal → D.Goal) {a b : D.Uid}
+    (ha : a ∈ (backlog.updateGoal target f).keys) (hb : b ∈ (backlog.updateGoal target f).keys)
+    (ha₀ : a ∈ backlog.keys) (hb₀ : b ∈ backlog.keys) :
+    (backlog.updateGoal target f).dependency.Adj ⟨a, ha⟩ ⟨b, hb⟩ ↔
+      backlog.dependency.Adj ⟨a, ha₀⟩ ⟨b, hb₀⟩ :=
+  Iff.rfl
+
+theorem updateGoal_parentKey? (target : backlog.keys) (f : D.Goal → D.Goal)
+    {g : D.Uid} (hg : g ∈ (backlog.updateGoal target f).keys) (hg₀ : g ∈ backlog.keys) :
+    ((backlog.updateGoal target f).parentKey? ⟨g, hg⟩).map Subtype.val =
+      (backlog.parentKey? ⟨g, hg₀⟩).map Subtype.val := by
+  cases hparent : backlog.parent? ⟨g, hg₀⟩ with
+  | none => simp [parentKey?, updateGoal, hparent]
+  | some link => simp [parentKey?, updateGoal, hparent]
+
+theorem updateGoal_get_self (target : backlog.keys) (f : D.Goal → D.Goal)
+    (h : ↑target ∈ (backlog.updateGoal target f).keys) :
+    (backlog.updateGoal target f).goals.get ⟨target, h⟩ = f (backlog.goals.get target) :=
+  Finmap.get_replace_self h
+
+theorem updateGoal_get_of_ne (target : backlog.keys) (f : D.Goal → D.Goal)
+    {a : D.Uid} (hne : a ≠ ↑target) (ha : a ∈ (backlog.updateGoal target f).keys)
+    (ha₀ : a ∈ backlog.keys) :
+    (backlog.updateGoal target f).goals.get ⟨a, ha⟩ = backlog.goals.get ⟨a, ha₀⟩ :=
+  Finmap.get_replace_of_ne ⟨a, ha⟩ hne
+
+end Backlog
+
+end

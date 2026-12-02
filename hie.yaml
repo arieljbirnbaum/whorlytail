@@ -1,0 +1,6 @@
+cradle:
+  cabal:
+    - path: "core/src"
+      component: "lib:whorlytail-core"
+    - path: "core/test"
+      component: "whorlytail-core:test:whorlytail-core-test"
