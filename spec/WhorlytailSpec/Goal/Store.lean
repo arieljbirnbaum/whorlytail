@@ -179,7 +179,15 @@ namespace Store
 public def nextGoals :=
   { goal : store.goals.keys // isReady goal }
 
+/-!
+### Mutations
+
+Mutations apply the requested change plus only the minimal adjustments needed to maintain the
+hard invariants. For example, `unsetParent` intentionally leaves the dependency edge in place.
+-/
+
 /-- Insert a fresh goal with no dependencies or parent. -/
+@[expose]
 public def addGoal (uid : Uid ι) (goal : Goal τ δ) (_h : uid ∉ store.goals.keys) :
     Store (ι := ι) (τ := τ) (δ := δ) :=
   let goals' := store.goals.insert uid goal
@@ -200,6 +208,7 @@ public def addGoal (uid : Uid ι) (goal : Goal τ δ) (_h : uid ∉ store.goals.
       else none }
 
 /-- Update an existing goal by applying `f`. Dependencies and parent links are unchanged. -/
+@[expose]
 public def updateGoal (uid : Uid ι) (f : Goal τ δ → Goal τ δ) (h : uid ∈ store.goals.keys) :
     Store (ι := ι) (τ := τ) (δ := δ) :=
   let old := store.goals.get uid h
@@ -224,6 +233,7 @@ public def updateGoal (uid : Uid ι) (f : Goal τ δ → Goal τ δ) (h : uid �
 Remove a goal, dropping incident dependency edges and clearing `parent?` links
 that pointed at it.
 -/
+@[expose]
 public def removeGoal (uid : Uid ι) (_h : uid ∈ store.goals.keys) :
     Store (ι := ι) (τ := τ) (δ := δ) :=
   let goals' := store.goals.erase uid
@@ -254,6 +264,7 @@ public structure Dependency where
 Add a dependency edge, given that it does not create a cycle
 (`requisite` cannot already reach `dependent` in the requires graph).
 -/
+@[expose]
 public def addDependency (e : Dependency (store := store))
     (hacyclic : ¬Relation.ReflTransGen store.dependency.Adj e.requisite e.dependent) :
     Store (ι := ι) (τ := τ) (δ := δ)
@@ -272,6 +283,7 @@ public def addDependency (e : Dependency (store := store))
 Remove a dependency edge (idempotent). If that edge was also the child's
 `parent?` link, the parent is cleared.
 -/
+@[expose]
 public def removeDependency (e : Dependency (store := store)) :
     Store (ι := ι) (τ := τ) (δ := δ) where
   goals := store.goals
@@ -293,6 +305,7 @@ public structure ParentLink where
 Set `child`'s parent, adding the `parent → child` dependency if needed.
 Any previous parent of `child` is overwritten.
 -/
+@[expose]
 public def setParent (link : ParentLink (store := store))
     (hacyclic : ¬Relation.ReflTransGen store.dependency.Adj link.child link.parent) :
     Store (ι := ι) (τ := τ) (δ := δ) :=
@@ -311,12 +324,148 @@ public def setParent (link : ParentLink (store := store))
       else s1.parent? g }
 
 /-- Clear `child`'s parent (idempotent). Does not remove the dependency edge. -/
+@[expose]
 public def unsetParent (child : store.goals.keys) : Store (ι := ι) (τ := τ) (δ := δ) where
   goals := store.goals
   dependency := store.dependency
   decidableDependency := store.decidableDependency
   deps_well_founded := store.deps_well_founded
   parent? := fun g => if (g : Uid ι) = (child : Uid ι) then none else store.parent? g
+
+public theorem addDependency_keys (e : Dependency (store := store))
+    (hacyclic : ¬Relation.ReflTransGen store.dependency.Adj e.requisite e.dependent) :
+    (store.addDependency e hacyclic).goals.keys = store.goals.keys :=
+  rfl
+
+public theorem removeDependency_keys (e : Dependency (store := store)) :
+    (store.removeDependency e).goals.keys = store.goals.keys :=
+  rfl
+
+public theorem setParent_keys (link : ParentLink (store := store))
+    (hacyclic : ¬Relation.ReflTransGen store.dependency.Adj link.child link.parent) :
+    (store.setParent link hacyclic).goals.keys = store.goals.keys :=
+  rfl
+
+public theorem unsetParent_keys (child : store.goals.keys) :
+    (store.unsetParent child).goals.keys = store.goals.keys :=
+  rfl
+
+/-- Removing a freshly added edge restores the original dependency relation. -/
+public theorem removeDependency_addDependency_adj (e : Dependency (store := store))
+    (hacyclic : ¬Relation.ReflTransGen store.dependency.Adj e.requisite e.dependent)
+    (hfresh : ¬store.dependency.Adj e.dependent e.requisite) (a b : store.goals.keys) :
+    ((store.addDependency e hacyclic).removeDependency
+        { dependent := e.dependent, requisite := e.requisite }).dependency.Adj a b ↔
+      store.dependency.Adj a b := by
+  constructor
+  · rintro ⟨hadj | ⟨hdependent, hrequisite⟩, hne⟩
+    · exact hadj
+    · exact absurd ⟨hdependent, hrequisite⟩ hne
+  · intro hadj
+    refine ⟨Or.inl hadj, ?_⟩
+    rintro ⟨rfl, rfl⟩
+    exact hfresh hadj
+
+public theorem unsetParent_setParent_child_parent? (link : ParentLink (store := store))
+    (hacyclic : ¬Relation.ReflTransGen store.dependency.Adj link.child link.parent) :
+    ((store.setParent link hacyclic).unsetParent link.child).parent? link.child = none := by
+  simp [unsetParent]
+
+public theorem unsetParent_setParent_parent?_of_ne (link : ParentLink (store := store))
+    (hacyclic : ¬Relation.ReflTransGen store.dependency.Adj link.child link.parent)
+    (g : store.goals.keys) (hne : (g : Uid ι) ≠ link.child) :
+    (((store.setParent link hacyclic).unsetParent link.child).parent? g).map Subtype.val =
+      (store.parent? g).map Subtype.val := by
+  simp only [unsetParent, setParent, hne, ↓reduceIte, ↓reduceDIte, addDependency]
+  cases store.parent? g with
+  | none => rfl
+  | some p => rfl
+
+public theorem unsetParent_setParent_parent? (link : ParentLink (store := store))
+    (hacyclic : ¬Relation.ReflTransGen store.dependency.Adj link.child link.parent)
+    (hnone : store.parent? link.child = none) (g : store.goals.keys) :
+    (((store.setParent link hacyclic).unsetParent link.child).parent? g).map Subtype.val =
+      (store.parent? g).map Subtype.val := by
+  by_cases hg : (g : Uid ι) = link.child
+  · have hchild : g = link.child := Subtype.ext hg
+    subst hchild
+    rw [unsetParent_setParent_child_parent?, hnone]
+    rfl
+  · exact unsetParent_setParent_parent?_of_ne link hacyclic g hg
+
+public theorem removeGoal_mem_keys (uid : Uid ι) (hmem : uid ∈ store.goals.keys) {a : Uid ι} :
+    a ∈ (store.removeGoal uid hmem).goals.keys ↔ a ∈ store.goals.keys ∧ a ≠ uid := by
+  change a ∈ (store.goals.erase uid).keys ↔ _
+  rw [Finmap.mem_keys, Finmap.mem_erase, Finmap.mem_keys, and_comm]
+
+public theorem removeGoal_adj (uid : Uid ι) (hmem : uid ∈ store.goals.keys)
+    {a b : Uid ι} (ha : a ∈ (store.removeGoal uid hmem).goals.keys)
+    (hb : b ∈ (store.removeGoal uid hmem).goals.keys)
+    (ha₀ : a ∈ store.goals.keys) (hb₀ : b ∈ store.goals.keys) :
+    (store.removeGoal uid hmem).dependency.Adj ⟨a, ha⟩ ⟨b, hb⟩ ↔
+      store.dependency.Adj ⟨a, ha₀⟩ ⟨b, hb₀⟩ :=
+  Iff.rfl
+
+public theorem removeGoal_parent? (uid : Uid ι) (hmem : uid ∈ store.goals.keys)
+    {g : Uid ι} (hg : g ∈ (store.removeGoal uid hmem).goals.keys)
+    (hg₀ : g ∈ store.goals.keys) :
+    ((store.removeGoal uid hmem).parent? ⟨g, hg⟩).map (fun p => (p.val : Uid ι)) =
+      (store.parent? ⟨g, hg₀⟩).bind fun p =>
+        if (p.val : Uid ι) = uid then none else some (p.val : Uid ι) := by
+  change
+    ((store.parent? ⟨g, hg₀⟩).bind fun ⟨p, hp⟩ =>
+        if hp' : (p : Uid ι) ∈ (store.goals.erase uid).keys then
+          some (⟨⟨(p : Uid ι), hp'⟩, _⟩ : {b : (store.goals.erase uid).keys // _})
+        else none).map (fun p => (p.val : Uid ι)) = _
+  cases store.parent? ⟨g, hg₀⟩ with
+  | none => rfl
+  | some link =>
+    obtain ⟨p, hp⟩ := link
+    by_cases hpu : (p : Uid ι) = uid
+    · have hnot : (p : Uid ι) ∉ (store.goals.erase uid).keys := fun hin =>
+        ((removeGoal_mem_keys uid hmem).mp hin).2 hpu
+      simp [hpu]
+    · have hin : (p : Uid ι) ∈ (store.goals.erase uid).keys :=
+        (removeGoal_mem_keys uid hmem).mpr ⟨p.property, hpu⟩
+      simp [hpu]
+
+public theorem updateGoal_keys (uid : Uid ι) (f : Goal τ δ → Goal τ δ)
+    (hmem : uid ∈ store.goals.keys) :
+    (store.updateGoal uid f hmem).goals.keys = store.goals.keys :=
+  Finmap.keys_replace _ _ _
+
+public theorem updateGoal_adj (uid : Uid ι) (f : Goal τ δ → Goal τ δ)
+    (hmem : uid ∈ store.goals.keys)
+    {a b : Uid ι} (ha : a ∈ (store.updateGoal uid f hmem).goals.keys)
+    (hb : b ∈ (store.updateGoal uid f hmem).goals.keys)
+    (ha₀ : a ∈ store.goals.keys) (hb₀ : b ∈ store.goals.keys) :
+    (store.updateGoal uid f hmem).dependency.Adj ⟨a, ha⟩ ⟨b, hb⟩ ↔
+      store.dependency.Adj ⟨a, ha₀⟩ ⟨b, hb₀⟩ :=
+  Iff.rfl
+
+public theorem updateGoal_parent? (uid : Uid ι) (f : Goal τ δ → Goal τ δ)
+    (hmem : uid ∈ store.goals.keys)
+    {g : Uid ι} (hg : g ∈ (store.updateGoal uid f hmem).goals.keys)
+    (hg₀ : g ∈ store.goals.keys) :
+    ((store.updateGoal uid f hmem).parent? ⟨g, hg⟩).map (fun p => (p.val : Uid ι)) =
+      (store.parent? ⟨g, hg₀⟩).map (fun p => (p.val : Uid ι)) := by
+  cases hparent : store.parent? ⟨g, hg₀⟩ with
+  | none => simp [updateGoal, hparent]
+  | some link => simp [updateGoal, hparent]
+
+public theorem updateGoal_get_self (uid : Uid ι) (f : Goal τ δ → Goal τ δ)
+    (hmem : uid ∈ store.goals.keys)
+    (hmem' : uid ∈ (store.updateGoal uid f hmem).goals.keys) :
+    Store.get (store := store.updateGoal uid f hmem) ⟨uid, hmem'⟩ =
+      f (Store.get (store := store) ⟨uid, hmem⟩) :=
+  Finmap.get_replace_self uid _ store.goals hmem hmem'
+
+public theorem updateGoal_get_of_ne (uid : Uid ι) (f : Goal τ δ → Goal τ δ)
+    (hmem : uid ∈ store.goals.keys) {a : Uid ι} (hne : a ≠ uid)
+    (ha : a ∈ (store.updateGoal uid f hmem).goals.keys) (ha₀ : a ∈ store.goals.keys) :
+    Store.get (store := store.updateGoal uid f hmem) ⟨a, ha⟩ =
+      Store.get (store := store) ⟨a, ha₀⟩ :=
+  Finmap.get_replace_of_ne hne ha ha₀
 
 end Store
 
