@@ -35,6 +35,7 @@ library
     Whorlytail.Api.Auth
     Whorlytail.Api.BacklogCommandResult
     Whorlytail.Api.BacklogQuery
+    Whorlytail.Api.Errors
     Whorlytail.Api.Handlers
     Whorlytail.Api.Plans
     Whorlytail.Api.Routes
@@ -55,6 +56,7 @@ library
     crypton,
     directory,
     filepath,
+    http-types,
     ram,
     servant,
     servant-server,
@@ -62,6 +64,7 @@ library
     text,
     transformers,
     uuid-types,
+    wai,
     warp,
     whorlytail-core,
 
@@ -86,7 +89,9 @@ test-suite whorlytail-server-test
   main-is: Main.hs
   other-modules:
     Whorlytail.BacklogCommandSpec
+    Whorlytail.ErrorsSpec
     Whorlytail.Generators
+    Whorlytail.HttpSpec
     Whorlytail.JsonSpec
     Whorlytail.PlansSpec
     Whorlytail.Tenant.BacklogStoreSpec
@@ -101,6 +106,7 @@ test-suite whorlytail-server-test
     directory,
     filepath,
     hedgehog,
+    http-types,
     sqlite-simple,
     tasty,
     tasty-hedgehog,
@@ -108,5 +114,7 @@ test-suite whorlytail-server-test
     temporary,
     text,
     uuid-types,
+    wai,
+    wai-extra,
     whorlytail-core,
     whorlytail-server,

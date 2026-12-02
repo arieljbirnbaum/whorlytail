@@ -1,7 +1,7 @@
 {-# LANGUAGE GADTs #-}
 
 module Whorlytail.Api.BacklogCommandResult
-  ( encodeBacklogCommandResult,
+  ( backlogCommandOutcome,
   )
 where
 
@@ -9,15 +9,17 @@ import Data.Aeson (Value)
 import Whorlytail.BacklogCommand (BacklogCommand (..))
 import Whorlytail.Json
 
-encodeBacklogCommandResult :: GoalIds e -> BacklogCommand r -> r -> Value
-encodeBacklogCommandResult ids command = case command of
-  SetGoal {} -> encodeAccepted
-  RemoveGoal {} -> encodeAccepted
-  AddDependencyEdge {} -> encodeOutcome (either (encodeGoalNotFound ids) (encodeDependencyCycle ids)) encodeAccepted
-  RemoveDependencyEdge {} -> encodeAccepted
+-- Left is the payload under "rejected"; Right is the 200 body.
+backlogCommandOutcome :: GoalIds e -> BacklogCommand r -> r -> Either Value Value
+backlogCommandOutcome ids command result = case command of
+  SetGoal {} -> accepted
+  RemoveGoal {} -> accepted
+  AddDependencyEdge {} -> refused (either (encodeGoalNotFound ids) (encodeDependencyCycle ids)) result
+  RemoveDependencyEdge {} -> accepted
   SetParent {} ->
-    encodeOutcome
-      (either (encodeGoalNotFound ids) (either (encodeUnfinishedChild ids) (encodeDependencyCycle ids)))
-      encodeAccepted
-  UnsetParent {} -> encodeAccepted
-  SetState {} -> encodeOutcome (either (encodeGoalNotFound ids) (encodeUnfinishedChild ids)) encodeAccepted
+    refused (either (encodeGoalNotFound ids) (either (encodeUnfinishedChild ids) (encodeDependencyCycle ids))) result
+  UnsetParent {} -> accepted
+  SetState {} -> refused (either (encodeGoalNotFound ids) (encodeUnfinishedChild ids)) result
+  where
+    accepted = Right (encodeAccepted ())
+    refused encodeRejection = either (Left . encodeRejection) (const (Right (encodeAccepted ())))

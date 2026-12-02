@@ -7,15 +7,23 @@ module Whorlytail.Server
   )
 where
 
+import Control.Monad (when)
 import Data.Text.IO qualified as Text
-import Network.Wai.Handler.Warp (defaultSettings, runSettings, setHost, setPort)
-import Servant (serve)
+import Network.Wai.Handler.Warp
+  ( defaultSettings,
+    defaultShouldDisplayException,
+    runSettings,
+    setHost,
+    setOnException,
+    setOnExceptionResponse,
+    setPort,
+  )
 import System.Exit (die)
 import Whorlytail.Accounts.Db (insertInvite, openAccountsDb)
 import Whorlytail.Accounts.Invite (inviteCodeHash, newInviteCode)
 import Whorlytail.Accounts.Types (InviteCode (..))
-import Whorlytail.Api.Handlers (Env (..), server)
-import Whorlytail.Api.Routes (api)
+import Whorlytail.Api.Errors (ApiError (Internal), apiErrorResponse, logInternal)
+import Whorlytail.Api.Handlers (Env (..), application)
 import Whorlytail.Config (Config, loadConfig)
 import Whorlytail.Config qualified as Config
 
@@ -32,8 +40,11 @@ runServer :: Config -> IO ()
 runServer config = do
   db <- openAccountsDb (Config.accountsDbPath config)
   let env = Env {accountsDb = db, tenantsDir = Config.tenantsDir config, serverName = Config.serverName config}
-      settings = setHost "127.0.0.1" (setPort (Config.port config) defaultSettings)
-  runSettings settings (serve api (server env))
+      settings =
+        setOnExceptionResponse (const (apiErrorResponse Internal)) $
+          setOnException (\_ err -> when (defaultShouldDisplayException err) (logInternal err)) $
+            setHost "127.0.0.1" (setPort (Config.port config) defaultSettings)
+  runSettings settings (application env)
 
 issueInvite :: Config -> IO InviteCode
 issueInvite config = do

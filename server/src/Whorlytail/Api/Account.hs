@@ -6,6 +6,7 @@ module Whorlytail.Api.Account
     SomeAccountCommand (..),
     runAccountCommand,
     encodeAccountResult,
+    encodeSessionToken,
   )
 where
 
