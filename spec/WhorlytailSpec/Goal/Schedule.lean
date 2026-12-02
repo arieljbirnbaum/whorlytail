@@ -2,7 +2,7 @@ module
 
 public import Mathlib.Data.Finset.Lattice.Fold
 public import Mathlib.Order.GaloisConnection.Basic
-public import WhorlytailSpec.Backlog
+public import WhorlytailSpec.Backlog.Basic
 
 /-!
 # Derived schedule
