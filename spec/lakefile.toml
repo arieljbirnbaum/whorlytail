@@ -1,9 +1,17 @@
 name = "whorlytail-spec"
 version = "0.1.0"
-defaultTargets = ["WhorlytailSpec"]
+defaultTargets = ["WhorlytailSpec", "WhorlytailReference", "whorlytail-ref"]
 
 [[lean_lib]]
 name = "WhorlytailSpec"
+
+# Runs the spec on concrete carriers; see WhorlytailReference/Domain.lean.
+[[lean_lib]]
+name = "WhorlytailReference"
+
+[[lean_exe]]
+name = "whorlytail-ref"
+root = "RefMain"
 
 [[require]]
 name = "mathlib"
