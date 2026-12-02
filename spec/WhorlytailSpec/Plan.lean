@@ -169,6 +169,7 @@ public structure ScheduleLink where
   cycle : (plan.tracks[trackIdx]).cycles.keys
 
 /-- Assign `goal` to a cycle (overwrites any previous schedule). -/
+@[expose]
 public def setSchedule (link : ScheduleLink (plan := plan)) :
     Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ)
     where
@@ -180,6 +181,7 @@ public def setSchedule (link : ScheduleLink (plan := plan)) :
     else plan.scheduled? g
 
 /-- Clear `goal`'s schedule (idempotent). -/
+@[expose]
 public def unsetSchedule (goal : plan.store.goals.keys) :
     Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ)
     where
@@ -187,6 +189,24 @@ public def unsetSchedule (goal : plan.store.goals.keys) :
   tracks_sorted := plan.tracks_sorted
   store := plan.store
   scheduled? := fun g => if (g : Uid ι) = (goal : Uid ι) then none else plan.scheduled? g
+
+public theorem setSchedule_scheduled?_self (link : ScheduleLink (plan := plan)) :
+    (plan.setSchedule link).scheduled? link.goal = some ⟨link.trackIdx, link.cycle⟩ :=
+  ite_eq_left rfl
+
+public theorem setSchedule_scheduled?_of_ne (link : ScheduleLink (plan := plan))
+    (g : plan.store.goals.keys) (hne : (g : Uid ι) ≠ link.goal) :
+    (plan.setSchedule link).scheduled? g = plan.scheduled? g :=
+  ite_eq_right hne
+
+public theorem unsetSchedule_scheduled?_self (goal : plan.store.goals.keys) :
+    (plan.unsetSchedule goal).scheduled? goal = none :=
+  ite_eq_left rfl
+
+public theorem unsetSchedule_scheduled?_of_ne (goal : plan.store.goals.keys)
+    (g : plan.store.goals.keys) (hne : (g : Uid ι) ≠ goal) :
+    (plan.unsetSchedule goal).scheduled? g = plan.scheduled? g :=
+  ite_eq_right hne
 
 /-!
 ### Goal mutations
@@ -235,6 +255,14 @@ public theorem addGoal_scheduled?_new (uid : Uid ι) (goal : Goal τ δ)
 public def updateGoal (uid : Uid ι) (f : Goal τ δ → Goal τ δ) (hmem : uid ∈ plan.store.goals.keys) :
     Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
   plan.withStore (Goal.Store.updateGoal (store := plan.store) uid f hmem)
+
+/-- Every goal keeps its schedule through `updateGoal`. -/
+public theorem updateGoal_scheduled? (uid : Uid ι) (f : Goal τ δ → Goal τ δ)
+    (hmem : uid ∈ plan.store.goals.keys)
+    (g : (Goal.Store.updateGoal (store := plan.store) uid f hmem).goals.keys)
+    (hold : ↑g ∈ plan.store.goals.keys) :
+    (plan.updateGoal uid f hmem).scheduled? g = plan.scheduled? ⟨↑g, hold⟩ :=
+  withStore_scheduled?_of_mem _ g hold
 
 /-- Remove a goal together with its dependencies, parent links into it, and its schedule. -/
 @[expose]
