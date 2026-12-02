@@ -11,6 +11,7 @@ import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
+import Data.Time (NominalDiffTime)
 import Data.UUID.Types qualified as UUID
 import Database.SQLite.Simple (Only (..), execute)
 import Network.HTTP.Types (Header, Method, methodGet, methodPost, statusCode)
@@ -20,6 +21,8 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import Whorlytail.Accounts.Types
   ( ClearPlanTimeZoneRejection (..),
+    ChangePasswordRejection (..),
+    PasswordRejection (..),
     SetAccountTimeZoneRejection (..),
     SetPlanTimeZoneRejection (..),
     SignUpRejection (..),
@@ -46,6 +49,11 @@ tests =
       testCase "signUp requires a zone from the bundled tz database" signUpRequiresZone,
       testCase "the account's zone is read and changed through the profile" profileZone,
       testCase "a plan's zone overrides the account's, and clearing it falls back" planZoneOverridesAccountZone,
+      testCase "every response says no-store" responsesAreNotCached,
+      testCase "an expired session is 401 sessionExpired, distinct from an unknown token" expiredSessionIsTyped,
+      testCase "use over HTTP slides the expiry, and idleness ends it" useSlidesExpiryOverHttp,
+      testCase "changing the password ends the other sessions and rotates the caller's" changePasswordEndsSessions,
+      testCase "passwords have 8 to 255 characters, counted as code points" passwordPolicy,
       testCase "the finishedWithUnfinishedChild query follows finishing and reopening" softWarningIsQueryable
     ]
 
@@ -107,16 +115,16 @@ domainStatuses = withAppAndServer $ \app testServer -> do
   expectJson app methodPost "/rpc" bobAuth (encode (object ["plans" .= object ["command" .= ("createPlan" :: Text), "plan" .= bobPlanUri, "name" .= ("mine" :: Text)]])) 409 (has "rejected")
   expectJson app methodPost "/rpc" bobAuth (encode (object ["plans" .= object ["command" .= ("renamePlan" :: Text), "plan" .= bobPlanUri, "name" .= ("mine" :: Text)]])) 404 (has "rejected")
   invite <- issueInvite testServer
-  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("Ada" :: Text), "password" .= ("pw" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])) 400 (has "rejected")
-  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= ("nope" :: Text), "username" .= ("cara" :: Text), "password" .= ("pw" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])) 422 (has "rejected")
-  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("ada" :: Text), "password" .= ("pw" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])) 409 (has "rejected")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("Ada" :: Text), "password" .= ("a long enough password" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])) 400 (has "rejected")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= ("nope" :: Text), "username" .= ("cara" :: Text), "password" .= ("a long enough password" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])) 422 (has "rejected")
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("ada" :: Text), "password" .= ("a long enough password" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])) 409 (has "rejected")
   expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("wrong" :: Text)]])) 401 (has "rejected")
   expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("pw" :: Text)]])) 200 (has "session")
 
 signUpRequiresZone :: IO ()
 signUpRequiresZone = withAppAndServer $ \app testServer -> do
   invite <- issueInvite testServer
-  let signUpWith fields = encode (object ["account" .= object (["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("ada" :: Text), "password" .= ("pw" :: Text)] <> fields)])
+  let signUpWith fields = encode (object ["account" .= object (["command" .= ("signUp" :: Text), "invite" .= invite, "username" .= ("ada" :: Text), "password" .= ("a long enough password" :: Text)] <> fields)])
       refusedAs err code body = do
         response <- expect app methodPost "/rpc" jsonHeaders body
         statusCode (simpleStatus response) @?= code
@@ -230,6 +238,119 @@ internalErrorsAreOpaque = withAppAndServer $ \app testServer -> do
   assertBool "500 must not include the log detail" $
     not ("explode" `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody response)))
 
+responsesAreNotCached :: IO ()
+responsesAreNotCached = withAppAndServer $ \app testServer -> do
+  (token, _) <- signUpBearer testServer "ada"
+  let profile = encode (object ["profile" .= object ["query" .= ("account" :: Text)]])
+      logIn = encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("pw" :: Text)]])
+  responses <-
+    sequence
+      [ expect app methodPost "/rpc" jsonHeaders logIn,
+        expect app methodPost "/query" (jsonHeaders <> bearerHeader token) profile,
+        expect app methodPost "/query" jsonHeaders profile,
+        expect app methodGet "/nowhere" [] ""
+      ]
+  map (lookup "Cache-Control" . simpleHeaders) responses @?= replicate 4 (Just "no-store")
+  map (statusCode . simpleStatus) responses @?= [200, 200, 401, 404]
+
+expiredSessionIsTyped :: IO ()
+expiredSessionIsTyped = withAppAndServer $ \app testServer -> do
+  (token, _) <- signUpBearer testServer "ada"
+  let auth = jsonHeaders <> bearerHeader token
+      profile = encode (object ["profile" .= object ["query" .= ("account" :: Text)]])
+      logOut = encode (object ["logOut" .= object []])
+  expectJson app methodPost "/query" auth profile 200 (has "username")
+  advanceClock testServer (8 * day)
+  expectJson app methodPost "/query" auth profile 401 (== responseBody SessionExpired)
+  expectJson app methodPost "/rpc" auth logOut 401 (== responseBody SessionExpired)
+  expectJson app methodPost "/query" (jsonHeaders <> bearerHeader "never-issued") profile 401 (== responseBody MissingOrInvalidSession)
+  assertBool "the two 401s must differ" (responseBody SessionExpired /= responseBody MissingOrInvalidSession)
+
+useSlidesExpiryOverHttp :: IO ()
+useSlidesExpiryOverHttp = withAppAndServer $ \app testServer -> do
+  (token, _) <- signUpBearer testServer "ada"
+  let auth = jsonHeaders <> bearerHeader token
+      profile = encode (object ["profile" .= object ["query" .= ("account" :: Text)]])
+  mapM_
+    (\_ -> advanceClock testServer (5 * day) >> expectJson app methodPost "/query" auth profile 200 (has "username"))
+    [1 .. 4 :: Int]
+  advanceClock testServer (8 * day)
+  expectJson app methodPost "/query" auth profile 401 (== responseBody SessionExpired)
+
+changePasswordEndsSessions :: IO ()
+changePasswordEndsSessions = withAppAndServer $ \app testServer -> do
+  (firstToken, _) <- signUpBearer testServer "ada"
+  (otherToken, _) <- signUpBearer testServer "bob"
+  let logIn password = expect app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= (password :: Text)]]))
+      changePassword token current new =
+        expect app methodPost "/rpc" (jsonHeaders <> bearerHeader token) (encode (object ["profile" .= object ["command" .= ("changePassword" :: Text), "currentPassword" .= (current :: Text), "newPassword" .= (new :: Text)]]))
+      profile token = expect app methodPost "/query" (jsonHeaders <> bearerHeader token) (encode (object ["profile" .= object ["query" .= ("account" :: Text)]]))
+      statusOf = fmap (statusCode . simpleStatus)
+  secondToken <- logIn "pw" >>= sessionIn
+  -- A wrong current password changes nothing
+  refused <- changePassword firstToken "not the password" "new password"
+  statusCode (simpleStatus refused) @?= 422
+  jsonEq (responseBody (ChangePasswordRefused CurrentPasswordWrong)) refused
+  statusOf (profile firstToken) >>= (@?= 200)
+  statusOf (logIn "pw") >>= (@?= 200)
+  -- A right one ends every other session of the account and rotates the caller's: the old token
+  -- stops working and the response holds a new one. No one else's sessions are touched.
+  accepted <- changePassword firstToken "pw" "new password"
+  statusCode (simpleStatus accepted) @?= 200
+  rotated <- sessionIn accepted
+  assertBool "the caller gets a different token" (rotated /= firstToken)
+  statusOf (profile firstToken) >>= (@?= 401)
+  statusOf (profile secondToken) >>= (@?= 401)
+  statusOf (profile rotated) >>= (@?= 200)
+  statusOf (profile otherToken) >>= (@?= 200)
+  statusOf (logIn "pw") >>= (@?= 401)
+  newSession <- logIn "new password"
+  statusCode (simpleStatus newSession) @?= 200
+  sessionIn newSession >>= \token -> statusOf (profile token) >>= (@?= 200)
+
+sessionIn :: SResponse -> IO Text
+sessionIn response = case decode (simpleBody response) of
+  Just (Object fields) | Just (String token) <- KeyMap.lookup "session" fields -> pure token
+  _ -> assertFailure ("no session in " <> show (simpleBody response))
+
+-- At least 8 and at most 255 code points, counted as characters and not bytes, with no other rules
+passwordPolicy :: IO ()
+passwordPolicy = withAppAndServer $ \app testServer -> do
+  (token, _) <- signUpBearer testServer "ada"
+  let signUpWith name invite password =
+        expect app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= (invite :: Text), "username" .= (name :: Text), "password" .= (password :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]]))
+      changeTo new = expect app methodPost "/rpc" (jsonHeaders <> bearerHeader token) (encode (object ["profile" .= object ["command" .= ("changePassword" :: Text), "currentPassword" .= ("pw" :: Text), "newPassword" .= (new :: Text)]]))
+      tooShort = responseBody . ChangePasswordRefused . NewPasswordRejected
+      replicated n character = Text.replicate n (Text.singleton character)
+  -- Seven characters are too short, eight are enough, whatever they are
+  seven <- issueInvite testServer >>= \invite -> signUpWith "cara" invite (replicated 7 'x')
+  statusCode (simpleStatus seven) @?= 422
+  jsonEq (responseBody (SignUpRefused (SignUpPasswordRejected PasswordTooShort))) seven
+  -- Eight emoji are 32 bytes and 8 characters
+  emoji <- issueInvite testServer >>= \invite -> signUpWith "dora" invite (replicated 8 '\x1F600')
+  statusCode (simpleStatus emoji) @?= 200
+  -- Seven emoji are 28 bytes, long enough for a byte count, and still too short
+  shortEmoji <- issueInvite testServer >>= \invite -> signUpWith "emil" invite (replicated 7 '\x1F600')
+  statusCode (simpleStatus shortEmoji) @?= 422
+  -- 255 characters are allowed, 256 are not, and the check comes before any hashing or invite lookup
+  longest <- issueInvite testServer >>= \invite -> signUpWith "fay" invite (replicated 255 '\x00E9')
+  statusCode (simpleStatus longest) @?= 200
+  tooLong <- signUpWith "gus" "no such invite" (replicated 256 '\x00E9')
+  statusCode (simpleStatus tooLong) @?= 422
+  jsonEq (responseBody (SignUpRefused (SignUpPasswordRejected PasswordTooLong))) tooLong
+  -- The same bounds apply to a new password, and a refused one changes nothing
+  short <- changeTo (replicated 7 'y')
+  statusCode (simpleStatus short) @?= 422
+  jsonEq (tooShort PasswordTooShort) short
+  long <- changeTo (replicated 256 'y')
+  statusCode (simpleStatus long) @?= 422
+  jsonEq (tooShort PasswordTooLong) long
+  fine <- changeTo (replicated 255 'y')
+  statusCode (simpleStatus fine) @?= 200
+
+day :: NominalDiffTime
+day = 86400
+
 -- helpers -------------------------------------------------------------
 
 withApp :: (Application -> IO a) -> IO a
@@ -243,7 +364,9 @@ withAppAndServer action = withTestServer $ \testServer ->
           { accountsDb = testAccounts testServer,
             tenantsDir = testTenantsDir testServer,
             serverName = ServerName "whorlytail.test",
-            allowedOrigin = AllowedOrigin "https://app.whorlytail.test"
+            allowedOrigin = AllowedOrigin "https://app.whorlytail.test",
+            sessionPolicy = testPolicy,
+            clock = testClock testServer
           }
     )
     testServer

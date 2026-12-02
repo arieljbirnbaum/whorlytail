@@ -30,6 +30,7 @@ library
     Whorlytail.Accounts.Migrations
     Whorlytail.Accounts.Password
     Whorlytail.Accounts.Session
+    Whorlytail.Accounts.SessionPolicy
     Whorlytail.Accounts.Token
     Whorlytail.Accounts.Types
     Whorlytail.Api.Account
@@ -65,11 +66,13 @@ library
     servant-server,
     sqlite-simple,
     text,
+    time,
     transformers,
     uuid-types,
     wai,
     warp,
     whorlytail-core,
+    yaml ^>=0.11.11,
 
   hs-source-dirs: src
 
@@ -93,12 +96,15 @@ test-suite whorlytail-server-test
   other-modules:
     Whorlytail.AccountsMigrationsSpec
     Whorlytail.BacklogCommandSpec
+    Whorlytail.ConfigSpec
     Whorlytail.CorsSpec
     Whorlytail.ErrorsSpec
     Whorlytail.Generators
     Whorlytail.HttpSpec
     Whorlytail.JsonSpec
     Whorlytail.PlansSpec
+    Whorlytail.SessionPolicySpec
+    Whorlytail.SessionsSpec
     Whorlytail.Tenant.BacklogStoreSpec
     Whorlytail.TestAccounts
     Whorlytail.UriSpec
@@ -118,6 +124,7 @@ test-suite whorlytail-server-test
     tasty-hunit,
     temporary,
     text,
+    time,
     uuid-types,
     wai,
     wai-extra,

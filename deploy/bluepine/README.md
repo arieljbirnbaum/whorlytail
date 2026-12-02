@@ -58,6 +58,16 @@ no default and no wildcard):
 - Credentials are not allowed: there are no cookies, the bearer token travels in
   the `Authorization` header.
 
+### Settings file
+
+`config.yaml` holds the settings that are safe to commit, at present the session lifetimes (see
+`docs/design/sessions.md`). `deploy.sh` installs it as `/srv/whorlytail/app/config.yaml`, owner
+`root:whorlytail`, mode `0640`, next to the binary: the service may read it and not change it. It is
+replaced on every deploy, since the repo's copy is the live one; a setting that differs on the host
+belongs in the repo. `WHORLYTAIL_CONFIG` in `server.env` names it. The server checks the whole file
+at startup and refuses to start on any problem, so a bad edit shows up as a failed restart and not as
+a surprise later. Secrets never go in this file.
+
 ### The tunnel token
 
 The token is a credential: anyone holding it can run a connector for the

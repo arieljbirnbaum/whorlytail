@@ -11,11 +11,14 @@ host=bluepine
 scp -q "$binary" "$host:/tmp/whorlytail-server.new"
 scp -q "$here/whorlytail-server.service" "$host:/tmp/whorlytail-server.service"
 scp -q "$here/server.env.template" "$host:/tmp/whorlytail-server.env"
+scp -q "$here/config.yaml" "$host:/tmp/whorlytail-config.yaml"
 
 ssh "$host" sudo bash -euo pipefail -s <<'REMOTE'
 # The service user may read and run its code but not change it.
 install -d -o root -g whorlytail -m 0750 /srv/whorlytail/app /srv/whorlytail/app/bin
 install -o root -g root -m 0755 /tmp/whorlytail-server.new /srv/whorlytail/app/bin/whorlytail-server
+# The settings file is committed, so the repo's copy is the live one and is replaced every time.
+install -o root -g whorlytail -m 0640 /tmp/whorlytail-config.yaml /srv/whorlytail/app/config.yaml
 
 # /etc/whorlytail also holds the data volume key; leave the directory's mode alone.
 [ -d /etc/whorlytail ] || install -d -o root -g root -m 0700 /etc/whorlytail
@@ -37,7 +40,7 @@ fi
 
 install -d -o whorlytail -g whorlytail -m 0750 /srv/whorlytail/data/tenants
 install -o root -g root -m 0644 /tmp/whorlytail-server.service /etc/systemd/system/whorlytail-server.service
-rm -f /tmp/whorlytail-server.new /tmp/whorlytail-server.service /tmp/whorlytail-server.env
+rm -f /tmp/whorlytail-server.new /tmp/whorlytail-server.service /tmp/whorlytail-server.env /tmp/whorlytail-config.yaml
 
 systemctl daemon-reload
 systemctl enable whorlytail-server.service

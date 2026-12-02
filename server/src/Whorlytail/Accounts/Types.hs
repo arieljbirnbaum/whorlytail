@@ -1,3 +1,5 @@
+{-# LANGUAGE OverloadedStrings #-}
+
 module Whorlytail.Accounts.Types
   ( AccountId (..),
     Username (..),
@@ -7,6 +9,9 @@ module Whorlytail.Accounts.Types
     PlanSummary (..),
     RequestedZone (..),
     Password (..),
+    PasswordRejection (..),
+    checkPassword,
+    renderPasswordRejection,
     InviteCode (..),
     SessionToken (..),
     TokenHash (..),
@@ -16,6 +21,7 @@ module Whorlytail.Accounts.Types
     LogInRejection (..),
     CreatePlanRejection (..),
     RenamePlanRejection (..),
+    ChangePasswordRejection (..),
     SetAccountTimeZoneRejection (..),
     SetPlanTimeZoneRejection (..),
     ClearPlanTimeZoneRejection (..),
@@ -64,6 +70,23 @@ data PlanSummary = PlanSummary
 
 newtype Password = Password Text
 
+data PasswordRejection
+  = PasswordTooShort
+  | PasswordTooLong
+  deriving (Eq, Show)
+
+-- A new password has at least 8 and at most 255 characters, counted as Unicode code points. The most
+-- bounds what hashing one may cost. There are no rules on what the characters are (OWASP, NIST 800-63B).
+checkPassword :: Password -> Either PasswordRejection ()
+checkPassword (Password plain)
+  | Text.length plain < 8 = Left PasswordTooShort
+  | Text.length plain > 255 = Left PasswordTooLong
+  | otherwise = Right ()
+
+renderPasswordRejection :: PasswordRejection -> Text
+renderPasswordRejection PasswordTooShort = "passwordTooShort"
+renderPasswordRejection PasswordTooLong = "passwordTooLong"
+
 newtype InviteCode = InviteCode Text
 
 newtype SessionToken = SessionToken Text
@@ -89,6 +112,7 @@ data SignUpRejection
   | UsernameInvalid
   | UsernameTaken
   | TimeZoneInvalid
+  | SignUpPasswordRejected PasswordRejection
   deriving (Eq, Show)
 
 data LogInRejection = InvalidCredentials
@@ -98,6 +122,11 @@ data CreatePlanRejection = PlanIdTaken
   deriving (Eq, Show)
 
 data RenamePlanRejection = UnknownPlan
+  deriving (Eq, Show)
+
+data ChangePasswordRejection
+  = CurrentPasswordWrong
+  | NewPasswordRejected PasswordRejection
   deriving (Eq, Show)
 
 data SetAccountTimeZoneRejection = AccountTimeZoneInvalid

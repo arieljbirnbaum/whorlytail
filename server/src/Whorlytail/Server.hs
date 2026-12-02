@@ -9,6 +9,7 @@ where
 
 import Control.Monad (when)
 import Data.Text.IO qualified as Text
+import Data.Time (getCurrentTime)
 import Network.Wai.Handler.Warp
   ( defaultSettings,
     defaultShouldDisplayException,
@@ -21,6 +22,7 @@ import Network.Wai.Handler.Warp
 import System.Exit (die)
 import Whorlytail.Accounts.Db (AccountsDb, insertInvite, openAccountsDb)
 import Whorlytail.Accounts.Invite (inviteCodeHash, newInviteCode)
+import Whorlytail.Accounts.SessionPolicy (SessionPolicy (..))
 import Whorlytail.Accounts.Types (InviteCode (..))
 import Whorlytail.Api.Errors (ApiError (Internal), apiErrorResponse, logInternal)
 import Whorlytail.Api.Handlers (Env (..), application)
@@ -39,7 +41,15 @@ runCommandLine args = do
 runServer :: Config -> IO ()
 runServer config = do
   db <- openAccountsOrDie config
-  let env = Env {accountsDb = db, tenantsDir = Config.tenantsDir config, serverName = Config.serverName config, allowedOrigin = Config.allowedOrigin config}
+  let env =
+        Env
+          { accountsDb = db,
+            tenantsDir = Config.tenantsDir config,
+            serverName = Config.serverName config,
+            allowedOrigin = Config.allowedOrigin config,
+            sessionPolicy = policyFrom (Config.sessions config),
+            clock = getCurrentTime
+          }
       settings =
         setOnExceptionResponse (const (apiErrorResponse Internal)) $
           setOnException (\_ err -> when (defaultShouldDisplayException err) (logInternal err)) $
@@ -56,3 +66,11 @@ issueInvite config = do
   code <- newInviteCode
   insertInvite db (inviteCodeHash code)
   pure code
+
+policyFrom :: Config.SessionConfig -> SessionPolicy
+policyFrom sessionConfig =
+  SessionPolicy
+    { inactivityTimeout = Config.inactivityTimeout sessionConfig,
+      absoluteLifetime = Config.absoluteLifetime sessionConfig,
+      touchInterval = Config.touchInterval sessionConfig
+    }

@@ -1,0 +1,17 @@
+# Installed as /srv/whorlytail/app/config.yaml, next to the binary: the service may read it
+# and not change it. Whatever is here is committed, so nothing secret belongs in it.
+#
+# The server checks the whole file at startup and refuses to start on an unknown key, a
+# missing key, a key given twice or an unreasonable value. There are no defaults.
+# Durations are a whole number and a unit (s, m, h or d), above zero and at most 365d.
+
+sessions:
+  # A session unused for this long has expired. Each use of a session slides this window.
+  inactivityTimeout: "7d"
+  # A session older than this has expired however busy it was (OWASP Session Management
+  # cheat sheet). Must not be shorter than inactivityTimeout.
+  absoluteLifetime: "30d"
+  # Use of a session is recorded at most this often, to avoid a database write per request.
+  # A session can therefore expire up to this much earlier than inactivityTimeout. Must be
+  # shorter than inactivityTimeout.
+  touchInterval: "1h"
