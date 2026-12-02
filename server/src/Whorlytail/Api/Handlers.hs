@@ -14,13 +14,13 @@ import Whorlytail.Accounts.Db (AccountsDb)
 import Whorlytail.Accounts.Session (Session, endSession)
 import Whorlytail.Api.Account (SomeAccountCommand (..), encodeAccountResult, runAccountCommand)
 import Whorlytail.Api.Auth (requireSession)
-import Whorlytail.Api.CommandResult (encodeCommandResult)
-import Whorlytail.Command (SomeCommand (..))
+import Whorlytail.Api.BacklogCommandResult (encodeBacklogCommandResult)
+import Whorlytail.BacklogCommand (SomeBacklogCommand (..))
 import Whorlytail.Json (encodeAccepted)
-import Whorlytail.Api.Query (SomeQuery (..), encodeQueryResult, runQuery)
+import Whorlytail.Api.BacklogQuery (SomeBacklogQuery (..), encodeQueryResult, runQuery)
 import Whorlytail.Api.Routes (Api, RpcRequest (..))
 import Whorlytail.Tenant.Db (TenantDb, TenantOpenError, withTenantDb)
-import Whorlytail.Tenant.PlanStore (LoadError, LoadedPlan (..), executeCommand, loadPlan)
+import Whorlytail.Tenant.BacklogStore (LoadError, LoadedBacklog (..), executeCommand, loadBacklog)
 
 data Env = Env
   { accountsDb :: AccountsDb,
@@ -39,16 +39,16 @@ rpc env authorization request = case request of
     session <- authenticated env authorization
     liftIO (endSession (accountsDb env) session)
     pure (encodeAccepted ())
-  PlanRpc (SomeCommand command) -> do
+  PlanRpc (SomeBacklogCommand command) -> do
     session <- authenticated env authorization
     withTenant env session $ \tenant ->
-      fmap (encodeCommandResult command) <$> executeCommand tenant command
+      fmap (encodeBacklogCommandResult command) <$> executeCommand tenant command
 
-query :: Env -> Maybe Text -> SomeQuery -> Handler Value
-query env authorization (SomeQuery planQuery) = do
+query :: Env -> Maybe Text -> SomeBacklogQuery -> Handler Value
+query env authorization (SomeBacklogQuery backlogQuery) = do
   session <- authenticated env authorization
   withTenant env session $ \tenant ->
-    fmap (encodeQueryResult planQuery . runQuery planQuery . loadedPlan) <$> loadPlan tenant
+    fmap (encodeQueryResult backlogQuery . runQuery backlogQuery . loadedBacklog) <$> loadBacklog tenant
 
 authenticated :: Env -> Maybe Text -> Handler Session
 authenticated env authorization =
@@ -57,10 +57,10 @@ authenticated env authorization =
 
 withTenant :: Env -> Session -> (TenantDb -> IO (Either LoadError Value)) -> Handler Value
 withTenant env session action =
-  liftIO (withTenantDb (tenantsDir env) session action) >>= either tenantOpenFailed (either planLogCorrupt pure)
+  liftIO (withTenantDb (tenantsDir env) session action) >>= either tenantOpenFailed (either backlogLogCorrupt pure)
 
 tenantOpenFailed :: TenantOpenError -> Handler a
 tenantOpenFailed _ = throwError err500
 
-planLogCorrupt :: LoadError -> Handler a
-planLogCorrupt _ = throwError err500
+backlogLogCorrupt :: LoadError -> Handler a
+backlogLogCorrupt _ = throwError err500

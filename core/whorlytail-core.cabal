@@ -56,7 +56,7 @@ common rts-options
 library
   import: extensions
   import: ghc-options
-  exposed-modules: Whorlytail.Plan
+  exposed-modules: Whorlytail.Backlog
   build-depends:
     algebraic-graphs,
     base ^>=4.22.0.0,
@@ -73,7 +73,7 @@ test-suite whorlytail-core-test
   type: exitcode-stdio-1.0
   hs-source-dirs: test
   main-is: Main.hs
-  other-modules: Whorlytail.PlanSpec
+  other-modules: Whorlytail.BacklogSpec
   build-depends:
     base ^>=4.22.0.0,
     containers,

@@ -1,17 +1,17 @@
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE OverloadedStrings #-}
 
-module Whorlytail.Api.CommandResult
-  ( encodeCommandResult,
+module Whorlytail.Api.BacklogCommandResult
+  ( encodeBacklogCommandResult,
   )
 where
 
 import Data.Aeson (Value)
-import Whorlytail.Command (Command (..))
+import Whorlytail.BacklogCommand (BacklogCommand (..))
 import Whorlytail.Json
 
-encodeCommandResult :: Command r -> r -> Value
-encodeCommandResult command = case command of
+encodeBacklogCommandResult :: BacklogCommand r -> r -> Value
+encodeBacklogCommandResult command = case command of
   SetGoal {} -> encodeAccepted
   RemoveGoal {} -> encodeAccepted
   AddDependencyEdge {} -> encodeOutcome (either encodeGoalNotFound encodeDependencyCycle) encodeAccepted

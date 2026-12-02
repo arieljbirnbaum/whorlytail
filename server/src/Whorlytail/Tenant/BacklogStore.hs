@@ -2,13 +2,13 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
-module Whorlytail.Tenant.PlanStore
+module Whorlytail.Tenant.BacklogStore
   ( SequenceNumber (..),
     LoadError (..),
     SnapshotError (..),
-    LoadedPlan (..),
+    LoadedBacklog (..),
     snapshotInterval,
-    loadPlan,
+    loadBacklog,
     executeCommand,
   )
 where
@@ -30,9 +30,9 @@ import Database.SQLite.Simple
     withImmediateTransaction,
     withTransaction,
   )
-import Whorlytail.Command (Command, SomeCommand (..), applyCommand, encodeCommand)
-import Whorlytail.Json (PlanDecodeError (..), decodePlan, encodePlan)
-import Whorlytail.Plan (PlanState, emptyPlan)
+import Whorlytail.BacklogCommand (BacklogCommand, SomeBacklogCommand (..), applyBacklogCommand, encodeBacklogCommand)
+import Whorlytail.Json (BacklogDecodeError (..), decodeBacklog, encodeBacklog)
+import Whorlytail.Backlog (Backlog, emptyBacklog)
 import Whorlytail.Tenant.Db (TenantDb, tenantConnection)
 
 newtype SequenceNumber = SequenceNumber Int64
@@ -44,12 +44,12 @@ data LoadError
   deriving (Eq, Show)
 
 data SnapshotError
-  = SnapshotUndecodable SequenceNumber PlanDecodeError
+  = SnapshotUndecodable SequenceNumber BacklogDecodeError
   | SnapshotContradictsLog SequenceNumber LoadError
   deriving (Eq, Show)
 
-data LoadedPlan = LoadedPlan
-  { loadedPlan :: PlanState,
+data LoadedBacklog = LoadedBacklog
+  { loadedBacklog :: Backlog,
     skippedSnapshot :: Maybe SnapshotError
   }
   deriving (Eq, Show)
@@ -57,38 +57,38 @@ data LoadedPlan = LoadedPlan
 snapshotInterval :: Int64
 snapshotInterval = 100
 
-loadPlan :: TenantDb -> IO (Either LoadError LoadedPlan)
-loadPlan tenant = withTransaction (tenantConnection tenant) (loadFromSnapshot (tenantConnection tenant))
+loadBacklog :: TenantDb -> IO (Either LoadError LoadedBacklog)
+loadBacklog tenant = withTransaction (tenantConnection tenant) (loadFromSnapshot (tenantConnection tenant))
 
--- Appends the command to the log only if the plan accepts it; the load, the decision, the append and any snapshot share one transaction.
-executeCommand :: TenantDb -> Command r -> IO (Either LoadError r)
+-- Appends the command to the log only if the backlog accepts it; the load, the decision, the append and any snapshot share one transaction.
+executeCommand :: TenantDb -> BacklogCommand r -> IO (Either LoadError r)
 executeCommand tenant command =
   withImmediateTransaction conn $ do
     loaded <- loadFromSnapshot conn
     case loaded of
       Left err -> pure (Left err)
-      Right LoadedPlan {loadedPlan} -> case applyCommand command loadedPlan of
+      Right LoadedBacklog {loadedBacklog} -> case applyBacklogCommand command loadedBacklog of
         (result, Nothing) -> pure (Right result)
-        (result, Just plan') -> do
+        (result, Just backlog') -> do
           position <- appendCommand conn command
-          when (position `mod` snapshotInterval == 0) (writeSnapshot conn position plan')
+          when (position `mod` snapshotInterval == 0) (writeSnapshot conn position backlog')
           pure (Right result)
   where
     conn = tenantConnection tenant
 
 -- A snapshot is a cache of the log: one that is unreadable or disagrees with the log is skipped and reported, and the log decides.
-loadFromSnapshot :: Connection -> IO (Either LoadError LoadedPlan)
+loadFromSnapshot :: Connection -> IO (Either LoadError LoadedBacklog)
 loadFromSnapshot conn =
   latestSnapshot conn >>= \case
-    Nothing -> fmap (`LoadedPlan` Nothing) <$> replayAfter conn startOfLog emptyPlan
+    Nothing -> fmap (`LoadedBacklog` Nothing) <$> replayAfter conn startOfLog emptyBacklog
     Just (position, snapshotJson) -> case decodeSnapshot snapshotJson of
       Left err -> replayInstead (SnapshotUndecodable position err)
-      Right plan ->
-        replayAfter conn position plan >>= \case
-          Right plan' -> pure (Right (LoadedPlan plan' Nothing))
+      Right backlog ->
+        replayAfter conn position backlog >>= \case
+          Right backlog' -> pure (Right (LoadedBacklog backlog' Nothing))
           Left err -> replayInstead (SnapshotContradictsLog position err)
   where
-    replayInstead skipped = fmap (`LoadedPlan` Just skipped) <$> replayAfter conn startOfLog emptyPlan
+    replayInstead skipped = fmap (`LoadedBacklog` Just skipped) <$> replayAfter conn startOfLog emptyBacklog
 
 startOfLog :: SequenceNumber
 startOfLog = SequenceNumber 0
@@ -98,47 +98,47 @@ latestSnapshot conn = do
   rows <-
     query_
       conn
-      "SELECT last_sequence, plan FROM snapshots \
+      "SELECT last_sequence, backlog FROM snapshots \
       \WHERE last_sequence <= (SELECT COALESCE(MAX(sequence), 0) FROM command_log) \
       \ORDER BY last_sequence DESC LIMIT 1"
   pure $ case rows of
     [(position, snapshotJson)] -> Just (SequenceNumber position, snapshotJson)
     _ -> Nothing
 
-decodeSnapshot :: Text -> Either PlanDecodeError PlanState
+decodeSnapshot :: Text -> Either BacklogDecodeError Backlog
 decodeSnapshot snapshotJson = do
-  value <- first MalformedPlan (eitherDecodeStrict (encodeUtf8 snapshotJson) :: Either String Value)
-  decodePlan value
+  value <- first MalformedBacklog (eitherDecodeStrict (encodeUtf8 snapshotJson) :: Either String Value)
+  decodeBacklog value
 
-replayAfter :: Connection -> SequenceNumber -> PlanState -> IO (Either LoadError PlanState)
-replayAfter conn (SequenceNumber after) plan = do
+replayAfter :: Connection -> SequenceNumber -> Backlog -> IO (Either LoadError Backlog)
+replayAfter conn (SequenceNumber after) backlog = do
   entries <- query conn "SELECT sequence, command FROM command_log WHERE sequence > ? ORDER BY sequence" (Only after)
-  pure (foldM replayEntry plan entries)
+  pure (foldM replayEntry backlog entries)
 
-replayEntry :: PlanState -> (Int64, Text) -> Either LoadError PlanState
-replayEntry plan (sequenceNumber, commandJson) = do
-  SomeCommand command <-
+replayEntry :: Backlog -> (Int64, Text) -> Either LoadError Backlog
+replayEntry backlog (sequenceNumber, commandJson) = do
+  SomeBacklogCommand command <-
     first (UndecodableLogEntry position) (eitherDecodeStrict (encodeUtf8 commandJson))
-  case applyCommand command plan of
-    (_, Just plan') -> Right plan'
+  case applyBacklogCommand command backlog of
+    (_, Just backlog') -> Right backlog'
     (_, Nothing) -> Left (ReplayRefused position commandJson)
   where
     position = SequenceNumber sequenceNumber
 
-appendCommand :: Connection -> Command r -> IO Int64
+appendCommand :: Connection -> BacklogCommand r -> IO Int64
 appendCommand conn command = do
   execute
     conn
     "INSERT INTO command_log (recorded_at, command) VALUES (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)"
-    (Only (jsonText (encodeCommand command)))
+    (Only (jsonText (encodeBacklogCommand command)))
   lastInsertRowId conn
 
-writeSnapshot :: Connection -> Int64 -> PlanState -> IO ()
-writeSnapshot conn position plan =
+writeSnapshot :: Connection -> Int64 -> Backlog -> IO ()
+writeSnapshot conn position backlog =
   execute
     conn
-    "INSERT OR REPLACE INTO snapshots (last_sequence, created_at, plan) VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)"
-    (position, jsonText (encodePlan plan))
+    "INSERT OR REPLACE INTO snapshots (last_sequence, created_at, backlog) VALUES (?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)"
+    (position, jsonText (encodeBacklog backlog))
 
 jsonText :: Value -> Text
 jsonText = decodeUtf8 . LazyByteString.toStrict . encode
