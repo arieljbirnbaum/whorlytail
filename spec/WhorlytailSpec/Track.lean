@@ -62,35 +62,35 @@ public def addCycle (uid : Uid ι) (cycle : Cycle τ) (_hfresh : uid ∉ track.c
       exact track.no_overlaps (keys_ne_of_embed hne)
 
 /-- Remove a cycle (keys shrink; the remaining schedule stays non-overlapping). -/
-public def removeCycle (uid : Uid ι) (_hmem : uid ∈ track.cycles.keys) :
-    Track (κ := κ) (ι := ι) (σ := σ) (τ := τ)
+public def removeCycle (target : track.cycles.keys) : Track (κ := κ) (ι := ι) (σ := σ) (τ := τ)
     where
   payload := track.payload
   scale := track.scale
-  cycles := track.cycles.erase uid
+  cycles := track.cycles.erase target.val
   no_overlaps := by
     intro k1 k2 hne
     rw [Finmap.get_erase k1, Finmap.get_erase k2]
     exact track.no_overlaps (keys_ne_of_embed hne)
 
 /-- Update an existing cycle by applying `f`, given the result does not overlap others. -/
-public def updateCycle (uid : Uid ι) (f : Cycle τ → Cycle τ) (hmem : uid ∈ track.cycles.keys)
+public def updateCycle (target : track.cycles.keys) (f : Cycle τ → Cycle τ)
     (hdisjoint :
       ∀ k : track.cycles.keys,
-        ↑k ≠ uid → ¬(f (track.cycles.get ⟨uid, hmem⟩)).overlaps (track.cycles.get k)) :
+        k ≠ target → ¬(f (track.cycles.get target)).overlaps (track.cycles.get k)) :
     Track (κ := κ) (ι := ι) (σ := σ) (τ := τ) :=
-  let new := f (track.cycles.get ⟨uid, hmem⟩)
-  let track₁ := removeCycle (track := track) uid hmem
-  have hfresh : uid ∉ track₁.cycles.keys := by simp [track₁, removeCycle, Finmap.mem_keys]
+  let new := f (track.cycles.get target)
+  let track₁ := removeCycle (track := track) target
+  have hfresh : target.val ∉ track₁.cycles.keys := by simp [track₁, removeCycle]
   have hdisjoint₁ : ∀ k : track₁.cycles.keys, ¬new.overlaps (track₁.cycles.get k) := by
     intro k
-    have hk : ↑k ∈ (track.cycles.erase uid).keys := by simpa [track₁, removeCycle] using k.property
+    have hk : ↑k ∈ (track.cycles.erase target.val).keys := by
+      simpa [track₁, removeCycle] using k.property
     have ⟨hne, hmem₀⟩ := Finmap.mem_keys_of_mem_erase hk
     have : track₁.cycles.get k = track.cycles.get ⟨↑k, hmem₀⟩ :=
       Finmap.get_erase (s := track.cycles) ⟨↑k, hk⟩
     rw [this]
-    exact hdisjoint ⟨↑k, hmem₀⟩ hne
-  addCycle (track := track₁) uid new hfresh hdisjoint₁
+    exact hdisjoint ⟨↑k, hmem₀⟩ fun heq => hne (congrArg Subtype.val heq)
+  addCycle (track := track₁) target.val new hfresh hdisjoint₁
 
 /-! ### `cycleAt` -/
 

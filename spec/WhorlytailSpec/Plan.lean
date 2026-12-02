@@ -177,7 +177,7 @@ public def setSchedule (link : ScheduleLink (plan := plan)) :
   tracks_sorted := plan.tracks_sorted
   backlog := plan.backlog
   scheduled? := fun g =>
-    if (g : Uid ι) = (link.goal : Uid ι) then some ⟨link.trackIdx, link.cycle⟩
+    if g = link.goal then some ⟨link.trackIdx, link.cycle⟩
     else plan.scheduled? g
 
 /-- Clear `goal`'s schedule (idempotent). -/
@@ -188,14 +188,14 @@ public def unsetSchedule (goal : plan.backlog.keys) :
   tracks := plan.tracks
   tracks_sorted := plan.tracks_sorted
   backlog := plan.backlog
-  scheduled? := fun g => if (g : Uid ι) = (goal : Uid ι) then none else plan.scheduled? g
+  scheduled? := fun g => if g = goal then none else plan.scheduled? g
 
 public theorem setSchedule_scheduled?_self (link : ScheduleLink (plan := plan)) :
     (plan.setSchedule link).scheduled? link.goal = some ⟨link.trackIdx, link.cycle⟩ :=
   ite_eq_left rfl
 
 public theorem setSchedule_scheduled?_of_ne (link : ScheduleLink (plan := plan))
-    (g : plan.backlog.keys) (hne : (g : Uid ι) ≠ link.goal) :
+    (g : plan.backlog.keys) (hne : g ≠ link.goal) :
     (plan.setSchedule link).scheduled? g = plan.scheduled? g :=
   ite_eq_right hne
 
@@ -204,7 +204,7 @@ public theorem unsetSchedule_scheduled?_self (goal : plan.backlog.keys) :
   ite_eq_left rfl
 
 public theorem unsetSchedule_scheduled?_of_ne (goal : plan.backlog.keys)
-    (g : plan.backlog.keys) (hne : (g : Uid ι) ≠ goal) :
+    (g : plan.backlog.keys) (hne : g ≠ goal) :
     (plan.unsetSchedule goal).scheduled? g = plan.scheduled? g :=
   ite_eq_right hne
 
@@ -252,30 +252,28 @@ public theorem addGoal_scheduled?_new (uid : Uid ι) (goal : Goal τ δ)
 
 /-- Update an existing goal by applying `f`; its schedule is kept. -/
 @[expose]
-public def updateGoal (uid : Uid ι) (f : Goal τ δ → Goal τ δ)
-    (hmem : uid ∈ plan.backlog.keys) :
+public def updateGoal (target : plan.backlog.keys) (f : Goal τ δ → Goal τ δ) :
     Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
-  plan.withBacklog (Backlog.updateGoal (backlog := plan.backlog) uid f hmem)
+  plan.withBacklog (Backlog.updateGoal (backlog := plan.backlog) target f)
 
 /-- Every goal keeps its schedule through `updateGoal`. -/
-public theorem updateGoal_scheduled? (uid : Uid ι) (f : Goal τ δ → Goal τ δ)
-    (hmem : uid ∈ plan.backlog.keys)
-    (g : (Backlog.updateGoal (backlog := plan.backlog) uid f hmem).keys)
+public theorem updateGoal_scheduled? (target : plan.backlog.keys) (f : Goal τ δ → Goal τ δ)
+    (g : (Backlog.updateGoal (backlog := plan.backlog) target f).keys)
     (hold : ↑g ∈ plan.backlog.keys) :
-    (plan.updateGoal uid f hmem).scheduled? g = plan.scheduled? ⟨↑g, hold⟩ :=
+    (plan.updateGoal target f).scheduled? g = plan.scheduled? ⟨↑g, hold⟩ :=
   withBacklog_scheduled?_of_mem _ g hold
 
 /-- Remove a goal together with its dependencies, parent links into it, and its schedule. -/
 @[expose]
-public def removeGoal (uid : Uid ι) (hmem : uid ∈ plan.backlog.keys) :
+public def removeGoal (target : plan.backlog.keys) :
     Plan (κ := κ) (ι := ι) (σ := σ) (τ := τ) (δ := δ) :=
-  plan.withBacklog (Backlog.removeGoal (backlog := plan.backlog) uid hmem)
+  plan.withBacklog (Backlog.removeGoal (backlog := plan.backlog) target)
 
 /-- Every goal remaining after `removeGoal` keeps its schedule. -/
-public theorem removeGoal_scheduled? (uid : Uid ι) (hmem : uid ∈ plan.backlog.keys)
-    (g : (Backlog.removeGoal (backlog := plan.backlog) uid hmem).keys)
+public theorem removeGoal_scheduled? (target : plan.backlog.keys)
+    (g : (Backlog.removeGoal (backlog := plan.backlog) target).keys)
     (hold : ↑g ∈ plan.backlog.keys) :
-    (plan.removeGoal uid hmem).scheduled? g = plan.scheduled? ⟨↑g, hold⟩ :=
+    (plan.removeGoal target).scheduled? g = plan.scheduled? ⟨↑g, hold⟩ :=
   withBacklog_scheduled?_of_mem _ g hold
 
 /-- Add a dependency edge that closes no cycle; schedules are kept. -/
