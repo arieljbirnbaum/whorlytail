@@ -46,6 +46,7 @@ library
     Whorlytail.Api.Plans
     Whorlytail.Api.Profile
     Whorlytail.Api.RateLimit
+    Whorlytail.Api.Refusals
     Whorlytail.Api.Routes
     Whorlytail.Api.Uri
     Whorlytail.BacklogCommand
@@ -114,6 +115,7 @@ test-suite whorlytail-server-test
     Whorlytail.LoginHardeningSpec
     Whorlytail.PlansSpec
     Whorlytail.RateLimitSpec
+    Whorlytail.RefusalsSpec
     Whorlytail.SessionPolicySpec
     Whorlytail.SessionsSpec
     Whorlytail.Tenant.BacklogStoreSpec

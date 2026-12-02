@@ -13,6 +13,7 @@ import Whorlytail.JsonSpec qualified as JsonSpec
 import Whorlytail.LoginHardeningSpec qualified as LoginHardeningSpec
 import Whorlytail.PlansSpec qualified as PlansSpec
 import Whorlytail.RateLimitSpec qualified as RateLimitSpec
+import Whorlytail.RefusalsSpec qualified as RefusalsSpec
 import Whorlytail.SessionPolicySpec qualified as SessionPolicySpec
 import Whorlytail.SessionsSpec qualified as SessionsSpec
 import Whorlytail.Tenant.BacklogStoreSpec qualified as BacklogStoreSpec
@@ -30,6 +31,7 @@ main =
         GateSpec.tests,
         LoginHardeningSpec.tests,
         RateLimitSpec.tests,
+        RefusalsSpec.tests,
         CorsSpec.tests,
         ErrorsSpec.tests,
         JsonSpec.tests,

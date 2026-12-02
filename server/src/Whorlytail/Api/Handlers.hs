@@ -41,6 +41,7 @@ import Whorlytail.Api.Errors
 import Whorlytail.Api.Plans
 import Whorlytail.Api.Profile
 import Whorlytail.Api.RateLimit (Limiter, RateLimits (..), Verdict (..), attempt)
+import Whorlytail.Api.Refusals (Refusal (..), RefusalLog, refused)
 import Whorlytail.Api.Routes (Api, PostedBody (..), api)
 import Whorlytail.Api.Uri (UriContext (..), UriRejection, goalUris, parsePlanUri, renderPlanUri)
 import Whorlytail.BacklogCommand (SomeBacklogCommand (..), parseBacklogCommand)
@@ -58,6 +59,7 @@ data Env = Env
     sessionPolicy :: SessionPolicy,
     passwordHasher :: PasswordHasher,
     rateLimits :: RateLimits,
+    refusals :: RefusalLog,
     -- Every use of the time goes through here so tests can set it
     clock :: IO UTCTime
   }
@@ -90,7 +92,7 @@ rpc env authorization posted =
       now <- liftIO (clock env)
       limitAccountCommand env now (callerOf posted) command
       liftIO (runAccountCommand (accountsDb env) (passwordHasher env) (sessionPolicy env) now command) >>= \case
-        Left err -> hashingFailed err
+        Left err -> hashingFailed env now err
         Right result -> accountResult command result
     Nothing -> do
       session <- authenticated env authorization
@@ -109,7 +111,7 @@ rpc env authorization posted =
           now <- liftIO (clock env)
           limitProfileCommand env now (callerOf posted) session command
           liftIO (runProfileCommand (accountsDb env) (passwordHasher env) now session command) >>= \case
-            Left err -> hashingFailed err
+            Left err -> hashingFailed env now err
             Right result -> either throwApiError pure (profileResult command result)
         "backlog" -> do
           let context = uriContext env session
@@ -146,28 +148,32 @@ callerOf posted = clientKey (postedPeer posted) (postedClaimedAddress posted)
 -- first, so a client that is over it spends nothing of the name's.
 limitAccountCommand :: Env -> UTCTime -> ClientKey -> AccountCommand r -> Handler ()
 limitAccountCommand env now client command = case command of
-  SignUp {} -> limitWith now (signUpPerClient (rateLimits env)) client
+  SignUp {} -> limitWith env now SignUpPerClientLimit (signUpPerClient (rateLimits env)) client
   LogIn name@(Username spelled) _ -> do
-    limitWith now (logInPerClient (rateLimits env)) client
+    limitWith env now LogInPerClientLimit (logInPerClient (rateLimits env)) client
     -- Only names that can exist are counted, so the limiter cannot be filled with arbitrary text
-    when (usernameIsValid spelled) (limitWith now (logInPerUsername (rateLimits env)) name)
+    when (usernameIsValid spelled) (limitWith env now LogInPerUsernameLimit (logInPerUsername (rateLimits env)) name)
 
 limitProfileCommand :: Env -> UTCTime -> ClientKey -> Session -> ProfileCommand r -> Handler ()
 limitProfileCommand env now client session command = case command of
   ChangePassword {} -> do
-    limitWith now (changePasswordPerClient (rateLimits env)) client
-    limitWith now (changePasswordPerAccount (rateLimits env)) (sessionUsername session)
+    limitWith env now ChangePasswordPerClientLimit (changePasswordPerClient (rateLimits env)) client
+    limitWith env now ChangePasswordPerAccountLimit (changePasswordPerAccount (rateLimits env)) (sessionUsername session)
   SetTimeZone {} -> pure ()
 
-limitWith :: (Ord key) => UTCTime -> Limiter key -> key -> Handler ()
-limitWith now limiter key =
+limitWith :: (Ord key) => Env -> UTCTime -> Refusal -> Limiter key -> key -> Handler ()
+limitWith env now refusal limiter key =
   liftIO (attempt limiter now key) >>= \case
     Allowed -> pure ()
-    TryAgainIn seconds -> throwApiError (RateLimited seconds)
+    TryAgainIn seconds -> do
+      liftIO (refused (refusals env) now refusal)
+      throwApiError (RateLimited seconds)
 
-hashingFailed :: PasswordHashingError -> Handler a
-hashingFailed HashingBusy = throwApiError ServerBusy
-hashingFailed err = respondInternal err
+hashingFailed :: Env -> UTCTime -> PasswordHashingError -> Handler a
+hashingFailed env now HashingBusy = do
+  liftIO (refused (refusals env) now HashingSaturated)
+  throwApiError ServerBusy
+hashingFailed _ _ err = respondInternal err
 
 accountPayload :: PostedBody -> Maybe Value
 accountPayload posted =
