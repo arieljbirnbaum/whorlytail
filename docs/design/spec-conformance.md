@@ -149,7 +149,7 @@ Haskell types. Two points to settle first:
 | `Requires`, `ImmediatelyBlocks`, `Blocks` | `Blocks` is `TransGen` of "unfinished blocker, dependent requires it" | yes | used only inside `nextGoals` | Differential, through next goals | tested |
 | `IsBlocked`, `IsReady` | Ready is unfinished and not blocked | yes, via `isReady_iff` | `nextGoals` | Differential | tested |
 | `NeedsAction`, `IsChildOf`, `Comprises`, `IsDescendantOf` | Derived relations | yes | none exported | — | gap |
-| `FinishedWithUnfinishedChild` | Soft warning | yes | `finishedWithUnfinishedChild` | Differential | tested |
+| `FinishedWithUnfinishedChild` | Soft warning | yes | `finishedWithUnfinishedChild`, served by the `finishedWithUnfinishedChild` backlog query | Differential (core); the query is a thin wrapper, checked by an HTTP test | tested |
 | `blocksWellFounded`, `not_blocks_self`, `blocks_trans`, `downstreamWellFounded` | Theorems | — | — | — | n/a |
 
 ### Backlog mutations (`Backlog/Mutations.lean`)

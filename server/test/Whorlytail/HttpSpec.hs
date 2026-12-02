@@ -2,7 +2,7 @@
 
 module Whorlytail.HttpSpec (tests) where
 
-import Data.Aeson (Value (..), decode, encode, object, (.=))
+import Data.Aeson (Value (..), decode, encode, object, toJSON, (.=))
 import Data.Aeson.Key (Key)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
@@ -35,7 +35,8 @@ tests =
       testCase "a missing Content-Type on a session-less account command is 415 JSON" accountContentTypeIsTyped,
       testCase "non-JSON bodies and unknown paths and methods are typed JSON" protocolErrorsAreTyped,
       testCase "accepted work is 200, domain refusals and conflicts use the mapped 4xx" domainStatuses,
-      testCase "a corrupt log is 500 JSON with no internal detail" internalErrorsAreOpaque
+      testCase "a corrupt log is 500 JSON with no internal detail" internalErrorsAreOpaque,
+      testCase "the finishedWithUnfinishedChild query follows finishing and reopening" softWarningIsQueryable
     ]
 
 queryAuthBeforeBody :: IO ()
@@ -102,6 +103,28 @@ domainStatuses = withAppAndServer $ \app testServer -> do
   expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("wrong" :: Text)]])) 401 (has "rejected")
   expectJson app methodPost "/rpc" jsonHeaders (encode (object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("pw" :: Text)]])) 200 (has "session")
 
+softWarningIsQueryable :: IO ()
+softWarningIsQueryable = withAppAndServer $ \app testServer -> do
+  (token, session) <- signUpBearer testServer "ada"
+  plan <- newPlan testServer session 1
+  let auth = jsonHeaders <> bearerHeader token
+      context = UriContext (Username "ada") (ServerName "whorlytail.test")
+      planUri = renderPlanUri context plan
+      parent = renderGoalUri context plan (Uid (UUID.fromWords64 0 1))
+      child = renderGoalUri context plan (Uid (UUID.fromWords64 0 2))
+      command body = expectJson app methodPost "/rpc" auth body 200 (has "accepted")
+      warned expected = expectJson app methodPost "/query" auth (backlogQuery planUri "finishedWithUnfinishedChild") 200 (== toJSON (expected :: [Text]))
+  command (setGoal planUri parent "parent")
+  command (setGoal planUri child "child")
+  command (setParent planUri child parent)
+  warned []
+  command (setState planUri parent "completed")
+  warned [parent]
+  command (setState planUri child "cancelled")
+  warned []
+  command (setState planUri child "needsAction")
+  warned [parent]
+
 internalErrorsAreOpaque :: IO ()
 internalErrorsAreOpaque = withAppAndServer $ \app testServer -> do
   (token, session) <- signUpBearer testServer "ada"
@@ -153,6 +176,18 @@ setGoal plan goal title =
 addEdge :: Text -> Text -> Text -> LazyByteString.ByteString
 addEdge plan blocker blocked =
   encode (object ["backlog" .= object ["plan" .= plan, "command" .= ("addDependencyEdge" :: Text), "blocker" .= blocker, "blocked" .= blocked]])
+
+setParent :: Text -> Text -> Text -> LazyByteString.ByteString
+setParent plan child parent =
+  encode (object ["backlog" .= object ["plan" .= plan, "command" .= ("setParent" :: Text), "child" .= child, "parent" .= parent]])
+
+setState :: Text -> Text -> Text -> LazyByteString.ByteString
+setState plan goal state =
+  encode (object ["backlog" .= object ["plan" .= plan, "command" .= ("setState" :: Text), "goal" .= goal, "state" .= state]])
+
+backlogQuery :: Text -> Text -> LazyByteString.ByteString
+backlogQuery plan queryName =
+  encode (object ["backlog" .= object ["plan" .= plan, "query" .= queryName]])
 
 expect :: Application -> Method -> ByteString -> [Header] -> LazyByteString.ByteString -> IO SResponse
 expect app method path headers body =
