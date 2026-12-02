@@ -1,7 +1,7 @@
 module Whorlytail.Generators
   ( genCommands,
     showCommands,
-    acceptedPlan,
+    acceptedBacklog,
   )
 where
 
@@ -9,8 +9,9 @@ import Data.UUID.Types qualified as UUID
 import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
-import Whorlytail.Command
-import Whorlytail.Plan
+import Whorlytail.BacklogCommand
+import Whorlytail.Json (plainGoalIds)
+import Whorlytail.Backlog
 
 genGoalId :: Gen GoalId
 genGoalId = Uid . UUID.fromWords64 0 <$> Gen.word64 (Range.linear 1 5)
@@ -18,33 +19,33 @@ genGoalId = Uid . UUID.fromWords64 0 <$> Gen.word64 (Range.linear 1 5)
 genEdge :: Gen DependencyEdge
 genEdge = Blocks <$> genGoalId <*> genGoalId
 
-genGoalState :: Gen GoalState
+genGoalState :: Gen GoalStatus
 genGoalState = Gen.element [NeedsAction, InProgress, Completed, Cancelled]
 
-genCommand :: Gen SomeCommand
+genCommand :: Gen SomeBacklogCommand
 genCommand =
   Gen.frequency
-    [ (4, SomeCommand <$> (SetGoal <$> genGoalId <*> (GoalData <$> genText <*> genText))),
-      (1, SomeCommand . RemoveGoal <$> genGoalId),
-      (3, SomeCommand . AddDependencyEdge <$> genEdge),
-      (1, SomeCommand . RemoveDependencyEdge <$> genEdge),
-      (2, SomeCommand . SetParent <$> genEdge),
-      (1, SomeCommand . UnsetParent <$> genGoalId),
-      (2, SomeCommand <$> (SetState <$> genGoalState <*> genGoalId))
+    [ (4, SomeBacklogCommand <$> (SetGoal <$> genGoalId <*> (GoalPayload <$> genText <*> genText))),
+      (1, SomeBacklogCommand . RemoveGoal <$> genGoalId),
+      (3, SomeBacklogCommand . AddDependencyEdge <$> genEdge),
+      (1, SomeBacklogCommand . RemoveDependencyEdge <$> genEdge),
+      (2, SomeBacklogCommand . SetParent <$> genEdge),
+      (1, SomeBacklogCommand . UnsetParent <$> genGoalId),
+      (2, SomeBacklogCommand <$> (SetState <$> genGoalState <*> genGoalId))
     ]
   where
     genText = Gen.text (Range.linear 0 6) Gen.alphaNum
 
-genCommands :: Range.Range Int -> Gen [SomeCommand]
+genCommands :: Range.Range Int -> Gen [SomeBacklogCommand]
 genCommands range = Gen.list range genCommand
 
-showCommands :: [SomeCommand] -> String
-showCommands = unlines . map (\(SomeCommand command) -> show (encodeCommand command))
+showCommands :: [SomeBacklogCommand] -> String
+showCommands = unlines . map (\(SomeBacklogCommand command) -> show (encodeBacklogCommand plainGoalIds command))
 
--- The plan and the number of commands accepted along the way, folded purely
-acceptedPlan :: [SomeCommand] -> (PlanState, Int)
-acceptedPlan = foldl step (emptyPlan, 0)
+-- The backlog and the number of commands accepted along the way, folded purely
+acceptedBacklog :: [SomeBacklogCommand] -> (Backlog, Int)
+acceptedBacklog = foldl step (emptyBacklog, 0)
   where
-    step (plan, count) (SomeCommand command) = case snd (applyCommand command plan) of
-      Just plan' -> (plan', count + 1)
-      Nothing -> (plan, count)
+    step (backlog, count) (SomeBacklogCommand command) = case snd (applyBacklogCommand command backlog) of
+      Just backlog' -> (backlog', count + 1)
+      Nothing -> (backlog, count)

@@ -1,6 +1,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 
-module Whorlytail.PlanSpec (tests) where
+module Whorlytail.BacklogSpec (tests) where
 
 import Data.Either (isLeft)
 import Data.Map.Strict qualified as Map
@@ -15,12 +15,12 @@ import Hedgehog.Range qualified as Range
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase, (@?=))
 import Test.Tasty.Hedgehog (testProperty)
-import Whorlytail.Plan
+import Whorlytail.Backlog
 
 tests :: TestTree
 tests =
   testGroup
-    "Whorlytail.Plan"
+    "Whorlytail.Backlog"
     [ unitTests,
       fromPartsTests,
       propertyTests
@@ -31,8 +31,8 @@ tests =
 gid :: Word64 -> GoalId
 gid = Uid . UUID.fromWords64 0
 
-gdata :: Text -> GoalData
-gdata t = GoalData {title = t, description = mempty}
+gdata :: Text -> GoalPayload
+gdata t = GoalPayload {title = t, description = mempty}
 
 expectRight :: (Show e) => Either e a -> IO a
 expectRight (Right x) = pure x
@@ -48,8 +48,8 @@ unitTests :: TestTree
 unitTests =
   testGroup
     "unit"
-    [ testCase "empty plan has no nextGoals" $
-        nextGoals emptyPlan @?= Set.empty,
+    [ testCase "empty backlog has no nextGoals" $
+        nextGoals emptyBacklog @?= Set.empty,
       testCase "cottage pie readiness progression" $ do
         let dinner = gid 1
             pie = gid 2
@@ -69,7 +69,7 @@ unitTests =
             p0 =
               foldr
                 (\(i, t) -> setGoal i (gdata t))
-                emptyPlan
+                emptyBacklog
                 [ (dinner, "Make dinner"),
                   (pie, "Make cottage pie"),
                   (salad, "Make fruit salad"),
@@ -126,7 +126,7 @@ unitTests =
         p4 <- expectRight (setState Completed mashPotatoes p3)
         nextGoals p4 @?= Set.fromList [mash, minceMeat, washFruit],
       testCase "rejects self-loop and multi-hop cycles" $ do
-        let p0 = setGoal (gid 2) (gdata "B") $ setGoal (gid 1) (gdata "A") emptyPlan
+        let p0 = setGoal (gid 2) (gdata "B") $ setGoal (gid 1) (gdata "A") emptyBacklog
         _ <- expectLeft (addDependencyEdge (gid 1 `Blocks` gid 1) p0)
         p1 <- expectRight (addDependencyEdge (gid 1 `Blocks` gid 2) p0)
         _ <- expectLeft (addDependencyEdge (gid 2 `Blocks` gid 1) p1)
@@ -135,14 +135,14 @@ unitTests =
         let p0 =
               setGoal (gid 3) (gdata "grandchild")
                 $ setGoal (gid 2) (gdata "child")
-                $ setGoal (gid 1) (gdata "parent") emptyPlan
+                $ setGoal (gid 1) (gdata "parent") emptyBacklog
         p1 <- expectRight (setParent (gid 2 `Blocks` gid 1) p0)
         p2 <- expectRight (setParent (gid 3 `Blocks` gid 2) p1)
         p3 <- expectRight (setState Completed (gid 1) p2)
         fmap snd (Map.lookup (gid 2) (goals p3)) @?= Just Cancelled
         fmap snd (Map.lookup (gid 3) (goals p3)) @?= Just Cancelled,
       testCase "rejects reopening a child under a finished parent" $ do
-        let p0 = setGoal (gid 2) (gdata "child") $ setGoal (gid 1) (gdata "parent") emptyPlan
+        let p0 = setGoal (gid 2) (gdata "child") $ setGoal (gid 1) (gdata "parent") emptyBacklog
         p1 <- expectRight (setParent (gid 2 `Blocks` gid 1) p0)
         p2 <- expectRight (setState Completed (gid 1) p1)
         _ <- expectLeft (setState NeedsAction (gid 2) p2)
@@ -151,28 +151,28 @@ unitTests =
         let p0 =
               setGoal (gid 3) (gdata "p2")
                 $ setGoal (gid 2) (gdata "p1")
-                $ setGoal (gid 1) (gdata "c") emptyPlan
+                $ setGoal (gid 1) (gdata "c") emptyBacklog
         p1 <- expectRight (setParent (gid 1 `Blocks` gid 2) p0)
         p2 <- expectRight (setParent (gid 1 `Blocks` gid 3) p1)
         Map.lookup (gid 1) (parents p2) @?= Just (gid 3)
         assertBool "old dependency edge kept" $
           Set.member (gid 2) (Map.findWithDefault Set.empty (gid 1) (blocks p2)),
       testCase "removeDependencyEdge unsets parent when removing parent edge" $ do
-        let p0 = setGoal (gid 2) (gdata "p") $ setGoal (gid 1) (gdata "c") emptyPlan
+        let p0 = setGoal (gid 2) (gdata "p") $ setGoal (gid 1) (gdata "c") emptyBacklog
         p1 <- expectRight (setParent (gid 1 `Blocks` gid 2) p0)
         let p2 = removeDependencyEdge (gid 1 `Blocks` gid 2) p1
         Map.lookup (gid 1) (parents p2) @?= Nothing,
       testCase "removals are idempotent on missing goals and edges" $ do
-        let p0 = setGoal (gid 1) (gdata "A") emptyPlan
+        let p0 = setGoal (gid 1) (gdata "A") emptyBacklog
         assertEqual "removeGoal missing" p0 (removeGoal (gid 99) p0)
         assertEqual "unsetParent missing" p0 (unsetParent (gid 99) p0)
         assertEqual "removeDependencyEdge missing" p0 (removeDependencyEdge (gid 1 `Blocks` gid 99) p0)
         assertBool "addDependencyEdge missing goal fails" $
           isLeft (addDependencyEdge (gid 1 `Blocks` gid 99) p0),
-      testCase "addDependencyEdge then removeDependencyEdge restores the prior plan" $ do
+      testCase "addDependencyEdge then removeDependencyEdge restores the prior backlog" $ do
         let a = gid 1
             b = gid 2
-            before = setGoal b (gdata "B") $ setGoal a (gdata "A") emptyPlan
+            before = setGoal b (gdata "B") $ setGoal a (gdata "A") emptyBacklog
         added <- expectRight (addDependencyEdge (a `Blocks` b) before)
         let removed = removeDependencyEdge (a `Blocks` b) added
         removed @?= before
@@ -180,8 +180,8 @@ unitTests =
       testCase "removeGoal of the blocked goal leaves only the blocker" $ do
         let a = gid 1
             b = gid 2
-            before = setGoal b (gdata "B") $ setGoal a (gdata "A") emptyPlan
-            onlyA = setGoal a (gdata "A") emptyPlan
+            before = setGoal b (gdata "B") $ setGoal a (gdata "A") emptyBacklog
+            onlyA = setGoal a (gdata "A") emptyBacklog
         added <- expectRight (addDependencyEdge (a `Blocks` b) before)
         let removed = removeGoal b added
         removed @?= onlyA
@@ -201,7 +201,7 @@ data Op
   | OpRemoveDep DependencyEdge
   | OpSetParent DependencyEdge
   | OpUnsetParent GoalId
-  | OpSetState GoalState GoalId
+  | OpSetState GoalStatus GoalId
   deriving (Show)
 
 genGoalId :: Gen GoalId
@@ -210,7 +210,7 @@ genGoalId =
     <$> Gen.element [0, maxBound]
     <*> Gen.word64 (Range.linear 1 4)
 
-genGoalState :: Gen GoalState
+genGoalState :: Gen GoalStatus
 genGoalState = Gen.element [NeedsAction, InProgress, Completed, Cancelled]
 
 genEdge :: Gen DependencyEdge
@@ -228,7 +228,7 @@ genOp =
       OpSetState <$> genGoalState <*> genGoalId
     ]
 
-applyOp :: Op -> PlanState -> PlanState
+applyOp :: Op -> Backlog -> Backlog
 applyOp op p = case op of
   OpSetGoal g t -> setGoal g (gdata t) p
   OpRemoveGoal g -> removeGoal g p
@@ -248,10 +248,10 @@ reachableFrom adj start = go Set.empty (Set.toList (Map.findWithDefault Set.empt
           let nexts = Set.toList (Map.findWithDefault Set.empty x adj)
            in go (Set.insert x visited) (nexts <> xs)
 
-blocksCanonical :: PlanState -> Bool
+blocksCanonical :: Backlog -> Bool
 blocksCanonical p = all (not . Set.null) (Map.elems (blocks p))
 
-invariantsHold :: PlanState -> Bool
+invariantsHold :: Backlog -> Bool
 invariantsHold p =
   let gs = Map.keysSet (goals p)
       bs = blocks p
@@ -276,7 +276,7 @@ invariantsHold p =
         && acyclic
         && noPendingChildren
 
-expectedNextGoals :: PlanState -> Set GoalId
+expectedNextGoals :: Backlog -> Set GoalId
 expectedNextGoals p =
   let unfinished = Set.fromList [g | (g, (_, st)) <- Map.toList (goals p), not (isFinished st)]
       blockedByUnfinished =
@@ -287,9 +287,9 @@ fromPartsTests :: TestTree
 fromPartsTests =
   testGroup
     "fromParts"
-    [ testCase "accepts the parts of a valid plan" $ do
-        plan <- expectRight (setParent (a `Blocks` b) (setGoal b (gdata "B") (setGoal a (gdata "A") emptyPlan)))
-        fromParts goalsAB (Map.singleton a (Set.singleton b)) (Map.singleton a b) @?= Right plan,
+    [ testCase "accepts the parts of a valid backlog" $ do
+        backlog <- expectRight (setParent (a `Blocks` b) (setGoal b (gdata "B") (setGoal a (gdata "A") emptyBacklog)))
+        fromParts goalsAB (Map.singleton a (Set.singleton b)) (Map.singleton a b) @?= Right backlog,
       testCase "rejects a block to an unknown goal" $
         fromParts goalsAB (Map.singleton a (Set.singleton c)) Map.empty
           @?= Left (UnknownGoalInBlocks (GoalNotFound c)),
@@ -321,7 +321,7 @@ propertyTests =
     "properties"
     [ testProperty "all Lean invariants hold after arbitrary operation sequences" $
         propInvariants,
-      testProperty "fromParts accepts the parts of every reachable plan" $
+      testProperty "fromParts accepts the parts of every reachable backlog" $
         propFromPartsRoundTrips,
       testProperty "nextGoals matches spec and satisfies progress (no deadlock)" $
         propNextGoalsAndProgress
@@ -330,19 +330,19 @@ propertyTests =
 propInvariants :: Property
 propInvariants = property $ do
   ops <- forAll (Gen.list (Range.linear 0 60) genOp)
-  let states = scanl (flip applyOp) emptyPlan ops
+  let states = scanl (flip applyOp) emptyBacklog ops
   assert (all invariantsHold states)
 
 propFromPartsRoundTrips :: Property
 propFromPartsRoundTrips = property $ do
   ops <- forAll (Gen.list (Range.linear 0 60) genOp)
-  let p = foldl (flip applyOp) emptyPlan ops
+  let p = foldl (flip applyOp) emptyBacklog ops
   fromParts (goals p) (blocks p) (parents p) === Right p
 
 propNextGoalsAndProgress :: Property
 propNextGoalsAndProgress = property $ do
   ops <- forAll (Gen.list (Range.linear 0 60) genOp)
-  let p = foldl (flip applyOp) emptyPlan ops
+  let p = foldl (flip applyOp) emptyBacklog ops
       ng = nextGoals p
       hasUnfinished = any (not . isFinished . snd) (Map.elems (goals p))
   ng === expectedNextGoals p

@@ -33,17 +33,19 @@ library
     Whorlytail.Accounts.Types
     Whorlytail.Api.Account
     Whorlytail.Api.Auth
-    Whorlytail.Api.CommandResult
+    Whorlytail.Api.BacklogCommandResult
+    Whorlytail.Api.BacklogQuery
     Whorlytail.Api.Handlers
-    Whorlytail.Api.Query
+    Whorlytail.Api.Plans
     Whorlytail.Api.Routes
-    Whorlytail.Command
+    Whorlytail.Api.Uri
+    Whorlytail.BacklogCommand
     Whorlytail.Config
     Whorlytail.Json
     Whorlytail.Server
+    Whorlytail.Tenant.BacklogStore
     Whorlytail.Tenant.Db
     Whorlytail.Tenant.Migrations
-    Whorlytail.Tenant.PlanStore
 
   build-depends:
     aeson,
@@ -51,12 +53,15 @@ library
     bytestring,
     containers,
     crypton,
+    directory,
     filepath,
     ram,
     servant,
     servant-server,
     sqlite-simple,
     text,
+    transformers,
+    uuid-types,
     warp,
     whorlytail-core,
 
@@ -80,10 +85,13 @@ test-suite whorlytail-server-test
   hs-source-dirs: test
   main-is: Main.hs
   other-modules:
-    Whorlytail.CommandSpec
+    Whorlytail.BacklogCommandSpec
     Whorlytail.Generators
     Whorlytail.JsonSpec
-    Whorlytail.Tenant.PlanStoreSpec
+    Whorlytail.PlansSpec
+    Whorlytail.Tenant.BacklogStoreSpec
+    Whorlytail.TestAccounts
+    Whorlytail.UriSpec
 
   build-depends:
     aeson,

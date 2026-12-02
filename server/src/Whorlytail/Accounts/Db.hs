@@ -9,14 +9,23 @@ module Whorlytail.Accounts.Db
     insertSession,
     lookupSession,
     deleteSession,
+    createPlan,
+    renamePlan,
+    listPlans,
+    planIsOwnedBy,
   )
 where
 
+import Data.ByteString qualified as ByteString
+import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Int (Int64)
+import Data.Text (Text)
+import Data.UUID.Types qualified as UUID
 import Data.Word (Word32)
 import Database.SQLite.Simple
   ( Connection,
     Only (..),
+    changes,
     execute,
     execute_,
     lastInsertRowId,
@@ -24,6 +33,10 @@ import Database.SQLite.Simple
     withConnection,
     withImmediateTransaction,
   )
+import Database.SQLite.Simple.FromField (FromField (..), returnError)
+import Database.SQLite.Simple.Ok (Ok (..))
+import Database.SQLite.Simple.ToField (ToField (..))
+import Database.SQLite.Simple.FromField qualified as FromField
 import Whorlytail.Accounts.Types
 
 newtype AccountsDb = AccountsDb FilePath
@@ -65,6 +78,25 @@ createSchema conn = do
     \  token_hash BLOB PRIMARY KEY,\
     \  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,\
     \  created_at TEXT NOT NULL)"
+  execute_
+    conn
+    "CREATE TABLE IF NOT EXISTS plans (\
+    \  id BLOB PRIMARY KEY CHECK (length(id) = 16),\
+    \  account_id INTEGER NOT NULL REFERENCES accounts(id),\
+    \  name TEXT NOT NULL,\
+    \  created_at TEXT NOT NULL)"
+
+newtype PlanIdBlob = PlanIdBlob PlanId
+
+instance ToField PlanIdBlob where
+  toField (PlanIdBlob (PlanId uuid)) = toField (LazyByteString.toStrict (UUID.toByteString uuid))
+
+instance FromField PlanIdBlob where
+  fromField field = do
+    bytes <- fromField field
+    case UUID.fromByteString (LazyByteString.fromStrict bytes) of
+      Just uuid | ByteString.length bytes == 16 -> Ok (PlanIdBlob (PlanId uuid))
+      _ -> returnError FromField.ConversionFailed field "plan id is not a 16-byte UUID"
 
 insertInvite :: AccountsDb -> TokenHash -> IO ()
 insertInvite db (TokenHash codeHash) =
@@ -126,15 +158,54 @@ insertSession db (TokenHash tokenHash) (AccountId accountId) =
   withAccounts db $ \conn ->
     execute conn "INSERT INTO sessions (token_hash, account_id, created_at) VALUES (?, ?, datetime('now'))" (tokenHash, accountId)
 
-lookupSession :: AccountsDb -> TokenHash -> IO (Maybe AccountId)
+lookupSession :: AccountsDb -> TokenHash -> IO (Maybe (AccountId, Username))
 lookupSession db (TokenHash tokenHash) =
   withAccounts db $ \conn -> do
-    rows <- query conn "SELECT account_id FROM sessions WHERE token_hash = ?" (Only tokenHash)
+    rows <-
+      query
+        conn
+        "SELECT sessions.account_id, accounts.username FROM sessions \
+        \JOIN accounts ON accounts.id = sessions.account_id WHERE sessions.token_hash = ?"
+        (Only tokenHash)
     pure $ case rows of
-      [Only accountId] -> Just (AccountId accountId)
+      [(accountId, name)] -> Just (AccountId accountId, Username name)
       _ -> Nothing
 
 deleteSession :: AccountsDb -> TokenHash -> IO ()
 deleteSession db (TokenHash tokenHash) =
   withAccounts db $ \conn ->
     execute conn "DELETE FROM sessions WHERE token_hash = ?" (Only tokenHash)
+
+createPlan :: AccountsDb -> AccountId -> PlanId -> PlanName -> IO (Either CreatePlanRejection ())
+createPlan db (AccountId owner) planId (PlanName name) =
+  withAccounts db $ \conn -> withImmediateTransaction conn $ do
+    existing <- query conn "SELECT account_id, name FROM plans WHERE id = ?" (Only (PlanIdBlob planId))
+    case existing of
+      [] -> do
+        execute
+          conn
+          "INSERT INTO plans (id, account_id, name, created_at) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+          (PlanIdBlob planId, owner, name)
+        pure (Right ())
+      -- Retrying the same creation is accepted; anything else claiming the id is refused
+      [(existingOwner, existingName :: Text)] | existingOwner == owner && existingName == name -> pure (Right ())
+      _ -> pure (Left PlanIdTaken)
+
+renamePlan :: AccountsDb -> AccountId -> PlanId -> PlanName -> IO (Either RenamePlanRejection ())
+renamePlan db (AccountId owner) planId (PlanName name) =
+  withAccounts db $ \conn -> do
+    execute conn "UPDATE plans SET name = ? WHERE id = ? AND account_id = ?" (name, PlanIdBlob planId, owner)
+    renamed <- changes conn
+    pure (if renamed == 1 then Right () else Left UnknownPlan)
+
+listPlans :: AccountsDb -> AccountId -> IO [PlanSummary]
+listPlans db (AccountId owner) =
+  withAccounts db $ \conn -> do
+    rows <- query conn "SELECT id, name, created_at FROM plans WHERE account_id = ? ORDER BY created_at, id" (Only owner)
+    pure [PlanSummary planId (PlanName name) createdAt | (PlanIdBlob planId, name, createdAt :: Text) <- rows]
+
+planIsOwnedBy :: AccountsDb -> AccountId -> PlanId -> IO Bool
+planIsOwnedBy db (AccountId owner) planId =
+  withAccounts db $ \conn -> do
+    rows <- query conn "SELECT 1 FROM plans WHERE id = ? AND account_id = ?" (PlanIdBlob planId, owner)
+    pure (not (null (rows :: [Only Int64])))

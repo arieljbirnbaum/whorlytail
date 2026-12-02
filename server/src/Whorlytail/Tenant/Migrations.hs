@@ -31,7 +31,8 @@ migrations =
       \  last_sequence INTEGER PRIMARY KEY REFERENCES command_log(sequence),\
       \  created_at TEXT NOT NULL,\
       \  plan TEXT NOT NULL)"
-    ]
+    ],
+    ["ALTER TABLE snapshots RENAME COLUMN plan TO backlog"]
   ]
 
 migrate :: Connection -> IO (Either MigrationError ())

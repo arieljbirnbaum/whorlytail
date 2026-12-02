@@ -1,8 +1,8 @@
-module Whorlytail.Plan
+module Whorlytail.Backlog
   ( GoalId,
-    GoalData (..),
-    GoalState (..),
-    PlanState,
+    GoalPayload (..),
+    GoalStatus (..),
+    Backlog,
     DependencyEdge (..),
     Uid (..),
     GoalNotFoundError (..),
@@ -10,12 +10,12 @@ module Whorlytail.Plan
     FinishedParentWithUnfinishedChildError (..),
     SetParentError,
     SetStateError,
-    InvalidPlanError (..),
+    InvalidBacklogError (..),
     isFinished,
     goals,
     blocks,
     parents,
-    emptyPlan,
+    emptyBacklog,
     fromParts,
     setGoal,
     removeGoal,
@@ -47,35 +47,35 @@ data Goal
 
 type GoalId = Uid Goal
 
-data GoalData = GoalData
+data GoalPayload = GoalPayload
   { title :: Text,
     description :: Text
   }
   deriving (Eq, Show)
 
-data GoalState
+data GoalStatus
   = NeedsAction
   | InProgress
   | Completed
   | Cancelled
   deriving (Eq, Show)
 
-isFinished :: GoalState -> Bool
+isFinished :: GoalStatus -> Bool
 isFinished Completed = True
 isFinished Cancelled = True
 isFinished NeedsAction = False
 isFinished InProgress = False
 
-data PlanState = Plan
-  { goals :: Map GoalId (GoalData, GoalState),
+data Backlog = Backlog
+  { goals :: Map GoalId (GoalPayload, GoalStatus),
     blocks :: Map GoalId (Set GoalId), -- Acyclic directed graph on goals
     parents :: Map GoalId GoalId -- Directed graph on goals; subgraph of blocks (child blocks parent)
   }
   deriving (Eq, Show)
 
-emptyPlan :: PlanState
-emptyPlan =
-  Plan
+emptyBacklog :: Backlog
+emptyBacklog =
+  Backlog
     { goals = Map.empty,
       blocks = Map.empty,
       parents = Map.empty
@@ -88,7 +88,7 @@ infixr 5 :§
 
 type (:§) = Either
 
-data InvalidPlanError
+data InvalidBacklogError
   = UnknownGoalInBlocks GoalNotFoundError
   | EmptyBlockSet GoalId
   | ParentWithoutBlock DependencyEdge
@@ -96,19 +96,19 @@ data InvalidPlanError
   | UnfinishedChildOfFinishedParent FinishedParentWithUnfinishedChildError
   deriving (Eq, Show)
 
--- Rebuild a plan from its parts, checking every invariant the mutations maintain
+-- Rebuild a backlog from its parts, checking every invariant the mutations maintain
 fromParts ::
-  Map GoalId (GoalData, GoalState) ->
+  Map GoalId (GoalPayload, GoalStatus) ->
   Map GoalId (Set GoalId) ->
   Map GoalId GoalId ->
-  Either InvalidPlanError PlanState
+  Either InvalidBacklogError Backlog
 fromParts goalMap blockMap parentMap = do
   traverse_ checkBlockEndpoints [blocker `Blocks` blocked | (blocker, blockedSet) <- Map.toList blockMap, blocked <- Set.toList blockedSet]
   traverse_ (Left . EmptyBlockSet) [blocker | (blocker, blockedSet) <- Map.toList blockMap, Set.null blockedSet]
   traverse_ checkParentIsBlocked [child `Blocks` parent | (child, parent) <- Map.toList parentMap]
   traverse_ checkNoCycle [blocker `Blocks` blocked | (blocker, blockedSet) <- Map.toList blockMap, blocked <- Set.toList blockedSet]
   traverse_ checkChildFinished [child `Blocks` parent | (child, parent) <- Map.toList parentMap]
-  pure Plan {goals = goalMap, blocks = blockMap, parents = parentMap}
+  pure Backlog {goals = goalMap, blocks = blockMap, parents = parentMap}
   where
     checkBlockEndpoints (blocker `Blocks` blocked) = do
       unless (Map.member blocker goalMap) $ Left (UnknownGoalInBlocks (GoalNotFound blocker))
@@ -126,9 +126,9 @@ fromParts goalMap blockMap parentMap = do
         _ -> pure ()
 
 -- Set the data for a goal, creating it if it doesn't exist
-setGoal :: GoalId -> GoalData -> PlanState -> PlanState
-setGoal goalId goalData planState =
-  planState
+setGoal :: GoalId -> GoalPayload -> Backlog -> Backlog
+setGoal goalId goalData backlog =
+  backlog
     { goals =
         Map.alter
           ( \m -> case m of
@@ -136,25 +136,25 @@ setGoal goalId goalData planState =
               Just (_, st) -> Just (goalData, st)
           )
           goalId
-          (goals planState)
+          (goals backlog)
     }
 
 validate :: (MonadPlus m) => (a -> Bool) -> a -> m a
 validate p a = guard (p a) $> a
 
 -- Remove a goal (idempotent)
-removeGoal :: GoalId -> PlanState -> PlanState
-removeGoal goalId planState =
-  planState
-    { goals = Map.delete goalId (goals planState),
+removeGoal :: GoalId -> Backlog -> Backlog
+removeGoal goalId backlog =
+  backlog
+    { goals = Map.delete goalId (goals backlog),
       blocks =
         Map.mapMaybe (validate (not . Set.null) . Set.delete goalId)
           . Map.delete goalId
-          $ blocks planState,
+          $ blocks backlog,
       parents =
         Map.filter (/= goalId)
           . Map.delete goalId
-          $ parents planState
+          $ parents backlog
     }
 
 data DependencyCycleError = DependencyCycle [DependencyEdge]
@@ -197,28 +197,28 @@ cycleWitness blocker blocked m
       pure (zipWith Blocks path (drop 1 path) ++ [blocker `Blocks` blocked])
 
 -- Add a dependency edge between two goals
-addDependencyEdge :: DependencyEdge -> PlanState -> Either (GoalNotFoundError :§ DependencyCycleError) PlanState
-addDependencyEdge (blocker `Blocks` blocked) planState = do
-  unless (Map.member blocker (goals planState)) $
+addDependencyEdge :: DependencyEdge -> Backlog -> Either (GoalNotFoundError :§ DependencyCycleError) Backlog
+addDependencyEdge (blocker `Blocks` blocked) backlog = do
+  unless (Map.member blocker (goals backlog)) $
     Left (Left (GoalNotFound blocker))
-  unless (Map.member blocked (goals planState)) $
+  unless (Map.member blocked (goals backlog)) $
     Left (Left (GoalNotFound blocked))
-  case cycleWitness blocker blocked (blocks planState) of
+  case cycleWitness blocker blocked (blocks backlog) of
     Just edges -> Left (Right (DependencyCycle edges))
     Nothing ->
       Right
-        planState
-          { blocks = insertBlock blocker blocked (blocks planState)
+        backlog
+          { blocks = insertBlock blocker blocked (blocks backlog)
           }
 
 -- Remove a dependency edge between two goals (idempotent)
-removeDependencyEdge :: DependencyEdge -> PlanState -> PlanState
-removeDependencyEdge (blocker `Blocks` blocked) planState =
-  planState
-    { blocks = Map.update (validate (not . Set.null) . Set.delete blocked) blocker (blocks planState),
-      parents = case Map.lookup blocker (parents planState) of
-        Just p | p == blocked -> Map.delete blocker (parents planState)
-        _ -> parents planState
+removeDependencyEdge :: DependencyEdge -> Backlog -> Backlog
+removeDependencyEdge (blocker `Blocks` blocked) backlog =
+  backlog
+    { blocks = Map.update (validate (not . Set.null) . Set.delete blocked) blocker (blocks backlog),
+      parents = case Map.lookup blocker (parents backlog) of
+        Just p | p == blocked -> Map.delete blocker (parents backlog)
+        _ -> parents backlog
     }
 
 data FinishedParentWithUnfinishedChildError = UnfinishedChild DependencyEdge
@@ -227,20 +227,20 @@ data FinishedParentWithUnfinishedChildError = UnfinishedChild DependencyEdge
 type SetParentError = GoalNotFoundError :§ FinishedParentWithUnfinishedChildError :§ DependencyCycleError
 
 -- Set the parent of a goal
-setParent :: DependencyEdge -> PlanState -> Either SetParentError PlanState
-setParent edge@(child `Blocks` parent) planState = do
-  case (Map.lookup child (goals planState), Map.lookup parent (goals planState)) of
+setParent :: DependencyEdge -> Backlog -> Either SetParentError Backlog
+setParent edge@(child `Blocks` parent) backlog = do
+  case (Map.lookup child (goals backlog), Map.lookup parent (goals backlog)) of
     (Just (_, cSt), Just (_, pSt))
       | not (isFinished cSt) && isFinished pSt ->
           Left (Right (Left (UnfinishedChild edge)))
     _ -> pure ()
-  plan' <- first (fmap Right) (addDependencyEdge edge planState)
-  pure plan' {parents = Map.insert child parent (parents plan')}
+  backlog' <- first (fmap Right) (addDependencyEdge edge backlog)
+  pure backlog' {parents = Map.insert child parent (parents backlog')}
 
 -- Remove the parent of a goal (idempotent)
-unsetParent :: GoalId -> PlanState -> PlanState
-unsetParent goalId planState =
-  planState {parents = Map.delete goalId (parents planState)}
+unsetParent :: GoalId -> Backlog -> Backlog
+unsetParent goalId backlog =
+  backlog {parents = Map.delete goalId (parents backlog)}
 
 type SetStateError = GoalNotFoundError :§ FinishedParentWithUnfinishedChildError
 
@@ -248,7 +248,7 @@ childrenOf :: GoalId -> Map GoalId GoalId -> [GoalId]
 childrenOf parentId ps =
   [c | (c, p) <- Map.toList ps, p == parentId]
 
-cancelUnfinishedDescendants :: GoalId -> Map GoalId (GoalData, GoalState) -> Map GoalId GoalId -> Map GoalId (GoalData, GoalState)
+cancelUnfinishedDescendants :: GoalId -> Map GoalId (GoalPayload, GoalStatus) -> Map GoalId GoalId -> Map GoalId (GoalPayload, GoalStatus)
 cancelUnfinishedDescendants root gs ps = go (childrenOf root ps) gs
   where
     go [] acc = acc
@@ -261,29 +261,29 @@ cancelUnfinishedDescendants root gs ps = go (childrenOf root ps) gs
 
 -- Set the state of a goal
 -- Note: Finishing a parent cancels its children
-setState :: GoalState -> GoalId -> PlanState -> Either SetStateError PlanState
-setState newState goalId planState = do
-  (gd, _) <- maybe (Left (Left (GoalNotFound goalId))) Right (Map.lookup goalId (goals planState))
+setState :: GoalStatus -> GoalId -> Backlog -> Either SetStateError Backlog
+setState newState goalId backlog = do
+  (gd, _) <- maybe (Left (Left (GoalNotFound goalId))) Right (Map.lookup goalId (goals backlog))
   unless (isFinished newState) $
-    case Map.lookup goalId (parents planState) of
+    case Map.lookup goalId (parents backlog) of
       Just par
-        | Just (_, pSt) <- Map.lookup par (goals planState),
+        | Just (_, pSt) <- Map.lookup par (goals backlog),
           isFinished pSt ->
             Left (Right (UnfinishedChild (goalId `Blocks` par)))
       _ -> pure ()
-  let goals' = Map.insert goalId (gd, newState) (goals planState)
+  let goals' = Map.insert goalId (gd, newState) (goals backlog)
       goals''
-        | isFinished newState = cancelUnfinishedDescendants goalId goals' (parents planState)
+        | isFinished newState = cancelUnfinishedDescendants goalId goals' (parents backlog)
         | otherwise = goals'
-  pure planState {goals = goals''}
+  pure backlog {goals = goals''}
 
 -- Return all unfinished goals not blocked (transitively) by other unfinished goals
-nextGoals :: PlanState -> Set GoalId
-nextGoals plan =
+nextGoals :: Backlog -> Set GoalId
+nextGoals backlog =
   let unfinished =
         Set.fromList
-          [g | (g, (_, st)) <- Map.toList (goals plan), not (isFinished st)]
-      am = blocksAM (blocks plan)
+          [g | (g, (_, st)) <- Map.toList (goals backlog), not (isFinished st)]
+      am = blocksAM (blocks backlog)
       blockedByUnfinished =
         Set.unions
           [ Set.fromList (reachable am u) Set.\\ Set.singleton u
