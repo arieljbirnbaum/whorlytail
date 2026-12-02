@@ -15,6 +15,12 @@ common ghc-options
     -Wall
     -Widentities
 
+common rts-options
+  ghc-options:
+    -rtsopts
+    -threaded
+    -with-rtsopts=-N
+
 library
   import: extensions
   import: ghc-options
@@ -26,9 +32,14 @@ library
     Whorlytail.Accounts.Token
     Whorlytail.Accounts.Types
     Whorlytail.Api.Account
+    Whorlytail.Api.Auth
     Whorlytail.Api.Command
+    Whorlytail.Api.Handlers
     Whorlytail.Api.Json
     Whorlytail.Api.Query
+    Whorlytail.Api.Routes
+    Whorlytail.Config
+    Whorlytail.Server
     Whorlytail.Tenant.Db
     Whorlytail.Tenant.Migrations
     Whorlytail.Tenant.PlanStore
@@ -50,3 +61,12 @@ library
 
   hs-source-dirs: src
 
+executable whorlytail-server
+  import: extensions
+  import: ghc-options
+  import: rts-options
+  hs-source-dirs: app
+  main-is: Main.hs
+  build-depends:
+    base ^>=4.22.0.0,
+    whorlytail-server,
