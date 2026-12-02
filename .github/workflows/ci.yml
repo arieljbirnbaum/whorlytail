@@ -61,7 +61,11 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
       # --ghc-options on cabal test/build apply to local packages only, so
-      # -Werror does not rebuild dependencies.
+      # -Werror does not rebuild dependencies. `cabal test all` builds only
+      # test suites and their dependencies, so the server needs its own build.
+      - name: Build
+        run: cabal build all --ghc-options=-Werror
+
       - name: Test
         run: cabal test all --test-show-details=direct --ghc-options=-Werror
 

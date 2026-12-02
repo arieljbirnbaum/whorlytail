@@ -4,3 +4,7 @@ cradle:
       component: "lib:whorlytail-core"
     - path: "core/test"
       component: "whorlytail-core:test:whorlytail-core-test"
+    - path: "server/src"
+      component: "lib:whorlytail-server"
+    - path: "server/app"
+      component: "whorlytail-server:exe:whorlytail-server"
