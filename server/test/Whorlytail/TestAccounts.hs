@@ -8,6 +8,7 @@ module Whorlytail.TestAccounts
     testClock,
     generousLimits,
     testEnv,
+    refusalReportInterval,
     withTestServer,
     signUp,
     signUpBearer,
@@ -39,6 +40,7 @@ import Whorlytail.Accounts.SessionPolicy (SessionPolicy (..))
 import Whorlytail.Accounts.Types
 import Whorlytail.Api.Handlers (Env (..))
 import Whorlytail.Api.RateLimit (RateLimits, newRateLimits)
+import Whorlytail.Api.Refusals (RefusalLog, newRefusalLog)
 import Whorlytail.Config (AllowedOrigin, RateLimit (..), RateLimitConfig (..), ServerName (..))
 import Whorlytail.Tenant.Db (PlanDb, withPlanDb)
 import Whorlytail.Time.Zone (ZoneName, parseZoneName)
@@ -50,7 +52,10 @@ data TestServer = TestServer
     testTime :: IORef UTCTime,
     testHasher :: PasswordHasher,
     -- So many allowed that no test meets them; tests of the limits make their own
-    testLimits :: RateLimits
+    testLimits :: RateLimits,
+    testRefusals :: RefusalLog,
+    -- The lines the server wrote about refused requests, oldest first
+    testRefusalLines :: IORef [Text]
   }
 
 generousLimits :: RateLimitConfig
@@ -77,8 +82,13 @@ testEnv testServer origin =
       sessionPolicy = testPolicy,
       passwordHasher = testHasher testServer,
       rateLimits = testLimits testServer,
+      refusals = testRefusals testServer,
       clock = testClock testServer
     }
+
+-- How often the test server writes its counts of refused requests
+refusalReportInterval :: NominalDiffTime
+refusalReportInterval = 60
 
 -- As in the committed config
 testPolicy :: SessionPolicy
@@ -106,10 +116,13 @@ withTestServer action = withSystemTempDirectory "whorlytail-test" $ \dir -> do
   time <- newIORef testStart
   hasher <- newPasswordHasher HashingLimits {maxConcurrent = 2, maxQueued = 8} >>= either (assertFailure . show) pure
   limits <- newRateLimits generousLimits
-  action (TestServer accounts tenantsDir time hasher limits)
+  written <- newIORef []
+  refusalLog <- newRefusalLog (\line -> atomicModifyIORef' written (\earlier -> (earlier <> [line], ()))) refusalReportInterval testStart
+  action (TestServer accounts tenantsDir time hasher limits refusalLog written)
 
 issueInvite :: TestServer -> IO Text
-issueInvite (TestServer db _ _ _ _) = do
+issueInvite server = do
+  let db = testAccounts server
   invite <- newInviteCode
   insertInvite db (inviteCodeHash invite)
   let InviteCode code = invite
@@ -129,7 +142,8 @@ signUpBearer :: TestServer -> Text -> IO (Text, Session)
 signUpBearer server name = testZone >>= signUpIn server name
 
 signUpIn :: TestServer -> Text -> ZoneName -> IO (Text, Session)
-signUpIn server@(TestServer db _ _ _ _) name zone = do
+signUpIn server name zone = do
+  let db = testAccounts server
   now <- testClock server
   invite <- newInviteCode
   insertInvite db (inviteCodeHash invite)
@@ -144,11 +158,12 @@ planIdFrom :: Word64 -> PlanId
 planIdFrom = PlanId . UUID.fromWords64 1
 
 newPlan :: TestServer -> Session -> Word64 -> IO PlanId
-newPlan (TestServer db _ _ _ _) session n = do
+newPlan server session n = do
+  let db = testAccounts server
   let plan = planIdFrom n
   createPlan db (sessionAccount session) plan (PlanName "plan") >>= either (assertFailure . show) pure
   pure plan
 
 openPlan :: TestServer -> Session -> PlanId -> (PlanDb -> IO a) -> IO a
-openPlan (TestServer db tenantsDir _ _ _) session plan action =
-  withPlanDb db tenantsDir session plan action >>= either (assertFailure . show) pure
+openPlan server session plan action =
+  withPlanDb (testAccounts server) (testTenantsDir server) session plan action >>= either (assertFailure . show) pure

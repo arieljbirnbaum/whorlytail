@@ -6,6 +6,7 @@ import Control.Concurrent.MVar (modifyMVar_, newMVar, readMVar)
 import Data.Aeson (Value, decode, encode, object, (.=))
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
+import Data.IORef (readIORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Network.HTTP.Types (Header, methodPost, statusCode)
@@ -37,7 +38,8 @@ tests =
       testCase "names that cannot exist are not remembered" invalidNamesAreNotTracked,
       testCase "sign-up is limited per client" signUpLimits,
       testCase "changePassword is limited per client and per account" changePasswordLimits,
-      testCase "a 429 can be read by the site" limitHeadersAreExposed
+      testCase "a 429 can be read by the site" limitHeadersAreExposed,
+      testCase "refusals are logged as counts, with no address or name" refusalsAreLoggedAsCounts
     ]
 
 -- Three log-in tries per client per hour, two per name; two sign-ups; two password changes
@@ -90,7 +92,7 @@ bodyOf :: SResponse -> Maybe Value
 bodyOf = decode . simpleBody
 
 logInBody :: Text -> Text -> Value
-logInBody name password = object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= name, "password" .= password]]
+logInBody name password = object ["account" .= object ["command" .= ("logIn" :: Text), "username" .= name, "password" .= password, "deliverSessionAs" .= ("token" :: Text)]]
 
 -- A log-in from a client behind the tunnel
 logIn :: Application -> ByteString -> Text -> Text -> IO SResponse
@@ -197,7 +199,7 @@ signUpLimits = withTestServer $ \testServer -> do
   (app, _) <- limitedApp testServer tightLimits
   let signUpAs client =
         post app loopback (forClient client) $
-          object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= ("nope" :: Text), "username" .= ("cara" :: Text), "password" .= ("a long enough password" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]]
+          object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= ("nope" :: Text), "username" .= ("cara" :: Text), "password" .= ("a long enough password" :: Text), "timeZone" .= ("Europe/Berlin" :: Text), "deliverSessionAs" .= ("token" :: Text)]]
   first <- mapM (const (signUpAs "203.0.113.1")) [1 .. 3 :: Int]
   map statusOf first @?= [422, 422, 429]
   bodyOf (last first) @?= Just (responseBody (RateLimited 1800))
@@ -230,3 +232,16 @@ limitHeadersAreExposed = withTestServer $ \testServer -> do
   let limited = last responses
   lookup "Access-Control-Expose-Headers" (simpleHeaders limited) @?= Just "Retry-After"
   lookup "Access-Control-Allow-Origin" (simpleHeaders limited) @?= Just (Char8.pack (Text.unpack allowed))
+
+refusalsAreLoggedAsCounts :: IO ()
+refusalsAreLoggedAsCounts = withTestServer $ \testServer -> do
+  (app, _) <- limitedApp testServer tightLimits
+  let tryAda = logIn app "203.0.113.1" "ada" "wrong"
+  -- Refused by the name's limit, then by the client's
+  responses <- mapM (const tryAda) [1 .. 4 :: Int]
+  map statusOf responses @?= [401, 401, 429, 429]
+  readIORef (testRefusalLines testServer) >>= (@?= [])
+  advanceClock testServer refusalReportInterval
+  _ <- tryAda
+  readIORef (testRefusalLines testServer)
+    >>= (@?= ["whorlytail-server: requests refused since 2026-12-02T00:00:00Z: logIn.perClient=2 logIn.perUsername=1"])

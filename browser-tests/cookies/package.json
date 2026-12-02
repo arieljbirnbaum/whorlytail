@@ -1,0 +1,13 @@
+{
+  "name": "whorlytail-cookie-check",
+  "private": true,
+  "type": "module",
+  "description": "Checks in real browser engines that the session cookie design works for a site and an API on sibling hosts (docs/design/cookie-sessions.md)",
+  "scripts": {
+    "certificate": "openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 -config openssl.cnf",
+    "check": "node check.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.65.2"
+  }
+}

@@ -11,6 +11,7 @@ module Whorlytail.Api.Routes
     api,
     PostedBody (..),
     RawBody,
+    Replied,
   )
 where
 
@@ -23,7 +24,7 @@ import Data.Text (Text)
 import Network.HTTP.Types (hContentType)
 import Network.Socket (SockAddr)
 import Network.Wai (remoteHost, requestHeaders, strictRequestBody)
-import Servant.API (Header', JSON, Optional, Post, Strict, (:<|>), (:>))
+import Servant.API (Header, Header', Headers, JSON, Optional, Post, Strict, (:<|>), (:>))
 import Servant.Server (HasServer (..), ServerT)
 import Servant.Server.Internal (addBodyCheck, withRequest)
 
@@ -37,12 +38,18 @@ data PostedBody = PostedBody
     postedBytes :: LazyByteString.ByteString,
     -- The other end of the connection, and the CF-Connecting-IP header if the request has one
     postedPeer :: SockAddr,
-    postedClaimedAddress :: Maybe ByteString
+    postedClaimedAddress :: Maybe ByteString,
+    -- The Origin header, if the request has one
+    postedOrigin :: Maybe ByteString
   }
+
+-- A response that may set the session cookie
+type Replied = Headers '[Header "Set-Cookie" Text] Value
 
 type Api =
   Header' '[Optional, Strict] "Authorization" Text
-    :> ( "rpc" :> RawBody :> Post '[JSON] Value
+    :> Header' '[Optional, Strict] "Cookie" Text
+    :> ( "rpc" :> RawBody :> Post '[JSON] Replied
            :<|> "query" :> RawBody :> Post '[JSON] Value
        )
 
@@ -62,4 +69,4 @@ instance (HasServer api context) => HasServer (RawBody :> api) context where
       readBody =
         withRequest $ \request -> liftIO $ do
           bytes <- strictRequestBody request
-          pure (PostedBody (lookup hContentType (requestHeaders request)) bytes (remoteHost request) (lookup "CF-Connecting-IP" (requestHeaders request)))
+          pure (PostedBody (lookup hContentType (requestHeaders request)) bytes (remoteHost request) (lookup "CF-Connecting-IP" (requestHeaders request)) (lookup "Origin" (requestHeaders request)))

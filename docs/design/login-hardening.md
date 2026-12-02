@@ -175,7 +175,12 @@ Things to know before turning it on:
   and an out-of-range number each stop the server at startup. All values are proposals.
 - `passwordHashing.maxConcurrent` times 64 MiB must fit in the service's memory limit with room
   for the Haskell heap; see the comment in the file.
-- Nothing is logged about limits yet. If it should be, log counts and not addresses or names.
+- Refusals are logged as **counts only** (`Api.Refusals`): one line on stderr (journald) at most every
+  60 seconds, such as `whorlytail-server: requests refused since 2026-12-02T10:00:00Z: logIn.perClient=12
+  logIn.perUsername=3 passwordHashing=1`. The counts are per limit, using the config file's names; no
+  address, name or anything else about the caller is kept or written. Nothing runs in the background,
+  so the counts are written by the first refusal after the interval, and the last few refusals of a
+  burst wait for the next one.
 
 ## What this does not cover
 

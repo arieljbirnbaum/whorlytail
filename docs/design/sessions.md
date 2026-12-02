@@ -1,6 +1,6 @@
 # Sessions
 
-A session is an opaque bearer token. There is no auth framework: the code is `Accounts.Session`,
+A session is an opaque token, sent as a bearer token or, for browsers, in a cookie ([cookie-sessions.md](cookie-sessions.md)). There is no auth framework: the code is `Accounts.Session`,
 `Accounts.SessionPolicy` and the session table in `Accounts.Db`. It follows the OWASP Session
 Management and Authentication cheat sheets, as set out below.
 
@@ -88,7 +88,7 @@ The other settings (port, database paths, server name, allowed origin) stay envi
 | Invalidate server side on logout | `logOut` deletes the row |
 | Idle and absolute timeouts | Above |
 | End sessions when the credential changes | `changePassword` ends all of them |
-| Token in a header, never in a URL | `Authorization: Bearer`; no cookies, so no cookie attributes |
+| Token in a header or a cookie, never in a URL | `Authorization: Bearer`, or for browsers the `__Host-session` cookie with `Secure; HttpOnly; SameSite=Strict; Path=/`; see [cookie-sessions.md](cookie-sessions.md) |
 | No caching of responses with tokens | `Cache-Control: no-store` on every response |
 | Re-authenticate to change the password | The current password is required |
 | Password length, no composition rules | 8 to 255 code points |

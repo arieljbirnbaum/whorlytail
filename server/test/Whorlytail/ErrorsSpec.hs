@@ -38,6 +38,7 @@ everyError =
     MethodNotAllowed "GET",
     NotAcceptable,
     MissingOrInvalidSession,
+    OriginNotAllowed,
     SessionExpired,
     RateLimited 30,
     ServerBusy,
@@ -71,6 +72,7 @@ expectedStatus = \case
   MethodNotAllowed _ -> 405
   NotAcceptable -> 406
   MissingOrInvalidSession -> 401
+  OriginNotAllowed -> 403
   SessionExpired -> 401
   RateLimited _ -> 429
   ServerBusy -> 503
