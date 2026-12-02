@@ -13,9 +13,9 @@ import Whorlytail.Accounts.Db (deleteAccount, listPlans, lookupCredentials, look
 import Whorlytail.Accounts.Session (Session, sessionAccount, startSession)
 import Whorlytail.Accounts.Token (hashToken)
 import Whorlytail.Accounts.Types
-import Whorlytail.Admin.DeleteAccount (AccountDeletion (..))
-import Whorlytail.Admin.DeleteAccount qualified as Admin
-import Whorlytail.Tenant.Erasure (TenantDataOutcome (..), restoreTenantData, setAsidePath, setTenantDataAside)
+import Whorlytail.Tenant.Db (AccountDeletion (..), deletedAccountDir)
+import Whorlytail.Tenant.Db qualified as Tenant
+import Whorlytail.Tenant.Erasure (TenantDataOutcome (..), restoreDirectory, setDirectoryAside)
 import Whorlytail.TestAccounts
 
 tests :: TestTree
@@ -43,7 +43,7 @@ lookupByToken :: TestServer -> SessionToken -> IO Bool
 lookupByToken server (SessionToken token) = maybe False (const True) <$> lookupSession (testAccounts server) (hashToken token)
 
 delete :: TestServer -> Text -> IO (Either DeleteAccountRejection AccountDeletion)
-delete server name = Admin.deleteAccount (testAccounts server) (testTenantsDir server) (Username name)
+delete server name = Tenant.deleteAccount (testAccounts server) (testTenantsDir server) (Username name)
 
 deletion :: Either DeleteAccountRejection AccountDeletion -> IO AccountDeletion
 deletion = either (assertFailure . show) pure
@@ -123,7 +123,7 @@ nothingHappensIfSettingAsideFails = withTestServer $ \server -> do
   plan <- newPlan server session 1
   openPlan server session plan (const (pure ()))
   -- Something is in the way of the rename
-  let inTheWay = setAsidePath (testTenantsDir server) (sessionAccount session)
+  let inTheWay = deletedAccountDir (testTenantsDir server) (sessionAccount session)
   createDirectory inTheWay
   writeFile (inTheWay </> "leftover") "x"
   failed <- try (delete server "ada") :: IO (Either IOException (Either DeleteAccountRejection AccountDeletion))
@@ -148,7 +148,7 @@ setAsideCanBeRestored = withTestServer $ \server -> do
   (_, session) <- signUpBearer server "ada"
   plan <- newPlan server session 1
   openPlan server session plan (const (pure ()))
-  setAside <- setTenantDataAside (testTenantsDir server) (sessionAccount session)
+  setAside <- setDirectoryAside (tenantDirOf server session) (deletedAccountDir (testTenantsDir server) (sessionAccount session))
   doesDirectoryExist (tenantDirOf server session) >>= assertBool "the plan databases should be set aside" . not
-  restoreTenantData setAside
+  restoreDirectory setAside
   doesDirectoryExist (tenantDirOf server session) >>= assertBool "the plan databases should be back"

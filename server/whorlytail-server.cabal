@@ -35,7 +35,6 @@ library
     Whorlytail.Accounts.SessionPolicy
     Whorlytail.Accounts.Token
     Whorlytail.Accounts.Types
-    Whorlytail.Admin.DeleteAccount
     Whorlytail.Api.Account
     Whorlytail.Api.Auth
     Whorlytail.Api.BacklogCommandResult

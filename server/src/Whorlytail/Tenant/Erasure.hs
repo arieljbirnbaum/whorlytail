@@ -1,21 +1,18 @@
--- Removing an account's plan databases. They are first set aside by a rename, which is atomic and can be
--- undone, and only erased once the account's rows are really gone.
+-- Removing a directory of plan databases in two steps: it is first set aside by a rename, which is
+-- atomic and can be undone, and only erased once whatever depends on it has gone through.
 module Whorlytail.Tenant.Erasure
   ( SetAside,
     TenantDataOutcome (..),
     nothingSetAside,
-    setAsidePath,
-    setTenantDataAside,
-    restoreTenantData,
-    eraseTenantData,
+    setDirectoryAside,
+    restoreDirectory,
+    eraseSetAside,
   )
 where
 
 import Control.Exception (IOException, try)
 import Control.Monad (when)
 import System.Directory (doesDirectoryExist, doesPathExist, removeDirectoryRecursive, renameDirectory)
-import System.FilePath ((</>))
-import Whorlytail.Accounts.Types (AccountId (..))
 
 data SetAside
   = NothingToSetAside
@@ -34,15 +31,9 @@ data TenantDataOutcome
 nothingSetAside :: SetAside
 nothingSetAside = NothingToSetAside
 
--- An account's plan databases are in a directory named by its id, so a name that is not a number
--- cannot be another account's
-setAsidePath :: FilePath -> AccountId -> FilePath
-setAsidePath tenantsDir (AccountId accountId) = tenantsDir </> ("deleted-" <> show accountId)
-
-setTenantDataAside :: FilePath -> AccountId -> IO SetAside
-setTenantDataAside tenantsDir account@(AccountId accountId) = do
-  let original = tenantsDir </> show accountId
-      aside = setAsidePath tenantsDir account
+-- setDirectoryAside original aside: moves the directory, if there is one, to a name that is free
+setDirectoryAside :: FilePath -> FilePath -> IO SetAside
+setDirectoryAside original aside = do
   present <- doesDirectoryExist original
   if not present
     then pure NothingToSetAside
@@ -52,12 +43,12 @@ setTenantDataAside tenantsDir account@(AccountId accountId) = do
       renameDirectory original aside
       pure (SetAside original aside)
 
-restoreTenantData :: SetAside -> IO ()
-restoreTenantData NothingToSetAside = pure ()
-restoreTenantData SetAside {originalDir, asideDir} = renameDirectory asideDir originalDir
+restoreDirectory :: SetAside -> IO ()
+restoreDirectory NothingToSetAside = pure ()
+restoreDirectory SetAside {originalDir, asideDir} = renameDirectory asideDir originalDir
 
-eraseTenantData :: SetAside -> IO TenantDataOutcome
-eraseTenantData NothingToSetAside = pure NoTenantData
-eraseTenantData SetAside {asideDir} = do
+eraseSetAside :: SetAside -> IO TenantDataOutcome
+eraseSetAside NothingToSetAside = pure NoTenantData
+eraseSetAside SetAside {asideDir} = do
   removed <- try (removeDirectoryRecursive asideDir)
   pure (either (TenantDataLeftBehind asideDir) (const TenantDataRemoved) removed)
