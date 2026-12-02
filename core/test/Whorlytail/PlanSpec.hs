@@ -7,6 +7,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.UUID.Types qualified as UUID
 import Data.Word (Word64)
 import Hedgehog (Gen, Property, assert, forAll, property, (===))
 import Hedgehog.Gen qualified as Gen
@@ -27,7 +28,7 @@ tests =
 -- Helpers
 
 gid :: Word64 -> GoalId
-gid = Uid
+gid = Uid . UUID.fromWords64 0
 
 gdata :: Text -> GoalData
 gdata t = GoalData {title = t, description = mempty}
@@ -203,7 +204,10 @@ data Op
   deriving (Show)
 
 genGoalId :: Gen GoalId
-genGoalId = Uid <$> Gen.word64 (Range.linear 1 8)
+genGoalId =
+  fmap Uid . UUID.fromWords64
+    <$> Gen.element [0, maxBound]
+    <*> Gen.word64 (Range.linear 1 4)
 
 genGoalState :: Gen GoalState
 genGoalState = Gen.element [NeedsAction, InProgress, Completed, Cancelled]
