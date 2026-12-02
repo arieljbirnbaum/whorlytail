@@ -45,6 +45,7 @@ public def Backlog.parentKey? (g : backlog.keys) : Option backlog.keys :=
 
 namespace Goal
 
+@[expose]
 public def Requires :=
   backlog.dependency.Adj
 
@@ -58,6 +59,7 @@ public def IsFinished (g : backlog.keys) : Prop :=
 public def IsUnfinished (g : backlog.keys) : Prop :=
   (backlog.goals.get g).status.IsUnfinished
 
+@[expose]
 public def NeedsAction (g : backlog.keys) : Prop :=
   (backlog.goals.get g).status = .needsAction
 
@@ -73,29 +75,31 @@ public def Blocks :=
 
 scoped infix:50 " blocks " => Blocks
 
-public instance decidableIsFinished (g : backlog.keys) : Decidable (IsFinished g) :=
-  inferInstanceAs <| Decidable (backlog.goals.get g).status.IsFinished
+public instance decidableIsFinished (g : backlog.keys) : Decidable (IsFinished g) := by
+  unfold IsFinished
+  infer_instance
 
-public instance decidableIsUnfinished (g : backlog.keys) : Decidable (IsUnfinished g) :=
-  inferInstanceAs <| Decidable (¬IsFinished g)
+public instance decidableIsUnfinished (g : backlog.keys) : Decidable (IsUnfinished g) := by
+  unfold IsUnfinished Status.IsUnfinished
+  infer_instance
 
-public instance decidableNeedsAction (g : backlog.keys) : Decidable (NeedsAction g) :=
-  inferInstanceAs <| Decidable ((backlog.goals.get g).status = .needsAction)
+public instance decidableNeedsAction (g : backlog.keys) : Decidable (NeedsAction g) := by
+  unfold NeedsAction
+  infer_instance
 
-public instance decidableRequires (a b : backlog.keys) : Decidable (a requires b) :=
-  inferInstanceAs <| Decidable (backlog.dependency.Adj a b)
+public instance decidableRequires (a b : backlog.keys) : Decidable (a requires b) := by
+  unfold Requires
+  infer_instance
 
 public instance decidableImmediatelyBlocks (blocker blocked : backlog.keys) :
-    Decidable (ImmediatelyBlocks blocker blocked) :=
-  show Decidable (IsUnfinished blocker ∧ blocked requires blocker) from
-    letI := decidableIsUnfinished blocker
-    letI := decidableRequires blocked blocker
-    inferInstance
+    Decidable (ImmediatelyBlocks blocker blocked) := by
+  unfold ImmediatelyBlocks
+  infer_instance
 
 /-- Instantiates the general finite `TransGen` decidability theorem. -/
-public instance decidableBlocks (g d : backlog.keys) : Decidable (g blocks d) :=
-  show Decidable (Relation.TransGen (ImmediatelyBlocks (backlog := backlog)) g d) from
-    Relation.decidable_transGen (r := ImmediatelyBlocks (backlog := backlog)) g d
+public instance decidableBlocks (g d : backlog.keys) : Decidable (g blocks d) := by
+  unfold Blocks
+  infer_instance
 
 public theorem blocksWellFounded : WellFounded (Blocks (backlog := backlog)) :=
   WellFounded.transGen <| WellFounded.mono backlog.deps_well_founded fun _ _ h => h.2
@@ -143,12 +147,14 @@ public def IsReady (g : backlog.keys) : Prop :=
   IsUnfinished g ∧ ¬IsBlocked g
 
 public instance decidableIsChildOf (child parent : backlog.keys) :
-    Decidable (child isChildOf parent) :=
-  inferInstanceAs <| Decidable (backlog.parentKey? child = some parent)
+    Decidable (child isChildOf parent) := by
+  unfold IsChildOf
+  infer_instance
 
 public instance decidableComprises (parent child : backlog.keys) :
-    Decidable (parent comprises child) :=
-  inferInstanceAs <| Decidable (child isChildOf parent)
+    Decidable (parent comprises child) := by
+  unfold Comprises
+  infer_instance
 
 /--
 Soft warning: `parent` is finished while one of its children is not.
@@ -158,11 +164,9 @@ public def FinishedWithUnfinishedChild (parent : backlog.keys) : Prop :=
   IsFinished parent ∧ ∃ child : backlog.keys, child isChildOf parent ∧ IsUnfinished child
 
 public instance decidableFinishedWithUnfinishedChild (parent : backlog.keys) :
-    Decidable (FinishedWithUnfinishedChild parent) :=
-  inferInstanceAs <|
-    Decidable
-      (IsFinished parent ∧
-        ∃ child : backlog.keys, child isChildOf parent ∧ IsUnfinished child)
+    Decidable (FinishedWithUnfinishedChild parent) := by
+  unfold FinishedWithUnfinishedChild
+  infer_instance
 
 end Goal
 

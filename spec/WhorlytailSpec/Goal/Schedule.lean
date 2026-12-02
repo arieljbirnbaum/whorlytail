@@ -117,8 +117,9 @@ already make a dependent late.
 public def IsLate (g : backlog.keys) : Prop :=
   finishBy g < dueExt g
 
-public instance decidableIsLate (g : backlog.keys) : Decidable (IsLate g) :=
-  inferInstanceAs <| Decidable (finishBy g < dueExt g)
+public instance decidableIsLate (g : backlog.keys) : Decidable (IsLate g) := by
+  unfold IsLate
+  infer_instance
 
 public theorem isLate_iff_downstreamFinishBy_lt_dueExt (g : backlog.keys) :
     IsLate g ↔ downstreamFinishBy g < dueExt g := by
@@ -132,8 +133,9 @@ dependents misses its due date.
 public def Overdue (g : backlog.keys) (now : τ) : Prop :=
   IsUnfinished g ∧ finishBy g < now
 
-public instance decidableOverdue (g : backlog.keys) (now : τ) : Decidable (Overdue g now) :=
-  inferInstanceAs <| Decidable (IsUnfinished g ∧ finishBy g < now)
+public instance decidableOverdue (g : backlog.keys) (now : τ) : Decidable (Overdue g now) := by
+  unfold Overdue
+  infer_instance
 
 /--
 `g` still needs action and `now` is past its `startBy`: starting now, even the
@@ -144,8 +146,9 @@ public def ShouldHaveStarted (g : backlog.keys) (now : τ) : Prop :=
   NeedsAction g ∧ startBy g < now
 
 public instance decidableShouldHaveStarted (g : backlog.keys) (now : τ) :
-    Decidable (ShouldHaveStarted g now) :=
-  inferInstanceAs <| Decidable (NeedsAction g ∧ startBy g < now)
+    Decidable (ShouldHaveStarted g now) := by
+  unfold ShouldHaveStarted
+  infer_instance
 
 /-- Starting at `now` after a `ShouldHaveStarted` warning cannot meet `finishBy`. -/
 public theorem finishBy_lt_estimate_after_now_of_shouldHaveStarted {g : backlog.keys}
@@ -175,8 +178,9 @@ public def HasClearance (g : backlog.keys) (d : δ) : Prop :=
   afterExt d (dueExt g) ≤ downstreamFinishBy g
 
 public instance decidableHasClearance (g : backlog.keys) (d : δ) :
-    Decidable (HasClearance g d) :=
-  inferInstanceAs <| Decidable (afterExt d (dueExt g) ≤ downstreamFinishBy g)
+    Decidable (HasClearance g d) := by
+  unfold HasClearance
+  infer_instance
 
 end
 

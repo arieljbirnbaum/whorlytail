@@ -372,26 +372,24 @@ public def ScheduledPastFinishBy (g : plan.backlog.keys) : Prop :=
   ∃ cycle ∈ plan.cycleOf? g, Goal.finishBy g < cycle.endTime
 
 public instance decidableUnfinishedUnscheduled (g : plan.backlog.keys) :
-    Decidable (plan.UnfinishedUnscheduled g) :=
-  inferInstanceAs <| Decidable (Goal.IsUnfinished g ∧ plan.scheduled? g = none)
+    Decidable (plan.UnfinishedUnscheduled g) := by
+  unfold UnfinishedUnscheduled
+  infer_instance
 
 public instance decidableScheduledAfterStartBy (g : plan.backlog.keys) :
-    Decidable (plan.ScheduledAfterStartBy g) :=
-  inferInstanceAs <|
-    Decidable (∃ cycle ∈ plan.cycleOf? g, Goal.startBy g < cycle.startTime)
+    Decidable (plan.ScheduledAfterStartBy g) := by
+  unfold ScheduledAfterStartBy
+  infer_instance
 
 public instance decidableScheduledPastFinishBy (g : plan.backlog.keys) :
-    Decidable (plan.ScheduledPastFinishBy g) :=
-  inferInstanceAs <|
-    Decidable (∃ cycle ∈ plan.cycleOf? g, Goal.finishBy g < cycle.endTime)
+    Decidable (plan.ScheduledPastFinishBy g) := by
+  unfold ScheduledPastFinishBy
+  infer_instance
 
 public instance decidableScheduledOnHigherTrackThanParent (g : plan.backlog.keys) :
-    Decidable (plan.ScheduledOnHigherTrackThanParent g) :=
-  inferInstanceAs <|
-    Decidable
-      (∃ parent ∈ plan.backlog.parentKey? g,
-        ∃ childTrack ∈ plan.trackOf? g, ∃ parentTrack ∈ plan.trackOf? parent,
-          parentTrack < childTrack)
+    Decidable (plan.ScheduledOnHigherTrackThanParent g) := by
+  unfold ScheduledOnHigherTrackThanParent
+  infer_instance
 
 end Plan
 
