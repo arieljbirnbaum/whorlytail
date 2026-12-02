@@ -1,11 +1,11 @@
 module
 
+public import WhorlytailSpec.Backlog
 public import WhorlytailSpec.Goal.Basic
 public import WhorlytailSpec.Goal.Schedule
-public import WhorlytailSpec.Goal.Store
 
 /-!
 # Goals
 
-Re-exports goal data, the store, and derived schedule.
+Re-exports goal data, the backlog, and derived schedule.
 -/
