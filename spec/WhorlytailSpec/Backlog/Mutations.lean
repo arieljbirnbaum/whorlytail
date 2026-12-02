@@ -19,7 +19,7 @@ namespace Backlog
 
 /-- Insert a fresh goal with no dependencies or parent. -/
 @[expose]
-public def addGoal (uid : Uid ι) (goal : Goal τ δ) (_h : uid ∉ backlog.keys) :
+def addGoal (uid : Uid ι) (goal : Goal τ δ) (_h : uid ∉ backlog.keys) :
     Backlog (ι := ι) (τ := τ) (δ := δ) :=
   let goals' := backlog.goals.insert uid goal
   have mem_new_of_old {x : Uid ι} (hx : x ∈ backlog.keys) : x ∈ goals'.keys := by
@@ -38,7 +38,7 @@ public def addGoal (uid : Uid ι) (goal : Goal τ δ) (_h : uid ∉ backlog.keys
 
 /-- Update an existing goal by applying `f`. Dependencies and parent links are unchanged. -/
 @[expose]
-public def updateGoal (target : backlog.keys) (f : Goal τ δ → Goal τ δ) :
+def updateGoal (target : backlog.keys) (f : Goal τ δ → Goal τ δ) :
     Backlog (ι := ι) (τ := τ) (δ := δ) :=
   let goals' := backlog.goals.replace target.val (f (backlog.goals.get target))
   have mem_old_of_new {x : Uid ι} (hx : x ∈ goals'.keys) : x ∈ backlog.keys := by
@@ -60,7 +60,7 @@ Remove a goal, dropping incident dependency edges and clearing `parent?` links
 that pointed at it.
 -/
 @[expose]
-public def removeGoal (target : backlog.keys) : Backlog (ι := ι) (τ := τ) (δ := δ) :=
+def removeGoal (target : backlog.keys) : Backlog (ι := ι) (τ := τ) (δ := δ) :=
   let goals' := backlog.goals.erase target.val
   have mem_old_of_new {x : Uid ι} (hx : x ∈ goals'.keys) : x ∈ backlog.keys := by
     rw [Finmap.mem_keys] at hx ⊢
@@ -79,7 +79,7 @@ public def removeGoal (target : backlog.keys) : Backlog (ι := ι) (τ := τ) (�
         else none }
 
 /-- A dependency edge: `dependent` requires `requisite`. -/
-public structure Dependency (backlog : Backlog (ι := ι) (τ := τ) (δ := δ)) where
+structure Dependency (backlog : Backlog (ι := ι) (τ := τ) (δ := δ)) where
   dependent : backlog.keys
   requisite : backlog.keys
 
@@ -88,7 +88,7 @@ Add a dependency edge, given that it does not create a cycle
 (`requisite` cannot already reach `dependent` in the requires graph).
 -/
 @[expose]
-public def addDependency (e : backlog.Dependency)
+def addDependency (e : backlog.Dependency)
     (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj e.requisite e.dependent) :
     Backlog (ι := ι) (τ := τ) (δ := δ)
     where
@@ -104,7 +104,7 @@ Remove a dependency edge (idempotent). If that edge was also the child's
 `parent?` link, the parent is cleared.
 -/
 @[expose]
-public def removeDependency (e : backlog.Dependency) :
+def removeDependency (e : backlog.Dependency) :
     Backlog (ι := ι) (τ := τ) (δ := δ) where
   goals := backlog.goals
   dependency :=
@@ -115,7 +115,7 @@ public def removeDependency (e : backlog.Dependency) :
       if h : p = e.dependent ∧ g = e.requisite then none else some ⟨p, ⟨hp, h⟩⟩
 
 /-- Parent link: `parent` comprises `child` (and `parent` requires `child`). -/
-public structure ParentLink (backlog : Backlog (ι := ι) (τ := τ) (δ := δ)) where
+structure ParentLink (backlog : Backlog (ι := ι) (τ := τ) (δ := δ)) where
   child : backlog.keys
   parent : backlog.keys
 
@@ -124,7 +124,7 @@ Set `child`'s parent, adding the `parent → child` dependency if needed.
 Any previous parent of `child` is overwritten.
 -/
 @[expose]
-public def setParent (link : backlog.ParentLink)
+def setParent (link : backlog.ParentLink)
     (hacyclic : ¬Relation.ReflTransGen backlog.dependency.Adj link.child link.parent) :
     Backlog (ι := ι) (τ := τ) (δ := δ) :=
   let s1 := backlog.addDependency ⟨link.parent, link.child⟩ hacyclic
@@ -141,7 +141,7 @@ public def setParent (link : backlog.ParentLink)
 
 /-- Clear `child`'s parent (idempotent). Does not remove the dependency edge. -/
 @[expose]
-public def unsetParent (child : backlog.keys) : Backlog (ι := ι) (τ := τ) (δ := δ) where
+def unsetParent (child : backlog.keys) : Backlog (ι := ι) (τ := τ) (δ := δ) where
   goals := backlog.goals
   dependency := backlog.dependency
   deps_well_founded := backlog.deps_well_founded

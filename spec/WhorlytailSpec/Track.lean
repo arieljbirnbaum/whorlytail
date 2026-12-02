@@ -8,23 +8,22 @@ public import WhorlytailSpec.Finmap
 public import WhorlytailSpec.Id
 public import WhorlytailSpec.Instant
 
+public section
+
 open scoped Cycle
 
-public structure Track.Payload where
+structure Track.Payload where
   title : String
   description : String
 
 variable {κ ι : Type} [DecidableEq ι] {σ τ : Type} [Calendar κ σ] [Instant τ]
 
-public structure Track {κ ι : Type} [DecidableEq ι] {σ τ : Type} [Calendar κ σ] [Instant τ] where
+structure Track {κ ι : Type} [DecidableEq ι] {σ τ : Type} [Calendar κ σ] [Instant τ] where
   payload : Track.Payload
   scale : σ
   cycles : Finmap fun _ : Uid ι => Cycle τ
   no_overlaps : ∀ {k1 k2 : cycles.keys}, k1 ≠ k2 → ¬cycles.get k1 overlaps cycles.get k2
 
-public section
-
-variable {κ ι : Type} [DecidableEq ι] {σ τ : Type} [Calendar κ σ] [Instant τ]
 variable {track : Track (κ := κ) (ι := ι) (τ := τ)}
 
 namespace Track
@@ -39,7 +38,7 @@ private theorem keys_ne_of_embed {s : Finset (Uid ι)} {k1 k2 : s} {mem1 : ↑k1
   hne (Subtype.ext (Subtype.mk.inj heq))
 
 /-- Insert a fresh cycle that does not overlap any existing cycle on this track. -/
-public def addCycle (uid : Uid ι) (cycle : Cycle τ) (_hfresh : uid ∉ track.cycles.keys)
+def addCycle (uid : Uid ι) (cycle : Cycle τ) (_hfresh : uid ∉ track.cycles.keys)
     (hdisjoint : ∀ k : track.cycles.keys, ¬cycle overlaps track.cycles.get k) :
     Track (κ := κ) (ι := ι) (τ := τ)
     where
@@ -64,7 +63,7 @@ public def addCycle (uid : Uid ι) (cycle : Cycle τ) (_hfresh : uid ∉ track.c
       exact track.no_overlaps (keys_ne_of_embed hne)
 
 /-- Remove a cycle (keys shrink; the remaining schedule stays non-overlapping). -/
-public def removeCycle (target : track.cycles.keys) : Track (κ := κ) (ι := ι) (τ := τ)
+def removeCycle (target : track.cycles.keys) : Track (κ := κ) (ι := ι) (τ := τ)
     where
   payload := track.payload
   scale := track.scale
@@ -75,7 +74,7 @@ public def removeCycle (target : track.cycles.keys) : Track (κ := κ) (ι := ι
     exact track.no_overlaps (keys_ne_of_embed hne)
 
 /-- Update an existing cycle by applying `f`, given the result does not overlap others. -/
-public def updateCycle (target : track.cycles.keys) (f : Cycle τ → Cycle τ)
+def updateCycle (target : track.cycles.keys) (f : Cycle τ → Cycle τ)
     (hdisjoint :
       ∀ k : track.cycles.keys,
         k ≠ target → ¬f (track.cycles.get target) overlaps track.cycles.get k) :
@@ -97,7 +96,7 @@ public def updateCycle (target : track.cycles.keys) (f : Cycle τ → Cycle τ)
 /-! ### `cycleAt?` -/
 
 /-- At most one cycle on a track can contain a given instant. -/
-public theorem mem_unique (time : τ) {k1 k2 : track.cycles.keys}
+theorem mem_unique (time : τ) {k1 k2 : track.cycles.keys}
     (h1 : time ∈ track.cycles.get k1) (h2 : time ∈ track.cycles.get k2) :
     k1 = k2 := by
   by_contra hne
@@ -105,7 +104,7 @@ public theorem mem_unique (time : τ) {k1 k2 : track.cycles.keys}
 
 /-- The unique key whose cycle contains `time`, if any. -/
 @[expose]
-public def cycleAt? (track : Track (κ := κ) (ι := ι) (τ := τ)) (time : τ) :
+def cycleAt? (track : Track (κ := κ) (ι := ι) (τ := τ)) (time : τ) :
     Option track.cycles.keys :=
   if hexists : ∃ k : track.cycles.keys, time ∈ track.cycles.get k then
     some <|
@@ -120,13 +119,13 @@ private theorem mem_choose (time : τ)
   Fintype.choose_spec _ hunique
 
 /-- If a cycle contains `time`, it is exactly the key returned by `cycleAt?`. -/
-public theorem cycleAt?_eq_of_mem (time : τ) (k : track.cycles.keys)
+theorem cycleAt?_eq_of_mem (time : τ) (k : track.cycles.keys)
     (h : time ∈ track.cycles.get k) : track.cycleAt? time = some k := by
   rw [cycleAt?, dite_eq_left_of_eq_true (eq_true ⟨k, h⟩)]
   exact congrArg some (mem_unique time (mem_choose time _) h)
 
 /-- `cycleAt?` finds exactly the cycle that contains the instant. -/
-public theorem cycleAt?_iff_mem (time : τ) (k : track.cycles.keys) :
+theorem cycleAt?_iff_mem (time : τ) (k : track.cycles.keys) :
     track.cycleAt? time = some k ↔ time ∈ track.cycles.get k := by
   refine ⟨fun hat => ?_, cycleAt?_eq_of_mem time k⟩
   unfold cycleAt? at hat

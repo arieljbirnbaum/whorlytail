@@ -19,34 +19,34 @@ success. A lateness warning from these bounds never fires falsely.
 * `startBy g` is `residual (estimate g, finishBy g)` (missing estimate ↦ `0`).
 -/
 
-namespace Goal
-
 public section
+
+namespace Goal
 
 open OrderDual Time
 variable {ι : Type} [DecidableEq ι] {τ δ : Type} [Instant τ] [Duration δ] [Time τ δ]
   {backlog : Backlog (ι := ι) (τ := τ) (δ := δ)}
 
 /-- Missing due means no finish deadline (`⊤`). -/
-public def dueExt (g : backlog.keys) : WithTop τ :=
+def dueExt (g : backlog.keys) : WithTop τ :=
   match (backlog.goals.get g).due with
   | some t => t
   | none => ⊤
 
 /-- A missing estimate is read as `0` (`⊥`). -/
-public def estimateOrZero (g : backlog.keys) : δ :=
+def estimateOrZero (g : backlog.keys) : δ :=
   (backlog.goals.get g).estimate.getD ⊥
 
 /-- Lift `after` to `WithTop`: stepping from `⊤` stays `⊤`. -/
-public def afterExt (d : δ) (t : WithTop τ) : WithTop τ :=
+def afterExt (d : δ) (t : WithTop τ) : WithTop τ :=
   WithTop.map (fun finite => d after finite) t
 
 /-- Lift `residual` to `WithTop`: residual into `⊤` is `⊤`. -/
-public def residualExt (d : δ) (t : WithTop τ) : WithTop τ :=
+def residualExt (d : δ) (t : WithTop τ) : WithTop τ :=
   WithTop.map (fun finite => d residual finite) t
 
 /-- Latest start that is not already late under the lower-bound estimate. -/
-public def startBy (g : backlog.keys) : WithTop τ :=
+def startBy (g : backlog.keys) : WithTop τ :=
   downstreamWellFounded.fix
     (fun g startByRec =>
       let finish : WithTop τ :=
@@ -57,21 +57,21 @@ public def startBy (g : backlog.keys) : WithTop τ :=
 
 /-- The latest finish allowed by `g`'s dependents: the meet of their `startBy` (`⊤` if none). -/
 @[expose]
-public def downstreamFinishBy (g : backlog.keys) : WithTop τ :=
+def downstreamFinishBy (g : backlog.keys) : WithTop τ :=
   backlog.keys.attach.inf fun d => if _ : g blocks d then startBy d else ⊤
 
 /-- Finish deadline past which `g` is already late: own due meet dependents' `startBy`. -/
-public def finishBy (g : backlog.keys) : WithTop τ :=
+def finishBy (g : backlog.keys) : WithTop τ :=
   dueExt g ⊓ downstreamFinishBy g
 
-public theorem startBy_eq (g : backlog.keys) :
+theorem startBy_eq (g : backlog.keys) :
     startBy g = residualExt (estimateOrZero g) (finishBy g) := by
   unfold startBy finishBy downstreamFinishBy
   rw [WellFounded.fix_eq]
   rfl
 
 /-- The lower-bound estimate, applied after `startBy`, still meets `finishBy`. -/
-public theorem estimate_after_startBy_le_finishBy (g : backlog.keys) :
+theorem estimate_after_startBy_le_finishBy (g : backlog.keys) :
     afterExt (estimateOrZero g) (startBy g) ≤ finishBy g := by
   rw [startBy_eq]
   cases finishBy g with
@@ -80,11 +80,11 @@ public theorem estimate_after_startBy_le_finishBy (g : backlog.keys) :
     simpa [afterExt, residualExt] using (Time.after_residual (estimateOrZero g)).l_u_le finish
 
 /-- Own due upper-bounds `finishBy`. -/
-public theorem finishBy_le_dueExt (g : backlog.keys) : finishBy g ≤ dueExt g :=
+theorem finishBy_le_dueExt (g : backlog.keys) : finishBy g ≤ dueExt g :=
   inf_le_left
 
 /-- Each blocked dependent's `startBy` upper-bounds `finishBy`. -/
-public theorem finishBy_le_startBy_of_blocks {g d : backlog.keys} (h : g blocks d) :
+theorem finishBy_le_startBy_of_blocks {g d : backlog.keys} (h : g blocks d) :
     finishBy g ≤ startBy d := by
   refine le_trans inf_le_right ?_
   unfold downstreamFinishBy
@@ -97,7 +97,7 @@ public theorem finishBy_le_startBy_of_blocks {g d : backlog.keys} (h : g blocks 
 The lower-bound estimate, applied after `startBy`, still meets a blocked
 dependent's `startBy`.
 -/
-public theorem estimate_after_startBy_le_startBy_of_blocks {g d : backlog.keys}
+theorem estimate_after_startBy_le_startBy_of_blocks {g d : backlog.keys}
     (h : g blocks d) : afterExt (estimateOrZero g) (startBy g) ≤ startBy d :=
   (estimate_after_startBy_le_finishBy g).trans (finishBy_le_startBy_of_blocks h)
 
@@ -114,14 +114,14 @@ each warning names a goal that is already late, never one that merely might be.
 already make a dependent late.
 -/
 @[expose]
-public def IsLate (g : backlog.keys) : Prop :=
+def IsLate (g : backlog.keys) : Prop :=
   finishBy g < dueExt g
 
-public instance decidableIsLate (g : backlog.keys) : Decidable (IsLate g) := by
+instance decidableIsLate (g : backlog.keys) : Decidable (IsLate g) := by
   unfold IsLate
   infer_instance
 
-public theorem isLate_iff_downstreamFinishBy_lt_dueExt (g : backlog.keys) :
+theorem isLate_iff_downstreamFinishBy_lt_dueExt (g : backlog.keys) :
     IsLate g ↔ downstreamFinishBy g < dueExt g := by
   rw [IsLate, finishBy, inf_lt_left, not_le]
 
@@ -130,10 +130,10 @@ public theorem isLate_iff_downstreamFinishBy_lt_dueExt (g : backlog.keys) :
 dependents misses its due date.
 -/
 @[expose]
-public def Overdue (g : backlog.keys) (now : τ) : Prop :=
+def Overdue (g : backlog.keys) (now : τ) : Prop :=
   IsUnfinished g ∧ finishBy g < now
 
-public instance decidableOverdue (g : backlog.keys) (now : τ) : Decidable (Overdue g now) := by
+instance decidableOverdue (g : backlog.keys) (now : τ) : Decidable (Overdue g now) := by
   unfold Overdue
   infer_instance
 
@@ -142,16 +142,16 @@ public instance decidableOverdue (g : backlog.keys) (now : τ) : Decidable (Over
 lower-bound estimate finishes after `finishBy`.
 -/
 @[expose]
-public def ShouldHaveStarted (g : backlog.keys) (now : τ) : Prop :=
+def ShouldHaveStarted (g : backlog.keys) (now : τ) : Prop :=
   NeedsAction g ∧ startBy g < now
 
-public instance decidableShouldHaveStarted (g : backlog.keys) (now : τ) :
+instance decidableShouldHaveStarted (g : backlog.keys) (now : τ) :
     Decidable (ShouldHaveStarted g now) := by
   unfold ShouldHaveStarted
   infer_instance
 
 /-- Starting at `now` after a `ShouldHaveStarted` warning cannot meet `finishBy`. -/
-public theorem finishBy_lt_estimate_after_now_of_shouldHaveStarted {g : backlog.keys}
+theorem finishBy_lt_estimate_after_now_of_shouldHaveStarted {g : backlog.keys}
     {now : τ} (hwarn : ShouldHaveStarted g now) :
     finishBy g < afterExt (estimateOrZero g) now := by
   have startedTooLate := hwarn.2
@@ -174,14 +174,14 @@ than a difference `downstreamFinishBy g − dueExt g`.
 With no due (`⊤`), a slip is admitted only when `downstreamFinishBy g` is also `⊤`.
 -/
 @[expose]
-public def HasClearance (g : backlog.keys) (d : δ) : Prop :=
+def HasClearance (g : backlog.keys) (d : δ) : Prop :=
   afterExt d (dueExt g) ≤ downstreamFinishBy g
 
-public instance decidableHasClearance (g : backlog.keys) (d : δ) :
+instance decidableHasClearance (g : backlog.keys) (d : δ) :
     Decidable (HasClearance g d) := by
   unfold HasClearance
   infer_instance
 
-end
-
 end Goal
+
+end

@@ -12,20 +12,20 @@ Global container: a calendar, scale-ordered tracks, a backlog, and a
 partial schedule of goals into cycles.
 -/
 
+public section
+
 /--
 A plan over calendar kind `κ` / scales `σ`.
 
 Tracks are nondescending in scale (larger = longer cadence; repeats allowed).
 Further well-formedness of `scheduled?` comes later.
 -/
-public structure Plan {κ ι : Type} [DecidableEq ι] {σ τ δ : Type} [Calendar κ σ] [Instant τ]
+structure Plan {κ ι : Type} [DecidableEq ι] {σ τ δ : Type} [Calendar κ σ] [Instant τ]
     [Duration δ] [Time τ δ] where
   tracks : List (Track (κ := κ) (ι := ι) (τ := τ))
   tracks_sorted : (tracks.map (·.scale)).SortedLE
   backlog : Backlog (ι := ι) (τ := τ) (δ := δ)
   scheduled? : (g : backlog.keys) → Option (Σ i : Fin tracks.length, (tracks[i]).cycles.keys)
-
-public section
 
 variable {κ ι : Type} [DecidableEq ι] {σ τ δ : Type} [Calendar κ σ] [Instant τ] [Duration δ]
   [Time τ δ]
@@ -52,7 +52,7 @@ private def moveSchedules (tracks' : List (Track (κ := κ) (ι := ι) (τ := τ
   (plan.scheduled? g).bind fun ⟨j, c⟩ => move j c
 
 /-- Insert `track` at index `i`, given the result stays scale-sorted. -/
-public def addTrack (i : Fin (plan.tracks.length + 1))
+def addTrack (i : Fin (plan.tracks.length + 1))
     (track : Track (κ := κ) (ι := ι) (τ := τ))
     (hsorted : ((plan.tracks.insertIdx i track).map (·.scale)).SortedLE) :
     Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
@@ -81,7 +81,7 @@ public def addTrack (i : Fin (plan.tracks.length + 1))
           some ⟨j', remapCycleKey heq c⟩ }
 
 /-- Drop track `i`; clear schedules into it; reindex later tracks. -/
-public def removeTrack (i : Fin plan.tracks.length) :
+def removeTrack (i : Fin plan.tracks.length) :
     Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   let tracks' := plan.tracks.eraseIdx i.val
   have hlen : tracks'.length = plan.tracks.length - 1 := List.length_eraseIdx_of_lt i.isLt
@@ -117,7 +117,7 @@ public def removeTrack (i : Fin plan.tracks.length) :
 Replace track `i` with `f old` in place, given the result stays scale-sorted.
 Schedules into `i` whose cycle uid still exists are kept; others into `i` clear.
 -/
-public def updateTrack (i : Fin plan.tracks.length)
+def updateTrack (i : Fin plan.tracks.length)
     (f : Track (κ := κ) (ι := ι) (τ := τ) → Track (κ := κ) (ι := ι) (τ := τ))
     (hsorted : ((plan.tracks.set i (f plan.tracks[i])).map (·.scale)).SortedLE) :
     Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
@@ -156,14 +156,14 @@ public def updateTrack (i : Fin plan.tracks.length)
           some ⟨j', remapCycleKey heq c⟩ }
 
 /-- Schedule link: `goal` is placed into `cycle` on track `trackIdx`. -/
-public structure ScheduleLink (plan : Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ)) where
+structure ScheduleLink (plan : Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ)) where
   goal : plan.backlog.keys
   trackIdx : Fin plan.tracks.length
   cycle : (plan.tracks[trackIdx]).cycles.keys
 
 /-- Assign `goal` to a cycle (overwrites any previous schedule). -/
 @[expose]
-public def setSchedule (link : plan.ScheduleLink) :
+def setSchedule (link : plan.ScheduleLink) :
     Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ)
     where
   tracks := plan.tracks
@@ -175,7 +175,7 @@ public def setSchedule (link : plan.ScheduleLink) :
 
 /-- Clear `goal`'s schedule (idempotent). -/
 @[expose]
-public def unsetSchedule (goal : plan.backlog.keys) :
+def unsetSchedule (goal : plan.backlog.keys) :
     Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ)
     where
   tracks := plan.tracks
@@ -183,20 +183,20 @@ public def unsetSchedule (goal : plan.backlog.keys) :
   backlog := plan.backlog
   scheduled? := fun g => if g = goal then none else plan.scheduled? g
 
-public theorem setSchedule_scheduled?_self (link : plan.ScheduleLink) :
+theorem setSchedule_scheduled?_self (link : plan.ScheduleLink) :
     (plan.setSchedule link).scheduled? link.goal = some ⟨link.trackIdx, link.cycle⟩ :=
   ite_eq_left rfl
 
-public theorem setSchedule_scheduled?_of_ne (link : plan.ScheduleLink)
+theorem setSchedule_scheduled?_of_ne (link : plan.ScheduleLink)
     (g : plan.backlog.keys) (hne : g ≠ link.goal) :
     (plan.setSchedule link).scheduled? g = plan.scheduled? g :=
   ite_eq_right hne
 
-public theorem unsetSchedule_scheduled?_self (goal : plan.backlog.keys) :
+theorem unsetSchedule_scheduled?_self (goal : plan.backlog.keys) :
     (plan.unsetSchedule goal).scheduled? goal = none :=
   ite_eq_left rfl
 
-public theorem unsetSchedule_scheduled?_of_ne (goal : plan.backlog.keys)
+theorem unsetSchedule_scheduled?_of_ne (goal : plan.backlog.keys)
     (g : plan.backlog.keys) (hne : g ≠ goal) :
     (plan.unsetSchedule goal).scheduled? g = plan.scheduled? g :=
   ite_eq_right hne
@@ -213,7 +213,7 @@ Replace the backlog, keeping each goal's schedule by uid.
 Goals absent from the old backlog start unscheduled.
 -/
 @[expose]
-public def withBacklog (backlog' : Backlog (ι := ι) (τ := τ) (δ := δ)) :
+def withBacklog (backlog' : Backlog (ι := ι) (τ := τ) (δ := δ)) :
     Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) where
   tracks := plan.tracks
   tracks_sorted := plan.tracks_sorted
@@ -221,23 +221,23 @@ public def withBacklog (backlog' : Backlog (ι := ι) (τ := τ) (δ := δ)) :
   scheduled? := fun g =>
     if hold : ↑g ∈ plan.backlog.keys then plan.scheduled? ⟨↑g, hold⟩ else none
 
-public theorem withBacklog_scheduled?_of_mem (backlog' : Backlog (ι := ι) (τ := τ) (δ := δ))
+theorem withBacklog_scheduled?_of_mem (backlog' : Backlog (ι := ι) (τ := τ) (δ := δ))
     (g : backlog'.keys) (hold : ↑g ∈ plan.backlog.keys) :
     (plan.withBacklog backlog').scheduled? g = plan.scheduled? ⟨↑g, hold⟩ :=
   dite_eq_left hold
 
-public theorem withBacklog_scheduled?_of_not_mem (backlog' : Backlog (ι := ι) (τ := τ) (δ := δ))
+theorem withBacklog_scheduled?_of_not_mem (backlog' : Backlog (ι := ι) (τ := τ) (δ := δ))
     (g : backlog'.keys) (hnew : ↑g ∉ plan.backlog.keys) :
     (plan.withBacklog backlog').scheduled? g = none :=
   dite_eq_right hnew
 
 /-- Add a fresh goal under a caller-supplied uid; it starts unscheduled. -/
 @[expose]
-public def addGoal (uid : Uid ι) (goal : Goal τ δ) (hfresh : uid ∉ plan.backlog.keys) :
+def addGoal (uid : Uid ι) (goal : Goal τ δ) (hfresh : uid ∉ plan.backlog.keys) :
     Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   plan.withBacklog (plan.backlog.addGoal uid goal hfresh)
 
-public theorem addGoal_scheduled?_new (uid : Uid ι) (goal : Goal τ δ)
+theorem addGoal_scheduled?_new (uid : Uid ι) (goal : Goal τ δ)
     (hfresh : uid ∉ plan.backlog.keys)
     (hmem : uid ∈ (plan.backlog.addGoal uid goal hfresh).keys) :
     (plan.addGoal uid goal hfresh).scheduled? ⟨uid, hmem⟩ = none :=
@@ -245,12 +245,12 @@ public theorem addGoal_scheduled?_new (uid : Uid ι) (goal : Goal τ δ)
 
 /-- Update an existing goal by applying `f`; its schedule is kept. -/
 @[expose]
-public def updateGoal (target : plan.backlog.keys) (f : Goal τ δ → Goal τ δ) :
+def updateGoal (target : plan.backlog.keys) (f : Goal τ δ → Goal τ δ) :
     Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   plan.withBacklog (plan.backlog.updateGoal target f)
 
 /-- Every goal keeps its schedule through `updateGoal`. -/
-public theorem updateGoal_scheduled? (target : plan.backlog.keys) (f : Goal τ δ → Goal τ δ)
+theorem updateGoal_scheduled? (target : plan.backlog.keys) (f : Goal τ δ → Goal τ δ)
     (g : (plan.backlog.updateGoal target f).keys)
     (hold : ↑g ∈ plan.backlog.keys) :
     (plan.updateGoal target f).scheduled? g = plan.scheduled? ⟨↑g, hold⟩ :=
@@ -258,12 +258,12 @@ public theorem updateGoal_scheduled? (target : plan.backlog.keys) (f : Goal τ �
 
 /-- Remove a goal together with its dependencies, parent links into it, and its schedule. -/
 @[expose]
-public def removeGoal (target : plan.backlog.keys) :
+def removeGoal (target : plan.backlog.keys) :
     Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   plan.withBacklog (plan.backlog.removeGoal target)
 
 /-- Every goal remaining after `removeGoal` keeps its schedule. -/
-public theorem removeGoal_scheduled? (target : plan.backlog.keys)
+theorem removeGoal_scheduled? (target : plan.backlog.keys)
     (g : (plan.backlog.removeGoal target).keys)
     (hold : ↑g ∈ plan.backlog.keys) :
     (plan.removeGoal target).scheduled? g = plan.scheduled? ⟨↑g, hold⟩ :=
@@ -271,27 +271,27 @@ public theorem removeGoal_scheduled? (target : plan.backlog.keys)
 
 /-- Add a dependency edge that closes no cycle; schedules are kept. -/
 @[expose]
-public def addDependency (e : plan.backlog.Dependency)
+def addDependency (e : plan.backlog.Dependency)
     (hacyclic : ¬Relation.ReflTransGen plan.backlog.dependency.Adj e.requisite e.dependent) :
     Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   plan.withBacklog (plan.backlog.addDependency e hacyclic)
 
 /-- Remove a dependency edge (and the parent link it carried, if any); schedules are kept. -/
 @[expose]
-public def removeDependency (e : plan.backlog.Dependency) :
+def removeDependency (e : plan.backlog.Dependency) :
     Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   plan.withBacklog (plan.backlog.removeDependency e)
 
 /-- Set a child's parent (adding the dependency if needed); schedules are kept. -/
 @[expose]
-public def setParent (link : plan.backlog.ParentLink)
+def setParent (link : plan.backlog.ParentLink)
     (hacyclic : ¬Relation.ReflTransGen plan.backlog.dependency.Adj link.child link.parent) :
     Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   plan.withBacklog (plan.backlog.setParent link hacyclic)
 
 /-- Clear a child's parent link, keeping the dependency edge; schedules are kept. -/
 @[expose]
-public def unsetParent (child : plan.backlog.keys) :
+def unsetParent (child : plan.backlog.keys) :
     Plan (κ := κ) (ι := ι) (τ := τ) (δ := δ) :=
   plan.withBacklog (plan.backlog.unsetParent child)
 
@@ -301,26 +301,26 @@ public def unsetParent (child : plan.backlog.keys) :
 
 /-- The cycle `g` is scheduled into, if any. -/
 @[expose]
-public def cycleOf? (g : plan.backlog.keys) : Option (Cycle τ) :=
+def cycleOf? (g : plan.backlog.keys) : Option (Cycle τ) :=
   (plan.scheduled? g).map fun ⟨i, c⟩ => (plan.tracks[i]).cycles.get c
 
 /-- The index of the track `g` is scheduled on, if any. -/
 @[expose]
-public def trackOf? (g : plan.backlog.keys) : Option (Fin plan.tracks.length) :=
+def trackOf? (g : plan.backlog.keys) : Option (Fin plan.tracks.length) :=
   (plan.scheduled? g).map Sigma.fst
 
 /-- The scale of the track `g` is scheduled on, if any. -/
 @[expose]
-public def scaleOf? (g : plan.backlog.keys) : Option σ :=
+def scaleOf? (g : plan.backlog.keys) : Option σ :=
   (plan.scheduled? g).map fun ⟨i, _⟩ => (plan.tracks[i]).scale
 
 /-- The goals scheduled into cycle `c` of track `i`. -/
 @[expose]
-public def goalsInCycle (i : Fin plan.tracks.length) (c : (plan.tracks[i]).cycles.keys) :
+def goalsInCycle (i : Fin plan.tracks.length) (c : (plan.tracks[i]).cycles.keys) :
     Finset plan.backlog.keys :=
   Finset.univ.filter fun g => plan.scheduled? g = some ⟨i, c⟩
 
-public theorem mem_goalsInCycle (i : Fin plan.tracks.length) (c : (plan.tracks[i]).cycles.keys)
+theorem mem_goalsInCycle (i : Fin plan.tracks.length) (c : (plan.tracks[i]).cycles.keys)
     (g : plan.backlog.keys) :
     g ∈ plan.goalsInCycle i c ↔ plan.scheduled? g = some ⟨i, c⟩ := by
   simp [goalsInCycle]
@@ -331,7 +331,7 @@ public theorem mem_goalsInCycle (i : Fin plan.tracks.length) (c : (plan.tracks[i
 
 /-- Soft warning: `g` is unfinished and not scheduled into any cycle. -/
 @[expose]
-public def UnfinishedUnscheduled (g : plan.backlog.keys) : Prop :=
+def UnfinishedUnscheduled (g : plan.backlog.keys) : Prop :=
   Goal.IsUnfinished g ∧ plan.scheduled? g = none
 
 /--
@@ -342,7 +342,7 @@ index rather than scale because several tracks may share a scale (a week track a
 sprint track). The same track does not warn.
 -/
 @[expose]
-public def ScheduledOnHigherTrackThanParent (g : plan.backlog.keys) : Prop :=
+def ScheduledOnHigherTrackThanParent (g : plan.backlog.keys) : Prop :=
   ∃ parent ∈ plan.backlog.parentKey? g,
     ∃ childTrack ∈ plan.trackOf? g, ∃ parentTrack ∈ plan.trackOf? parent, parentTrack < childTrack
 
@@ -351,7 +351,7 @@ Soft warning: `g`'s cycle starts after `startBy g`. Work on `g` begins no earlie
 its cycle, so under the lower-bound reading of estimates `g` is already late.
 -/
 @[expose]
-public def ScheduledAfterStartBy (g : plan.backlog.keys) : Prop :=
+def ScheduledAfterStartBy (g : plan.backlog.keys) : Prop :=
   ∃ cycle ∈ plan.cycleOf? g, Goal.startBy g < cycle.startTime
 
 /--
@@ -361,25 +361,25 @@ ending exactly at `finishBy g` does not warn. This flags risk rather than certai
 lateness: `g` may still finish early in its cycle.
 -/
 @[expose]
-public def ScheduledPastFinishBy (g : plan.backlog.keys) : Prop :=
+def ScheduledPastFinishBy (g : plan.backlog.keys) : Prop :=
   ∃ cycle ∈ plan.cycleOf? g, Goal.finishBy g < cycle.endTime
 
-public instance decidableUnfinishedUnscheduled (g : plan.backlog.keys) :
+instance decidableUnfinishedUnscheduled (g : plan.backlog.keys) :
     Decidable (plan.UnfinishedUnscheduled g) := by
   unfold UnfinishedUnscheduled
   infer_instance
 
-public instance decidableScheduledAfterStartBy (g : plan.backlog.keys) :
+instance decidableScheduledAfterStartBy (g : plan.backlog.keys) :
     Decidable (plan.ScheduledAfterStartBy g) := by
   unfold ScheduledAfterStartBy
   infer_instance
 
-public instance decidableScheduledPastFinishBy (g : plan.backlog.keys) :
+instance decidableScheduledPastFinishBy (g : plan.backlog.keys) :
     Decidable (plan.ScheduledPastFinishBy g) := by
   unfold ScheduledPastFinishBy
   infer_instance
 
-public instance decidableScheduledOnHigherTrackThanParent (g : plan.backlog.keys) :
+instance decidableScheduledOnHigherTrackThanParent (g : plan.backlog.keys) :
     Decidable (plan.ScheduledOnHigherTrackThanParent g) := by
   unfold ScheduledOnHigherTrackThanParent
   infer_instance

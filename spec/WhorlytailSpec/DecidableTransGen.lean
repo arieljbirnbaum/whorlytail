@@ -13,6 +13,8 @@ On a finite carrier with decidable `r`, `ReflTransGen r` and `TransGen r` are de
 (forward-reachability fixpoint / `TransGen.head'_iff`).
 -/
 
+public section
+
 variable {α : Type*} {r : α → α → Prop}
 
 namespace Relation
@@ -20,7 +22,7 @@ namespace Relation
 open Finset
 
 /-- One step of forward reachability: add all `r`-successors. -/
-public def reachStep (r : α → α → Prop) [DecidableRel r] [DecidableEq α] [Fintype α]
+def reachStep (r : α → α → Prop) [DecidableRel r] [DecidableEq α] [Fintype α]
     (s : Finset α) : Finset α :=
   s ∪ s.biUnion fun x => univ.filter fun y => r x y
 
@@ -28,19 +30,19 @@ section DecidableTransGen
 
 variable [Fintype α] [DecidableEq α] [DecidableRel r]
 
-theorem subset_reachStep (s : Finset α) : s ⊆ reachStep r s :=
+private theorem subset_reachStep (s : Finset α) : s ⊆ reachStep r s :=
   subset_union_left
 
-theorem mem_reachStep {s : Finset α} {y : α} :
+private theorem mem_reachStep {s : Finset α} {y : α} :
     y ∈ reachStep r s ↔ y ∈ s ∨ ∃ x ∈ s, r x y := by
   simp [reachStep]
 
-theorem reachStep_iterate_subset_succ (a : α) (n : ℕ) :
+private theorem reachStep_iterate_subset_succ (a : α) (n : ℕ) :
     (reachStep r)^[n] {a} ⊆ (reachStep r)^[n + 1] {a} := by
   rw [Function.iterate_succ_apply']
   exact subset_reachStep _
 
-theorem reflTransGen_of_mem_reachStep_iterate {a b : α} :
+private theorem reflTransGen_of_mem_reachStep_iterate {a b : α} :
     ∀ n, b ∈ (reachStep r)^[n] {a} → ReflTransGen r a b := by
   intro n hn
   induction n generalizing b with
@@ -54,7 +56,7 @@ theorem reflTransGen_of_mem_reachStep_iterate {a b : α} :
     · exact (ih hx).tail hxy
 
 /-- Nested reachability Finsets stabilize by step `Fintype.card α`. -/
-theorem reachStep_card_eq_succ (a : α) :
+private theorem reachStep_card_eq_succ (a : α) :
     (reachStep r)^[Fintype.card α] {a} = (reachStep r)^[Fintype.card α + 1] {a} := by
   classical
   by_contra hne
@@ -102,17 +104,17 @@ theorem reachStep_card_eq_succ (a : α) :
   simp only [card_singleton] at this
   omega
 
-theorem reachStep_card_fixedPoint (a : α) :
+private theorem reachStep_card_fixedPoint (a : α) :
     reachStep r ((reachStep r)^[Fintype.card α] {a}) = (reachStep r)^[Fintype.card α] {a} := by
   simpa [Function.iterate_succ_apply'] using (reachStep_card_eq_succ a).symm
 
-theorem mem_singleton_reachStep_iterate (a : α) : ∀ n, a ∈ (reachStep r)^[n] {a} := by
+private theorem mem_singleton_reachStep_iterate (a : α) : ∀ n, a ∈ (reachStep r)^[n] {a} := by
   intro n
   induction n with
   | zero => simp
   | succ n ih => exact reachStep_iterate_subset_succ a n ih
 
-theorem mem_reachStep_iterate_card_of_reflTransGen {a b : α} (h : ReflTransGen r a b) :
+private theorem mem_reachStep_iterate_card_of_reflTransGen {a b : α} (h : ReflTransGen r a b) :
     b ∈ (reachStep r)^[Fintype.card α] {a} := by
   induction h with
   | refl =>
@@ -122,20 +124,22 @@ theorem mem_reachStep_iterate_card_of_reflTransGen {a b : α} (h : ReflTransGen 
     exact mem_reachStep.mpr <| Or.inr ⟨_, ih, hab⟩
 
 /-- On a finite type, `ReflTransGen` is membership in the saturated reachability set. -/
-public theorem reflTransGen_iff_mem_reachStep_iterate (a b : α) :
+theorem reflTransGen_iff_mem_reachStep_iterate (a b : α) :
     ReflTransGen r a b ↔ b ∈ (reachStep r)^[Fintype.card α] {a} :=
   ⟨mem_reachStep_iterate_card_of_reflTransGen,
     fun h => reflTransGen_of_mem_reachStep_iterate _ h⟩
 
 /-- Decidable reflexive-transitive closure on a finite carrier. -/
-public instance decidable_reflTransGen (a b : α) : Decidable (ReflTransGen r a b) :=
+instance decidable_reflTransGen (a b : α) : Decidable (ReflTransGen r a b) :=
   decidable_of_iff' _ (reflTransGen_iff_mem_reachStep_iterate a b)
 
 /-- Decidable transitive closure on a finite carrier (`TransGen.head'_iff`). -/
-public instance decidable_transGen (a b : α) : Decidable (TransGen r a b) :=
+instance decidable_transGen (a b : α) : Decidable (TransGen r a b) :=
   decidable_of_iff' (∃ c, r a c ∧ ReflTransGen r c b)
     (TransGen.head'_iff (r := r) (a := a) (c := b))
 
 end DecidableTransGen
 
 end Relation
+
+end

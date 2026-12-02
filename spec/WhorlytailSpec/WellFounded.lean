@@ -18,6 +18,8 @@ public import Mathlib.Order.WellFounded
   acyclicity, hence (on a finite carrier) well-foundedness.
 -/
 
+public section
+
 variable {α : Type*} {r : α → α → Prop}
 
 namespace Relation
@@ -27,14 +29,14 @@ Extend a relation on `{x // p x}` to the ambient type `β`: steps exist only
 between points satisfying `p`, and agree with `r` there. Points outside the
 subtype are isolated.
 -/
-public abbrev extend {β : Type*} {p : β → Prop} (r : Subtype p → Subtype p → Prop) : β → β → Prop :=
+abbrev extend {β : Type*} {p : β → Prop} (r : Subtype p → Subtype p → Prop) : β → β → Prop :=
   fun a b => ∃ (ha : p a) (hb : p b), r ⟨a, ha⟩ ⟨b, hb⟩
 
 /-- Adjoin a single directed edge `a → b`. -/
-public abbrev withEdge (a b : α) (r : α → α → Prop) : α → α → Prop := fun x y =>
+abbrev withEdge (a b : α) (r : α → α → Prop) : α → α → Prop := fun x y =>
   r x y ∨ x = a ∧ y = b
 
-theorem TransGen.withEdge_cases {a b x y : α} (h : TransGen (withEdge a b r) x y) :
+private theorem TransGen.withEdge_cases {a b x y : α} (h : TransGen (withEdge a b r) x y) :
     TransGen r x y ∨ ReflTransGen r x a ∧ ReflTransGen r b y := by
   induction h with
   | single hxy =>
@@ -57,7 +59,7 @@ path when `a = b`), adjoining the edge `a → b` stays acyclic.
 Mathlib has the undirected `SimpleGraph.IsAcyclic.sup_edge_of_not_reachable`;
 `Digraph` currently has no acyclicity API, and there is no directed-relation form.
 -/
-public theorem acyclic_withEdge {a b : α} (hacyc : ∀ x, ¬TransGen r x x)
+theorem acyclic_withEdge {a b : α} (hacyc : ∀ x, ¬TransGen r x x)
     (hpath : ¬ReflTransGen r b a) : ∀ x, ¬TransGen (withEdge a b r) x x := by
   intro x hx
   rcases TransGen.withEdge_cases hx with hcycle | ⟨hxa, hbx⟩
@@ -72,7 +74,7 @@ namespace WellFounded
 If `r` is well-founded on a subtype of `β`, then `Relation.extend r` is
 well-founded on `β`.
 -/
-public theorem extend {β : Type*} {p : β → Prop} {r : Subtype p → Subtype p → Prop}
+theorem extend {β : Type*} {p : β → Prop} {r : Subtype p → Subtype p → Prop}
     (hr : WellFounded r) : WellFounded (Relation.extend r) := by
   refine ⟨fun x => ?_⟩
   classical
@@ -97,7 +99,7 @@ end WellFounded
 namespace Relation.TransGen
 
 /-- Consecutive steps of a descending chain compose into the transitive closure. -/
-public theorem of_descending_chain (f : ℕ → α) (hf : ∀ n, r (f (n + 1)) (f n)) {i j : ℕ}
+theorem of_descending_chain (f : ℕ → α) (hf : ∀ n, r (f (n + 1)) (f n)) {i j : ℕ}
     (hij : i < j) : TransGen r (f j) (f i) := by
   induction j generalizing i with
   | zero => exact (Nat.not_lt_zero i hij).elim
@@ -118,7 +120,7 @@ variable [Finite α]
 **Pigeonhole:** an infinite descending chain on a finite type revisits a value,
 hence contains a cycle.
 -/
-public theorem exists_cycle_of_descending_chain (f : ℕ → α) (hf : ∀ n, r (f (n + 1)) (f n)) :
+theorem exists_cycle_of_descending_chain (f : ℕ → α) (hf : ∀ n, r (f (n + 1)) (f n)) :
     ∃ x, Relation.TransGen r x x := by
   obtain ⟨i, j, heq, hne⟩ := Function.not_injective_iff.mp (not_injective_infinite_finite f)
   wlog hlt : i < j generalizing i j
@@ -127,7 +129,7 @@ public theorem exists_cycle_of_descending_chain (f : ℕ → α) (hf : ∀ n, r 
   exact ⟨f i, heq ▸ cycle⟩
 
 /-- Well-foundedness is equivalent to having no cycles. -/
-public theorem wellFounded_iff_not_exists_cycle :
+theorem wellFounded_iff_not_exists_cycle :
     WellFounded r ↔ ∀ x, ¬Relation.TransGen r x x := by
   refine ⟨fun h x hx => (h.transGen.irrefl).irrefl x hx, fun h => ?_⟩
   rw [wellFounded_iff_isEmpty_descending_chain]
@@ -137,7 +139,7 @@ public theorem wellFounded_iff_not_exists_cycle :
       h x hx⟩
 
 /-- `r` is well-founded iff `flip r` is. -/
-public theorem wellFounded_flip_iff : WellFounded (flip r) ↔ WellFounded r := by
+theorem wellFounded_flip_iff : WellFounded (flip r) ↔ WellFounded r := by
   simp only [wellFounded_iff_not_exists_cycle]
   exact forall_congr' fun _ => not_congr (Iff.symm Relation.transGen_swap)
 
@@ -146,9 +148,11 @@ end Finite
 namespace WellFounded
 
 /-- On a finite carrier, adjoining an acyclic edge preserves well-foundedness. -/
-public theorem withEdge [Finite α] {a b : α} (hr : WellFounded r)
+theorem withEdge [Finite α] {a b : α} (hr : WellFounded r)
     (hpath : ¬Relation.ReflTransGen r b a) : WellFounded (Relation.withEdge a b r) := by
   rw [Finite.wellFounded_iff_not_exists_cycle] at hr ⊢
   exact Relation.acyclic_withEdge hr hpath
 
 end WellFounded
+
+end
