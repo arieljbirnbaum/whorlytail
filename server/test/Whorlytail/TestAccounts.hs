@@ -4,6 +4,8 @@ module Whorlytail.TestAccounts
   ( TestServer (..),
     withTestServer,
     signUp,
+    signUpBearer,
+    issueInvite,
     newPlan,
     planIdFrom,
     openPlan,
@@ -36,14 +38,26 @@ withTestServer action = withSystemTempDirectory "whorlytail-test" $ \dir -> do
   accounts <- openAccountsDb (dir </> "accounts.sqlite")
   action (TestServer accounts tenantsDir)
 
+issueInvite :: TestServer -> IO Text
+issueInvite (TestServer db _) = do
+  invite <- newInviteCode
+  insertInvite db (inviteCodeHash invite)
+  let InviteCode code = invite
+  pure code
+
 signUp :: TestServer -> Text -> IO Session
-signUp (TestServer db _) name = do
+signUp server name = snd <$> signUpBearer server name
+
+signUpBearer :: TestServer -> Text -> IO (Text, Session)
+signUpBearer (TestServer db _) name = do
   invite <- newInviteCode
   insertInvite db (inviteCodeHash invite)
   hashed <- hashPassword (Password "pw") >>= either (assertFailure . show) pure
   accountId <- redeemInvite db (inviteCodeHash invite) (Username name) hashed >>= either (assertFailure . show) pure
   token <- startSession db accountId
-  authenticate db token >>= maybe (assertFailure "session not found") pure
+  session <- authenticate db token >>= maybe (assertFailure "session not found") pure
+  let SessionToken raw = token
+  pure (raw, session)
 
 planIdFrom :: Word64 -> PlanId
 planIdFrom = PlanId . UUID.fromWords64 1

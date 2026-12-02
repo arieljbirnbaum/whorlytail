@@ -1,0 +1,225 @@
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+module Whorlytail.Api.Errors
+  ( ApiError (..),
+    maxRequestBodyBytes,
+    httpStatus,
+    responseBody,
+    toServerError,
+    throwApiError,
+    respondInternal,
+    logInternal,
+    apiErrorResponse,
+    errorFormatters,
+    httpErrors,
+    isJsonContentType,
+  )
+where
+
+import Control.Exception (Exception, throwIO, try)
+import Control.Monad.IO.Class (liftIO)
+import Data.Aeson (Value, encode, object, (.=))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
+import Data.ByteString.Char8 qualified as Char8
+import Data.Char (toLower)
+import Data.IORef (atomicModifyIORef', newIORef)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Text.Encoding (decodeUtf8With)
+import Data.Text.Encoding.Error (lenientDecode)
+import Network.HTTP.Types
+  ( Status (..),
+    badRequest400,
+    conflict409,
+    hContentType,
+    internalServerError500,
+    methodNotAllowed405,
+    notAcceptable406,
+    notFound404,
+    requestEntityTooLarge413,
+    statusCode,
+    unauthorized401,
+    unprocessableEntity422,
+    unsupportedMediaType415,
+  )
+import Network.Wai
+  ( Middleware,
+    Request,
+    RequestBodyLength (..),
+    getRequestBodyChunk,
+    setRequestBodyChunks,
+    rawPathInfo,
+    requestBodyLength,
+    requestMethod,
+    responseHeaders,
+    responseLBS,
+    responseStatus,
+  )
+import Network.Wai.Internal (Response)
+import Servant (Handler, ServerError (..), throwError)
+import Servant.Server (ErrorFormatter, ErrorFormatters (..), NotFoundErrorFormatter, defaultErrorFormatters)
+import System.IO (hPutStrLn, stderr)
+import Whorlytail.Accounts.Types
+import Whorlytail.Api.Uri (UriRejection, encodeUriRejection)
+
+-- Semantic errors of the HTTP API. httpStatus is total over this type (and over
+-- the rejection types it wraps), so a new case has to pick a status.
+data ApiError
+  = MalformedRequest Text
+  | BadUri UriRejection
+  | UnsupportedMediaType (Maybe Text)
+  | PayloadTooLarge
+  | PathNotFound Text
+  | PlanNotFound Text
+  | MethodNotAllowed Text
+  | NotAcceptable
+  | MissingOrInvalidSession
+  | Internal
+  | SignUpRefused SignUpRejection
+  | LogInRefused LogInRejection
+  | CreatePlanRefused CreatePlanRejection
+  | RenamePlanRefused RenamePlanRejection
+  | BacklogRefused Value
+  deriving (Eq, Show)
+
+-- Commands and queries are small JSON. Bodies larger than this are refused before parsing.
+maxRequestBodyBytes :: Int
+maxRequestBodyBytes = 1_048_576
+
+httpStatus :: ApiError -> Status
+httpStatus err = case err of
+  MalformedRequest _ -> badRequest400
+  BadUri _ -> badRequest400
+  SignUpRefused UsernameInvalid -> badRequest400
+  UnsupportedMediaType _ -> unsupportedMediaType415
+  PayloadTooLarge -> requestEntityTooLarge413
+  PathNotFound _ -> notFound404
+  PlanNotFound _ -> notFound404
+  RenamePlanRefused UnknownPlan -> notFound404
+  MethodNotAllowed _ -> methodNotAllowed405
+  NotAcceptable -> notAcceptable406
+  MissingOrInvalidSession -> unauthorized401
+  LogInRefused InvalidCredentials -> unauthorized401
+  CreatePlanRefused PlanIdTaken -> conflict409
+  SignUpRefused UsernameTaken -> conflict409
+  SignUpRefused InviteInvalid -> unprocessableEntity422
+  BacklogRefused _ -> unprocessableEntity422
+  Internal -> internalServerError500
+
+responseBody :: ApiError -> Value
+responseBody err = case err of
+  MalformedRequest message -> wrapped ("malformedRequest" .= message)
+  BadUri rejection -> wrapped ("uri" .= encodeUriRejection rejection)
+  UnsupportedMediaType media -> wrapped ("unsupportedMediaType" .= media)
+  PayloadTooLarge -> wrapped ("payloadTooLarge" .= object ["maxBytes" .= maxRequestBodyBytes])
+  PathNotFound path -> wrapped ("notFound" .= path)
+  PlanNotFound uri -> wrapped ("planNotFound" .= uri)
+  MethodNotAllowed method -> wrapped ("methodNotAllowed" .= method)
+  NotAcceptable -> wrapped ("notAcceptable" .= object [])
+  MissingOrInvalidSession -> wrapped ("unauthorized" .= object [])
+  Internal -> wrapped ("internal" .= object [])
+  SignUpRefused InviteInvalid -> rejected "inviteInvalid"
+  SignUpRefused UsernameInvalid -> rejected "usernameInvalid"
+  SignUpRefused UsernameTaken -> rejected "usernameTaken"
+  LogInRefused InvalidCredentials -> rejected "invalidCredentials"
+  CreatePlanRefused PlanIdTaken -> rejected "planIdTaken"
+  RenamePlanRefused UnknownPlan -> rejected "unknownPlan"
+  BacklogRefused rejection -> object ["rejected" .= rejection]
+  where
+    wrapped detail = object ["error" .= object [detail]]
+    rejected tag = object ["rejected" .= (tag :: Text)]
+
+toServerError :: ApiError -> ServerError
+toServerError err =
+  ServerError
+    { errHTTPCode = statusCode (httpStatus err),
+      errReasonPhrase = Char8.unpack (statusMessage (httpStatus err)),
+      errBody = encode (responseBody err),
+      errHeaders = [(hContentType, "application/json")]
+    }
+
+throwApiError :: ApiError -> Handler a
+throwApiError = throwError . toServerError
+
+-- Log the detail to stderr (journald, under systemd) and hide it from the client.
+respondInternal :: (Show a) => a -> Handler b
+respondInternal detail = liftIO (logInternal detail) >> throwApiError Internal
+
+logInternal :: (Show a) => a -> IO ()
+logInternal detail = hPutStrLn stderr ("whorlytail-server: " <> show detail)
+
+apiErrorResponse :: ApiError -> Response
+apiErrorResponse err = responseLBS (httpStatus err) [(hContentType, "application/json")] (encode (responseBody err))
+
+errorFormatters :: ErrorFormatters
+errorFormatters =
+  defaultErrorFormatters
+    { bodyParserErrorFormatter = parseFormatter,
+      urlParseErrorFormatter = parseFormatter,
+      headerParseErrorFormatter = parseFormatter,
+      notFoundErrorFormatter = notFoundFormatter
+    }
+
+parseFormatter :: ErrorFormatter
+parseFormatter _ _ message = toServerError (MalformedRequest (Text.pack message))
+
+notFoundFormatter :: NotFoundErrorFormatter
+notFoundFormatter request = toServerError (PathNotFound (pathOf request))
+
+isJsonContentType :: Maybe ByteString -> Bool
+isJsonContentType = maybe False $ \header ->
+  Char8.map toLower (Char8.strip (Char8.takeWhile (/= ';') header)) == "application/json"
+
+-- Rewrites leftover plain-text 4xx/5xx (method not allowed, Warp defaults, ...)
+-- and enforces the body size limit. Formatters already emit JSON for parse and 404.
+httpErrors :: Middleware
+httpErrors = rewritePlainErrors . limitRequestBody maxRequestBodyBytes
+
+rewritePlainErrors :: Middleware
+rewritePlainErrors app request respond =
+  app request $ \response ->
+    if statusCode (responseStatus response) >= 400 && not (jsonResponse response)
+      then respond (apiErrorResponse (fromPlainStatus request (responseStatus response)))
+      else respond response
+
+jsonResponse :: Response -> Bool
+jsonResponse response = any jsonType [value | (name, value) <- responseHeaders response, name == hContentType]
+  where
+    jsonType value = "application/json" `ByteString.isPrefixOf` value
+
+fromPlainStatus :: Request -> Status -> ApiError
+fromPlainStatus request status
+  | statusCode status == 404 = PathNotFound (pathOf request)
+  | statusCode status == 405 = MethodNotAllowed (decodeUtf8With lenientDecode (requestMethod request))
+  | statusCode status == 406 = NotAcceptable
+  | statusCode status == 413 = PayloadTooLarge
+  | statusCode status == 415 = UnsupportedMediaType Nothing
+  | statusCode status >= 500 = Internal
+  | otherwise = MalformedRequest "malformed request"
+
+pathOf :: Request -> Text
+pathOf request = decodeUtf8With lenientDecode (rawPathInfo request)
+
+limitRequestBody :: Int -> Middleware
+limitRequestBody maxBytes app request respond =
+  case requestBodyLength request of
+    KnownLength size | size > fromIntegral maxBytes -> respond (apiErrorResponse PayloadTooLarge)
+    _ -> do
+      seen <- newIORef (0 :: Int)
+      let counted = do
+            chunk <- getRequestBodyChunk request
+            if ByteString.null chunk
+              then pure chunk
+              else do
+                total <- atomicModifyIORef' seen (\n -> let n' = n + ByteString.length chunk in (n', n'))
+                if total > maxBytes then throwIO OversizedRequest else pure chunk
+      try (app (setRequestBodyChunks counted request) respond) >>= \case
+        Left OversizedRequest -> respond (apiErrorResponse PayloadTooLarge)
+        Right result -> pure result
+
+data OversizedRequest = OversizedRequest
+  deriving (Eq, Show)
+
+instance Exception OversizedRequest

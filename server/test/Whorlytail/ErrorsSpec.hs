@@ -1,0 +1,63 @@
+{-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE OverloadedStrings #-}
+
+module Whorlytail.ErrorsSpec (tests) where
+
+import Data.Aeson (Value (Null))
+import Network.HTTP.Types (statusCode)
+import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.HUnit (testCase, (@?=))
+import Whorlytail.Accounts.Types
+import Whorlytail.Api.Errors (ApiError (..), httpStatus)
+import Whorlytail.Api.Uri (UriRejection (..))
+
+tests :: TestTree
+tests =
+  testGroup
+    "Whorlytail.Api.Errors"
+    [ testCase "httpStatus is total and matches the agreed classes" $
+        map (statusCode . httpStatus) everyError @?= map expectedStatus everyError
+    ]
+
+-- A value of every constructor. Adding a constructor forces this list to be updated.
+everyError :: [ApiError]
+everyError =
+  [ MalformedRequest "x",
+    BadUri (MalformedUri "x"),
+    SignUpRefused UsernameInvalid,
+    UnsupportedMediaType Nothing,
+    PayloadTooLarge,
+    PathNotFound "/x",
+    PlanNotFound "x",
+    RenamePlanRefused UnknownPlan,
+    MethodNotAllowed "GET",
+    NotAcceptable,
+    MissingOrInvalidSession,
+    LogInRefused InvalidCredentials,
+    CreatePlanRefused PlanIdTaken,
+    SignUpRefused UsernameTaken,
+    SignUpRefused InviteInvalid,
+    BacklogRefused Null,
+    Internal
+  ]
+
+-- Locked copy of the status mapping: a change to httpStatus must change this too.
+expectedStatus :: ApiError -> Int
+expectedStatus = \case
+  MalformedRequest _ -> 400
+  BadUri _ -> 400
+  SignUpRefused UsernameInvalid -> 400
+  UnsupportedMediaType _ -> 415
+  PayloadTooLarge -> 413
+  PathNotFound _ -> 404
+  PlanNotFound _ -> 404
+  RenamePlanRefused UnknownPlan -> 404
+  MethodNotAllowed _ -> 405
+  NotAcceptable -> 406
+  MissingOrInvalidSession -> 401
+  LogInRefused InvalidCredentials -> 401
+  CreatePlanRefused PlanIdTaken -> 409
+  SignUpRefused UsernameTaken -> 409
+  SignUpRefused InviteInvalid -> 422
+  BacklogRefused _ -> 422
+  Internal -> 500
