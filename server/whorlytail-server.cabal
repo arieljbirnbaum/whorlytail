@@ -81,16 +81,21 @@ test-suite whorlytail-server-test
   main-is: Main.hs
   other-modules:
     Whorlytail.CommandSpec
+    Whorlytail.Generators
+    Whorlytail.JsonSpec
     Whorlytail.Tenant.PlanStoreSpec
 
   build-depends:
     aeson,
     base ^>=4.22.0.0,
+    bytestring,
     containers,
     directory,
     filepath,
+    hedgehog,
     sqlite-simple,
     tasty,
+    tasty-hedgehog,
     tasty-hunit,
     temporary,
     text,

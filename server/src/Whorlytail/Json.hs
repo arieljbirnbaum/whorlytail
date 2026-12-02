@@ -14,6 +14,9 @@ module Whorlytail.Json
     encodeBlocks,
     encodeParents,
     encodeGoalSet,
+    PlanDecodeError (..),
+    encodePlan,
+    decodePlan,
     encodeGoalNotFound,
     encodeDependencyCycle,
     encodeUnfinishedChild,
@@ -22,8 +25,11 @@ module Whorlytail.Json
   )
 where
 
-import Data.Aeson (Key, KeyValue, Object, Value (..), object, parseJSON, toJSON, withText, (.:), (.=))
-import Data.Aeson.Types (Parser, explicitParseField)
+import Control.Monad (foldM)
+import Data.Aeson (Key, KeyValue, Object, Value (..), object, parseJSON, toJSON, withObject, withText, (.:), (.=))
+import Data.Aeson.Types (Parser, explicitParseField, parseEither)
+import Data.Bifunctor (first)
+import Data.Functor ((<&>))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
@@ -95,6 +101,48 @@ encodeParents parentMap =
 
 encodeGoalSet :: Set GoalId -> Value
 encodeGoalSet = toJSON . map encodeGoalId . Set.toList
+
+data PlanDecodeError
+  = MalformedPlan String
+  | InvalidPlan InvalidPlanError
+  deriving (Eq, Show)
+
+encodePlan :: PlanState -> Value
+encodePlan plan =
+  object
+    [ "goals" .= encodeGoals (goals plan),
+      "blocks" .= encodeBlocks (blocks plan),
+      "parents" .= encodeParents (parents plan)
+    ]
+
+decodePlan :: Value -> Either PlanDecodeError PlanState
+decodePlan value = do
+  (goalMap, blockMap, parentMap) <- first MalformedPlan (parseEither parseParts value)
+  first InvalidPlan (fromParts goalMap blockMap parentMap)
+
+parseParts :: Value -> Parser (Map GoalId (GoalData, GoalState), Map GoalId (Set GoalId), Map GoalId GoalId)
+parseParts = withObject "Plan" $ \fields ->
+  (,,)
+    <$> (fields .: "goals" >>= mapM parseGoalEntry >>= uniqueByKey "goal")
+    <*> (fields .: "blocks" >>= mapM (withObject "Block" (parseDependencyEdge "blocker" "blocked")) <&> blockMap)
+    <*> (fields .: "parents" >>= mapM (withObject "Parent" (parseDependencyEdge "child" "parent")) >>= uniqueByKey "child" . map edgeEnds)
+  where
+    blockMap edges = Map.fromListWith Set.union [(from, Set.singleton to) | from `Blocks` to <- edges]
+    edgeEnds (from `Blocks` to) = (from, to)
+
+parseGoalEntry :: Value -> Parser (GoalId, (GoalData, GoalState))
+parseGoalEntry = withObject "Goal" $ \fields ->
+  (\goalId goalData goalState -> (goalId, (goalData, goalState)))
+    <$> explicitParseField parseGoalId fields "goal"
+    <*> parseGoalData fields
+    <*> explicitParseField parseGoalState fields "state"
+
+uniqueByKey :: String -> [(GoalId, v)] -> Parser (Map GoalId v)
+uniqueByKey name = foldM insertNew Map.empty
+  where
+    insertNew acc (key, v)
+      | Map.member key acc = fail ("duplicate " <> name <> " " <> show key)
+      | otherwise = pure (Map.insert key v acc)
 
 encodeGoalNotFound :: GoalNotFoundError -> Value
 encodeGoalNotFound (GoalNotFound goalId) = object ["goalNotFound" .= encodeGoalId goalId]
