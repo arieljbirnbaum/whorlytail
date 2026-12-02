@@ -83,6 +83,9 @@ public instance decidableIsFinished (g : store.goals.keys) : Decidable (isFinish
 public instance decidableIsUnfinished (g : store.goals.keys) : Decidable (isUnfinished g) :=
   inferInstanceAs <| Decidable (¬isFinished g)
 
+public instance decidableNeedsAction (g : store.goals.keys) : Decidable (needsAction g) :=
+  inferInstanceAs <| Decidable ((store.get g).status = .needsAction)
+
 public instance decidableRequires (a b : store.goals.keys) : Decidable (a requires b) :=
   inferInstanceAs <| Decidable (store.dependency.Adj a b)
 
