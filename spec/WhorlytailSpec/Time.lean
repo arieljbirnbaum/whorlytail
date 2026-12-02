@@ -1,21 +1,10 @@
 module
 
-public import Mathlib.Order.Antisymmetrization
-public import Mathlib.Order.Defs.LinearOrder
 public import Mathlib.Order.GaloisConnection.Defs
 public import Mathlib.Order.Hom.Basic
-public import Mathlib.Order.Lattice
+public import WhorlytailSpec.Instant
 
 open OrderDual
-
-/--
-Instants are linearly ordered (total, decidable `≤`).
-Meets are `min` / `⊓` via the `LinearOrder` lattice instance (needed for schedule `finishBy`).
--/
-public class Instant (τ : Type) extends LinearOrder τ
-
-public instance Instant.setoid (τ) [Instant τ] : Setoid τ :=
-  AntisymmRel.setoid τ (· ≤ ·)
 
 public class Duration (δ : Type) extends Preorder δ, OrderBot δ where
   [decidableEq : DecidableEq δ]
@@ -41,6 +30,6 @@ namespace Time
 
 scoped infix:50 " after " => fun d t => Time.after (d, t)
 
-infix:50 " residual " => fun d t => Time.residual (toDual d, t)
+scoped infix:50 " residual " => fun d t => Time.residual (toDual d, t)
 
 end Time

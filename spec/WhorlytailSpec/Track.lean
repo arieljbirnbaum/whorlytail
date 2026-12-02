@@ -6,7 +6,7 @@ public import WhorlytailSpec.Calendar
 public import WhorlytailSpec.Cycle
 public import WhorlytailSpec.Finmap
 public import WhorlytailSpec.Id
-public import WhorlytailSpec.Time
+public import WhorlytailSpec.Instant
 
 open scoped Cycle
 

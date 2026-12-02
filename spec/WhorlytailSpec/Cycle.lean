@@ -1,6 +1,6 @@
 module
 
-public import WhorlytailSpec.Time
+public import WhorlytailSpec.Instant
 
 public structure Cycle.Payload where
   title : String
