@@ -1,0 +1,31 @@
+# Layering of whorlytail-server. Each rule names the only modules allowed to import the module on its left.
+#
+#   Config            imports nothing internal
+#   Accounts.*        imports only Accounts.*
+#   Command           imports only Json and core
+#   Json              imports only core
+#   Tenant.*          imports Accounts.Session and Accounts.Types (Tenant.Db only), Command, Json and core
+#   Api.*             imports Accounts, Tenant, Command, Json, Config and core
+#   Server            composes everything
+- modules:
+    - name: "Whorlytail.Api.*"
+      within: ["Whorlytail.Api.*", "Whorlytail.Server"]
+      message: "Api is the outermost layer; only Server may import it"
+    - name: "Whorlytail.Tenant.*"
+      within: ["Whorlytail.Tenant.*", "Whorlytail.Api.*", "Whorlytail.Server"]
+      message: "Tenant may be imported only by Api and Server"
+    - name: "Whorlytail.Accounts.*"
+      within: ["Whorlytail.Accounts.*", "Whorlytail.Tenant.Db", "Whorlytail.Api.*", "Whorlytail.Server"]
+      message: "Accounts may be imported only by Tenant.Db, Api and Server"
+    - name: "Whorlytail.Command"
+      within: ["Whorlytail.Tenant.*", "Whorlytail.Api.*", "Whorlytail.Server"]
+      message: "Command must stay below Tenant, Accounts and Api"
+    - name: "Whorlytail.Json"
+      within: ["Whorlytail.Command", "Whorlytail.Tenant.*", "Whorlytail.Api.*"]
+      message: "Json depends only on core"
+    - name: "Whorlytail.Config"
+      within: ["Whorlytail.Api.*", "Whorlytail.Server"]
+      message: "Config may be imported only by Api and Server"
+    - name: "Whorlytail.Plan"
+      within: ["Whorlytail.Command", "Whorlytail.Json", "Whorlytail.Tenant.*", "Whorlytail.Api.*"]
+      message: "Accounts and Config do not know about plans"

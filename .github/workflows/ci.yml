@@ -69,6 +69,21 @@ jobs:
       - name: Test
         run: cabal test all --test-show-details=direct --ghc-options=-Werror
 
+  architecture:
+    name: architecture
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # hlint 3.10 is the newest release and parses with ghc-lib-parser 9.12.
+      # Only the module restrictions in .hlint.yaml are enforced; style hints are not.
+      - uses: haskell-actions/hlint-setup@v2
+        with:
+          version: "3.10"
+
+      - name: Check module layering
+        run: hlint server/src server/app --only="Avoid restricted module"
+
   spec:
     name: spec
     runs-on: ubuntu-latest
