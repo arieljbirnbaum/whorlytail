@@ -1,9 +1,0 @@
-name = "whorlytail-api-proxy"
-main = "worker.js"
-compatibility_date = "2026-11-01"
-
-# Same hostname as the Pages site; Pages keeps everything else.
-routes = [
-  { pattern = "whorlytail.ailurid.app/rpc*", zone_name = "ailurid.app" },
-  { pattern = "whorlytail.ailurid.app/query*", zone_name = "ailurid.app" },
-]
