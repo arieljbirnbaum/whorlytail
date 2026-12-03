@@ -90,6 +90,22 @@ belongs in the repo. `WHORLYTAIL_CONFIG` in `server.env` names it. The server ch
 at startup and refuses to start on any problem, so a bad edit shows up as a failed restart and not as
 a surprise later. Secrets never go in this file.
 
+### Deleting an account
+
+`whorlytail-server delete-account USERNAME --confirm` deletes an account for good, on bluepine, as the service user so that
+file ownership stays right (the service may keep running):
+
+```sh
+ssh bluepine 'sudo -u whorlytail bash -c "set -a; . /etc/whorlytail/server.env; set +a; \
+  exec /srv/whorlytail/app/bin/whorlytail-server delete-account USERNAME --confirm"'
+```
+
+It removes the account, its sessions, its plans and the invites it redeemed (an invite does not record who issued it), and its
+plan databases (`tenants/<account id>/`). The rows and the move of the plan databases to `tenants/deleted-<account id>` happen in one
+transaction; the moved databases are erased after the commit. Without `--confirm` it only explains itself, and an unknown name is
+refused with a non-zero exit. If erasing fails after the commit it says where the data is and exits non-zero, and the data is
+removed by hand. Nothing is kept: there is no way back except the backups in `/srv/whorlytail/data/backups`.
+
 ### The tunnel token
 
 The token is a credential: anyone holding it can run a connector for the

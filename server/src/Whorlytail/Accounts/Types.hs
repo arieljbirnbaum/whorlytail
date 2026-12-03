@@ -25,6 +25,8 @@ module Whorlytail.Accounts.Types
     SetAccountTimeZoneRejection (..),
     SetPlanTimeZoneRejection (..),
     ClearPlanTimeZoneRejection (..),
+    DeleteAccountRejection (..),
+    RowsDeleted (..),
   )
 where
 
@@ -139,4 +141,16 @@ data SetPlanTimeZoneRejection
   deriving (Eq, Show)
 
 data ClearPlanTimeZoneRejection = ClearPlanTimeZoneUnknownPlan
+  deriving (Eq, Show)
+
+data DeleteAccountRejection = NoSuchAccount
+  deriving (Eq, Show)
+
+-- What the accounts database held about an account that was deleted. Invites are counted when
+-- the account redeemed them: an invite does not record who issued it.
+data RowsDeleted = RowsDeleted
+  { sessionsDeleted :: Int,
+    plansDeleted :: Int,
+    invitesDeleted :: Int
+  }
   deriving (Eq, Show)
