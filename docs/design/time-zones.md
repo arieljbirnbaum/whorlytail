@@ -39,11 +39,16 @@ Zones are validated against the tz database bundled in the pinned `tzdata` packa
 system's zoneinfo. The pinned versions (`tz`, `tzdata`) are in `core/whorlytail-core.cabal`, so a
 name is valid or not the same way on every machine and in every test run. `ZoneName` can only be
 made by `parseZoneName`; names are matched exactly (case, no padding) and include the database's
-legacy link names such as `US/Pacific`.
+legacy link names such as `US/Pacific`. A test checks that every name in the current bundle
+round-trips, including `US/Pacific`.
 
-Updating the database is a deliberate change of the pinned version. A name stored in the accounts
-database that a later version no longer knows is treated as corruption (an internal error), not as
-a client error.
+Updating the database is a deliberate change of the pinned version. A pin bump uses a tzdata
+build that includes the backward links. The pre-1970 backzone is out of scope. IANA is assumed
+to keep retired names as backward links and not to rewrite the rules for past times, at the same
+level a SQLite update is assumed not to drop `SELECT`. A retired name stays resolvable as a
+backward link. If a stored name ever fails to resolve, that is still an internal error, not a
+client error, but no check is added for it. There is no committed list of historical names, and
+no CI test that compares pins.
 
 ## Wall-clock times and DST
 
