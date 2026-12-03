@@ -92,12 +92,13 @@ a surprise later. Secrets never go in this file.
 
 ### Deleting an account
 
-`whorlytail-server delete-account USERNAME --confirm` deletes an account for good, on bluepine, as the service user so that
-file ownership stays right (the service may keep running):
+`whorlytail-server delete-account USERNAME --confirm` deletes an account for good, on bluepine (the service may keep
+running). The service user cannot read `/etc/whorlytail/server.env`: the directory is `root:root` mode `0700`, and the file
+is `root:whorlytail` mode `0640`. Root reads the file, then `runuser` runs the binary as `whorlytail` so file ownership stays
+right:
 
 ```sh
-ssh bluepine 'sudo -u whorlytail bash -c "set -a; . /etc/whorlytail/server.env; set +a; \
-  exec /srv/whorlytail/app/bin/whorlytail-server delete-account USERNAME --confirm"'
+ssh bluepine "sudo bash -c 'set -a; . /etc/whorlytail/server.env; set +a; exec runuser -u whorlytail -- /srv/whorlytail/app/bin/whorlytail-server delete-account USERNAME --confirm'"
 ```
 
 It removes the account, its sessions, its plans and the invites it redeemed (an invite does not record who issued it), and its
