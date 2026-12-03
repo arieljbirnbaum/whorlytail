@@ -19,6 +19,7 @@ module Whorlytail.Accounts.Db
     renamePlan,
     listPlans,
     planIsOwnedBy,
+    deleteAccount,
   )
 where
 
@@ -265,3 +266,24 @@ planIsOwnedBy db (AccountId owner) planId =
   withAccounts db $ \conn -> do
     rows <- query conn "SELECT 1 FROM plans WHERE id = ? AND account_id = ?" (PlanIdBlob planId, owner)
     pure (not (null (rows :: [Only Int64])))
+
+-- Deletes the account and everything this database holds about it, in one transaction. What the account has
+-- elsewhere is dealt with by beforeCommit, which runs inside the transaction once the rows are gone: if it
+-- throws, or the commit fails, the rows are all still there.
+deleteAccount :: AccountsDb -> Username -> (AccountId -> IO a) -> IO (Either DeleteAccountRejection (RowsDeleted, a))
+deleteAccount db (Username name) beforeCommit =
+  withAccounts db $ \conn -> withImmediateTransaction conn $ do
+    found <- query conn "SELECT id FROM accounts WHERE username = ?" (Only name) :: IO [Only Int64]
+    case found of
+      [Only accountId] -> do
+        invites <- deleteRows conn "DELETE FROM invites WHERE redeemed_by = ?" accountId
+        plans <- deleteRows conn "DELETE FROM plans WHERE account_id = ?" accountId
+        sessions <- deleteRows conn "DELETE FROM sessions WHERE account_id = ?" accountId
+        _ <- deleteRows conn "DELETE FROM accounts WHERE id = ?" accountId
+        elsewhere <- beforeCommit (AccountId accountId)
+        pure (Right (RowsDeleted {sessionsDeleted = sessions, plansDeleted = plans, invitesDeleted = invites}, elsewhere))
+      _ -> pure (Left NoSuchAccount)
+  where
+    deleteRows conn statement accountId = do
+      execute conn statement (Only accountId)
+      changes conn

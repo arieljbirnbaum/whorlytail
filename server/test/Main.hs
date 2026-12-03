@@ -7,6 +7,7 @@ import Whorlytail.ClientAddressSpec qualified as ClientAddressSpec
 import Whorlytail.ConfigSpec qualified as ConfigSpec
 import Whorlytail.CookieSessionSpec qualified as CookieSessionSpec
 import Whorlytail.CorsSpec qualified as CorsSpec
+import Whorlytail.DeleteAccountSpec qualified as DeleteAccountSpec
 import Whorlytail.ErrorsSpec qualified as ErrorsSpec
 import Whorlytail.GateSpec qualified as GateSpec
 import Whorlytail.HttpSpec qualified as HttpSpec
@@ -35,6 +36,7 @@ main =
         RateLimitSpec.tests,
         RefusalsSpec.tests,
         CorsSpec.tests,
+        DeleteAccountSpec.tests,
         ErrorsSpec.tests,
         JsonSpec.tests,
         BacklogStoreSpec.tests,
