@@ -62,6 +62,23 @@ no default and no wildcard):
   `*`; no other origin gets the header. Bearer tokens in `Authorization` keep working for clients that
   are not browsers. See `docs/design/cookie-sessions.md`.
 
+### Deploying a build
+
+```sh
+deploy/bluepine/deploy.sh path/to/whorlytail-server SHA256
+```
+
+`SHA256` is the checksum CI publishes next to the `whorlytail-server-linux-arm64` artifact (`whorlytail-server.sha256`). The script:
+
+- checks the binary against it here, and again on bluepine after copying, and installs nothing on a mismatch;
+- stops before installing anything if the accounts database is at a schema older than version 2 and has accounts, because the
+  migration that gives every account a time zone cannot do it for existing ones and the server would not start
+  (`refuse-old-schema-with-accounts.py`; decide what happens to those accounts first);
+- keeps the binary it replaces as `/srv/whorlytail/app/bin/whorlytail-server.prev-<first 8 digits of its sha256>`, so going back is copying that file over
+  `whorlytail-server` and restarting (the database may need its own backup, which the script does not take; see
+  `/srv/whorlytail/data/backups`). Old copies are not removed;
+- fails, and says how to go back, if the service is not running after the restart.
+
 ### Settings file
 
 `config.yaml` holds the settings that are safe to commit: the session lifetimes (see
