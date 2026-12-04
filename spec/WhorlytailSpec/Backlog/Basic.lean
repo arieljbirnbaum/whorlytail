@@ -1,18 +1,16 @@
 module
 
 public import Mathlib.Combinatorics.Digraph.Basic
-public import WhorlytailSpec.DecidableTransGen
 public import WhorlytailSpec.Domain
 public import WhorlytailSpec.Finmap
 public import WhorlytailSpec.Goal.Basic
 public import WhorlytailSpec.Id
-public import WhorlytailSpec.WellFounded
 /-!
 # Backlog
 
 The backlog is the hierarchical collection of goals; it can hold several root hierarchies.
-Finmap-backed goals with a well-founded dependency digraph, parent links, and the derived
-relations: requirement, blocking, readiness, and the parent hierarchy.
+Finmap-backed goals with a well-founded dependency digraph and parent links. Each parent link
+carries a dependency edge.
 -/
 
 public section
@@ -49,69 +47,9 @@ def Requires :=
 
 scoped infix:50 " requires " => Requires
 
-@[expose]
-def IsFinished (g : backlog.keys) : Prop :=
-  (backlog.goals.get g).status.IsFinished
-
-@[expose]
-def IsUnfinished (g : backlog.keys) : Prop :=
-  (backlog.goals.get g).status.IsUnfinished
-
-@[expose]
-def NeedsAction (g : backlog.keys) : Prop :=
-  (backlog.goals.get g).status = .needsAction
-
-@[expose]
-def ImmediatelyBlocks (blocker blocked : backlog.keys) : Prop :=
-  IsUnfinished blocker ∧ blocked requires blocker
-
-scoped infix:50 " immediatelyBlocks " => ImmediatelyBlocks
-
-@[expose]
-def Blocks :=
-  Relation.TransGen (ImmediatelyBlocks (backlog := backlog))
-
-scoped infix:50 " blocks " => Blocks
-
-instance decidableIsFinished (g : backlog.keys) : Decidable (IsFinished g) := by
-  unfold IsFinished
-  infer_instance
-
-instance decidableIsUnfinished (g : backlog.keys) : Decidable (IsUnfinished g) := by
-  unfold IsUnfinished Status.IsUnfinished
-  infer_instance
-
-instance decidableNeedsAction (g : backlog.keys) : Decidable (NeedsAction g) := by
-  unfold NeedsAction
-  infer_instance
-
 instance decidableRequires (a b : backlog.keys) : Decidable (a requires b) := by
   unfold Requires
   infer_instance
-
-instance decidableImmediatelyBlocks (blocker blocked : backlog.keys) :
-    Decidable (ImmediatelyBlocks blocker blocked) := by
-  unfold ImmediatelyBlocks
-  infer_instance
-
-/-- Instantiates the general finite `TransGen` decidability theorem. -/
-instance decidableBlocks (g d : backlog.keys) : Decidable (g blocks d) := by
-  unfold Blocks
-  infer_instance
-
-theorem blocksWellFounded : WellFounded (Blocks (backlog := backlog)) :=
-  WellFounded.transGen <| WellFounded.mono backlog.deps_well_founded fun _ _ h => h.2
-
-theorem not_blocks_self (g : backlog.keys) : ¬g blocks g :=
-  (blocksWellFounded.irrefl).irrefl g
-
-theorem blocks_trans {a b c : backlog.keys} (hab : a blocks b) (hbc : b blocks c) :
-    a blocks c := by
-  unfold Blocks at *
-  exact Relation.TransGen.trans hab hbc
-
-theorem downstreamWellFounded : WellFounded fun (d g : backlog.keys) => g blocks d :=
-  Finite.wellFounded_flip_iff.mpr blocksWellFounded
 
 /--
 `child isChildOf parent`: `child`'s parent link points at `parent`.
@@ -138,12 +76,6 @@ def IsDescendantOf :=
 
 scoped infix:50 " isDescendantOf " => IsDescendantOf
 
-def IsBlocked (g : backlog.keys) : Prop :=
-  ∃ b : backlog.keys, b blocks g
-
-def IsReady (g : backlog.keys) : Prop :=
-  IsUnfinished g ∧ ¬IsBlocked g
-
 instance decidableIsChildOf (child parent : backlog.keys) :
     Decidable (child isChildOf parent) := by
   unfold IsChildOf
@@ -152,18 +84,6 @@ instance decidableIsChildOf (child parent : backlog.keys) :
 instance decidableComprises (parent child : backlog.keys) :
     Decidable (parent comprises child) := by
   unfold Comprises
-  infer_instance
-
-/--
-Soft warning: `parent` is finished while one of its children is not.
--/
-@[expose]
-def FinishedWithUnfinishedChild (parent : backlog.keys) : Prop :=
-  IsFinished parent ∧ ∃ child : backlog.keys, child isChildOf parent ∧ IsUnfinished child
-
-instance decidableFinishedWithUnfinishedChild (parent : backlog.keys) :
-    Decidable (FinishedWithUnfinishedChild parent) := by
-  unfold FinishedWithUnfinishedChild
   infer_instance
 
 end Goal

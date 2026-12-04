@@ -251,7 +251,7 @@ genLocalTime = do
   minuteOfDay <- Gen.int (Range.constant 0 1439)
   pure (LocalTime (ModifiedJulianDay (fromIntegral day)) (TimeOfDay (minuteOfDay `div` 60) (minuteOfDay `mod` 60) 0))
 
--- The preorder laws of the spec's Zoned
+-- Order on Zoned follows the instant. The zone is not part of the comparison.
 
 genZone :: Gen ZoneName
 genZone = Gen.element zones

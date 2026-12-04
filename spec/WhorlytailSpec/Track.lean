@@ -11,13 +11,7 @@ public section
 
 open scoped Cycle
 
-structure Track.Payload where
-  title : String
-  description : String
-
 structure Track (D : Domain) where
-  payload : Track.Payload
-  scale : D.Scale
   cycles : Finmap fun _ : D.Uid => D.Cycle
   no_overlaps : ∀ {k1 k2 : cycles.keys}, k1 ≠ k2 → ¬cycles.get k1 overlaps cycles.get k2
 
@@ -37,8 +31,6 @@ private theorem keys_ne_of_embed {s : Finset D.Uid} {k1 k2 : s} {mem1 : ↑k1 �
 /-- Insert a fresh cycle that does not overlap any existing cycle on this track. -/
 def addCycle (uid : D.Uid) (cycle : D.Cycle) (_hfresh : uid ∉ track.cycles.keys)
     (hdisjoint : ∀ k : track.cycles.keys, ¬cycle overlaps track.cycles.get k) : Track D where
-  payload := track.payload
-  scale := track.scale
   cycles := track.cycles.insert uid cycle
   no_overlaps := by
     intro k1 k2 hne
@@ -59,8 +51,6 @@ def addCycle (uid : D.Uid) (cycle : D.Cycle) (_hfresh : uid ∉ track.cycles.key
 
 /-- Remove a cycle (keys shrink; the remaining schedule stays non-overlapping). -/
 def removeCycle (target : track.cycles.keys) : Track D where
-  payload := track.payload
-  scale := track.scale
   cycles := track.cycles.erase target.val
   no_overlaps := by
     intro k1 k2 hne
