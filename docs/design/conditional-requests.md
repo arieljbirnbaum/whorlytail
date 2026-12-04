@@ -41,8 +41,9 @@ take effect. They carry no idempotency key and no expected version. Their respon
 are: a session token, a cookie, or `{"accepted": null}`.
 
 Working data can be edited locally and synced later. Those commands carry an `idempotencyKey`
-and the `version` the client planned against: the backlog commands, `createPlan`, `renamePlan`,
-`setPlanTimeZone`, `clearPlanTimeZone`, and profile `setTimeZone`. Both fields are required. The
+and the `version` the client planned against: the backlog commands, including `bulk`, `createPlan`,
+`renamePlan`, `setPlanTimeZone`, `clearPlanTimeZone`, and profile `setTimeZone`. Both fields are
+required. The
 key is an opaque string of 1 to 128 Unicode code points. A missing key, a missing `version`, or a
 `version` that is not a non-negative integer is a malformed request, and the command is not
 applied.
@@ -80,12 +81,75 @@ reused. The first appended command is sequence 1. An empty log has no row, and i
 appended. `setGoal`, `removeGoal`, `removeDependencyEdge`, and `unsetParent` are appended even
 when the maps are unchanged. An accepted `setState`, `setParent`, or `addDependencyEdge` is
 appended too, including `setState` to the status the goal already has. A missing goal on those
-three is refused and leaves the log alone.
+three is refused and leaves the log alone. An accepted `bulk` is one appended command, so the
+sequence moves by one however long the list is. An empty list is that command: it is appended
+and the maps stay as they were.
 
 `PRAGMA user_version` on the plan database is the schema migration version. It is not this
 number. The query encoders walk `Map` and `Set` in key order, and goal URIs are built from the
 account name and the configured server name, so a backlog query is a pure function of the replay.
 A session touch updates `last_seen` and does not change the sequence.
+
+## Bulk backlog commands
+
+`bulk` is one backlog command. It has one `idempotencyKey` and one `version`, and the rules above
+apply to that pair unchanged. The key is looked up before the version. A stored key returns the
+acceptance and the sequence stored with it, and the new body is not applied. A new key is applied
+only when `version` is the current sequence. A refusal stores neither the key nor a log row.
+
+The list is ordered. Each entry is a backlog command object for the same plan: `setGoal`,
+`removeGoal`, `addDependencyEdge`, `removeDependencyEdge`, `setParent`, `unsetParent`, or
+`setState`. An entry does not carry a key or a version. A key or version field on an entry is not
+read. A `bulk` entry is a malformed request.
+
+```json
+{
+  "backlog": {
+    "plan": "whorlytail://ada@whorlytail.test/plan/…",
+    "command": "bulk",
+    "commands": [
+      {"command": "addDependencyEdge", "blocker": "whorlytail://…/goal/…", "blocked": "whorlytail://…/goal/…"},
+      {"command": "removeDependencyEdge", "blocker": "whorlytail://…/goal/…", "blocked": "whorlytail://…/goal/…"}
+    ],
+    "idempotencyKey": "rewire-1",
+    "version": 4
+  }
+}
+```
+
+Every entry is applied, then the structural invariants are checked once, on the backlog the whole
+list produces. Those are the invariants `fromParts` already checks for stored data: block
+endpoints are known goals, no block set is empty, every parent is also a block, and the blocks
+are acyclic. A later entry may repair an earlier one, so a list whose middle state a single
+command would refuse can still be accepted. A cycle, an unknown block endpoint, an empty block
+set, or a parent that is not a block is a property of that final backlog. The refusal does not
+name an index.
+
+An entry that cannot be applied stops the list and names its position, counting from 0. That is
+`setState` on a goal which is not in the backlog at that position. The status would otherwise
+have nowhere to go. The entries before it are not kept.
+
+Nothing is written unless every entry applies and the final backlog passes. The plan log gains
+one row, the encoded `bulk`, in the same transaction as the decision. The row's
+`idempotency_key` is the batch key. Replay applies that row as one batch, so the middle state is
+not checked again on the way back.
+
+A refusal is HTTP 422 and carries the version that did not move.
+
+```json
+{"rejected": {"commandFailed": {"index": 1, "goalNotFound": "whorlytail://…/goal/…"}}, "version": 4}
+```
+
+```json
+{"rejected": {"invalidBacklog": {"dependencyCycle": [{"blocker": "…", "blocked": "…"}]}}, "version": 4}
+```
+
+`invalidBacklog` is one of `unknownGoal`, `emptyBlockSet`, `parentWithoutBlock` (a `child` and a
+`parent`), or `dependencyCycle`. `dependencyCycle` uses the same blocker and blocked edges as a
+refused `addDependencyEdge`.
+
+Sending the same entries as separate commands still checks each one and still appends one row
+each. `bulk` does not change those commands.
 
 ## The account revision
 

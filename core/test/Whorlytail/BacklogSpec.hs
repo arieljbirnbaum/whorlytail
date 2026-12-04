@@ -23,6 +23,7 @@ tests =
     "Whorlytail.Backlog"
     [ unitTests,
       fromPartsTests,
+      applyEditsTests,
       propertyTests
     ]
 
@@ -178,6 +179,26 @@ applyOp op p = case op of
   OpUnsetParent g -> unsetParent g p
   OpSetState st g -> either (const p) id (setState st g p)
 
+toEdit :: Op -> BacklogEdit
+toEdit op = case op of
+  OpSetGoal g t -> EditSetGoal g (gdata t)
+  OpRemoveGoal g -> EditRemoveGoal g
+  OpAddDep e -> EditAddDependency e
+  OpRemoveDep e -> EditRemoveDependency e
+  OpSetParent e -> EditSetParent e
+  OpUnsetParent g -> EditUnsetParent g
+  OpSetState st g -> EditSetState st g
+
+acceptedEdit :: Op -> Backlog -> Maybe Backlog
+acceptedEdit op backlog = case op of
+  OpSetGoal g t -> Just (setGoal g (gdata t) backlog)
+  OpRemoveGoal g -> Just (removeGoal g backlog)
+  OpAddDep e -> either (const Nothing) Just (addDependencyEdge e backlog)
+  OpRemoveDep e -> Just (removeDependencyEdge e backlog)
+  OpSetParent e -> either (const Nothing) Just (setParent e backlog)
+  OpUnsetParent g -> Just (unsetParent g backlog)
+  OpSetState st g -> either (const Nothing) Just (setState st g backlog)
+
 reachableFrom :: Map.Map GoalId (Set GoalId) -> GoalId -> Set GoalId
 reachableFrom adj start = go Set.empty (Set.toList (Map.findWithDefault Set.empty start adj))
   where
@@ -206,6 +227,66 @@ invariantsHold p =
         && blocksEndpointsValid
         && parentsSubgraphOfBlocks
         && acyclic
+
+applyEditsTests :: TestTree
+applyEditsTests =
+  testGroup
+    "applyEdits"
+    [ testCase "a cycle that a later edit removes is accepted" $ do
+        let a = gid 1
+            b = gid 2
+        start <- edged a b
+        assertBool "the reverse edge alone is refused" (isLeft (addDependencyEdge (b `Blocks` a) start))
+        backlog <-
+          expectRight
+            ( applyEdits
+                [ EditAddDependency (b `Blocks` a),
+                  EditSetState Completed a,
+                  EditRemoveDependency (a `Blocks` b)
+                ]
+                start
+            )
+        blocks backlog @?= Map.singleton b (Set.singleton a)
+        fmap snd (Map.lookup a (goals backlog)) @?= Just Completed
+        fmap snd (Map.lookup b (goals backlog)) @?= Just NeedsAction,
+      testCase "a cycle that remains is rejected" $ do
+        let a = gid 1
+            b = gid 2
+        start <- edged a b
+        applyEdits [EditAddDependency (b `Blocks` a)] start
+          @?= Left (EditInvalidBacklog (CyclicBlocks (DependencyCycle [b `Blocks` a, a `Blocks` b]))),
+      testCase "an edge may name a goal that a later edit creates" $ do
+        let a = gid 1
+            b = gid 2
+        assertBool "the edge alone is refused" $
+          isLeft (addDependencyEdge (a `Blocks` b) (setGoal a (gdata "A") emptyBacklog))
+        backlog <-
+          expectRight
+            ( applyEdits
+                [ EditSetGoal a (gdata "A"),
+                  EditAddDependency (a `Blocks` b),
+                  EditSetGoal b (gdata "B")
+                ]
+                emptyBacklog
+            )
+        blocks backlog @?= Map.singleton a (Set.singleton b)
+        Map.keys (goals backlog) @?= [a, b],
+      testCase "setState of an absent goal names its position" $ do
+        let created = gid 1
+            missing = gid 9
+        applyEdits [EditSetGoal created (gdata "C"), EditSetState Completed missing] emptyBacklog
+          @?= Left (EditGoalNotFound 1 (GoalNotFound missing)),
+      testCase "an empty list leaves the backlog as it was" $
+        applyEdits [] emptyBacklog @?= Right emptyBacklog
+    ]
+
+edged :: GoalId -> GoalId -> IO Backlog
+edged blocker blocked =
+  expectRight
+    ( addDependencyEdge
+        (blocker `Blocks` blocked)
+        (setGoal blocked (gdata "blocked") (setGoal blocker (gdata "blocker") emptyBacklog))
+    )
 
 fromPartsTests :: TestTree
 fromPartsTests =
@@ -245,7 +326,11 @@ propertyTests =
     [ testProperty "all Lean invariants hold after arbitrary operation sequences" $
         propInvariants,
       testProperty "fromParts accepts the parts of every reachable backlog" $
-        propFromPartsRoundTrips
+        propFromPartsRoundTrips,
+      testProperty "applyEdits agrees with the steps a single command would accept" $
+        propEditsAgreeWithAcceptedSteps,
+      testProperty "a backlog applyEdits returns is structurally valid" $
+        propApplyEditsResultIsWellFormed
     ]
 
 propInvariants :: Property
@@ -259,3 +344,22 @@ propFromPartsRoundTrips = property $ do
   ops <- forAll (Gen.list (Range.linear 0 60) genOp)
   let p = foldl (flip applyOp) emptyBacklog ops
   fromParts (goals p) (blocks p) (parents p) === Right p
+
+propEditsAgreeWithAcceptedSteps :: Property
+propEditsAgreeWithAcceptedSteps = property $ do
+  ops <- forAll (Gen.list (Range.linear 0 40) genOp)
+  let (backlog, edits) = foldl keepAccepted (emptyBacklog, []) ops
+  applyEdits (reverse edits) emptyBacklog === Right backlog
+  where
+    keepAccepted (backlog, edits) op = case acceptedEdit op backlog of
+      Nothing -> (backlog, edits)
+      Just backlog' -> (backlog', toEdit op : edits)
+
+propApplyEditsResultIsWellFormed :: Property
+propApplyEditsResultIsWellFormed = property $ do
+  ops <- forAll (Gen.list (Range.linear 0 40) genOp)
+  case applyEdits (map toEdit ops) emptyBacklog of
+    Left _ -> assert True
+    Right backlog -> do
+      fromParts (goals backlog) (blocks backlog) (parents backlog) === Right backlog
+      assert (invariantsHold backlog)

@@ -24,6 +24,7 @@ module Whorlytail.Json
     decodeBacklog,
     encodeGoalNotFound,
     encodeDependencyCycle,
+    encodeInvalidBacklog,
     encodeAccepted,
     encodeOutcome,
   )
@@ -189,6 +190,13 @@ encodeGoalNotFound ids (GoalNotFound goalId) = object ["goalNotFound" .= renderG
 
 encodeDependencyCycle :: GoalIds e -> DependencyCycleError -> Value
 encodeDependencyCycle ids (DependencyCycle edges) = object ["dependencyCycle" .= map (encodeEdge ids) edges]
+
+encodeInvalidBacklog :: GoalIds e -> InvalidBacklogError -> Value
+encodeInvalidBacklog ids err = case err of
+  UnknownGoalInBlocks (GoalNotFound goalId) -> object ["unknownGoal" .= renderGoalId ids goalId]
+  EmptyBlockSet goalId -> object ["emptyBlockSet" .= renderGoalId ids goalId]
+  ParentWithoutBlock edge -> object ["parentWithoutBlock" .= object (edgeFields ids "child" "parent" edge)]
+  CyclicBlocks found -> encodeDependencyCycle ids found
 
 encodeAccepted :: () -> Value
 encodeAccepted () = object ["accepted" .= Null]

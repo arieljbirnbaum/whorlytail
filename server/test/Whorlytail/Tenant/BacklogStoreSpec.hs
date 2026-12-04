@@ -32,7 +32,9 @@ tests :: TestTree
 tests =
   testGroup
     "Whorlytail.Tenant.BacklogStore"
-    [ testCase "accepted commands are logged and replayed" acceptedAreReplayed,
+    [       testCase "accepted commands are logged and replayed" acceptedAreReplayed,
+      testCase "a bulk command is one log row and replays as a batch" bulkIsOneLogRow,
+      testCase "a refused bulk changes nothing" refusedBulkChangesNothing,
       testCase "refused commands are not logged" refusedAreNotLogged,
       testCase "a refused logged command is reported as corruption" refusedLogEntryIsCorruption,
       testCase "an undecodable logged command is reported as corruption" undecodableLogEntryIsCorruption,
@@ -91,6 +93,71 @@ acceptedAreReplayed = withTenant $ \tenant commands -> do
   Map.keys (goals backlog) @?= [goalA, goalB]
   Map.lookup goalA (blocks backlog) @?= Just (Set.singleton goalB)
   logLength tenant >>= (@?= 3)
+
+bulkIsOneLogRow :: IO ()
+bulkIsOneLogRow = withTenant $ \tenant _ -> do
+  _ <- executeCommand tenant "a" 0 (SetGoal goalA (namedGoal "a"))
+  _ <- executeCommand tenant "b" 1 (SetGoal goalB (namedGoal "b"))
+  _ <- executeCommand tenant "edge" 2 (AddDependencyEdge (goalA `Blocks` goalB))
+  applied <- executeCommand tenant "rewire" 3 rewire
+  case applied of
+    Right (StoredApplied (Right ()) 4) -> pure ()
+    other -> assertFailure (show other)
+  logLength tenant >>= (@?= 4)
+  rows <- query_ (planConnection tenant) "SELECT command FROM command_log WHERE sequence = 4"
+  case rows of
+    [Only command] -> assertBool "the row is the batch" ("\"bulk\"" `Text.isInfixOf` command)
+    other -> assertFailure (show (other :: [Only Text]))
+  backlog <- expectBacklog tenant
+  Map.lookup goalB (blocks backlog) @?= Just (Set.singleton goalA)
+  Map.lookup goalA (blocks backlog) @?= Nothing
+  fmap snd (Map.lookup goalA (goals backlog)) @?= Just Completed
+  repeated <- executeCommand tenant "rewire" 0 (Bulk [])
+  repeated @?= Right (StoredRepeated 4)
+  logLength tenant >>= (@?= 4)
+  where
+    rewire =
+      Bulk
+        [ SomeBacklogCommand (AddDependencyEdge (goalB `Blocks` goalA)),
+          SomeBacklogCommand (SetState Completed goalA),
+          SomeBacklogCommand (RemoveDependencyEdge (goalA `Blocks` goalB))
+        ]
+
+refusedBulkChangesNothing :: IO ()
+refusedBulkChangesNothing = withTenant $ \tenant _ -> do
+  _ <- executeCommand tenant "a" 0 (SetGoal goalA (namedGoal "a"))
+  _ <- executeCommand tenant "b" 1 (SetGoal goalB (namedGoal "b"))
+  _ <- executeCommand tenant "edge" 2 (AddDependencyEdge (goalA `Blocks` goalB))
+  let missing = Uid (UUID.fromWords64 0 9)
+      goalC = Uid (UUID.fromWords64 0 3)
+  cyclic <- executeCommand tenant "cycle" 3 (Bulk [SomeBacklogCommand (AddDependencyEdge (goalB `Blocks` goalA))])
+  case cyclic of
+    Right (StoredRefused (Left (InvalidFinalState (CyclicBlocks (DependencyCycle edges)))) 3)
+      | edges == [goalB `Blocks` goalA, goalA `Blocks` goalB] -> pure ()
+    other -> assertFailure (show other)
+  failed <-
+    executeCommand
+      tenant
+      "missing"
+      3
+      ( Bulk
+          [ SomeBacklogCommand (SetGoal goalC (namedGoal "c")),
+            SomeBacklogCommand (SetState Completed missing)
+          ]
+      )
+  case failed of
+    Right (StoredRefused (Left (CommandFailed 1 (FailedGoalNotFound (GoalNotFound goal)))) 3) -> goal @?= missing
+    other -> assertFailure (show other)
+  logLength tenant >>= (@?= 3)
+  backlog <- expectBacklog tenant
+  Map.lookup goalA (blocks backlog) @?= Just (Set.singleton goalB)
+  Map.member goalC (goals backlog) @?= False
+  retried <- executeCommand tenant "missing" 3 (SetGoal goalC (namedGoal "c"))
+  case retried of
+    Right (StoredApplied () 4) -> pure ()
+    other -> assertFailure (show other)
+  backlog' <- expectBacklog tenant
+  Map.member goalC (goals backlog') @?= True
 
 refusedAreNotLogged :: IO ()
 refusedAreNotLogged = withTenant $ \tenant commands -> do

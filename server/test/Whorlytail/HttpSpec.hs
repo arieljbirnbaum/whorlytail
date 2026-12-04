@@ -8,6 +8,8 @@ import Data.Aeson.Key (Key)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LazyByteString
+import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8Lenient, encodeUtf8)
@@ -25,10 +27,13 @@ import Whorlytail.Accounts.Types
     SignUpRejection (..),
     Username (..),
   )
+import Whorlytail.Api.BacklogCommandResult (encodeBatchRejection)
 import Whorlytail.Api.Errors (ApiError (..), maxRequestBodyBytes, responseBody)
 import Whorlytail.Api.Handlers (application)
-import Whorlytail.Api.Uri (UriContext (..), renderGoalUri, renderPlanUri)
-import Whorlytail.Backlog (Uid (..))
+import Whorlytail.Api.Uri (UriContext (..), goalUris, renderGoalUri, renderPlanUri)
+import Whorlytail.Backlog (DependencyCycleError (..), DependencyEdge (..), GoalNotFoundError (..), InvalidBacklogError (..), Uid (..))
+import Whorlytail.BacklogCommand (BatchRejection (..), CommandFailure (..))
+import Whorlytail.Json (encodeBlocks)
 import Whorlytail.Config (AllowedOrigin (..), ServerName (..))
 import Whorlytail.Tenant.Db (planConnection)
 import Whorlytail.TestAccounts
@@ -48,6 +53,7 @@ tests =
       testCase "a plan's zone overrides the account's, and clearing it falls back" planZoneOverridesAccountZone,
       testCase "every response says no-store" responsesAreNotCached,
       testCase "working-data writes repeat by key and reject a stale version" conditionalWrites,
+      testCase "a bulk command is one versioned write, and a failure writes nothing" bulkCommand,
       testCase "an expired session is 401 sessionExpired, distinct from an unknown token" expiredSessionIsTyped,
       testCase "use over HTTP slides the expiry, and idleness ends it" useSlidesExpiryOverHttp,
       testCase "changing the password ends the other sessions and rotates the caller's" changePasswordEndsSessions,
@@ -255,6 +261,106 @@ conditionalWrites = withAppAndServer $ \app testServer -> do
   mismatch <- expect app methodPost "/rpc" auth (encode (object ["backlog" .= object ["plan" .= planUri, "command" .= ("setGoal" :: Text), "goal" .= goal, "title" .= ("third" :: Text), "description" .= ("" :: Text), "idempotencyKey" .= ("goal-2" :: Text), "version" .= (0 :: Int)]]))
   statusCode (simpleStatus mismatch) @?= 412
   jsonEq (responseBody (VersionMismatch 1)) mismatch
+
+bulkCommand :: IO ()
+bulkCommand = withAppAndServer $ \app testServer -> do
+  (token, session) <- signUpBearer testServer "ada"
+  plan <- newPlan testServer session 1
+  let auth = jsonHeaders <> bearerHeader token
+      context = UriContext (Username "ada") (ServerName "whorlytail.test")
+      planUri = renderPlanUri context plan
+      ids = goalUris context plan
+      goal goalId = renderGoalUri context plan goalId
+      goalA = Uid (UUID.fromWords64 0 1)
+      goalB = Uid (UUID.fromWords64 0 2)
+      goalC = Uid (UUID.fromWords64 0 3)
+      goalD = Uid (UUID.fromWords64 0 4)
+      missing = Uid (UUID.fromWords64 0 9)
+      edge from to = object ["command" .= ("addDependencyEdge" :: Text), "blocker" .= goal from, "blocked" .= goal to]
+      remove from to = object ["command" .= ("removeDependencyEdge" :: Text), "blocker" .= goal from, "blocked" .= goal to]
+      setStatus goalId = object ["command" .= ("setState" :: Text), "state" .= ("completed" :: Text), "goal" .= goal goalId]
+      describe goalId title = object ["command" .= ("setGoal" :: Text), "goal" .= goal goalId, "title" .= (title :: Text), "description" .= ("" :: Text)]
+      bulk key version commands =
+        encode
+          ( object
+              [ "backlog"
+                  .= object
+                    [ "plan" .= planUri,
+                      "command" .= ("bulk" :: Text),
+                      "commands" .= commands,
+                      "idempotencyKey" .= (key :: Text),
+                      "version" .= (version :: Int)
+                    ]
+              ]
+          )
+      blocksQuery = encode (object ["backlog" .= object ["plan" .= planUri, "query" .= ("blocks" :: Text)]])
+      goalsQuery = encode (object ["backlog" .= object ["plan" .= planUri, "query" .= ("goals" :: Text)]])
+      postRpc body = expect app methodPost "/rpc" auth body
+      expectBlocks version blockMap = do
+        response <- expect app methodPost "/query" auth blocksQuery
+        statusCode (simpleStatus response) @?= 200
+        jsonEq (object ["version" .= (version :: Int), "result" .= encodeBlocks ids blockMap]) response
+      refused version rejection response = do
+        statusCode (simpleStatus response) @?= 422
+        jsonEq (responseBody (RefusedAt version (BacklogRefused (encodeBatchRejection ids rejection)))) response
+  _ <- expectJson app methodPost "/rpc" auth (setGoal planUri (goal goalA) "a" "g1" 0) 200 (has "accepted")
+  _ <- expectJson app methodPost "/rpc" auth (setGoal planUri (goal goalB) "b" "g2" 1) 200 (has "accepted")
+  _ <- expectJson app methodPost "/rpc" auth (addEdge planUri (goal goalA) (goal goalB) "e1" 2) 200 (has "accepted")
+  accepted <- postRpc (bulk "rewire" 3 [edge goalB goalA, setStatus goalA, remove goalA goalB])
+  statusCode (simpleStatus accepted) @?= 200
+  jsonEq (object ["accepted" .= Null, "version" .= (4 :: Int)]) accepted
+  expectBlocks 4 (Map.singleton goalB (Set.singleton goalA))
+  repeated <- postRpc (bulk "rewire" 0 [describe goalC "should-not-land"])
+  statusCode (simpleStatus repeated) @?= 200
+  jsonEq (object ["accepted" .= Null, "version" .= (4 :: Int)]) repeated
+  goals <- expect app methodPost "/query" auth goalsQuery
+  statusCode (simpleStatus goals) @?= 200
+  assertBool "the repeated key must not create the new goal" $
+    not (goal goalC `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody goals)))
+  stale <- postRpc (bulk "later" 0 [describe goalC "later"])
+  statusCode (simpleStatus stale) @?= 412
+  jsonEq (responseBody (VersionMismatch 4)) stale
+  later <- postRpc (bulk "later" 4 [setStatus goalB])
+  statusCode (simpleStatus later) @?= 200
+  jsonEq (object ["accepted" .= Null, "version" .= (5 :: Int)]) later
+  cyclic <- postRpc (bulk "cycle" 5 [edge goalA goalB])
+  refused 5 (InvalidFinalState (CyclicBlocks (DependencyCycle [goalB `Blocks` goalA, goalA `Blocks` goalB]))) cyclic
+  expectBlocks 5 (Map.singleton goalB (Set.singleton goalA))
+  retried <- postRpc (bulk "cycle" 5 [describe goalC "c"])
+  statusCode (simpleStatus retried) @?= 200
+  jsonEq (object ["accepted" .= Null, "version" .= (6 :: Int)]) retried
+  failed <- postRpc (bulk "missing" 6 [describe goalD "d", setStatus missing])
+  refused 6 (CommandFailed 1 (FailedGoalNotFound (GoalNotFound missing))) failed
+  goalsAfter <- expect app methodPost "/query" auth goalsQuery
+  statusCode (simpleStatus goalsAfter) @?= 200
+  case decode (simpleBody goalsAfter) of
+    Just (Object fields) | KeyMap.lookup "version" fields == Just (Number 6) -> pure ()
+    other -> assertFailure ("expected version 6, got " <> show other)
+  assertBool "the failed batch must not create its first goal" $
+    not (goal goalD `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody goalsAfter)))
+  emptyBatch <- postRpc (bulk "empty" 6 ([] :: [Value]))
+  statusCode (simpleStatus emptyBatch) @?= 200
+  jsonEq (object ["accepted" .= Null, "version" .= (7 :: Int)]) emptyBatch
+  expectBlocks 7 (Map.singleton goalB (Set.singleton goalA))
+  missingVersion <-
+    postRpc
+      ( encode
+          ( object
+              [ "backlog"
+                  .= object
+                    [ "plan" .= planUri,
+                      "command" .= ("bulk" :: Text),
+                      "commands" .= ([] :: [Value]),
+                      "idempotencyKey" .= ("no-version" :: Text)
+                    ]
+              ]
+          )
+      )
+  statusCode (simpleStatus missingVersion) @?= 400
+  nested <- postRpc (bulk "nest" 7 [object ["command" .= ("bulk" :: Text), "commands" .= ([] :: [Value])]])
+  statusCode (simpleStatus nested) @?= 400
+  assertBool "a nested bulk is malformed" $
+    "cannot be nested" `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody nested))
 
 responsesAreNotCached :: IO ()
 responsesAreNotCached = withAppAndServer $ \app testServer -> do
