@@ -10,6 +10,8 @@ module Whorlytail.Api.Profile
     parseProfileQuery,
     runProfileCommand,
     runProfileQuery,
+    applyAccountTimeZone,
+    profileFacts,
     encodeProfileQueryResult,
   )
 where
@@ -18,7 +20,9 @@ import Data.Aeson (Object, Value, object, (.:), (.=))
 import Data.Aeson.Types (Parser)
 import Data.Text (Text)
 import Data.Time (UTCTime)
-import Whorlytail.Accounts.Db (AccountsDb, lookupCredentials, setAccountTimeZone)
+import Database.SQLite.Simple (Connection)
+import Whorlytail.Accounts.Db (AccountsDb, WriteEffect (..), lookupCredentials, setAccountTimeZone, setAccountTimeZoneOn)
+import Whorlytail.Api.Errors (ApiError (..))
 import Whorlytail.Accounts.Password (PasswordHashingError)
 import Whorlytail.Accounts.PasswordHasher (PasswordHasher (..))
 import Whorlytail.Accounts.Session (Session, rotateSessions, sessionAccount, sessionTimeZone, sessionUsername)
@@ -79,7 +83,18 @@ runProfileCommand db hasher now session command = case command of
 
 runProfileQuery :: Session -> ProfileQuery r -> r
 runProfileQuery session query = case query of
-  GetProfile -> (sessionUsername session, sessionTimeZone session)
+  GetProfile -> profileFacts GetProfile (sessionUsername session) (sessionTimeZone session)
+
+profileFacts :: ProfileQuery r -> Username -> ZoneName -> r
+profileFacts GetProfile name zone = (name, zone)
+
+-- Runs inside the account transaction that checks the key and the revision.
+applyAccountTimeZone :: Connection -> AccountId -> RequestedZone -> IO (Either ApiError WriteEffect)
+applyAccountTimeZone conn account (RequestedZone requested) = case parseZoneName requested of
+  Left _ -> pure (Left (SetAccountTimeZoneRefused AccountTimeZoneInvalid))
+  Right zone -> do
+    setAccountTimeZoneOn conn account zone
+    pure (Right WriteChanged)
 
 encodeProfileQueryResult :: ProfileQuery r -> r -> Value
 encodeProfileQueryResult query = case query of

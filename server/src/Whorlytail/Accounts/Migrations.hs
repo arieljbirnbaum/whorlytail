@@ -87,6 +87,15 @@ migrations =
         "DROP TABLE sessions",
         "ALTER TABLE sessions_with_times RENAME TO sessions",
         "CREATE INDEX sessions_by_account ON sessions (account_id)"
+      ],
+    -- Existing accounts are revision 0: no client has been given a version yet.
+    unconditionally
+      [ "ALTER TABLE accounts ADD COLUMN revision INTEGER NOT NULL DEFAULT 0",
+        "CREATE TABLE command_receipts (\
+        \  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,\
+        \  idempotency_key TEXT NOT NULL,\
+        \  revision INTEGER NOT NULL,\
+        \  PRIMARY KEY (account_id, idempotency_key))"
       ]
   ]
 

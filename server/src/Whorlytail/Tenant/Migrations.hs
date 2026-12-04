@@ -32,7 +32,10 @@ migrations =
       \  created_at TEXT NOT NULL,\
       \  plan TEXT NOT NULL)"
     ],
-    ["ALTER TABLE snapshots RENAME COLUMN plan TO backlog"]
+    ["ALTER TABLE snapshots RENAME COLUMN plan TO backlog"],
+    [ "ALTER TABLE command_log ADD COLUMN idempotency_key TEXT",
+      "CREATE UNIQUE INDEX command_log_idempotency_key ON command_log(idempotency_key) WHERE idempotency_key IS NOT NULL"
+    ]
   ]
 
 migrate :: Connection -> IO (Either MigrationError ())

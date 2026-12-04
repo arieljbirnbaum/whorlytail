@@ -10,6 +10,7 @@ module Whorlytail.Api.Plans
     parsePlanCommand,
     parsePlanQuery,
     runPlanCommand,
+    runPlanOn,
     runPlanQuery,
     encodePlanCommandResult,
     encodePlanQueryResult,
@@ -20,10 +21,23 @@ import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (except)
 import Data.Aeson (Object, Value, object, toJSON, (.:), (.=))
 import Data.Aeson.Types (Parser)
+import Data.Int (Int64)
 import Data.Text (Text)
-import Whorlytail.Accounts.Db (AccountsDb, createPlan, listPlans, renamePlan, setPlanTimeZone)
+import Database.SQLite.Simple (Connection)
+import Whorlytail.Accounts.Db
+  ( AccountsDb,
+    WriteEffect (..),
+    createPlan,
+    createPlanOn,
+    listPlansAt,
+    renamePlan,
+    renamePlanOn,
+    setPlanTimeZone,
+    setPlanTimeZoneOn,
+  )
 import Whorlytail.Accounts.Session (Session, sessionAccount, sessionTimeZone)
 import Whorlytail.Accounts.Types
+import Whorlytail.Api.Errors (ApiError (..))
 import Whorlytail.Api.Uri (UriContext, UriRejection, parsePlanUri, renderPlanUri)
 import Whorlytail.Json (IdParser, encodeAccepted, encodeOutcome)
 import Whorlytail.Time.Zone (ZoneName, effectiveZone, parseZoneName, renderZoneName)
@@ -82,9 +96,28 @@ runPlanCommand db session command = case command of
     found <- setPlanTimeZone db (sessionAccount session) plan Nothing
     pure (if found then Right () else Left ClearPlanTimeZoneUnknownPlan)
 
-runPlanQuery :: AccountsDb -> Session -> PlanQuery r -> IO r
+-- Runs inside the account transaction that checks the key and the revision.
+runPlanOn :: Connection -> AccountId -> PlanCommand r -> IO (Either ApiError WriteEffect)
+runPlanOn conn account command = case command of
+  CreatePlan plan name -> mapWrite CreatePlanRefused <$> createPlanOn conn account plan name
+  RenamePlan plan name -> mapWrite RenamePlanRefused <$> renamePlanOn conn account plan name
+  SetPlanTimeZone plan (RequestedZone requested) -> case parseZoneName requested of
+    Left _ -> pure (Left (SetPlanTimeZoneRefused PlanTimeZoneInvalid))
+    Right zone -> do
+      found <- setPlanTimeZoneOn conn account plan (Just zone)
+      pure (if found then Right WriteChanged else Left (SetPlanTimeZoneRefused PlanTimeZoneUnknownPlan))
+  ClearPlanTimeZone plan -> do
+    found <- setPlanTimeZoneOn conn account plan Nothing
+    pure (if found then Right WriteChanged else Left (ClearPlanTimeZoneRefused ClearPlanTimeZoneUnknownPlan))
+
+mapWrite :: (rejection -> ApiError) -> Either rejection WriteEffect -> Either ApiError WriteEffect
+mapWrite tag = either (Left . tag) Right
+
+runPlanQuery :: AccountsDb -> Session -> PlanQuery r -> IO (Int64, r)
 runPlanQuery db session query = case query of
-  ListPlans -> map listing <$> listPlans db (sessionAccount session)
+  ListPlans -> do
+    (revision, plans) <- listPlansAt db (sessionAccount session)
+    pure (revision, map listing plans)
     where
       listing summary = PlanListing summary (effectiveZone (sessionTimeZone session) [summaryTimeZone summary])
 
