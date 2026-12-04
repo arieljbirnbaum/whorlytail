@@ -57,7 +57,7 @@ passwords. Log-in applies no length rule, so passwords from before the rule keep
 ## Configuration
 
 The settings live in a YAML file, whose path is `WHORLYTAIL_CONFIG`. The committed file is
-`deploy/bluepine/config.yaml`; deploy.sh installs it next to the binary. It holds nothing secret.
+`deploy/server/config.yaml`; deploy.sh installs it next to the binary. It holds nothing secret.
 
 ```yaml
 sessions:
@@ -74,8 +74,8 @@ The file is checked in full at startup, and the server refuses to start if:
 - a value is not a string of a whole number and a unit (`s`, `m`, `h`, `d`), is zero, or is over `365d`;
 - `touchInterval` is not shorter than `inactivityTimeout`, or `inactivityTimeout` is longer than `absoluteLifetime`.
 
-The other settings (port, database paths, server name, allowed origin) stay environment variables, in
-`/etc/whorlytail/server.env`.
+The other settings (port, database paths, server name, allowed origin) stay environment variables in
+the server environment file the deploy installs.
 
 ## OWASP checklist
 

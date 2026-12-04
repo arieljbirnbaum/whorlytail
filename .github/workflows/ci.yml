@@ -222,9 +222,10 @@ jobs:
           WHORLYTAIL_REF_REQUIRED: "1"
         run: cabal test whorlytail-core:test:whorlytail-core-differential --test-show-details=direct --ghc-options=-Werror
 
-  # Release binary for bluepine (Ubuntu 26.04, aarch64). Building on the same
-  # Ubuntu release keeps glibc and the shared libraries (libgmp, libffi) at
-  # the versions bluepine has; the check below fails if that ever drifts.
+  # Release binary (linux arm64), built on Ubuntu 26.04 arm so its glibc and
+  # shared libraries (libgmp, libffi) are that release's. SERVER_GLIBC is the
+  # repository variable for the highest glibc on the host that runs the binary.
+  # The job refuses the artifact when the binary needs a newer one.
   server-arm64:
     name: server-arm64
     runs-on: ubuntu-26.04-arm
@@ -232,8 +233,19 @@ jobs:
       contents: read
       actions: write
     env:
-      BLUEPINE_GLIBC: "2.43"
+      SERVER_GLIBC: ${{ vars.SERVER_GLIBC }}
     steps:
+      - name: Require the host glibc ceiling
+        run: |
+          if [ -z "$SERVER_GLIBC" ]; then
+            echo "SERVER_GLIBC is unset. Set the repository variable to the highest glibc version on the host that runs this binary." >&2
+            exit 1
+          fi
+          if [[ ! $SERVER_GLIBC =~ ^[0-9]+([.][0-9]+)*$ ]]; then
+            echo "SERVER_GLIBC must be digits separated by dots." >&2
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
 
       # ~/.ghcup is where setup installs GHC and cabal on ubuntu-26.04-arm
@@ -286,9 +298,7 @@ jobs:
       - name: Check glibc and shared libraries
         run: |
           ldd artifact/whorlytail-server
-          needed=$(objdump -T artifact/whorlytail-server | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
-          echo "highest glibc symbol version: $needed (bluepine has $BLUEPINE_GLIBC)"
-          test "$(printf '%s\n%s\n' "$needed" "$BLUEPINE_GLIBC" | sort -V | tail -n 1)" = "$BLUEPINE_GLIBC"
+          deploy/server/check-glibc.sh objdump artifact/whorlytail-server "$SERVER_GLIBC"
           (cd artifact && sha256sum whorlytail-server > whorlytail-server.sha256)
 
       - uses: actions/upload-artifact@v7

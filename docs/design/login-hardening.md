@@ -7,7 +7,7 @@ approach to rate limiting. Nothing here is specific to Whorlytail.
 
 The code is `Accounts.PasswordHasher` and `Accounts.Gate` (hashing), `Api.RateLimit`,
 `Api.ClientAddress` (limits) and `Api.Account` (the log-in path). The numbers are in
-`deploy/bluepine/config.yaml`; the server refuses to start without them.
+`deploy/server/config.yaml`; the server refuses to start without them.
 
 ## A name that does not exist looks like a wrong password
 

@@ -1,4 +1,4 @@
-# Installed as /srv/whorlytail/app/config.yaml, next to the binary: the service may read it
+# Installed next to the binary, at the path WHORLYTAIL_CONFIG names. The service may read it
 # and not change it. Whatever is here is committed, so nothing secret belongs in it.
 #
 # The server checks the whole file at startup and refuses to start on an unknown key, a

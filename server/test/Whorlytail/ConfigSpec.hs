@@ -41,7 +41,7 @@ tests =
 -- cabal runs the tests in the package directory
 committedConfig :: IO ()
 committedConfig = do
-  loaded <- loadConfigFile "../deploy/bluepine/config.yaml"
+  loaded <- loadConfigFile "../deploy/server/config.yaml"
   fmap sessions loaded @?= Right SessionConfig {inactivityTimeout = 7 * 86400, absoluteLifetime = 30 * 86400, touchInterval = 3600}
   fmap passwordHashing loaded @?= Right HashingConfig {maxConcurrent = 2, maxQueued = 8}
   fmap (logInPerClient . rateLimits) loaded @?= Right RateLimit {allowedAttempts = 10, window = 900}

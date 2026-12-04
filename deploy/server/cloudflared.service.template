@@ -1,8 +1,8 @@
 [Unit]
-Description=Cloudflare Tunnel bluepine-whorlytail (public entry for whorlytail-server)
-Documentation=https://github.com/arieljbirnbaum/whorlytail/tree/master/deploy/bluepine
+Description=@TUNNEL_DESCRIPTION@
+Documentation=https://github.com/arieljbirnbaum/whorlytail/tree/master/deploy/server
 Wants=network-online.target
-After=network-online.target whorlytail-server.service
+After=network-online.target @SERVICE_NAME@
 
 [Service]
 Type=notify
@@ -10,10 +10,10 @@ Type=notify
 # the process through a systemd credential, so it is never in the unit, in
 # the environment or in `ps`. %d is the credentials directory.
 DynamicUser=yes
-LoadCredential=tunnel-token:/etc/cloudflared/bluepine-whorlytail.token
-# The tunnel is remotely managed: the ingress rules (hostname -> origin) live in
-# Cloudflare, not here. --no-autoupdate because apt owns the binary.
-ExecStart=/usr/bin/cloudflared --no-autoupdate --metrics 127.0.0.1:20241 tunnel run --token-file %d/tunnel-token
+LoadCredential=tunnel-token:@TUNNEL_TOKEN_PATH@
+# The tunnel is remotely managed: the ingress rules live in Cloudflare, not here.
+# --no-autoupdate because apt owns the binary.
+ExecStart=/usr/bin/cloudflared --no-autoupdate --metrics @TUNNEL_METRICS_ADDRESS@ tunnel run --token-file %d/tunnel-token
 Restart=on-failure
 RestartSec=5
 TimeoutStartSec=30

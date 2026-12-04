@@ -1,24 +1,23 @@
 [Unit]
 Description=Whorlytail server
-Documentation=https://github.com/arieljbirnbaum/whorlytail/tree/master/deploy/bluepine
-# /srv is a network block volume and the data volume is unlocked from a file on it,
-# so both paths must be mounted before the server starts.
-Requires=srv-whorlytail-data.mount
-After=srv-whorlytail-data.mount
-RequiresMountsFor=/srv/whorlytail/app /srv/whorlytail/data
+Documentation=https://github.com/arieljbirnbaum/whorlytail/tree/master/deploy/server
+# The paths this service uses have to be mounted before the process starts.
+Requires=@SERVICE_REQUIRES@
+After=@SERVICE_AFTER@
+RequiresMountsFor=@SERVICE_REQUIRES_MOUNTS@
 
 [Service]
 Type=simple
-User=whorlytail
-Group=whorlytail
-EnvironmentFile=/etc/whorlytail/server.env
-ExecStart=/srv/whorlytail/app/bin/whorlytail-server serve
+User=@SERVICE_USER@
+Group=@SERVICE_GROUP@
+EnvironmentFile=@ENV_FILE@
+ExecStart=@BINARY_PATH@ serve
 Restart=on-failure
 RestartSec=5
 
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/srv/whorlytail/data
+ReadWritePaths=@SERVICE_READ_WRITE_PATHS@
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

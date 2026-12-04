@@ -1,4 +1,4 @@
-# Run on bluepine before a deploy, as the service user: python3 refuse-old-schema-with-accounts.py ACCOUNTS_DB
+# Run as the service user before a deploy: python3 refuse-old-schema-with-accounts.py ACCOUNTS_DB
 #
 # A server that reaches schema version 2 gives every account a time zone, and cannot do that for accounts that
 # already exist (Whorlytail.Accounts.Migrations: AccountsWithoutTimeZone). It would refuse to start, so the
@@ -22,5 +22,5 @@ if version < FIRST_SCHEMA_VERSION_WITH_ZONES and accounts > 0:
     sys.exit(
         "refusing to deploy: the accounts database is at schema version %d and has %d account(s), "
         "which cannot be given a time zone by the migration. Decide what happens to them first "
-        "(deploy/bluepine/README.md)." % (version, accounts)
+        "(deploy/server/README.md)." % (version, accounts)
     )
