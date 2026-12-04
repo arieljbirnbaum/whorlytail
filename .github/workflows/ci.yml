@@ -310,7 +310,7 @@ jobs:
 
   # The session cookie design (docs/design/cookie-sessions.md) in real browser engines. WebKit is the
   # reason this runs on macOS: its tracking prevention (Safari's) is the least predictable of the three.
-  # A stand-in server speaks the cookie contract on the real host names, made to resolve to the runner through /etc/hosts.
+  # A stand-in server speaks the cookie contract on generic host names, made to resolve to the runner through /etc/hosts.
   browsers:
     name: cookie sessions in browsers
     runs-on: macos-latest
@@ -324,7 +324,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Make the test hosts resolve
-        run: echo "127.0.0.1 whorlytail.ailurid.app whorlytail-api.ailurid.app sibling.ailurid.app whorlytail.example.com" | sudo tee -a /etc/hosts
+        run: echo "127.0.0.1 app.example.com api.example.com sibling.example.com foreign.example.org" | sudo tee -a /etc/hosts
 
       - name: Install
         run: |

@@ -11,7 +11,7 @@ Set-Cookie: __Host-session=<token>; Path=/; Max-Age=<absolute lifetime>; HttpOnl
 ```
 
 - `__Host-` makes a browser accept the cookie only if it is `Secure`, has `Path=/` and has no
-  `Domain`. The cookie belongs to the API's own host (`whorlytail-api.ailurid.app`) and no sibling
+  `Domain`. The cookie belongs to the API's own host (`api.example.com`) and no sibling
   host can set or overwrite it.
 - `HttpOnly`: scripts, including injected ones, cannot read the token.
 - `SameSite=Strict`: the browser does not send it on requests started by other sites.
@@ -43,7 +43,7 @@ Set-Cookie: __Host-session=<token>; Path=/; Max-Age=<absolute lifetime>; HttpOnl
 
 A cookie is sent by the browser on its own, so a request that relies on it must be known to come from
 the site. SameSite=Strict keeps the cookie off cross-site requests, but it is scoped to the registrable
-domain (`ailurid.app`), not the origin, so requests from sibling hosts of the zone do carry it
+domain (`example.com`), not the origin, so requests from sibling hosts of that domain do carry it
 (OWASP CSRF Prevention cheat sheet, *Limitations of SameSite*; checked with real browsers, see
 [cookie-verification.md](cookie-verification.md)). The server therefore also does what OWASP lists as
 standard:
@@ -59,7 +59,7 @@ standard:
 - **`__Host-`** stops other hosts of the zone overwriting the cookie.
 - Bearer requests need no Origin check: nothing sends an `Authorization` header by itself.
 
-Sibling hosts of `ailurid.app` are accepted as part of the zone's trust, so the Origin check is
+Sibling hosts of `example.com` are same-site with the API, so the Origin check is
 the control that does not rely on that.
 
 ## CORS
@@ -79,7 +79,7 @@ way. No other origin gets either header, and a site cannot read answers it was n
 
 ## Not covered
 
-- Safari's 7-day cap on cookies set by cloaked third-party hosts does not apply, as both hosts resolve
-  to the same Cloudflare addresses; see [cookie-verification.md](cookie-verification.md).
+- Safari's 7-day cap on cookies set by cloaked third-party hosts does not apply when the site and the
+  API resolve to the same addresses; see [cookie-verification.md](cookie-verification.md).
 - If the site and the API ever stop being same-site (for example the site moves to `*.pages.dev`,
   which is on the Public Suffix List), the cookie would no longer be sent and this design would not work.

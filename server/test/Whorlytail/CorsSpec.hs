@@ -149,11 +149,11 @@ credentialsOnlyForAllowedOrigin = withApp $ \app -> do
 
 originParsing :: IO ()
 originParsing = do
-  parseAllowedOrigin "https://whorlytail.ailurid.app" @?= Just (AllowedOrigin "https://whorlytail.ailurid.app")
+  parseAllowedOrigin "https://app.example.com" @?= Just (AllowedOrigin "https://app.example.com")
   parseAllowedOrigin "https://localhost:5173" @?= Just (AllowedOrigin "https://localhost:5173")
   mapM_
     (\raw -> parseAllowedOrigin raw @?= Nothing)
-    ["", "*", "null", "http://whorlytail.ailurid.app", "https://", "https://whorlytail.ailurid.app/", "https://whorlytail.ailurid.app/x", "https://Whorlytail.ailurid.app", "https://a.b:", "https://a.b:x1", "https://a.b:1234567", "whorlytail.ailurid.app"]
+    ["", "*", "null", "http://app.example.com", "https://", "https://app.example.com/", "https://app.example.com/x", "https://App.example.com", "https://a.b:", "https://a.b:x1", "https://a.b:1234567", "app.example.com"]
 
 -- helpers -------------------------------------------------------------
 

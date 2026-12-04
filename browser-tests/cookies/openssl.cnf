@@ -4,8 +4,8 @@ x509_extensions = san
 prompt = no
 
 [dn]
-CN = whorlytail.ailurid.app
+CN = app.example.com
 
 [san]
-subjectAltName = DNS:whorlytail.ailurid.app, DNS:whorlytail-api.ailurid.app, DNS:sibling.ailurid.app, DNS:whorlytail.example.com
+subjectAltName = DNS:app.example.com, DNS:api.example.com, DNS:sibling.example.com, DNS:foreign.example.org
 basicConstraints = CA:FALSE
