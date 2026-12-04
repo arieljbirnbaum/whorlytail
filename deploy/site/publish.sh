@@ -49,6 +49,12 @@ if [[ ! $project =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
   exit 2
 fi
 
+here=$(cd "$(dirname "$0")" && pwd)
+if [ ! -x "$wrangler" ]; then
+  echo "publish.sh: WRANGLER must be executable" >&2
+  exit 2
+fi
+wrangler=$("$here/absolute.sh" "$wrangler")
 if [ ! -x "$wrangler" ]; then
   echo "publish.sh: WRANGLER must be executable" >&2
   exit 2
@@ -62,7 +68,6 @@ if [ "$(cat "$output/_redirects")" != "/app /app/ 301" ]; then
   exit 1
 fi
 
-here=$(cd "$(dirname "$0")" && pwd)
 python3 "$here/require_config.py" "$output/app/config.json"
 
 case $branch in
