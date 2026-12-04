@@ -391,7 +391,7 @@ function backlogWrite(username, fields, finish) {
 }
 
 async function query(username, kind, finish) {
-  await delay(state.queryDelayMs);
+  if (kind.name === "backlog" && kind.fields.query === "goals") await delay(state.queryDelayMs);
   if (kind.name === "profile" && kind.fields.query === "account") {
     const account = state.accounts.get(username);
     if (account === undefined) {

@@ -117,6 +117,7 @@ test("paints the stored goal before a newer snapshot removes it", async ({ page,
   expect(removed.ok()).toBe(true);
   await request.post("/__test/settings", { data: { writeDelayMs: 0, queryDelayMs: 800 } });
   await page.reload();
+  await expect(page.getByText("Signed in as ada")).toBeVisible();
   await expect(page.getByRole("article").getByLabel("Title")).toHaveValue("Alpha");
   await expect(page.getByRole("article")).toHaveCount(0);
 });
