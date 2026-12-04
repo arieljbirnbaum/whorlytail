@@ -1,0 +1,121 @@
+name: Deploy server
+
+# A push does not deploy. Dispatch deploys only the default branch, and only a
+# commit whose CI run has already succeeded.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-server-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy server
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: server
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download the CI artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/${DEFAULT_BRANCH}" ]; then
+            echo "refusing to deploy $GITHUB_REF" >&2
+            exit 1
+          fi
+          run_id=$(gh run list \
+            --repo "$GITHUB_REPOSITORY" \
+            --workflow ci.yml \
+            --commit "$GITHUB_SHA" \
+            --status success \
+            --json databaseId \
+            --jq '.[0].databaseId' \
+            --limit 20)
+          if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
+            echo "no successful CI run for $GITHUB_SHA; nothing was installed" >&2
+            exit 1
+          fi
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name whorlytail-server-linux-arm64 --dir artifact
+
+      - name: Check glibc
+        env:
+          SERVER_GLIBC: ${{ vars.SERVER_GLIBC }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SERVER_GLIBC" ]; then
+            echo "SERVER_GLIBC is unset. Set the repository variable to the highest glibc version on the host that runs this binary." >&2
+            exit 1
+          fi
+          if [[ ! $SERVER_GLIBC =~ ^[0-9]+([.][0-9]+)*$ ]]; then
+            echo "SERVER_GLIBC must be digits separated by dots." >&2
+            exit 1
+          fi
+          if [ ! -f artifact/whorlytail-server ]; then
+            echo "the CI artifact has no whorlytail-server binary; nothing was installed" >&2
+            find artifact -maxdepth 3 -type f >&2 || true
+            exit 1
+          fi
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y binutils-aarch64-linux-gnu
+          deploy/server/check-glibc.sh aarch64-linux-gnu-objdump artifact/whorlytail-server "$SERVER_GLIBC"
+
+      - name: Deploy
+        env:
+          SSH_HOST: ${{ vars.SSH_HOST }}
+          SSH_USER: ${{ vars.SSH_USER }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SERVICE_USER: ${{ vars.SERVICE_USER }}
+          SERVICE_GROUP: ${{ vars.SERVICE_GROUP }}
+          SERVICE_NAME: ${{ vars.SERVICE_NAME }}
+          APP_DIR: ${{ vars.APP_DIR }}
+          BIN_DIR: ${{ vars.BIN_DIR }}
+          BINARY_PATH: ${{ vars.BINARY_PATH }}
+          ENV_DIR: ${{ vars.ENV_DIR }}
+          ENV_FILE: ${{ vars.ENV_FILE }}
+          SYSTEMD_UNIT: ${{ vars.SYSTEMD_UNIT }}
+          SERVICE_REQUIRES: ${{ vars.SERVICE_REQUIRES }}
+          SERVICE_AFTER: ${{ vars.SERVICE_AFTER }}
+          SERVICE_REQUIRES_MOUNTS: ${{ vars.SERVICE_REQUIRES_MOUNTS }}
+          SERVICE_READ_WRITE_PATHS: ${{ vars.SERVICE_READ_WRITE_PATHS }}
+          WHORLYTAIL_PORT: ${{ vars.WHORLYTAIL_PORT }}
+          WHORLYTAIL_ACCOUNTS_DB: ${{ vars.WHORLYTAIL_ACCOUNTS_DB }}
+          WHORLYTAIL_TENANTS_DIR: ${{ vars.WHORLYTAIL_TENANTS_DIR }}
+          WHORLYTAIL_SERVER_NAME: ${{ vars.WHORLYTAIL_SERVER_NAME }}
+          WHORLYTAIL_ALLOWED_ORIGIN: ${{ vars.WHORLYTAIL_ALLOWED_ORIGIN }}
+          WHORLYTAIL_CONFIG: ${{ vars.WHORLYTAIL_CONFIG }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp)
+          known=$(mktemp)
+          trap 'rm -f "$key" "$known"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known"
+          unset SSH_PRIVATE_KEY
+          chmod 600 "$key" "$known"
+          hash_file=artifact/whorlytail-server.sha256
+          if [ ! -f "$hash_file" ]; then
+            echo "the CI artifact has no checksum file; nothing was installed" >&2
+            exit 1
+          fi
+          hash=$(awk 'NR == 1 { print $1; exit }' "$hash_file")
+          name=$(awk 'NR == 1 { print $2; exit }' "$hash_file")
+          if [ "$name" != "whorlytail-server" ]; then
+            echo "the checksum file does not name whorlytail-server; nothing was installed" >&2
+            exit 1
+          fi
+          export SSH_IDENTITY_FILE=$key
+          export SSH_KNOWN_HOSTS_FILE=$known
+          deploy/server/deploy.sh artifact/whorlytail-server "$hash"

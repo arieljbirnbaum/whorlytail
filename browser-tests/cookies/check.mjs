@@ -1,18 +1,19 @@
 // node check.mjs [chromium] [firefox] [webkit]
-// Three pages in one browser profile, against the API on whorlytail-api.ailurid.app:
-//   site      https://whorlytail.ailurid.app    the allowed origin, same-site with the API
-//   sibling   https://sibling.ailurid.app       another host of the same site, not the allowed origin
-//   foreign   https://whorlytail.example.com    another site altogether
-// The names are the real ones, so the Public Suffix List decides what is same-site as it does in production
-// (a name under an unlisted suffix such as .localhost is not judged the same way by every engine).
-// They resolve to this machine: through /etc/hosts for WebKit, which has no override of its own.
+// Three pages in one browser profile, against the API on api.example.com:
+//   site      https://app.example.com       the allowed origin, same-site with the API
+//   sibling   https://sibling.example.com   another host of the same site, not the allowed origin
+//   foreign   https://foreign.example.org   another site altogether
+// com and org are public suffixes, so the Public Suffix List makes example.com one site and
+// example.org another. A name under an unlisted suffix such as .localhost is not judged the
+// same way by every engine. The names resolve to this machine: through /etc/hosts for WebKit,
+// which has no override of its own.
 import assert from 'node:assert/strict';
 import { chromium, firefox, webkit } from 'playwright';
 import { SITE_ORIGIN, received, start } from './server.mjs';
 
-const API = 'https://whorlytail-api.ailurid.app:9443';
-const PAGES = { site: SITE_ORIGIN, sibling: 'https://sibling.ailurid.app:9444', foreign: 'https://whorlytail.example.com:9444' };
-const HOSTS = ['whorlytail.ailurid.app', 'whorlytail-api.ailurid.app', 'sibling.ailurid.app', 'whorlytail.example.com'];
+const API = 'https://api.example.com:9443';
+const PAGES = { site: SITE_ORIGIN, sibling: 'https://sibling.example.com:9444', foreign: 'https://foreign.example.org:9444' };
+const HOSTS = ['app.example.com', 'api.example.com', 'sibling.example.com', 'foreign.example.org'];
 const launchOptions = {
   chromium: { args: [`--host-resolver-rules=${HOSTS.map((host) => `MAP ${host} 127.0.0.1`).join(', ')}`] },
   firefox: { firefoxUserPrefs: { 'network.dns.localDomains': HOSTS.join(',') } },
