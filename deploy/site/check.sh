@@ -163,3 +163,41 @@ test ! -s "$stamp"
 
 must_fail "the wrong number of arguments" deploy/site/publish.sh "$fake"
 test ! -s "$stamp"
+
+# The dispatch passed deploy/site/node_modules/.bin/wrangler, a path relative to
+# the repository, and publish.sh then changed into the assembled directory.
+start=$work/start
+mkdir -p "$start/bin"
+rel_stamp=$work/rel-stamp
+: > "$rel_stamp"
+cat > "$start/bin/wrangler" <<EOF
+#!/bin/sh
+pwd > "$rel_stamp"
+exit 0
+EOF
+chmod +x "$start/bin/wrangler"
+(
+  cd "$start"
+  status=0
+  ( cd "$out"; bin/wrangler ) || status=$?
+  test "$status" -eq 127
+  test ! -s "$rel_stamp"
+  resolved=$("$root/deploy/site/absolute.sh" bin/wrangler)
+  case $resolved in
+    /*) ;;
+    *)
+      echo "check.sh: absolute.sh returned a relative path" >&2
+      exit 1
+      ;;
+  esac
+  ( cd "$out"; "$resolved" )
+)
+test "$(cat "$rel_stamp")" = "$(cd "$out" && pwd)"
+python3 - <<'PY'
+from pathlib import Path
+text = Path("deploy/site/publish.sh").read_text()
+resolve = text.find("absolute.sh")
+change = text.find('cd "$output_real"')
+if resolve < 0 or change < 0 or resolve > change:
+    raise SystemExit("publish.sh resolves WRANGLER after it changes directory")
+PY
