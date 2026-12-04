@@ -1,0 +1,10 @@
+{
+  "name": "whorlytail-site-publish",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "wrangler": "4.171.0"
+  }
+}

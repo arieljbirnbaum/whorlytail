@@ -387,3 +387,13 @@ jobs:
 
       - name: Browser tests
         run: npm run e2e
+
+  site:
+    name: site publisher
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check site assembly
+        run: deploy/site/check.sh
