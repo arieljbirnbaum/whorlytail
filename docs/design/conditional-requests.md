@@ -99,8 +99,9 @@ only when `version` is the current sequence. A refusal stores neither the key no
 
 The list is ordered. Each entry is a backlog command object for the same plan: `setGoal`,
 `removeGoal`, `addDependencyEdge`, `removeDependencyEdge`, `setParent`, `unsetParent`, or
-`setState`. An entry does not carry a key or a version. A key or version field on an entry is not
-read. A `bulk` entry is a malformed request.
+`setState`. An entry has exactly that command's fields. An unexpected field is a malformed
+request. `idempotencyKey` and `version` belong to the batch, so on an entry they are unexpected.
+A `bulk` entry is a malformed request.
 
 ```json
 {
@@ -126,15 +127,18 @@ set, or a parent that is not a block is a property of that final backlog. The re
 name an index.
 
 An entry that cannot be applied stops the list and names its position, counting from 0. That is
-`setState` on a goal which is not in the backlog at that position. The status would otherwise
-have nowhere to go. The entries before it are not kept.
+`setState` on a goal that is not in the backlog at that position. The status would otherwise
+have nowhere to go. The entries before it are not kept. This is HTTP 409, the same class as
+`planIdTaken` and `usernameTaken`: the entry conflicts with the backlog at that position. The
+body is `rejected` with `commandFailed`, plus the version that did not move.
 
 Nothing is written unless every entry applies and the final backlog passes. The plan log gains
 one row, the encoded `bulk`, in the same transaction as the decision. The row's
 `idempotency_key` is the batch key. Replay applies that row as one batch, so the middle state is
 not checked again on the way back.
 
-A refusal is HTTP 422 and carries the version that did not move.
+A final backlog that fails the structural checks is HTTP 422 and carries the version that did
+not move. A single backlog command is unchanged: its `goalNotFound` stays HTTP 422.
 
 ```json
 {"rejected": {"commandFailed": {"index": 1, "goalNotFound": "whorlytail://…/goal/…"}}, "version": 4}

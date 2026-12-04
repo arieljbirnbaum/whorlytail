@@ -35,7 +35,7 @@ import Whorlytail.Accounts.Session (Session, endSession, sessionAccount, session
 import Whorlytail.Accounts.Types (PlanId, SessionToken, Username (..), usernameIsValid)
 import Whorlytail.Api.Account (AccountCommand (..), SessionDelivery (..), SomeAccountCommand (..), encodeSessionToken, runAccountCommand)
 import Whorlytail.Api.Auth (AuthFailure (..), Channel (..), Presented (..), presented, sessionFor)
-import Whorlytail.Api.BacklogCommandResult (backlogCommandOutcome)
+import Whorlytail.Api.BacklogCommandResult (BacklogFailure (..), backlogCommandOutcome)
 import Whorlytail.Api.BacklogQuery (SomeBacklogQuery (..), encodeQueryResult, parseBacklogQuery, runQuery)
 import Whorlytail.Api.ClientAddress (ClientKey, clientKey)
 import Whorlytail.Api.Conditional (acceptedAt, keyText, parseRequestedVersion, parseWrite, readResponse)
@@ -309,7 +309,8 @@ finishWorking result = case result of
 finishBacklog :: UriContext -> PlanId -> BacklogCommand r -> Int64 -> r -> Handler Value
 finishBacklog context plan command version result =
   case backlogCommandOutcome (goalUris context plan) command result of
-    Left rejection -> throwApiError (RefusedAt version (BacklogRefused rejection))
+    Left (Unprocessable rejection) -> throwApiError (RefusedAt version (BacklogRefused rejection))
+    Left (Conflict rejection) -> throwApiError (RefusedAt version (BacklogConflict rejection))
     Right _ -> pure (acceptedAt version)
 
 profileResult :: ProfileCommand r -> r -> Either ApiError ProfileReply

@@ -300,9 +300,13 @@ bulkCommand = withAppAndServer $ \app testServer -> do
         response <- expect app methodPost "/query" auth blocksQuery
         statusCode (simpleStatus response) @?= 200
         jsonEq (object ["version" .= (version :: Int), "result" .= encodeBlocks ids blockMap]) response
-      refused version rejection response = do
-        statusCode (simpleStatus response) @?= 422
-        jsonEq (responseBody (RefusedAt version (BacklogRefused (encodeBatchRejection ids rejection)))) response
+      refused version rejection response =
+        answered 422 version (BacklogRefused (encodeBatchRejection ids rejection)) response
+      conflict version rejection response =
+        answered 409 version (BacklogConflict (encodeBatchRejection ids rejection)) response
+      answered code version err response = do
+        statusCode (simpleStatus response) @?= code
+        jsonEq (responseBody (RefusedAt version err)) response
   _ <- expectJson app methodPost "/rpc" auth (setGoal planUri (goal goalA) "a" "g1" 0) 200 (has "accepted")
   _ <- expectJson app methodPost "/rpc" auth (setGoal planUri (goal goalB) "b" "g2" 1) 200 (has "accepted")
   _ <- expectJson app methodPost "/rpc" auth (addEdge planUri (goal goalA) (goal goalB) "e1" 2) 200 (has "accepted")
@@ -330,7 +334,7 @@ bulkCommand = withAppAndServer $ \app testServer -> do
   statusCode (simpleStatus retried) @?= 200
   jsonEq (object ["accepted" .= Null, "version" .= (6 :: Int)]) retried
   failed <- postRpc (bulk "missing" 6 [describe goalD "d", setStatus missing])
-  refused 6 (CommandFailed 1 (FailedGoalNotFound (GoalNotFound missing))) failed
+  conflict 6 (CommandFailed 1 (FailedGoalNotFound (GoalNotFound missing))) failed
   goalsAfter <- expect app methodPost "/query" auth goalsQuery
   statusCode (simpleStatus goalsAfter) @?= 200
   case decode (simpleBody goalsAfter) of
@@ -361,6 +365,25 @@ bulkCommand = withAppAndServer $ \app testServer -> do
   statusCode (simpleStatus nested) @?= 400
   assertBool "a nested bulk is malformed" $
     "cannot be nested" `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody nested))
+  extra <-
+    postRpc
+      ( bulk
+          "extra"
+          7
+          [ object
+              [ "command" .= ("setGoal" :: Text),
+                "goal" .= goal goalD,
+                "title" .= ("d" :: Text),
+                "description" .= ("" :: Text),
+                "idempotencyKey" .= ("inner" :: Text),
+                "version" .= (7 :: Int)
+              ]
+          ]
+      )
+  statusCode (simpleStatus extra) @?= 400
+  assertBool "an unexpected field on an entry is rejected" $
+    "unexpected" `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody extra))
+  expectBlocks 7 (Map.singleton goalB (Set.singleton goalA))
 
 responsesAreNotCached :: IO ()
 responsesAreNotCached = withAppAndServer $ \app testServer -> do

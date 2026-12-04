@@ -3,11 +3,11 @@
 
 module Whorlytail.BacklogCommandSpec (tests) where
 
-import Data.Aeson (Value (..))
+import Data.Aeson (Value (..), object, (.=))
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as Text
-import Whorlytail.Json (DecodeError (..), decodeWith, plainGoalIds)
+import Whorlytail.Json (DecodeError (..), decodeWith, plainGoalIds, renderGoalId)
 import Data.UUID.Types qualified as UUID
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
@@ -20,6 +20,7 @@ tests =
     "Whorlytail.BacklogCommand"
     [ testCase "every command survives encode and decode" $ mapM_ roundTrips commands,
       testCase "a nested bulk does not parse" nestedBulkDoesNotParse,
+      testCase "a bulk entry rejects an unexpected field" unexpectedEntryField,
       testCase "bulk applies every command, then checks the final backlog" bulkChecksTheFinalBacklog,
       testCase "a bulk that fails leaves no backlog" failedBulkAppliesNothing
     ]
@@ -51,6 +52,27 @@ roundTrips (SomeBacklogCommand command) = case encodeBacklogCommand plainGoalIds
     Left err -> assertFailure (show err)
     Right (SomeBacklogCommand decoded) -> encodeBacklogCommand plainGoalIds decoded @?= encodeBacklogCommand plainGoalIds command
   other -> assertFailure ("not an object: " <> show other)
+
+unexpectedEntryField :: IO ()
+unexpectedEntryField = case object body of
+  Object fields -> case decodeWith (parseBacklogCommand plainGoalIds) fields of
+    Left (MalformedJson message) -> assertBool message ("idempotencyKey" `Text.isInfixOf` Text.pack message)
+    Left err -> assertFailure (show err)
+    Right _ -> assertFailure "unexpected field was accepted"
+  other -> assertFailure ("not an object: " <> show other)
+  where
+    body =
+      [ "command" .= ("bulk" :: Text.Text),
+        "commands"
+          .= [ object
+                 [ "command" .= ("setState" :: Text.Text),
+                   "state" .= ("completed" :: Text.Text),
+                   "goal" .= renderGoalId plainGoalIds goalA,
+                   "version" .= (1 :: Int),
+                   "idempotencyKey" .= ("inner" :: Text.Text)
+                 ]
+             ]
+      ]
 
 nestedBulkDoesNotParse :: IO ()
 nestedBulkDoesNotParse = case encodeBacklogCommand plainGoalIds (Bulk [SomeBacklogCommand (Bulk [])]) of

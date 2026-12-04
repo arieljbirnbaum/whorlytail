@@ -50,6 +50,7 @@ everyError =
     SignUpRefused UsernameTaken,
     SignUpRefused InviteInvalid,
     BacklogRefused Null,
+    BacklogConflict Null,
     VersionMismatch 1,
     RefusedAt 1 (BacklogRefused Null),
     Internal
@@ -86,6 +87,7 @@ expectedStatus = \case
   SignUpRefused UsernameTaken -> 409
   SignUpRefused InviteInvalid -> 422
   BacklogRefused _ -> 422
+  BacklogConflict _ -> 409
   VersionMismatch _ -> 412
   RefusedAt _ err -> expectedStatus err
   Internal -> 500

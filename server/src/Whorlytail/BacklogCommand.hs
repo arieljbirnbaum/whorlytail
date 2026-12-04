@@ -15,7 +15,9 @@ where
 
 import Control.Monad.Trans.Class (lift)
 import Data.Aeson (Object, Value (Object), object, (.:), (.=))
-import Data.Aeson.Types (explicitParseField)
+import Data.Aeson.Key (Key)
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Types (Parser, explicitParseField)
 import Data.Text (Text)
 import Whorlytail.Backlog
 import Whorlytail.Json
@@ -110,6 +112,11 @@ parseBacklogCommand ids = parseCommand ids Outer
 parseCommand :: GoalIds e -> BulkPosition -> Object -> IdParser e SomeBacklogCommand
 parseCommand ids position fields = do
   tag <- lift (fields .: "command")
+  case position of
+    Inner -> case innerFields tag of
+      Just allowed -> lift (onlyExpected allowed fields)
+      Nothing -> pure ()
+    Outer -> pure ()
   case (tag :: Text, position) of
     ("bulk", Outer) -> do
       entries <- lift (fields .: "commands")
@@ -130,3 +137,19 @@ parseCommand ids position fields = do
 parseEntry :: GoalIds e -> Value -> IdParser e SomeBacklogCommand
 parseEntry ids (Object fields) = parseCommand ids Inner fields
 parseEntry _ _ = lift (fail "each bulk entry must be an object")
+
+innerFields :: Text -> Maybe [Key]
+innerFields tag = case tag of
+  "setGoal" -> Just ["command", "goal", "title", "description"]
+  "removeGoal" -> Just ["command", "goal"]
+  "addDependencyEdge" -> Just ["command", "blocker", "blocked"]
+  "removeDependencyEdge" -> Just ["command", "blocker", "blocked"]
+  "setParent" -> Just ["command", "child", "parent"]
+  "unsetParent" -> Just ["command", "goal"]
+  "setState" -> Just ["command", "state", "goal"]
+  _ -> Nothing
+
+onlyExpected :: [Key] -> Object -> Parser ()
+onlyExpected allowed fields = case filter (`notElem` allowed) (KeyMap.keys fields) of
+  [] -> pure ()
+  unexpected -> fail ("unexpected fields " <> show unexpected)

@@ -2,7 +2,8 @@
 {-# LANGUAGE OverloadedStrings #-}
 
 module Whorlytail.Api.BacklogCommandResult
-  ( backlogCommandOutcome,
+  ( BacklogFailure (..),
+    backlogCommandOutcome,
     encodeBatchRejection,
   )
 where
@@ -12,20 +13,30 @@ import Whorlytail.Backlog (GoalNotFoundError (..))
 import Whorlytail.BacklogCommand (BacklogCommand (..), BatchRejection (..), CommandFailure (..))
 import Whorlytail.Json
 
--- Left is the payload under "rejected"; Right is the 200 body.
-backlogCommandOutcome :: GoalIds e -> BacklogCommand r -> r -> Either Value Value
+data BacklogFailure
+  = Unprocessable Value
+  | Conflict Value
+  deriving (Eq, Show)
+
+-- Left is a domain refusal. Right is the 200 body.
+backlogCommandOutcome :: GoalIds e -> BacklogCommand r -> r -> Either BacklogFailure Value
 backlogCommandOutcome ids command result = case command of
   SetGoal {} -> accepted
   RemoveGoal {} -> accepted
-  AddDependencyEdge {} -> refused (either (encodeGoalNotFound ids) (encodeDependencyCycle ids)) result
+  AddDependencyEdge {} -> unprocessable (either (encodeGoalNotFound ids) (encodeDependencyCycle ids)) result
   RemoveDependencyEdge {} -> accepted
-  SetParent {} -> refused (either (encodeGoalNotFound ids) (encodeDependencyCycle ids)) result
+  SetParent {} -> unprocessable (either (encodeGoalNotFound ids) (encodeDependencyCycle ids)) result
   UnsetParent {} -> accepted
-  SetState {} -> refused (encodeGoalNotFound ids) result
-  Bulk {} -> refused (encodeBatchRejection ids) result
+  SetState {} -> unprocessable (encodeGoalNotFound ids) result
+  Bulk {} -> either (batchFailure ids) (const accepted) result
   where
     accepted = Right (encodeAccepted ())
-    refused encodeRejection = either (Left . encodeRejection) (const (Right (encodeAccepted ())))
+    unprocessable encodeRejection = either (Left . Unprocessable . encodeRejection) (const accepted)
+
+batchFailure :: GoalIds e -> BatchRejection -> Either BacklogFailure Value
+batchFailure ids rejection = case rejection of
+  CommandFailed {} -> Left (Conflict (encodeBatchRejection ids rejection))
+  InvalidFinalState {} -> Left (Unprocessable (encodeBatchRejection ids rejection))
 
 encodeBatchRejection :: GoalIds e -> BatchRejection -> Value
 encodeBatchRejection ids rejection = case rejection of
