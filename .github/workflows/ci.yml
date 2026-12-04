@@ -308,12 +308,11 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # The session cookie design (docs/design/cookie-sessions.md) in real browser engines. WebKit is the
-  # reason this runs on macOS: its tracking prevention (Safari's) is the least predictable of the three.
+  # The session cookie design (docs/design/cookie-sessions.md) in real browser engines.
   # A stand-in server speaks the cookie contract on generic host names, made to resolve to the runner through /etc/hosts.
   browsers:
     name: cookie sessions in browsers
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
@@ -329,7 +328,7 @@ jobs:
       - name: Install
         run: |
           npm ci
-          npx playwright install webkit chromium firefox
+          npx playwright install --with-deps webkit chromium firefox
 
       - name: Certificate for the test hosts
         run: npm run certificate
