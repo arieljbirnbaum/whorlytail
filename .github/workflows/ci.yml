@@ -335,3 +335,55 @@ jobs:
 
       - name: Check
         run: npm run check
+
+  web:
+    name: web client
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Config writer
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp)
+          if WHORLYTAIL_API_ORIGIN= WHORLYTAIL_SERVER_NAME=whorlytail.test ./write-config.sh "$tmp"; then
+            echo "an empty API origin was accepted" >&2
+            exit 1
+          fi
+          if WHORLYTAIL_API_ORIGIN=https://api.example WHORLYTAIL_SERVER_NAME= ./write-config.sh "$tmp"; then
+            echo "an empty server name was accepted" >&2
+            exit 1
+          fi
+          if WHORLYTAIL_API_ORIGIN=https://api.example/rpc WHORLYTAIL_SERVER_NAME=whorlytail.test ./write-config.sh "$tmp"; then
+            echo "an API origin with a path was accepted" >&2
+            exit 1
+          fi
+          WHORLYTAIL_API_ORIGIN=https://api.example WHORLYTAIL_SERVER_NAME=whorlytail.test ./write-config.sh "$tmp"
+          python3 -c 'import json,sys; written=json.load(open(sys.argv[1],encoding="utf-8")); assert list(written)==["apiOrigin","serverName"]; assert written["apiOrigin"]=="https://api.example"; assert written["serverName"]=="whorlytail.test"' "$tmp"
+
+      - name: Install browsers
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Browser tests
+        run: npm run e2e

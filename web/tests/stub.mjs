@@ -1,0 +1,754 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync, existsSync } from "node:fs";
+import { createServer } from "node:https";
+import { extname, join, normalize, resolve, sep } from "node:path";
+
+const port = readPort("PORT");
+const allowedOrigin = required("ALLOWED_ORIGIN");
+const serverName = required("SERVER_NAME");
+const cert = readFileSync(required("CERT"));
+const key = readFileSync(required("KEY"));
+const staticDir = process.env.STATIC_DIR;
+const configOverride = readConfigOverride();
+const sessionMaxAge = 30 * 24 * 60 * 60;
+const maxBody = 1_048_576;
+
+let state = freshState();
+let gate = Promise.resolve();
+
+const server = createServer({ cert, key }, (req, res) => {
+  const arrivedMs = Date.now();
+  const path = new URL(req.url ?? "/", "https://127.0.0.1").pathname;
+  const queued = path === "/rpc" || path === "/query";
+  const run = () => handle(req, res, arrivedMs).catch((error) => {
+    console.error(error);
+    if (!res.headersSent) sendJson(res, 500, { error: { internal: {} } });
+  });
+  if (!queued) {
+    void run();
+    return;
+  }
+  const next = gate.then(run, run);
+  gate = next.then(
+    () => undefined,
+    () => undefined,
+  );
+});
+
+server.listen(port, "127.0.0.1", () => {
+  const invite = [...state.invites].join(", ");
+  console.log(`whorlytail stub https://127.0.0.1:${String(port)} invite: ${invite}`);
+});
+
+function freshState() {
+  const invites = new Set();
+  const invite = process.env.INVITE;
+  if (typeof invite === "string" && invite.length > 0) invites.add(invite);
+  return {
+    invites,
+    accounts: new Map(),
+    sessions: new Map(),
+    arm: null,
+    writeDelayMs: 0,
+    queryDelayMs: 0,
+    log: [],
+  };
+}
+
+async function handle(req, res, arrivedMs) {
+  const url = new URL(req.url ?? "/", "https://127.0.0.1");
+  const path = url.pathname;
+  if (req.method === "GET" && path === "/__test/health") {
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+  if (req.method === "GET" && path === "/__test/log") {
+    sendJson(res, 200, state.log);
+    return;
+  }
+  if (req.method === "POST" && path === "/__test/reset") {
+    state = freshState();
+    state.invites.add("test-invite");
+    sendJson(res, 200, { invite: "test-invite" });
+    return;
+  }
+  if (req.method === "POST" && path === "/__test/clear-log") {
+    state.log = [];
+    sendJson(res, 200, { cleared: true });
+    return;
+  }
+  if (req.method === "POST" && path === "/__test/arm") {
+    const body = await jsonBody(req, res);
+    if (body === null) return;
+    const fault = body.fault;
+    if (fault !== "sessionExpired" && fault !== "originNotAllowed" && fault !== "rateLimited" && fault !== "serverBusy") {
+      sendJson(res, 400, { error: { malformedRequest: "fault" } });
+      return;
+    }
+    state.arm = fault;
+    sendJson(res, 200, { armed: fault });
+    return;
+  }
+  if (req.method === "POST" && path === "/__test/settings") {
+    const body = await jsonBody(req, res);
+    if (body === null) return;
+    if (!Number.isInteger(body.writeDelayMs) || body.writeDelayMs < 0 || !Number.isInteger(body.queryDelayMs) || body.queryDelayMs < 0) {
+      sendJson(res, 400, { error: { malformedRequest: "settings" } });
+      return;
+    }
+    state.writeDelayMs = body.writeDelayMs;
+    state.queryDelayMs = body.queryDelayMs;
+    sendJson(res, 200, { writeDelayMs: state.writeDelayMs, queryDelayMs: state.queryDelayMs });
+    return;
+  }
+  if (req.method === "POST" && path === "/__test/mutate") {
+    const body = await jsonBody(req, res);
+    if (body === null) return;
+    const result = mutate(body);
+    sendJson(res, result.status, result.body);
+    return;
+  }
+  if (path === "/app/config.json" && configOverride !== null) {
+    sendText(res, 200, "application/json; charset=utf-8", configOverride);
+    return;
+  }
+  if (req.method === "GET" && (path === "/app" || path.startsWith("/app/"))) {
+    serveStatic(res, path);
+    return;
+  }
+  if (req.method === "POST" && (path === "/rpc" || path === "/query")) {
+    await api(req, res, path, arrivedMs);
+    return;
+  }
+  sendJson(res, 404, { error: { notFound: path } });
+}
+
+async function api(req, res, path, arrivedMs) {
+  const entry = {
+    path,
+    arrivedMs,
+    finishedMs: null,
+    command: null,
+    query: null,
+    requestVersion: null,
+    status: null,
+    responseHasResult: null,
+    responseVersion: null,
+  };
+  state.log.push(entry);
+  const finish = (status, body, headers) => {
+    entry.finishedMs = Date.now();
+    entry.status = status;
+    entry.responseHasResult = body !== null && typeof body === "object" && Object.hasOwn(body, "result");
+    entry.responseVersion = body !== null && typeof body === "object" && Number.isInteger(body.version) ? body.version : null;
+    sendJson(res, status, body, headers);
+  };
+  if (!jsonContentType(req.headers["content-type"])) {
+    finish(415, { error: { unsupportedMediaType: req.headers["content-type"] ?? null } });
+    return;
+  }
+  const body = await jsonBody(req, res);
+  if (body === null) {
+    entry.finishedMs = Date.now();
+    entry.status = 400;
+    return;
+  }
+  const kind = requestKind(body);
+  if (kind === null) {
+    finish(400, { error: { malformedRequest: "expected exactly one request kind" } });
+    return;
+  }
+  entry.command = typeof kind.fields.command === "string" ? kind.fields.command : kind.name === "logOut" ? "logOut" : null;
+  entry.query = typeof kind.fields.query === "string" ? kind.fields.query : null;
+  if (typeof kind.fields.version === "number") entry.requestVersion = kind.fields.version;
+  if (state.arm !== null) {
+    const fault = state.arm;
+    state.arm = null;
+    finish(faultStatus(fault), faultBody(fault), faultHeaders(fault));
+    return;
+  }
+  if (path === "/rpc" && kind.name === "account") {
+    accountCommand(req, kind.fields, finish);
+    return;
+  }
+  if (needsOrigin(req, kind) && req.headers.origin !== allowedOrigin) {
+    finish(403, { error: { originNotAllowed: {} } });
+    return;
+  }
+  const username = sessionUser(req);
+  if (kind.name !== "account" && username === null) {
+    finish(401, { error: { unauthorized: {} } });
+    return;
+  }
+  if (path === "/rpc") await rpc(req, username, kind, finish);
+  else await query(username, kind, finish);
+}
+
+function accountCommand(req, fields, finish) {
+  if (fields.deliverSessionAs === "cookie" && req.headers.origin !== allowedOrigin) {
+    finish(403, { error: { originNotAllowed: {} } });
+    return;
+  }
+  if (fields.command === "signUp") {
+    signUp(fields, finish);
+    return;
+  }
+  if (fields.command === "logIn") {
+    logIn(fields, finish);
+    return;
+  }
+  finish(400, { error: { malformedRequest: "unknown account command" } });
+}
+
+function signUp(fields, finish) {
+  const username = fields.username;
+  const password = fields.password;
+  const timeZone = fields.timeZone;
+  const invite = fields.invite;
+  if (typeof username !== "string" || typeof password !== "string" || typeof timeZone !== "string" || typeof invite !== "string") {
+    finish(400, { error: { malformedRequest: "signUp" } });
+    return;
+  }
+  if (!/^[a-z0-9._-]{1,64}$/.test(username)) {
+    finish(400, { rejected: "usernameInvalid" });
+    return;
+  }
+  const length = [...password].length;
+  if (length < 8) {
+    finish(422, { rejected: "passwordTooShort" });
+    return;
+  }
+  if (length > 255) {
+    finish(422, { rejected: "passwordTooLong" });
+    return;
+  }
+  if (!/^(?:UTC|[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)+)$/.test(timeZone)) {
+    finish(400, { rejected: "timeZoneInvalid" });
+    return;
+  }
+  if (!state.invites.has(invite)) {
+    finish(422, { rejected: "inviteInvalid" });
+    return;
+  }
+  if (state.accounts.has(username)) {
+    finish(409, { rejected: "usernameTaken" });
+    return;
+  }
+  state.invites.delete(invite);
+  state.accounts.set(username, { password, timeZone, revision: 0, receipts: new Map(), plans: new Map() });
+  finish(200, { accepted: null }, { "set-cookie": sessionCookie(startSession(username), sessionMaxAge) });
+}
+
+function logIn(fields, finish) {
+  const username = fields.username;
+  const password = fields.password;
+  if (typeof username !== "string" || typeof password !== "string") {
+    finish(400, { error: { malformedRequest: "logIn" } });
+    return;
+  }
+  const account = state.accounts.get(username);
+  if (account === undefined || account.password !== password) {
+    finish(401, { rejected: "invalidCredentials" });
+    return;
+  }
+  finish(200, { accepted: null }, { "set-cookie": sessionCookie(startSession(username), sessionMaxAge) });
+}
+
+async function rpc(req, username, kind, finish) {
+  if (kind.name === "logOut") {
+    const token = readCookie(req.headers.cookie);
+    if (token !== null) state.sessions.delete(token);
+    finish(200, { accepted: null }, { "set-cookie": sessionCookie("", 0) });
+    return;
+  }
+  if (kind.name === "profile" && kind.fields.command === "changePassword") {
+    changePassword(username, kind.fields, finish);
+    return;
+  }
+  if (kind.name === "plans" && kind.fields.command === "createPlan") {
+    await delay(state.writeDelayMs);
+    createPlan(username, kind.fields, finish);
+    return;
+  }
+  if (kind.name === "backlog" && typeof kind.fields.command === "string") {
+    await delay(state.writeDelayMs);
+    backlogWrite(username, kind.fields, finish);
+    return;
+  }
+  finish(400, { error: { malformedRequest: "unknown request kind" } });
+}
+
+function changePassword(username, fields, finish) {
+  const account = state.accounts.get(username);
+  if (account === undefined) {
+    finish(401, { error: { unauthorized: {} } });
+    return;
+  }
+  if (typeof fields.currentPassword !== "string" || typeof fields.newPassword !== "string") {
+    finish(400, { error: { malformedRequest: "changePassword" } });
+    return;
+  }
+  const length = [...fields.newPassword].length;
+  if (length < 8) {
+    finish(422, { rejected: "passwordTooShort" });
+    return;
+  }
+  if (length > 255) {
+    finish(422, { rejected: "passwordTooLong" });
+    return;
+  }
+  if (account.password !== fields.currentPassword) {
+    finish(422, { rejected: "currentPasswordWrong" });
+    return;
+  }
+  account.password = fields.newPassword;
+  clearSessions(username);
+  finish(200, { accepted: null }, { "set-cookie": sessionCookie(startSession(username), sessionMaxAge) });
+}
+
+function createPlan(username, fields, finish) {
+  const account = state.accounts.get(username);
+  const plan = typeof fields.plan === "string" ? fields.plan : "";
+  const name = fields.name;
+  const key = checkedKey(fields.idempotencyKey);
+  const version = versionOf(fields.version);
+  const parsed = parsePlanUri(plan);
+  if (account === undefined || typeof name !== "string" || key === null || version === null || parsed === null) {
+    finish(400, { error: { malformedRequest: "createPlan" } });
+    return;
+  }
+  if (parsed.user !== username || parsed.server !== serverName) {
+    finish(400, { error: { uri: { malformedUri: plan } } });
+    return;
+  }
+  const stored = account.receipts.get(key);
+  if (stored !== undefined) {
+    finish(200, { accepted: null, version: stored });
+    return;
+  }
+  if (version !== account.revision) {
+    finish(412, { error: { versionMismatch: { version: account.revision } } });
+    return;
+  }
+  const existing = account.plans.get(plan);
+  if (existing !== undefined && existing.name !== name) {
+    finish(409, { rejected: "planIdTaken", version: account.revision });
+    return;
+  }
+  if (existing === undefined) {
+    account.plans.set(plan, {
+      name,
+      createdAt: new Date().toISOString(),
+      timeZone: null,
+      version: 0,
+      goals: new Map(),
+      receipts: new Map(),
+    });
+    account.revision += 1;
+  }
+  account.receipts.set(key, account.revision);
+  finish(200, { accepted: null, version: account.revision });
+}
+
+function backlogWrite(username, fields, finish) {
+  const located = locatePlan(username, fields.plan);
+  if (located.kind === "malformed") {
+    finish(400, { error: { malformedRequest: "backlog" } });
+    return;
+  }
+  if (located.kind === "missing") {
+    finish(404, { error: { planNotFound: fields.plan } });
+    return;
+  }
+  const key = checkedKey(fields.idempotencyKey);
+  const version = versionOf(fields.version);
+  if (key === null || version === null) {
+    finish(400, { error: { malformedRequest: "backlog" } });
+    return;
+  }
+  const plan = located.plan;
+  const stored = plan.receipts.get(key);
+  if (stored !== undefined) {
+    finish(200, { accepted: null, version: stored });
+    return;
+  }
+  if (version !== plan.version) {
+    finish(412, { error: { versionMismatch: { version: plan.version } } });
+    return;
+  }
+  const applied = applyGoalCommand(fields.plan, plan, fields);
+  if (applied.kind === "malformed") {
+    finish(400, { error: { malformedRequest: applied.message } });
+    return;
+  }
+  if (applied.kind === "refused") {
+    finish(422, { rejected: applied.rejected, version: plan.version });
+    return;
+  }
+  plan.version += 1;
+  plan.receipts.set(key, plan.version);
+  finish(200, { accepted: null, version: plan.version });
+}
+
+async function query(username, kind, finish) {
+  if (kind.name === "backlog" && kind.fields.query === "goals") await delay(state.queryDelayMs);
+  if (kind.name === "profile" && kind.fields.query === "account") {
+    const account = state.accounts.get(username);
+    if (account === undefined) {
+      finish(401, { error: { unauthorized: {} } });
+      return;
+    }
+    const requested = requestedVersion(kind.fields);
+    if (!requested.ok) {
+      finish(400, { error: { malformedRequest: "version" } });
+      return;
+    }
+    const result = { username, timeZone: account.timeZone };
+    finish(200, readBody(requested.version, account.revision, result));
+    return;
+  }
+  if (kind.name === "plans" && kind.fields.query === "listPlans") {
+    const account = state.accounts.get(username);
+    if (account === undefined) {
+      finish(401, { error: { unauthorized: {} } });
+      return;
+    }
+    const requested = requestedVersion(kind.fields);
+    if (!requested.ok) {
+      finish(400, { error: { malformedRequest: "version" } });
+      return;
+    }
+    const plans = [...account.plans.entries()]
+      .map(([plan, record]) => ({
+        plan,
+        name: record.name,
+        createdAt: record.createdAt,
+        timeZone: record.timeZone,
+        effectiveTimeZone: account.timeZone,
+      }))
+      .sort((left, right) => {
+        if (left.createdAt < right.createdAt) return -1;
+        if (left.createdAt > right.createdAt) return 1;
+        if (left.plan < right.plan) return -1;
+        if (left.plan > right.plan) return 1;
+        return 0;
+      });
+    finish(200, readBody(requested.version, account.revision, plans));
+    return;
+  }
+  if (kind.name === "backlog" && kind.fields.query === "goals") {
+    const located = locatePlan(username, kind.fields.plan);
+    if (located.kind === "malformed") {
+      finish(400, { error: { malformedRequest: "goals" } });
+      return;
+    }
+    if (located.kind === "missing") {
+      finish(404, { error: { planNotFound: kind.fields.plan } });
+      return;
+    }
+    const requested = requestedVersion(kind.fields);
+    if (!requested.ok) {
+      finish(400, { error: { malformedRequest: "version" } });
+      return;
+    }
+    const goals = [...located.plan.goals.entries()]
+      .map(([goal, record]) => ({ goal, state: record.state, title: record.title, description: record.description }))
+      .sort((left, right) => (left.goal < right.goal ? -1 : left.goal > right.goal ? 1 : 0));
+    finish(200, readBody(requested.version, located.plan.version, goals));
+    return;
+  }
+  finish(400, { error: { malformedRequest: "unknown query kind" } });
+}
+
+function mutate(body) {
+  if (typeof body.username !== "string" || typeof body.plan !== "string" || typeof body.goal !== "string") {
+    return { status: 400, body: { error: { malformedRequest: "mutate" } } };
+  }
+  const account = state.accounts.get(body.username);
+  if (account === undefined) return { status: 404, body: { missing: "account" } };
+  const plan = account.plans.get(body.plan);
+  if (plan === undefined) return { status: 404, body: { missing: "plan" } };
+  const fields = {
+    command: body.op,
+    goal: body.goal,
+    title: body.title,
+    description: body.description,
+  };
+  const applied = applyGoalCommand(body.plan, plan, fields);
+  if (applied.kind !== "applied") return { status: 400, body: { error: { malformedRequest: "mutate" } } };
+  plan.version += 1;
+  plan.receipts.set(`mutate-${randomUUID()}`, plan.version);
+  return { status: 200, body: { version: plan.version } };
+}
+
+function applyGoalCommand(planUri, plan, fields) {
+  const goal = fields.goal;
+  if (typeof planUri !== "string" || typeof goal !== "string" || !goal.startsWith(`${planUri}/goal/`)) {
+    return { kind: "malformed", message: "goal" };
+  }
+  if (fields.command === "setGoal") {
+    if (typeof fields.title !== "string" || typeof fields.description !== "string" || typeof goal !== "string") {
+      return { kind: "malformed", message: "setGoal" };
+    }
+    const existing = plan.goals.get(goal);
+    plan.goals.set(goal, {
+      title: fields.title,
+      description: fields.description,
+      state: existing === undefined ? "needsAction" : existing.state,
+    });
+    return { kind: "applied" };
+  }
+  if (fields.command === "removeGoal") {
+    if (typeof goal !== "string") return { kind: "malformed", message: "removeGoal" };
+    plan.goals.delete(goal);
+    return { kind: "applied" };
+  }
+  if (fields.command === "setState") {
+    if (typeof goal !== "string" || !isState(fields.state)) return { kind: "malformed", message: "setState" };
+    const existing = plan.goals.get(goal);
+    if (existing === undefined) return { kind: "refused", rejected: { goalNotFound: goal } };
+    plan.goals.set(goal, { title: existing.title, description: existing.description, state: fields.state });
+    return { kind: "applied" };
+  }
+  return { kind: "malformed", message: "command" };
+}
+
+function locatePlan(username, planUri) {
+  if (typeof planUri !== "string") return { kind: "malformed" };
+  const parsed = parsePlanUri(planUri);
+  if (parsed === null || parsed.user !== username || parsed.server !== serverName) return { kind: "malformed" };
+  const account = state.accounts.get(username);
+  if (account === undefined) return { kind: "missing" };
+  const plan = account.plans.get(planUri);
+  if (plan === undefined) return { kind: "missing" };
+  return { kind: "found", plan };
+}
+
+function readBody(requested, current, result) {
+  if (requested !== null && requested === current) return { version: current };
+  return { version: current, result };
+}
+
+function requestedVersion(fields) {
+  if (!Object.hasOwn(fields, "version")) return { ok: true, version: null };
+  const version = versionOf(fields.version);
+  if (version === null) return { ok: false, version: null };
+  return { ok: true, version };
+}
+
+function parsePlanUri(uri) {
+  const match = /^whorlytail:\/\/([a-z0-9._-]{1,64})@([a-z0-9.-]+)\/plan\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(uri);
+  if (match === null) return null;
+  return { user: match[1], server: match[2] };
+}
+
+function isState(value) {
+  return value === "needsAction" || value === "inProgress" || value === "completed" || value === "cancelled";
+}
+
+function checkedKey(value) {
+  if (typeof value !== "string") return null;
+  const length = [...value].length;
+  if (length < 1 || length > 128) return null;
+  return value;
+}
+
+function versionOf(value) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > Number.MAX_SAFE_INTEGER) return null;
+  return value;
+}
+
+function requestKind(body) {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return null;
+  const keys = Object.keys(body);
+  if (keys.length !== 1) return null;
+  const name = keys[0];
+  const fields = body[name];
+  if (name === undefined || fields === null || typeof fields !== "object" || Array.isArray(fields)) return null;
+  return { name, fields };
+}
+
+function needsOrigin(req, kind) {
+  if (readCookie(req.headers.cookie) !== null) return true;
+  return kind.name === "account" && kind.fields.deliverSessionAs === "cookie";
+}
+
+function sessionUser(req) {
+  const token = readCookie(req.headers.cookie);
+  if (token === null) return null;
+  const username = state.sessions.get(token);
+  if (username === undefined) return null;
+  return username;
+}
+
+function startSession(username) {
+  const token = randomBytes(32).toString("base64url");
+  state.sessions.set(token, username);
+  return token;
+}
+
+function clearSessions(username) {
+  for (const [token, owner] of state.sessions) {
+    if (owner === username) state.sessions.delete(token);
+  }
+}
+
+function readCookie(header) {
+  if (typeof header !== "string" || header.length === 0) return null;
+  const found = [];
+  for (const part of header.split(";")) {
+    const piece = part.trim();
+    const eq = piece.indexOf("=");
+    if (eq === -1) continue;
+    if (piece.slice(0, eq) === "__Host-session") found.push(piece.slice(eq + 1));
+  }
+  if (found.length !== 1) return null;
+  const token = found[0];
+  if (token === undefined || token.length === 0) return null;
+  return token;
+}
+
+function sessionCookie(token, maxAge) {
+  const parts = [
+    `__Host-session=${token}`,
+    "Path=/",
+    "HttpOnly",
+    "Secure",
+    "SameSite=Strict",
+    `Max-Age=${String(maxAge)}`,
+  ];
+  if (maxAge === 0) parts.push("Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+  return parts.join("; ");
+}
+
+function jsonContentType(header) {
+  if (typeof header !== "string") return false;
+  const media = header.split(";")[0];
+  if (media === undefined) return false;
+  return media.trim().toLowerCase() === "application/json";
+}
+
+function faultStatus(fault) {
+  if (fault === "sessionExpired") return 401;
+  if (fault === "originNotAllowed") return 403;
+  if (fault === "rateLimited") return 429;
+  return 503;
+}
+
+function faultBody(fault) {
+  if (fault === "sessionExpired") return { error: { sessionExpired: {} } };
+  if (fault === "originNotAllowed") return { error: { originNotAllowed: {} } };
+  if (fault === "rateLimited") return { error: { rateLimited: { retryAfterSeconds: 12 } } };
+  return { error: { serverBusy: { retryAfterSeconds: 1 } } };
+}
+
+function faultHeaders(fault) {
+  if (fault === "rateLimited") return { "retry-after": "12" };
+  if (fault === "serverBusy") return { "retry-after": "1" };
+  return {};
+}
+
+async function jsonBody(req, res) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBody) {
+      sendJson(res, 413, { error: { payloadTooLarge: { maxBytes: maxBody } } });
+      return null;
+    }
+    chunks.push(chunk);
+  }
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      sendJson(res, 400, { error: { malformedRequest: "expected an object" } });
+      return null;
+    }
+    return parsed;
+  } catch {
+    sendJson(res, 400, { error: { malformedRequest: "malformed request" } });
+    return null;
+  }
+}
+
+function delay(ms) {
+  if (ms === 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function serveStatic(res, path) {
+  if (typeof staticDir !== "string" || staticDir.length === 0) {
+    sendJson(res, 404, { error: { notFound: path } });
+    return;
+  }
+  if (path === "/app") {
+    res.writeHead(302, { location: "/app/", "cache-control": "no-store" });
+    res.end();
+    return;
+  }
+  let rel = path.slice("/app/".length);
+  if (rel.length === 0) rel = "index.html";
+  const root = resolve(staticDir);
+  const full = resolve(join(root, normalize(rel)));
+  if (full !== root && !full.startsWith(root + sep)) {
+    sendJson(res, 404, { error: { notFound: path } });
+    return;
+  }
+  if (!existsSync(full)) {
+    sendJson(res, 404, { error: { notFound: path } });
+    return;
+  }
+  const types = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".ttf": "font/ttf",
+    ".ico": "image/x-icon",
+  };
+  const type = types[extname(full)] ?? "application/octet-stream";
+  sendText(res, 200, type, readFileSync(full));
+}
+
+function sendJson(res, status, body, headers) {
+  sendText(res, status, "application/json; charset=utf-8", JSON.stringify(body), headers);
+}
+
+function sendText(res, status, type, body, headers) {
+  res.writeHead(status, {
+    "content-type": type,
+    "cache-control": "no-store",
+    ...(headers ?? {}),
+  });
+  res.end(body);
+}
+
+function readConfigOverride() {
+  const inline = process.env.CONFIG_JSON;
+  if (typeof inline === "string" && inline.length > 0) return inline;
+  const file = process.env.CONFIG_FILE;
+  if (typeof file === "string" && file.length > 0) return readFileSync(file, "utf8");
+  return null;
+}
+
+function required(name) {
+  const value = process.env[name];
+  if (typeof value !== "string" || value.length === 0) {
+    console.error(`missing ${name}`);
+    process.exit(1);
+  }
+  return value;
+}
+
+function readPort(name) {
+  const value = Number(required(name));
+  if (!Number.isInteger(value) || value <= 0 || value > 65535) {
+    console.error(`${name} is not a port`);
+    process.exit(1);
+  }
+  return value;
+}

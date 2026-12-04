@@ -1,0 +1,60 @@
+name: Web client files
+
+# A push does not publish the site. Dispatch prepares the static client for the
+# default branch only. This workflow does not copy the files to a host.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-client-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  files:
+    name: write web client config
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: server
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Require the host settings
+        env:
+          WHORLYTAIL_API_ORIGIN: ${{ vars.WHORLYTAIL_API_ORIGIN }}
+          WHORLYTAIL_SERVER_NAME: ${{ vars.WHORLYTAIL_SERVER_NAME }}
+        run: |
+          set -euo pipefail
+          ./write-config.sh /tmp/whorlytail-web-config.json
+          rm -f /tmp/whorlytail-web-config.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Write config.json
+        env:
+          WHORLYTAIL_API_ORIGIN: ${{ vars.WHORLYTAIL_API_ORIGIN }}
+          WHORLYTAIL_SERVER_NAME: ${{ vars.WHORLYTAIL_SERVER_NAME }}
+        run: ./write-config.sh dist/config.json
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: whorlytail-web-dist
+          path: web/dist/
+          if-no-files-found: error
+          retention-days: 7

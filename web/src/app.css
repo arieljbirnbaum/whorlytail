@@ -1,0 +1,221 @@
+@import "../../site/tokens.css";
+
+@font-face {
+  font-family: "Nunito";
+  src: url("../../site/fonts/Nunito-Variable.ttf") format("truetype");
+  font-weight: 200 1000;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  font-family: "Nunito", sans-serif;
+  font-size: 16px;
+  background: var(--wt-warm-white);
+  color: var(--wt-ink);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--wt-warm-white);
+  color: var(--wt-ink);
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: var(--wt-red);
+  color: var(--wt-cream);
+  border: 0;
+  border-radius: 0.25rem;
+  padding: 0.45rem 0.8rem;
+  min-height: 2.5rem;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--wt-rust);
+}
+
+button[aria-current="true"] {
+  outline: 2px solid var(--wt-ink);
+  outline-offset: 2px;
+}
+
+input,
+textarea,
+select {
+  width: 100%;
+  background: var(--wt-cream);
+  border: 1px solid var(--wt-ink);
+  border-radius: 0.25rem;
+  padding: 0.4rem 0.55rem;
+}
+
+textarea {
+  min-height: 4.5rem;
+  resize: vertical;
+}
+
+:focus-visible {
+  outline: 2px solid var(--wt-ink);
+  outline-offset: 2px;
+}
+
+.shell {
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.top h1 {
+  margin: 0;
+  font-size: 1.8rem;
+}
+
+.who {
+  margin: 0;
+  color: var(--wt-rust);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.notice {
+  min-height: 1.5rem;
+  margin: 0 0 1rem;
+}
+
+.notice:empty {
+  display: none;
+}
+
+.auth {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.panel,
+.goal,
+.plan-button {
+  background: var(--wt-cream);
+  border-radius: 0.4rem;
+}
+
+.panel {
+  padding: 1rem;
+}
+
+.panel h2,
+.detail h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.15rem;
+}
+
+form {
+  display: grid;
+  gap: 0.55rem;
+}
+
+label {
+  display: grid;
+  gap: 0.2rem;
+  color: var(--wt-rust);
+}
+
+.workspace {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.plan-list {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.plan-button {
+  width: 100%;
+  text-align: left;
+  color: var(--wt-ink);
+  background: var(--wt-cream);
+  border: 1px solid transparent;
+  display: grid;
+  gap: 0.1rem;
+}
+
+.plan-button:hover {
+  border-color: var(--wt-rust);
+  background: var(--wt-cream);
+  color: var(--wt-ink);
+}
+
+.plan-zone,
+.empty,
+.saving {
+  color: var(--wt-rust);
+  font-size: 0.95rem;
+}
+
+.detail {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.goal-list {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.goal {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.75rem;
+}
+
+.password-panel {
+  margin-bottom: 1rem;
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 800px) {
+  .auth {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  .workspace {
+    grid-template-columns: 16rem 1fr;
+    align-items: start;
+  }
+}
