@@ -1,0 +1,66 @@
+{-# LANGUAGE OverloadedStrings #-}
+
+-- The version and the idempotency key travel in the JSON body. Reads and working-data
+-- writes share the field name "version"; the number under it depends on the resource.
+module Whorlytail.Api.Conditional
+  ( IdempotencyKey (..),
+    keyText,
+    maxIdempotencyKeyCodePoints,
+    parseWrite,
+    parseRequestedVersion,
+    readResponse,
+    acceptedAt,
+  )
+where
+
+import Data.Aeson (Object, Value (Null), object, (.:), (.=))
+import Data.Aeson.KeyMap qualified as KeyMap
+import Data.Aeson.Types (Parser, parseJSON, parseMaybe)
+import Data.Int (Int64)
+import Data.Text (Text)
+import Data.Text qualified as Text
+
+newtype IdempotencyKey = IdempotencyKey Text
+  deriving (Eq, Show)
+
+keyText :: IdempotencyKey -> Text
+keyText (IdempotencyKey text) = text
+
+-- Long enough for a UUID, short enough that one key cannot dominate a request
+maxIdempotencyKeyCodePoints :: Int
+maxIdempotencyKeyCodePoints = 128
+
+parseWrite :: Object -> Parser (IdempotencyKey, Int64)
+parseWrite fields = do
+  key <- fields .: "idempotencyKey" >>= checkedKey
+  version <- case KeyMap.lookup "version" fields of
+    Just value -> versionNumber value
+    Nothing -> fail "version is required"
+  pure (key, version)
+
+parseRequestedVersion :: Object -> Parser (Maybe Int64)
+parseRequestedVersion = requestedVersion
+
+readResponse :: Maybe Int64 -> Int64 -> Value -> Value
+readResponse (Just wanted) current _ | wanted == current = object ["version" .= current]
+readResponse _ current result = object ["version" .= current, "result" .= result]
+
+acceptedAt :: Int64 -> Value
+acceptedAt version = object ["accepted" .= Null, "version" .= version]
+
+checkedKey :: Text -> Parser IdempotencyKey
+checkedKey text
+  | Text.null text = fail "idempotencyKey is empty"
+  | Text.length text > maxIdempotencyKeyCodePoints = fail "idempotencyKey is too long"
+  | otherwise = pure (IdempotencyKey text)
+
+-- Absent means the client did not send one. Null and other JSON types are malformed.
+requestedVersion :: Object -> Parser (Maybe Int64)
+requestedVersion fields = case KeyMap.lookup "version" fields of
+  Nothing -> pure Nothing
+  Just value -> Just <$> versionNumber value
+
+versionNumber :: Value -> Parser Int64
+versionNumber value = case parseMaybe (parseJSON :: Value -> Parser Int64) value of
+  Just version | version >= 0 -> pure version
+  _ -> fail "version must be a non-negative integer"

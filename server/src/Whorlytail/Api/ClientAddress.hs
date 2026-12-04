@@ -17,7 +17,7 @@ where
 
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
-import Data.IP (AddrRange, IP (..), IPv4, IPv6, isMatchedTo, makeAddrRange)
+import Data.IP (AddrRange, IP (..), IPv4, IPv6, isMatchedTo, makeAddrRange, toIPv4w, toIPv6w)
 import Data.IP qualified as IP
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8')
@@ -51,5 +51,5 @@ keyOf (IPv4 address) = ClientV4 address
 keyOf (IPv6 address) = ClientV6 (makeAddrRange address 64)
 
 isLoopback :: IP -> Bool
-isLoopback (IPv4 address) = address `isMatchedTo` makeAddrRange (read "127.0.0.0") 8
-isLoopback (IPv6 address) = address == read "::1"
+isLoopback (IPv4 address) = address `isMatchedTo` makeAddrRange (toIPv4w 0x7f000000) 8
+isLoopback (IPv6 address) = address == toIPv6w (0, 0, 0, 1)

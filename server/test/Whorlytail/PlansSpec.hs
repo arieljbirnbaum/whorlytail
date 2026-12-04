@@ -38,8 +38,8 @@ plansAreIsolated = withTestServer $ \testServer -> do
   ada <- signUp testServer "ada"
   first <- newPlan testServer ada 1
   second <- newPlan testServer ada 2
-  _ <- openPlan testServer ada first $ \planDb -> executeCommand planDb (SetGoal goalA (GoalPayload "a" ""))
-  _ <- openPlan testServer ada second $ \planDb -> executeCommand planDb (SetGoal goalB (GoalPayload "b" ""))
+  _ <- openPlan testServer ada first $ \planDb -> executeCommand planDb "a" 0 (SetGoal goalA (GoalPayload "a" ""))
+  _ <- openPlan testServer ada second $ \planDb -> executeCommand planDb "b" 0 (SetGoal goalB (GoalPayload "b" ""))
   openPlan testServer ada first goalIds >>= (@?= [goalA])
   openPlan testServer ada second goalIds >>= (@?= [goalB])
 

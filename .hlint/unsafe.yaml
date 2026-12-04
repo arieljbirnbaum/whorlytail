@@ -1,0 +1,37 @@
+# Allowed in no module. within: [] is an empty allow-list.
+- functions:
+    - {name: unsafePerformIO, within: [], message: "unsafePerformIO is banned"}
+    - {name: unsafeDupablePerformIO, within: [], message: "unsafeDupablePerformIO is banned"}
+    - {name: unsafeCoerce, within: [], message: "unsafeCoerce is banned"}
+    - {name: "unsafeCoerce#", within: [], message: "unsafeCoerce# is banned"}
+    - {name: error, within: [], message: "error is banned"}
+    - {name: undefined, within: [], message: "undefined is banned"}
+    - {name: fromJust, within: [], message: "fromJust is banned"}
+    - {name: read, within: [], message: "read is banned"}
+    - {name: trace, within: [], message: "trace is banned"}
+    - {name: traceId, within: [], message: "traceId is banned"}
+    - {name: traceShow, within: [], message: "traceShow is banned"}
+    - {name: traceShowId, within: [], message: "traceShowId is banned"}
+    - {name: traceWith, within: [], message: "traceWith is banned"}
+    - {name: traceShowWith, within: [], message: "traceShowWith is banned"}
+    - {name: traceStack, within: [], message: "traceStack is banned"}
+    - {name: traceIO, within: [], message: "traceIO is banned"}
+    - {name: traceM, within: [], message: "traceM is banned"}
+    - {name: traceShowM, within: [], message: "traceShowM is banned"}
+    - {name: putTraceMsg, within: [], message: "putTraceMsg is banned"}
+    - {name: traceEvent, within: [], message: "traceEvent is banned"}
+    - {name: traceEventWith, within: [], message: "traceEventWith is banned"}
+    - {name: traceEventIO, within: [], message: "traceEventIO is banned"}
+    - {name: flushEventLog, within: [], message: "flushEventLog is banned"}
+    - {name: traceMarker, within: [], message: "traceMarker is banned"}
+    - {name: traceMarkerIO, within: [], message: "traceMarkerIO is banned"}
+- modules:
+    - {name: System.IO.Unsafe, within: [], message: "System.IO.Unsafe is banned"}
+    - {name: GHC.IO.Unsafe, within: [], message: "GHC.IO.Unsafe is banned"}
+    - {name: Unsafe.Coerce, within: [], message: "Unsafe.Coerce is banned"}
+    - {name: Debug.Trace, within: [], message: "Debug.Trace is banned"}
+- extensions:
+    - {name: TemplateHaskell, within: [], message: "TemplateHaskell is banned"}
+    - {name: CPP, within: [], message: "CPP is banned"}
+- flags:
+    - default: false

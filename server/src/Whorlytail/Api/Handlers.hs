@@ -18,6 +18,7 @@ import Data.Aeson (Object, Value (..), eitherDecode, parseJSON, (.:))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (parseEither)
+import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeASCII, decodeUtf8With)
@@ -26,17 +27,18 @@ import Data.Time (UTCTime)
 import Network.HTTP.Types (hCacheControl)
 import Network.Wai (Application, Middleware, mapResponseHeaders)
 import Servant (Context (..), Handler, Server, addHeader, noHeader, serveWithContext, (:<|>) (..))
-import Whorlytail.Accounts.Db (AccountsDb)
+import Whorlytail.Accounts.Db (AccountsDb, WorkingResult (..), commitWorkingCommand, readAccount)
 import Whorlytail.Accounts.Password (PasswordHashingError (..))
 import Whorlytail.Accounts.PasswordHasher (PasswordHasher)
 import Whorlytail.Accounts.SessionPolicy (SessionPolicy (..))
-import Whorlytail.Accounts.Session (Session, endSession, sessionUsername)
+import Whorlytail.Accounts.Session (Session, endSession, sessionAccount, sessionUsername)
 import Whorlytail.Accounts.Types (PlanId, SessionToken, Username (..), usernameIsValid)
 import Whorlytail.Api.Account (AccountCommand (..), SessionDelivery (..), SomeAccountCommand (..), encodeSessionToken, runAccountCommand)
 import Whorlytail.Api.Auth (AuthFailure (..), Channel (..), Presented (..), presented, sessionFor)
 import Whorlytail.Api.BacklogCommandResult (backlogCommandOutcome)
 import Whorlytail.Api.BacklogQuery (SomeBacklogQuery (..), encodeQueryResult, parseBacklogQuery, runQuery)
 import Whorlytail.Api.ClientAddress (ClientKey, clientKey)
+import Whorlytail.Api.Conditional (acceptedAt, keyText, parseRequestedVersion, parseWrite, readResponse)
 import Whorlytail.Api.Cors (cors, isAllowedOrigin)
 import Whorlytail.Api.Errors
 import Whorlytail.Api.Plans
@@ -46,10 +48,10 @@ import Whorlytail.Api.Refusals (Refusal (..), RefusalLog, refused)
 import Whorlytail.Api.Routes (Api, PostedBody (..), Replied, api)
 import Whorlytail.Api.SessionCookie (clearedSessionCookie, newSessionCookie)
 import Whorlytail.Api.Uri (UriContext (..), UriRejection, goalUris, parsePlanUri, renderPlanUri)
-import Whorlytail.BacklogCommand (SomeBacklogCommand (..), parseBacklogCommand)
+import Whorlytail.BacklogCommand (BacklogCommand, SomeBacklogCommand (..), parseBacklogCommand)
 import Whorlytail.Config (AllowedOrigin, ServerName)
 import Whorlytail.Json (DecodeError (..), IdParser, decodeWith, encodeAccepted)
-import Whorlytail.Tenant.BacklogStore (LoadError, LoadedBacklog (..), executeCommand, loadBacklog)
+import Whorlytail.Tenant.BacklogStore (LoadError, LoadedBacklog (..), StoredCommand (..), executeCommand, loadBacklog)
 import Whorlytail.Tenant.Db qualified as Tenant
 import Whorlytail.Tenant.Db (PlanDb)
 
@@ -109,21 +111,34 @@ rpc env authorization cookie posted =
             ByBearer -> noHeader (encodeAccepted ())
             ByCookie -> addHeader (cookieText clearedSessionCookie) (encodeAccepted ())
         "plans" -> fmap noHeader $ do
-          SomePlanCommand command <- decodeRequest (parsePlanCommand (uriContext env session)) payload
-          planResult command <$> liftIO (runPlanCommand (accountsDb env) session command)
-            >>= either throwApiError pure
+          let context = uriContext env session
+          SomePlanCommand command <- decodeRequest (parsePlanCommand context) payload
+          (key, expected) <- decodeRequest (lift . parseWrite) payload
+          liftIO (commitWorkingCommand (accountsDb env) (sessionAccount session) (keyText key) expected (\conn -> runPlanOn conn (sessionAccount session) command))
+            >>= finishWorking
         "profile" -> do
           SomeProfileCommand command <- decodeRequest (lift . parseProfileCommand) payload
-          now <- liftIO (clock env)
-          limitProfileCommand env now (callerOf posted) session command
-          liftIO (runProfileCommand (accountsDb env) (passwordHasher env) now session command) >>= \case
-            Left err -> hashingFailed env now err
-            Right result -> either throwApiError (reply env channel) (profileResult command result)
+          case command of
+            SetTimeZone requested -> fmap noHeader $ do
+              (key, expected) <- decodeRequest (lift . parseWrite) payload
+              liftIO (commitWorkingCommand (accountsDb env) (sessionAccount session) (keyText key) expected (\conn -> applyAccountTimeZone conn (sessionAccount session) requested))
+                >>= finishWorking
+            ChangePassword {} -> do
+              now <- liftIO (clock env)
+              limitProfileCommand env now (callerOf posted) session command
+              liftIO (runProfileCommand (accountsDb env) (passwordHasher env) now session command) >>= \case
+                Left err -> hashingFailed env now err
+                Right result -> either throwApiError (reply env channel) (profileResult command result)
         "backlog" -> fmap noHeader $ do
           let context = uriContext env session
-          (plan, SomeBacklogCommand command) <- decodeRequest (addressed context (parseBacklogCommand . goalUris context)) payload
-          result <- withPlan env session plan (`executeCommand` command)
-          either (throwApiError . BacklogRefused) pure (backlogCommandOutcome (goalUris context plan) command result)
+          (plan, (SomeBacklogCommand command, (key, expected))) <-
+            decodeRequest (addressed context (\plan fields -> (,) <$> parseBacklogCommand (goalUris context plan) fields <*> lift (parseWrite fields))) payload
+          stored <- withPlan env session plan (\planDb -> executeCommand planDb (keyText key) expected command)
+          case stored of
+            StoredRepeated version -> pure (acceptedAt version)
+            StoredStale version -> throwApiError (VersionMismatch version)
+            StoredApplied result version -> finishBacklog context plan command version result
+            StoredRefused result version -> finishBacklog context plan command version result
         "account" -> throwApiError (MalformedRequest "expected exactly one request kind")
         _ -> throwApiError (MalformedRequest ("unknown request kind " <> Text.pack (show kind)))
 
@@ -136,15 +151,24 @@ query env authorization cookie posted = do
   let context = uriContext env session
   case kind of
     "plans" -> do
-      SomePlanQuery planQuery <- decodeRequest (lift . parsePlanQuery) payload
-      encodePlanQueryResult context planQuery <$> liftIO (runPlanQuery (accountsDb env) session planQuery)
+      (SomePlanQuery planQuery, requested) <- decodeRequest (\fields -> lift ((,) <$> parsePlanQuery fields <*> parseRequestedVersion fields)) payload
+      (revision, plans) <- liftIO (runPlanQuery (accountsDb env) session planQuery)
+      pure (readResponse requested revision (encodePlanQueryResult context planQuery plans))
     "profile" -> do
-      SomeProfileQuery profileQuery <- decodeRequest (lift . parseProfileQuery) payload
-      pure (encodeProfileQueryResult profileQuery (runProfileQuery session profileQuery))
+      (SomeProfileQuery profileQuery, requested) <- decodeRequest (\fields -> lift ((,) <$> parseProfileQuery fields <*> parseRequestedVersion fields)) payload
+      account <- liftIO (readAccount (accountsDb env) (sessionAccount session))
+      case account of
+        Nothing -> respondInternal ("missing account" :: Text)
+        Just (name, zone, revision) ->
+          pure (readResponse requested revision (encodeProfileQueryResult profileQuery (profileFacts profileQuery name zone)))
     "backlog" -> do
-      (plan, SomeBacklogQuery backlogQuery) <- decodeRequest (addressed context (const (lift . parseBacklogQuery))) payload
-      withPlan env session plan $ \planDb ->
-        fmap (encodeQueryResult (goalUris context plan) backlogQuery . runQuery backlogQuery . loadedBacklog) <$> loadBacklog planDb
+      (plan, (SomeBacklogQuery backlogQuery, requested)) <-
+        decodeRequest (addressed context (\_ fields -> (,) <$> lift (parseBacklogQuery fields) <*> lift (parseRequestedVersion fields))) payload
+      loaded <- withPlan env session plan loadBacklog
+      pure
+        ( readResponse requested (loadedVersion loaded) $
+            encodeQueryResult (goalUris context plan) backlogQuery (runQuery backlogQuery (loadedBacklog loaded))
+        )
     _ -> throwApiError (MalformedRequest ("unknown query kind " <> Text.pack (show kind)))
 
 callerOf :: PostedBody -> ClientKey
@@ -275,12 +299,18 @@ accountResult env command result = case command of
   SignUp _ _ _ _ delivery -> either (throwApiError . SignUpRefused) (pure . deliver env delivery) result
   LogIn _ _ delivery -> either (throwApiError . LogInRefused) (pure . deliver env delivery) result
 
-planResult :: PlanCommand r -> r -> Either ApiError Value
-planResult command = case command of
-  CreatePlan {} -> either (Left . CreatePlanRefused) (Right . encodeAccepted)
-  RenamePlan {} -> either (Left . RenamePlanRefused) (Right . encodeAccepted)
-  SetPlanTimeZone {} -> either (Left . SetPlanTimeZoneRefused) (Right . encodeAccepted)
-  ClearPlanTimeZone {} -> either (Left . ClearPlanTimeZoneRefused) (Right . encodeAccepted)
+finishWorking :: WorkingResult ApiError -> Handler Value
+finishWorking result = case result of
+  WorkingDone version -> pure (acceptedAt version)
+  WorkingRepeat version -> pure (acceptedAt version)
+  WorkingStale version -> throwApiError (VersionMismatch version)
+  WorkingRejected err version -> throwApiError (RefusedAt version err)
+
+finishBacklog :: UriContext -> PlanId -> BacklogCommand r -> Int64 -> r -> Handler Value
+finishBacklog context plan command version result =
+  case backlogCommandOutcome (goalUris context plan) command result of
+    Left rejection -> throwApiError (RefusedAt version (BacklogRefused rejection))
+    Right _ -> pure (acceptedAt version)
 
 profileResult :: ProfileCommand r -> r -> Either ApiError ProfileReply
 profileResult command = case command of

@@ -193,8 +193,8 @@ cookieAuthenticates = withApp $ \app testServer -> do
   (token, _) <- signUpBearer testServer "ada"
   query <- post app "/query" [fromSite, cookieOf token] profileQuery
   status query @?= 200
-  bodyOf query @?= Just (object ["username" .= ("ada" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)])
-  command <- post app "/rpc" [fromSite, cookieOf token] (object ["profile" .= object ["command" .= ("setTimeZone" :: Text), "timeZone" .= ("Asia/Tokyo" :: Text)]])
+  bodyOf query @?= Just (object ["version" .= (0 :: Int), "result" .= object ["username" .= ("ada" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])
+  command <- post app "/rpc" [fromSite, cookieOf token] (object ["profile" .= object ["command" .= ("setTimeZone" :: Text), "timeZone" .= ("Asia/Tokyo" :: Text), "idempotencyKey" .= ("cookie-zone" :: Text), "version" .= (0 :: Int)]])
   status command @?= 200
 
 cookieNeedsOrigin :: IO ()
@@ -232,7 +232,9 @@ headerWins = withApp $ \app testServer -> do
   malformed <- post app "/query" [("Authorization", "Basic abc"), fromSite, cookieOf bobToken] profileQuery
   status malformed @?= 401
   where
-    usernameOf (Object fields) = KeyMap.lookup "username" fields
+    usernameOf (Object fields) = case KeyMap.lookup "result" fields of
+      Just (Object result) -> KeyMap.lookup "username" result
+      _ -> Nothing
     usernameOf _ = Nothing
 
 bearerNeedsNoOrigin :: IO ()

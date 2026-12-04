@@ -1,15 +1,18 @@
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE RankNTypes #-}
 
 module Whorlytail.Tenant.BacklogStoreSpec (tests) where
 
 import Control.Exception (SomeException, try)
 import Control.Monad (replicateM_, void)
+import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Aeson (Value, encode, object, (.=))
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Text.Encoding (decodeUtf8)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.UUID.Types qualified as UUID
 import Database.SQLite.Simple (Only (..), execute, execute_, query_)
 import Test.Tasty (TestTree, testGroup)
@@ -43,6 +46,11 @@ tests =
       testCase "a skipped snapshot before the tail is replaced by one at the end of the log" badSnapshotBeforeTailIsReplaced
     ]
 
+newtype Apply = Apply (forall r. BacklogCommand r -> IO (Either LoadError (StoredCommand r)))
+
+apply :: Apply -> BacklogCommand r -> IO (Either LoadError (StoredCommand r))
+apply (Apply command) = command
+
 goalA, goalB :: GoalId
 goalA = Uid (UUID.fromWords64 0 1)
 goalB = Uid (UUID.fromWords64 0 2)
@@ -50,11 +58,21 @@ goalB = Uid (UUID.fromWords64 0 2)
 namedGoal :: Text -> GoalPayload
 namedGoal name = GoalPayload {title = name, description = ""}
 
-withTenant :: (PlanDb -> IO a) -> IO a
+withTenant :: (PlanDb -> Apply -> IO a) -> IO a
 withTenant action = withTestServer $ \testServer -> do
   session <- signUp testServer "tester"
   plan <- newPlan testServer session 1
-  openPlan testServer session plan action
+  openPlan testServer session plan $ \tenant -> do
+    keys <- newIORef (0 :: Int)
+    let command :: BacklogCommand r -> IO (Either LoadError (StoredCommand r))
+        command backlogCommand = do
+          n <- atomicModifyIORef' keys (\i -> (i + 1, i))
+          rows <- query_ (planConnection tenant) "SELECT COALESCE(MAX(sequence), 0) FROM command_log"
+          let current = case rows of
+                [Only version] -> version
+                _ -> 0
+          executeCommand tenant (Text.pack (show n)) current backlogCommand
+    action tenant (Apply command)
 
 logLength :: PlanDb -> IO Int
 logLength tenant = do
@@ -65,22 +83,24 @@ expectBacklog :: PlanDb -> IO Backlog
 expectBacklog tenant = loadBacklog tenant >>= either (assertFailure . show) (pure . loadedBacklog)
 
 acceptedAreReplayed :: IO ()
-acceptedAreReplayed = withTenant $ \tenant -> do
-  _ <- executeCommand tenant (SetGoal goalA (namedGoal "a"))
-  _ <- executeCommand tenant (SetGoal goalB (namedGoal "b"))
-  _ <- executeCommand tenant (AddDependencyEdge (goalA `Blocks` goalB))
+acceptedAreReplayed = withTenant $ \tenant commands -> do
+  _ <- apply commands (SetGoal goalA (namedGoal "a"))
+  _ <- apply commands (SetGoal goalB (namedGoal "b"))
+  _ <- apply commands (AddDependencyEdge (goalA `Blocks` goalB))
   backlog <- expectBacklog tenant
   Map.keys (goals backlog) @?= [goalA, goalB]
   Map.lookup goalA (blocks backlog) @?= Just (Set.singleton goalB)
   logLength tenant >>= (@?= 3)
 
 refusedAreNotLogged :: IO ()
-refusedAreNotLogged = withTenant $ \tenant -> do
-  _ <- executeCommand tenant (SetGoal goalA (namedGoal "a"))
-  _ <- executeCommand tenant (SetGoal goalB (namedGoal "b"))
-  _ <- executeCommand tenant (AddDependencyEdge (goalA `Blocks` goalB))
-  refused <- executeCommand tenant (AddDependencyEdge (goalB `Blocks` goalA))
-  assertBool "cycle should be refused" (either (const False) (either (const True) (const False)) refused)
+refusedAreNotLogged = withTenant $ \tenant commands -> do
+  _ <- apply commands (SetGoal goalA (namedGoal "a"))
+  _ <- apply commands (SetGoal goalB (namedGoal "b"))
+  _ <- apply commands (AddDependencyEdge (goalA `Blocks` goalB))
+  refused <- apply commands (AddDependencyEdge (goalB `Blocks` goalA))
+  case refused of
+    Right (StoredRefused (Left _) _) -> pure ()
+    other -> assertFailure (show other)
   logLength tenant >>= (@?= 3)
 
 appendRaw :: PlanDb -> Text -> IO ()
@@ -88,13 +108,13 @@ appendRaw tenant json =
   execute (planConnection tenant) "INSERT INTO command_log (recorded_at, command) VALUES ('1970-01-01T00:00:00.000Z', ?)" (Only json)
 
 refusedLogEntryIsCorruption :: IO ()
-refusedLogEntryIsCorruption = withTenant $ \tenant -> do
+refusedLogEntryIsCorruption = withTenant $ \tenant _ -> do
   appendRaw tenant "{\"command\":\"setState\",\"state\":\"completed\",\"goal\":\"00000000-0000-0000-0000-000000000001\"}"
   loaded <- loadBacklog tenant
   loaded @?= Left (ReplayRefused (SequenceNumber 1) "{\"command\":\"setState\",\"state\":\"completed\",\"goal\":\"00000000-0000-0000-0000-000000000001\"}")
 
 undecodableLogEntryIsCorruption :: IO ()
-undecodableLogEntryIsCorruption = withTenant $ \tenant -> do
+undecodableLogEntryIsCorruption = withTenant $ \tenant _ -> do
   appendRaw tenant "{\"command\":\"explode\"}"
   loaded <- loadBacklog tenant
   case loaded of
@@ -102,8 +122,8 @@ undecodableLogEntryIsCorruption = withTenant $ \tenant -> do
     other -> assertFailure (show other)
 
 logIsAppendOnly :: IO ()
-logIsAppendOnly = withTenant $ \tenant -> do
-  _ <- executeCommand tenant (SetGoal goalA (namedGoal "a"))
+logIsAppendOnly = withTenant $ \tenant commands -> do
+  _ <- apply commands (SetGoal goalA (namedGoal "a"))
   rewritten <- try (execute_ (planConnection tenant) "UPDATE command_log SET command = '{}'")
   deleted <- try (execute_ (planConnection tenant) "DELETE FROM command_log")
   assertBool "update must fail" (isFailure rewritten)
@@ -121,39 +141,39 @@ interval :: Int
 interval = fromIntegral snapshotInterval
 
 snapshotCadence :: IO ()
-snapshotCadence = withTenant $ \tenant -> do
-  replicateM_ (interval - 1) (executeCommand tenant (SetGoal goalA (namedGoal "a")))
+snapshotCadence = withTenant $ \tenant commands -> do
+  replicateM_ (interval - 1) (apply commands (SetGoal goalA (namedGoal "a")))
   snapshotPositions tenant >>= (@?= [])
-  void (executeCommand tenant (AddDependencyEdge (goalA `Blocks` goalA)))
+  void (apply commands (AddDependencyEdge (goalA `Blocks` goalA)))
   snapshotPositions tenant >>= (@?= [])
-  replicateM_ (interval + 1) (executeCommand tenant (SetGoal goalA (namedGoal "a")))
+  replicateM_ (interval + 1) (apply commands (SetGoal goalA (namedGoal "a")))
   snapshotPositions tenant >>= (@?= [interval, 2 * interval])
 
 snapshotReplayMatches :: Property
 snapshotReplayMatches = withTests 8 . property $ do
   commands <- forAllWith showCommands (genCommands (Range.linear (2 * interval) (3 * interval)))
   let (expected, accepted) = acceptedBacklog commands
-  loaded <- evalIO . withTenant $ \tenant -> do
-    mapM_ (\(SomeBacklogCommand command) -> void (executeCommand tenant command)) commands
+  loaded <- evalIO . withTenant $ \tenant applyOne -> do
+    mapM_ (\(SomeBacklogCommand command) -> void (apply applyOne command)) commands
     (,) <$> loadBacklog tenant <*> snapshotPositions tenant
   fmap loadedBacklog (fst loaded) === Right expected
   fmap skippedSnapshot (fst loaded) === Right Nothing
   snd loaded === [interval * n | n <- [1 .. accepted `div` interval]]
 
-withSnapshottedTenant :: (PlanDb -> IO ()) -> IO ()
-withSnapshottedTenant check = withTenant $ \tenant -> do
-  replicateM_ (interval - 2) (executeCommand tenant (SetGoal goalA (namedGoal "a")))
-  _ <- executeCommand tenant (SetGoal goalB (namedGoal "b"))
-  _ <- executeCommand tenant (SetGoal goalA (namedGoal "a"))
+withSnapshottedTenant :: (PlanDb -> Apply -> IO ()) -> IO ()
+withSnapshottedTenant check = withTenant $ \tenant commands -> do
+  replicateM_ (interval - 2) (apply commands (SetGoal goalA (namedGoal "a")))
+  _ <- apply commands (SetGoal goalB (namedGoal "b"))
+  _ <- apply commands (SetGoal goalA (namedGoal "a"))
   snapshotPositions tenant >>= (@?= [interval])
-  check tenant
+  check tenant commands
 
 replaceSnapshot :: PlanDb -> Value -> IO ()
 replaceSnapshot tenant replacement =
   execute (planConnection tenant) "UPDATE snapshots SET backlog = ?" (Only (decodeUtf8 (LazyByteString.toStrict (encode replacement))))
 
 undecodableSnapshotIsSkipped :: IO ()
-undecodableSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
+undecodableSnapshotIsSkipped = withSnapshottedTenant $ \tenant _ -> do
   execute_ (planConnection tenant) "UPDATE snapshots SET backlog = 'not json'"
   loaded <- loadBacklog tenant
   case loaded of
@@ -163,7 +183,7 @@ undecodableSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
     other -> assertFailure (show other)
 
 invalidSnapshotIsSkipped :: IO ()
-invalidSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
+invalidSnapshotIsSkipped = withSnapshottedTenant $ \tenant _ -> do
   replaceSnapshot tenant (object ["goals" .= encodeGoals plainGoalIds Map.empty, "blocks" .= encodeBlocks plainGoalIds (Map.singleton goalA (Set.singleton goalB)), "parents" .= encodeParents plainGoalIds Map.empty])
   loaded <- loadBacklog tenant
   case loaded of
@@ -172,8 +192,8 @@ invalidSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
     other -> assertFailure (show other)
 
 contradictingSnapshotIsSkipped :: IO ()
-contradictingSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
-  _ <- executeCommand tenant (AddDependencyEdge (goalA `Blocks` goalB))
+contradictingSnapshotIsSkipped = withSnapshottedTenant $ \tenant commands -> do
+  _ <- apply commands (AddDependencyEdge (goalA `Blocks` goalB))
   replaceSnapshot tenant (encodeBacklog plainGoalIds emptyBacklog)
   loaded <- loadBacklog tenant
   case loaded of
@@ -183,13 +203,13 @@ contradictingSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
     other -> assertFailure (show other)
 
 badSnapshotAtEndIsReplaced :: IO ()
-badSnapshotAtEndIsReplaced = withSnapshottedTenant $ \tenant -> do
+badSnapshotAtEndIsReplaced = withSnapshottedTenant $ \tenant _ -> do
   execute_ (planConnection tenant) "UPDATE snapshots SET backlog = 'not json'"
   expectRepairedAt tenant interval
 
 badSnapshotBeforeTailIsReplaced :: IO ()
-badSnapshotBeforeTailIsReplaced = withSnapshottedTenant $ \tenant -> do
-  _ <- executeCommand tenant (AddDependencyEdge (goalA `Blocks` goalB))
+badSnapshotBeforeTailIsReplaced = withSnapshottedTenant $ \tenant commands -> do
+  _ <- apply commands (AddDependencyEdge (goalA `Blocks` goalB))
   replaceSnapshot tenant (encodeBacklog plainGoalIds emptyBacklog)
   expectRepairedAt tenant (interval + 1)
 

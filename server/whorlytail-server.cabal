@@ -40,6 +40,7 @@ library
     Whorlytail.Api.BacklogCommandResult
     Whorlytail.Api.BacklogQuery
     Whorlytail.Api.ClientAddress
+    Whorlytail.Api.Conditional
     Whorlytail.Api.Cors
     Whorlytail.Api.Errors
     Whorlytail.Api.Handlers

@@ -20,8 +20,11 @@ where
 
 import Control.Exception (Exception, throwIO, try)
 import Control.Monad.IO.Class (liftIO)
-import Data.Aeson (Value, encode, object, (.=))
+import Data.Aeson (Value (..), encode, object, toJSON, (.=))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
+import Data.Int (Int64)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.Char (toLower)
@@ -43,6 +46,7 @@ import Network.HTTP.Types
     methodNotAllowed405,
     notAcceptable406,
     notFound404,
+    preconditionFailed412,
     requestEntityTooLarge413,
     statusCode,
     unauthorized401,
@@ -97,6 +101,10 @@ data ApiError
   | SetPlanTimeZoneRefused SetPlanTimeZoneRejection
   | ClearPlanTimeZoneRefused ClearPlanTimeZoneRejection
   | BacklogRefused Value
+  | -- The client's version is not the current one. The number is the current version.
+    VersionMismatch Int64
+  | -- A domain refusal of a working-data command, carrying the version that did not move
+    RefusedAt Int64 ApiError
   deriving (Eq, Show)
 
 -- Commands and queries are small JSON. Bodies larger than this are refused before parsing.
@@ -133,6 +141,8 @@ httpStatus err = case err of
   SignUpRefused UsernameTaken -> conflict409
   SignUpRefused InviteInvalid -> unprocessableEntity422
   BacklogRefused _ -> unprocessableEntity422
+  VersionMismatch _ -> preconditionFailed412
+  RefusedAt _ inner -> httpStatus inner
   Internal -> internalServerError500
 
 responseBody :: ApiError -> Value
@@ -166,15 +176,22 @@ responseBody err = case err of
   CreatePlanRefused PlanIdTaken -> rejected "planIdTaken"
   RenamePlanRefused UnknownPlan -> rejected "unknownPlan"
   BacklogRefused rejection -> object ["rejected" .= rejection]
+  VersionMismatch version -> wrapped ("versionMismatch" .= object ["version" .= version])
+  RefusedAt version inner -> addVersion version (responseBody inner)
   where
     wrapped detail = object ["error" .= object [detail]]
     rejected tag = object ["rejected" .= (tag :: Text)]
+
+addVersion :: Int64 -> Value -> Value
+addVersion version (Object fields) = Object (KeyMap.insert (Key.fromString "version") (toJSON version) fields)
+addVersion version value = object ["version" .= version, "result" .= value]
 
 -- A refused request that can be repeated later says when
 extraHeaders :: ApiError -> [Header]
 extraHeaders err = case err of
   RateLimited seconds -> [retryAfter seconds]
   ServerBusy -> [retryAfter busyRetryAfterSeconds]
+  RefusedAt _ inner -> extraHeaders inner
   _ -> []
   where
     retryAfter seconds = ("Retry-After", Char8.pack (show seconds))
