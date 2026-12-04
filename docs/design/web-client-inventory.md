@@ -6,10 +6,10 @@ is still open. The session cookie is host-wide, so the path does not split the s
 
 The client is a TypeScript and Vite app in `web/`. It does not use a UI framework. A goal row
 is updated when that goal's record is a different object, which is enough for one changed goal.
-Production config is `web/public/config.json`: the API origin is
-`https://whorlytail-api.ailurid.app` and entity URIs use the server name
-`whorlytail.ailurid.app`. A build writes `web/dist` with Vite `base` `/app/`. Publishing that
-directory as `site/app/` on Cloudflare Pages is not done here.
+`web/public/config.json` names the two settings the page reads (`apiOrigin`, `serverName`) and
+leaves both empty. Those values are deployment-specific, the same way the server's host and
+origin are not in the tree. A build writes `web/dist` with Vite `base` `/app/`. Publishing that
+directory is not done here, and this tree does not fill the file in for a host.
 
 ## Implemented in this client
 
@@ -32,9 +32,14 @@ directory as `site/app/` on Cloudflare Pages is not done here.
   (the request omits `version`) and replays the commands still waiting.
 - A fresh snapshot merges by goal id and keeps the same object when the fields did not change.
 - The confirmed plan list and the confirmed goals of the open plan, with their versions, are
-  stored in IndexedDB (`whorlytail`), not `localStorage`. A reload paints that copy, then sends
-  a conditional read. A matching version omits `result` and the painted data stays. Log-out
-  deletes the database.
+  stored in IndexedDB (`whorlytail`), not `localStorage`. A reload checks the session before it
+  paints that copy, then sends a conditional read. A matching version omits `result` and the
+  painted data stays. Log-out deletes the database. A session that has ended, and a request the
+  server answers as not signed in, delete it too, so the stored copy is not shown first.
+- Parsers of server responses and of the stored copy reject an object that has a field they do
+  not name. A missing field is rejected the same way. A version match is the one place `result`
+  may be absent. An accepted write may omit `version` when the command is not a working-data
+  command.
 - `sessionExpired` (401), rate-limit refusals (429 and 503, using `Retry-After` when the browser
   exposes it), and 403 `originNotAllowed` each show their own message. A wrong password stays
   distinct from a session that ended.
@@ -68,7 +73,10 @@ the stub.
 - `Clear-Site-Data` on log-out.
 - A version per goal, and returning the operations after a sequence. A stale write refetches the
   whole query.
-- Deploying this build to Cloudflare Pages, or any other host, on `whorlytail.ailurid.app`.
+- Deploying this build. The page still reads `/app/config.json`. Filling `apiOrigin` and
+  `serverName` for a host is not done here. One way is to write that file when the static
+  files are published, the same idea as substituting the server env template. Another is a
+  build that receives the two values from outside the tree. Neither is wired up.
 - The bulk backlog command. It is not on `master`.
 - Bearer tokens, and the server's rule that `Authorization` wins over the cookie. This client
   never sends `Authorization`.

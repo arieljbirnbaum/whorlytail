@@ -1,5 +1,5 @@
 import { isGoalState, type GoalRecord, type GoalState } from "./goals.ts";
-import { isRecord, readString, readVersion } from "./json.ts";
+import { exactKeys, isRecord, readString, readVersion } from "./json.ts";
 import type { PlanRecord } from "./plans.ts";
 
 export interface ClientConfig {
@@ -14,7 +14,7 @@ export function endpoint(apiOrigin: string, path: "/rpc" | "/query"): string {
 }
 
 export function isClientConfig(value: unknown): value is ClientConfig {
-  if (!isRecord(value)) return false;
+  if (!isRecord(value) || !exactKeys(value, ["apiOrigin", "serverName"])) return false;
   return typeof value.apiOrigin === "string" && typeof value.serverName === "string" && value.serverName.length > 0;
 }
 
@@ -67,33 +67,52 @@ export function parsePlanList(value: unknown): readonly PlanRecord[] | null {
 }
 
 export function parseProfile(value: unknown): { readonly username: string; readonly timeZone: string } | null {
-  if (!isRecord(value)) return null;
+  if (!isRecord(value) || !exactKeys(value, ["username", "timeZone"])) return null;
   const username = readString(value, "username");
   const timeZone = readString(value, "timeZone");
   if (username === null || timeZone === null) return null;
   return { username, timeZone };
 }
 
-export interface ReadBody {
-  readonly version: number;
-  readonly result: unknown | null;
+export function parseGoalsRead(body: unknown): { readonly version: number; readonly goals: readonly WireGoal[] | null } | null {
+  const read = parseVersioned(body);
+  if (read === null) return null;
+  if (read.result === null) return { version: read.version, goals: null };
+  const goals = parseGoalList(read.result);
+  if (goals === null) return null;
+  return { version: read.version, goals };
 }
 
-export function parseRead(body: unknown): ReadBody | null {
-  if (!isRecord(body)) return null;
-  const version = readVersion(body.version);
-  if (version === null) return null;
-  if (!("result" in body)) return { version, result: null };
-  return { version, result: body.result };
+export function parsePlansRead(body: unknown): { readonly version: number; readonly plans: readonly PlanRecord[] | null } | null {
+  const read = parseVersioned(body);
+  if (read === null) return null;
+  if (read.result === null) return { version: read.version, plans: null };
+  const plans = parsePlanList(read.result);
+  if (plans === null) return null;
+  return { version: read.version, plans };
+}
+
+export function parseProfileRead(
+  body: unknown,
+): { readonly version: number; readonly profile: { readonly username: string; readonly timeZone: string } | null } | null {
+  const read = parseVersioned(body);
+  if (read === null) return null;
+  if (read.result === null) return { version: read.version, profile: null };
+  const profile = parseProfile(read.result);
+  if (profile === null) return null;
+  return { version: read.version, profile };
 }
 
 export function parseAccepted(body: unknown): { readonly version: number | null } | null {
-  if (!isRecord(body)) return null;
-  if (!("accepted" in body) || body.accepted !== null) return null;
-  if (!("version" in body)) return { version: null };
-  const version = readVersion(body.version);
-  if (version === null) return null;
-  return { version };
+  if (!isRecord(body) || body.accepted !== null) return null;
+  if (Object.hasOwn(body, "version")) {
+    if (!exactKeys(body, ["accepted", "version"])) return null;
+    const version = readVersion(body.version);
+    if (version === null) return null;
+    return { version };
+  }
+  if (!exactKeys(body, ["accepted"])) return null;
+  return { version: null };
 }
 
 export type Failure =
@@ -106,30 +125,17 @@ export type Failure =
   | { readonly kind: "serverBusy"; readonly retryAfterSeconds: number | null }
   | { readonly kind: "versionMismatch"; readonly version: number }
   | { readonly kind: "planNotFound" }
-  | { readonly kind: "refused"; readonly rejected: unknown; readonly version: number | null }
+  | { readonly kind: "refused"; readonly rejection: Rejection; readonly version: number | null }
   | { readonly kind: "http"; readonly status: number };
 
+export type Rejection =
+  | { readonly kind: "code"; readonly code: string }
+  | { readonly kind: "goalNotFound"; readonly goal: string };
+
 export function classifyFailure(status: number, body: unknown, retryAfter: number | null): Failure {
-  const error = errorTag(body);
-  if (error !== null) {
-    if (error.tag === "sessionExpired") return { kind: "sessionExpired" };
-    if (error.tag === "unauthorized") return { kind: "unauthorized" };
-    if (error.tag === "originNotAllowed") return { kind: "originNotAllowed" };
-    if (error.tag === "planNotFound") return { kind: "planNotFound" };
-    if (error.tag === "versionMismatch") {
-      const version = isRecord(error.value) ? readVersion(error.value.version) : null;
-      if (version !== null) return { kind: "versionMismatch", version };
-    }
-    if (error.tag === "rateLimited") {
-      return { kind: "rateLimited", retryAfterSeconds: retrySeconds(retryAfter, error.value) };
-    }
-    if (error.tag === "serverBusy") {
-      return { kind: "serverBusy", retryAfterSeconds: retrySeconds(retryAfter, error.value) };
-    }
-  }
-  if (isRecord(body) && "rejected" in body) {
-    return { kind: "refused", rejected: body.rejected, version: readVersion(body.version) };
-  }
+  if (!isRecord(body)) return { kind: "unreadable" };
+  if (Object.hasOwn(body, "error")) return classifyErrorBody(body, status, retryAfter);
+  if (Object.hasOwn(body, "rejected")) return classifyRefusal(body);
   if (status === 401) return { kind: "unauthorized" };
   if (status === 403) return { kind: "originNotAllowed" };
   if (status === 429) return { kind: "rateLimited", retryAfterSeconds: retryAfter };
@@ -264,8 +270,20 @@ export function removeGoalBody(input: {
   };
 }
 
+function parseVersioned(body: unknown): { readonly version: number; readonly result: unknown | null } | null {
+  if (!isRecord(body)) return null;
+  const version = readVersion(body.version);
+  if (version === null) return null;
+  if (Object.hasOwn(body, "result")) {
+    if (!exactKeys(body, ["version", "result"])) return null;
+    return { version, result: body.result };
+  }
+  if (!exactKeys(body, ["version"])) return null;
+  return { version, result: null };
+}
+
 function parseWireGoal(value: unknown): WireGoal | null {
-  if (!isRecord(value)) return null;
+  if (!isRecord(value) || !exactKeys(value, ["goal", "state", "title", "description"])) return null;
   const goal = readString(value, "goal");
   const title = readString(value, "title");
   const description = readString(value, "description");
@@ -275,29 +293,76 @@ function parseWireGoal(value: unknown): WireGoal | null {
 }
 
 function parsePlan(value: unknown): PlanRecord | null {
-  if (!isRecord(value)) return null;
+  if (!isRecord(value) || !exactKeys(value, ["plan", "name", "createdAt", "timeZone", "effectiveTimeZone"])) return null;
   const plan = readString(value, "plan");
   const name = readString(value, "name");
   const createdAt = readString(value, "createdAt");
   const effectiveTimeZone = readString(value, "effectiveTimeZone");
   if (plan === null || name === null || createdAt === null || effectiveTimeZone === null) return null;
-  const timeZone = value.timeZone;
-  if (timeZone !== null && typeof timeZone !== "string") return null;
-  return { plan, name, createdAt, timeZone, effectiveTimeZone };
+  if (value.timeZone !== null && typeof value.timeZone !== "string") return null;
+  return { plan, name, createdAt, timeZone: value.timeZone, effectiveTimeZone };
 }
 
-function errorTag(body: unknown): { readonly tag: string; readonly value: unknown } | null {
-  if (!isRecord(body)) return null;
-  if (!isRecord(body.error)) return null;
+function classifyErrorBody(body: Record<string, unknown>, status: number, retryAfter: number | null): Failure {
+  if (!exactKeys(body, ["error"]) || !isRecord(body.error)) return { kind: "unreadable" };
   const keys = Object.keys(body.error);
-  if (keys.length !== 1) return null;
+  if (keys.length !== 1) return { kind: "unreadable" };
   const tag = keys[0];
-  if (tag === undefined) return null;
-  return { tag, value: body.error[tag] };
+  if (tag === undefined) return { kind: "unreadable" };
+  const value = body.error[tag];
+  if (tag === "sessionExpired") return emptyError(value, { kind: "sessionExpired" });
+  if (tag === "unauthorized") return emptyError(value, { kind: "unauthorized" });
+  if (tag === "originNotAllowed") return emptyError(value, { kind: "originNotAllowed" });
+  if (tag === "planNotFound") {
+    if (typeof value !== "string") return { kind: "unreadable" };
+    return { kind: "planNotFound" };
+  }
+  if (tag === "versionMismatch") {
+    if (!isRecord(value) || !exactKeys(value, ["version"])) return { kind: "unreadable" };
+    const version = readVersion(value.version);
+    if (version === null) return { kind: "unreadable" };
+    return { kind: "versionMismatch", version };
+  }
+  if (tag === "rateLimited") return retryError(value, retryAfter, "rateLimited");
+  if (tag === "serverBusy") return retryError(value, retryAfter, "serverBusy");
+  return { kind: "http", status };
 }
 
-function retrySeconds(header: number | null, value: unknown): number | null {
-  if (header !== null) return header;
-  if (!isRecord(value)) return null;
-  return readVersion(value.retryAfterSeconds);
+function emptyError(value: unknown, failure: Failure): Failure {
+  if (!isRecord(value) || !exactKeys(value, [])) return { kind: "unreadable" };
+  return failure;
+}
+
+function retryError(value: unknown, header: number | null, kind: "rateLimited" | "serverBusy"): Failure {
+  if (!isRecord(value) || !exactKeys(value, ["retryAfterSeconds"])) return { kind: "unreadable" };
+  const seconds = readVersion(value.retryAfterSeconds);
+  if (seconds === null) return { kind: "unreadable" };
+  const retryAfterSeconds = header !== null ? header : seconds;
+  if (kind === "rateLimited") return { kind: "rateLimited", retryAfterSeconds };
+  return { kind: "serverBusy", retryAfterSeconds };
+}
+
+function classifyRefusal(body: Record<string, unknown>): Failure {
+  let version: number | null;
+  if (Object.hasOwn(body, "version")) {
+    if (!exactKeys(body, ["rejected", "version"])) return { kind: "unreadable" };
+    const parsed = readVersion(body.version);
+    if (parsed === null) return { kind: "unreadable" };
+    version = parsed;
+  } else if (!exactKeys(body, ["rejected"])) return { kind: "unreadable" };
+  else version = null;
+  const rejection = parseRejection(body.rejected);
+  if (rejection === null) return { kind: "unreadable" };
+  return { kind: "refused", rejection, version };
+}
+
+function parseRejection(value: unknown): Rejection | null {
+  if (typeof value === "string") {
+    if (value.length === 0) return null;
+    return { kind: "code", code: value };
+  }
+  if (!isRecord(value) || !exactKeys(value, ["goalNotFound"])) return null;
+  const goal = readString(value, "goalNotFound");
+  if (goal === null) return null;
+  return { kind: "goalNotFound", goal };
 }

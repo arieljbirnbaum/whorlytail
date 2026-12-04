@@ -75,6 +75,8 @@ test("shows session, rate-limit, busy, and origin errors", async ({ page, reques
   await page.reload();
   await expect(page.getByRole("alert")).toHaveText("Your session has ended. Sign in again.");
   await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Plans" })).toBeHidden();
+  expect(await storedUsername(page)).toBeNull();
 
   await request.post("/__test/arm", { data: { fault: "rateLimited" } });
   await logIn(page, "ada", password);

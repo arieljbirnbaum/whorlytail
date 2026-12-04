@@ -30,10 +30,9 @@ import {
   logInBody,
   logOutBody,
   parseAccepted,
-  parseGoalList,
-  parsePlanList,
-  parseProfile,
-  parseRead,
+  parseGoalsRead,
+  parsePlansRead,
+  parseProfileRead,
   profileQuery,
   recordsFromWire,
   removeGoalBody,
@@ -113,37 +112,11 @@ export class ClientApp {
   }
 
   async start(): Promise<void> {
-    let snapshot: CacheSnapshot | null = null;
-    try {
-      snapshot = await this.cache.load(this.config.serverName);
-    } catch {
-      this.view.setNotice("This browser could not read the local copy.", "error");
-    }
-    if (snapshot !== null) {
-      this.adopt(snapshot);
-      this.cachedUsername = snapshot.account.username;
-      this.view.setMode("workspace");
-      this.render();
-      const generation = this.generation;
-      const listed = await this.pullPlans(this.plans.version, generation);
-      if (listed && this.openPlan !== null && this.generation === generation) {
-        const version = this.backlog === null ? 0 : this.backlog.version;
-        await this.pullBacklog(this.openPlan, version, generation);
-      }
-      return;
-    }
     this.view.setMode("auth");
     this.view.setNotice("Checking the session…", "info");
     const profile = await this.readProfile(true);
     if (profile === null) return;
-    this.account = profile;
-    this.cachedUsername = profile.username;
-    this.plans = emptyPlans();
-    await this.persistAccount();
-    this.view.setMode("workspace");
-    this.view.setNotice("", "clear");
-    this.render();
-    await this.pullPlans(0, this.generation);
+    await this.restoreAfterSession(profile);
   }
 
   private async logIn(username: string, password: string): Promise<void> {
@@ -237,7 +210,7 @@ export class ClientApp {
     if (this.account === null) return;
     const failure = await this.postSession(changePasswordBody(currentPassword, newPassword));
     if (failure !== null) {
-      if (this.ended(failure)) await this.loseSession(failure);
+      if (this.ended(failure)) await this.loseSession(failure, true);
       else this.view.setNotice(messageFor(failure), "error");
       return;
     }
@@ -428,7 +401,7 @@ export class ClientApp {
         continue;
       }
       if (this.ended(hit.failure)) {
-        await this.loseSession(hit.failure);
+        await this.loseSession(hit.failure, true);
         return;
       }
       this.view.setNotice(messageFor(hit.failure), "error");
@@ -483,7 +456,7 @@ export class ClientApp {
         continue;
       }
       if (this.ended(hit.failure)) {
-        await this.loseSession(hit.failure);
+        await this.loseSession(hit.failure, true);
         return;
       }
       this.view.setNotice(messageFor(hit.failure), "error");
@@ -496,28 +469,23 @@ export class ClientApp {
     if (generation !== this.generation) return false;
     const failure = resultFailure(result);
     if (failure !== null) {
-      if (this.ended(failure)) await this.loseSession(failure);
+      if (this.ended(failure)) await this.loseSession(failure, true);
       else this.view.setNotice(messageFor(failure), "error");
       return false;
     }
     if (result.kind !== "json") return false;
-    const read = parseRead(result.body);
+    const read = parsePlansRead(result.body);
     if (read === null) {
       this.view.setNotice("The server sent an unreadable plan list.", "error");
       return false;
     }
-    if (read.result === null) {
+    if (read.plans === null) {
       if (read.version !== this.plans.version) {
         this.view.setNotice("The server confirmed a plan list this tab does not have.", "error");
         return false;
       }
     } else {
-      const plans = parsePlanList(read.result);
-      if (plans === null) {
-        this.view.setNotice("The server sent an unreadable plan list.", "error");
-        return false;
-      }
-      this.plans = replacePlans(this.plans, read.version, plans);
+      this.plans = replacePlans(this.plans, read.version, read.plans);
     }
     await this.persistPlans();
     this.render();
@@ -529,7 +497,7 @@ export class ClientApp {
     if (generation !== this.generation || this.openPlan !== plan) return false;
     const failure = resultFailure(result);
     if (failure !== null) {
-      if (this.ended(failure)) await this.loseSession(failure);
+      if (this.ended(failure)) await this.loseSession(failure, true);
       else if (failure.kind === "planNotFound") {
         this.openPlan = null;
         this.backlog = null;
@@ -540,24 +508,19 @@ export class ClientApp {
       return false;
     }
     if (result.kind !== "json") return false;
-    const read = parseRead(result.body);
+    const read = parseGoalsRead(result.body);
     if (read === null) {
       this.view.setNotice("The server sent an unreadable backlog.", "error");
       return false;
     }
     if (this.backlog === null) this.backlog = emptyBacklog();
-    if (read.result === null) {
+    if (read.goals === null) {
       if (read.version !== this.backlog.version) {
         this.view.setNotice("The server confirmed a backlog this tab does not have.", "error");
         return false;
       }
     } else {
-      const wires = parseGoalList(read.result);
-      if (wires === null) {
-        this.view.setNotice("The server sent an unreadable backlog.", "error");
-        return false;
-      }
-      this.backlog = replaceBacklog(this.backlog, read.version, recordsFromWire(wires));
+      this.backlog = replaceBacklog(this.backlog, read.version, recordsFromWire(read.goals));
     }
     await this.persistBacklog(plan);
     if (generation !== this.generation || this.openPlan !== plan) return false;
@@ -597,12 +560,7 @@ export class ClientApp {
     const result = await postJson(this.config.apiOrigin, "/query", profileQuery());
     const failure = resultFailure(result);
     if (failure !== null) {
-      if (failure.kind === "unauthorized" && quietUnauthorized) {
-        this.view.setMode("auth");
-        this.view.setNotice("", "clear");
-        return null;
-      }
-      if (this.ended(failure)) await this.loseSession(failure);
+      if (this.ended(failure)) await this.loseSession(failure, !(quietUnauthorized && failure.kind === "unauthorized"));
       else {
         this.view.setMode("auth");
         this.view.setNotice(messageFor(failure), "error");
@@ -610,25 +568,57 @@ export class ClientApp {
       return null;
     }
     if (result.kind !== "json") return null;
-    const read = parseRead(result.body);
-    const profile = read === null || read.result === null ? null : parseProfile(read.result);
-    if (profile === null) {
+    const read = parseProfileRead(result.body);
+    if (read === null || read.profile === null) {
       this.view.setNotice("The server sent an unreadable profile.", "error");
       return null;
     }
-    return profile;
+    return read.profile;
   }
 
-  private async loseSession(failure: Failure): Promise<void> {
+  private async loseSession(failure: Failure, announce: boolean): Promise<void> {
     this.generation += 1;
     this.account = null;
+    this.cachedUsername = null;
     this.plans = emptyPlans();
     this.openPlan = null;
     this.backlog = null;
     this.goalsEditable = false;
+    await this.replaceCache();
     this.view.setMode("auth");
-    this.view.setNotice(messageFor(failure), "error");
+    if (announce) this.view.setNotice(messageFor(failure), "error");
+    else this.view.setNotice("", "clear");
     this.render();
+  }
+
+  private async restoreAfterSession(profile: Account): Promise<void> {
+    let snapshot: CacheSnapshot | null = null;
+    let cacheFailed = false;
+    try {
+      snapshot = await this.cache.load(this.config.serverName);
+    } catch {
+      cacheFailed = true;
+    }
+    if (snapshot !== null && snapshot.account.username === profile.username) this.adopt(snapshot);
+    else {
+      if (snapshot !== null) await this.replaceCache();
+      this.plans = emptyPlans();
+      this.openPlan = null;
+      this.backlog = null;
+    }
+    this.account = { username: profile.username, timeZone: profile.timeZone };
+    this.cachedUsername = profile.username;
+    await this.persistAccount();
+    this.view.setMode("workspace");
+    if (cacheFailed) this.view.setNotice("This browser could not read the local copy.", "error");
+    else this.view.setNotice("", "clear");
+    this.render();
+    const generation = this.generation;
+    const listed = await this.pullPlans(this.plans.version, generation);
+    if (listed && this.openPlan !== null && this.generation === generation) {
+      const version = this.backlog === null ? 0 : this.backlog.version;
+      await this.pullBacklog(this.openPlan, version, generation);
+    }
   }
 
   private ended(failure: Failure): boolean {

@@ -11,7 +11,8 @@ import {
 } from "../src/goals.ts";
 import { messageFor } from "../src/messages.ts";
 import { confirmCreate, mergePlans, visiblePlans, type CreatePlanCommand, type PlanRecord } from "../src/plans.ts";
-import { classifyFailure, endpoint, parseRead } from "../src/protocol.ts";
+import { parseStoredAccount, parseStoredBacklog } from "../src/persist.ts";
+import { classifyFailure, endpoint, parseAccepted, parseGoalList, parseGoalsRead } from "../src/protocol.ts";
 import { receipt } from "../src/receipt.ts";
 
 const goalA: GoalRecord = { id: "goal-a", state: "needsAction", title: "Alpha", description: "" };
@@ -98,7 +99,7 @@ test("receipt distinguishes a stored repeat, the next version, and a gap", () =>
 
 test("plan merge keeps an unchanged record and create is idempotent", () => {
   const existing: PlanRecord = {
-    plan: "whorlytail://ada@whorlytail.ailurid.app/plan/00000000-0000-4000-8000-000000000001",
+    plan: "whorlytail://ada@whorlytail.test/plan/00000000-0000-4000-8000-000000000001",
     name: "Home",
     createdAt: "2026-12-04T00:00:00.000Z",
     timeZone: null,
@@ -121,11 +122,17 @@ test("plan merge keeps an unchanged record and create is idempotent", () => {
 });
 
 test("a matching conditional read omits result and a miss keeps it", () => {
-  assert.deepEqual(parseRead({ version: 7 }), { version: 7, result: null });
-  assert.deepEqual(parseRead({ version: 8, result: [] }), { version: 8, result: [] });
-  assert.equal(parseRead({ version: -1, result: [] }), null);
+  assert.deepEqual(parseGoalsRead({ version: 7 }), { version: 7, goals: null });
+  assert.deepEqual(parseGoalsRead({ version: 8, result: [] }), { version: 8, goals: [] });
+  assert.equal(parseGoalsRead({ version: -1, result: [] }), null);
   assert.equal(endpoint("", "/rpc"), "/rpc");
-  assert.equal(endpoint("https://whorlytail-api.ailurid.app/", "/query"), "https://whorlytail-api.ailurid.app/query");
+  assert.equal(endpoint("https://api.example/", "/query"), "https://api.example/query");
+  assert.equal(parseGoalsRead({ version: 7, unexpected: true }), null);
+  assert.equal(parseAccepted({ accepted: null, unexpected: true }), null);
+  assert.equal(
+    parseGoalList([{ goal: "g", state: "needsAction", title: "t", description: "", unexpected: true }]),
+    null,
+  );
 });
 
 test("typed errors keep session expiry, rate limits, and origin apart from a bad password", () => {
@@ -150,9 +157,31 @@ test("typed errors keep session expiry, rate limits, and origin apart from a bad
     messageFor({ kind: "originNotAllowed" }),
     "This page is not allowed to call the server from here.",
   );
-  assert.equal(messageFor({ kind: "refused", rejected: "timeZoneInvalid", version: null }), "That time zone is not in the time zone database.");
   assert.equal(
-    messageFor({ kind: "refused", rejected: { goalNotFound: "goal" }, version: 2 }),
+    messageFor({ kind: "refused", rejection: { kind: "code", code: "timeZoneInvalid" }, version: null }),
+    "That time zone is not in the time zone database.",
+  );
+  assert.equal(
+    messageFor({ kind: "refused", rejection: { kind: "goalNotFound", goal: "goal" }, version: 2 }),
     "That goal is no longer in the plan. The change was dropped.",
+  );
+  assert.equal(classifyFailure(401, { error: { sessionExpired: {} }, unexpected: true }, null).kind, "unreadable");
+  assert.equal(classifyFailure(401, { error: { sessionExpired: { unexpected: true } } }, null).kind, "unreadable");
+  assert.equal(classifyFailure(412, { error: { versionMismatch: { version: 4, unexpected: true } } }, null).kind, "unreadable");
+  assert.equal(classifyFailure(422, { rejected: { goalNotFound: "g", unexpected: true }, version: 2 }, null).kind, "unreadable");
+  assert.equal(
+    parseStoredAccount(
+      { username: "ada", timeZone: "UTC", openPlan: null, serverName: "whorlytail.test", unexpected: true },
+      "whorlytail.test",
+    ),
+    null,
+  );
+  assert.equal(parseStoredAccount({ username: "ada", timeZone: "UTC", openPlan: null, serverName: "whorlytail.test" }, "whorlytail.test")?.username, "ada");
+  assert.equal(
+    parseStoredBacklog({
+      version: 1,
+      goals: [{ id: "g", state: "needsAction", title: "t", description: "", unexpected: true }],
+    }),
+    null,
   );
 });

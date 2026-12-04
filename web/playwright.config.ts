@@ -24,11 +24,11 @@ export default defineConfig({
     env: {
       PORT: port,
       ALLOWED_ORIGIN: origin,
-      SERVER_NAME: "whorlytail.ailurid.app",
+      SERVER_NAME: "whorlytail.test",
       CERT: "tests/cert.pem",
       KEY: "tests/key.pem",
       STATIC_DIR: "dist",
-      CONFIG_JSON: JSON.stringify({ apiOrigin: "", serverName: "whorlytail.ailurid.app" }),
+      CONFIG_JSON: JSON.stringify({ apiOrigin: "", serverName: "whorlytail.test" }),
     },
   },
   projects: [

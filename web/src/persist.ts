@@ -1,6 +1,7 @@
 import { isGoalState, type GoalRecord, type GoalState } from "./goals.ts";
-import { isRecord, readString, readVersion } from "./json.ts";
+import { exactKeys, isRecord, readString, readVersion } from "./json.ts";
 import type { PlanRecord } from "./plans.ts";
+import { parsePlanList } from "./protocol.ts";
 
 const databaseName = "whorlytail";
 const openDatabases = new Set<IDBDatabase>();
@@ -38,7 +39,7 @@ export class CacheStore {
 
   loadBacklog(plan: string): Promise<StoredBacklog | null> {
     return this.enqueue(() =>
-      this.transact("readonly", async (stores) => parseBacklog(await requestResult(stores.backlogs.get(plan)))),
+      this.transact("readonly", async (stores) => parseStoredBacklog(await requestResult(stores.backlogs.get(plan)))),
     );
   }
 
@@ -90,12 +91,27 @@ export class CacheStore {
 
   private async read(serverName: string): Promise<CacheSnapshot | null> {
     return this.transact("readonly", async (stores) => {
-      const account = parseAccount(await requestResult(stores.meta.get("account")), serverName);
+      const accountValue = await requestResult(stores.meta.get("account"));
+      if (accountValue === undefined) return null;
+      const account = parseStoredAccount(accountValue, serverName);
       if (account === null) return null;
-      const plans = parsePlans(await requestResult(stores.plans.get("list")));
-      const backlog =
-        account.openPlan === null ? null : parseBacklog(await requestResult(stores.backlogs.get(account.openPlan)));
-      return { account, plans: plans ?? { version: 0, plans: [] }, backlog };
+      const plansValue = await requestResult(stores.plans.get("list"));
+      let plans: StoredPlans;
+      if (plansValue === undefined) plans = { version: 0, plans: [] };
+      else {
+        const parsed = parseStoredPlans(plansValue);
+        if (parsed === null) return null;
+        plans = parsed;
+      }
+      let backlog: StoredBacklog | null = null;
+      if (account.openPlan !== null) {
+        const backlogValue = await requestResult(stores.backlogs.get(account.openPlan));
+        if (backlogValue !== undefined) {
+          backlog = parseStoredBacklog(backlogValue);
+          if (backlog === null) return null;
+        }
+      }
+      return { account, plans, backlog };
     });
   }
 
@@ -204,56 +220,41 @@ function errorOf(error: DOMException | null, fallback: string): Error {
   return error;
 }
 
-function parseAccount(value: unknown, serverName: string): StoredAccount | null {
-  if (!isRecord(value)) return null;
+export function parseStoredAccount(value: unknown, serverName: string): StoredAccount | null {
+  if (!isRecord(value) || !exactKeys(value, ["username", "timeZone", "openPlan", "serverName"])) return null;
   const username = readString(value, "username");
   const timeZone = readString(value, "timeZone");
   const storedServer = readString(value, "serverName");
   if (username === null || timeZone === null || storedServer !== serverName) return null;
-  const openPlan = value.openPlan;
-  if (openPlan !== null && typeof openPlan !== "string") return null;
-  return { username, timeZone, openPlan, serverName };
+  if (value.openPlan !== null && typeof value.openPlan !== "string") return null;
+  return { username, timeZone, openPlan: value.openPlan, serverName };
 }
 
-function parsePlans(value: unknown): StoredPlans | null {
-  if (!isRecord(value)) return null;
+export function parseStoredPlans(value: unknown): StoredPlans | null {
+  if (!isRecord(value) || !exactKeys(value, ["version", "plans"])) return null;
   const version = readVersion(value.version);
-  if (version === null || !Array.isArray(value.plans)) return null;
-  const plans: PlanRecord[] = [];
-  for (const entry of value.plans) {
-    const plan = parsePlan(entry);
-    if (plan === null) return null;
-    plans.push(plan);
-  }
+  const plans = parsePlanList(value.plans);
+  if (version === null || plans === null) return null;
   return { version, plans };
 }
 
-function parsePlan(value: unknown): PlanRecord | null {
-  if (!isRecord(value)) return null;
-  const plan = readString(value, "plan");
-  const name = readString(value, "name");
-  const createdAt = readString(value, "createdAt");
-  const effectiveTimeZone = readString(value, "effectiveTimeZone");
-  if (plan === null || name === null || createdAt === null || effectiveTimeZone === null) return null;
-  if (value.timeZone !== null && typeof value.timeZone !== "string") return null;
-  return { plan, name, createdAt, timeZone: value.timeZone, effectiveTimeZone };
-}
-
-function parseBacklog(value: unknown): StoredBacklog | null {
-  if (!isRecord(value)) return null;
+export function parseStoredBacklog(value: unknown): StoredBacklog | null {
+  if (!isRecord(value) || !exactKeys(value, ["version", "goals"])) return null;
   const version = readVersion(value.version);
   if (version === null || !Array.isArray(value.goals)) return null;
   const goals: GoalRecord[] = [];
+  const seen = new Set<string>();
   for (const entry of value.goals) {
-    const goal = parseGoal(entry);
-    if (goal === null) return null;
+    const goal = parseStoredGoal(entry);
+    if (goal === null || seen.has(goal.id)) return null;
+    seen.add(goal.id);
     goals.push(goal);
   }
   return { version, goals };
 }
 
-function parseGoal(value: unknown): GoalRecord | null {
-  if (!isRecord(value)) return null;
+function parseStoredGoal(value: unknown): GoalRecord | null {
+  if (!isRecord(value) || !exactKeys(value, ["id", "state", "title", "description"])) return null;
   const id = readString(value, "id");
   const title = readString(value, "title");
   const description = readString(value, "description");
