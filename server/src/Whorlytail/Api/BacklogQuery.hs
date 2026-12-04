@@ -40,6 +40,7 @@ encodeQueryResult ids query = case query of
 
 parseBacklogQuery :: Object -> Parser SomeBacklogQuery
 parseBacklogQuery fields = do
+  unexpectedFields ["plan", "query", "version"] fields
   tag <- fields .: "query"
   case tag :: Text of
     "goals" -> pure (SomeBacklogQuery Goals)

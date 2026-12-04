@@ -139,6 +139,7 @@ contains them.
 | `unsetParent` | none; keeps the dependency edge | `unsetParent`, idempotent | Differential | tested |
 | `MutationLemmas.lean` | keys and adjacency after each mutation | — | Covered by the state comparison | n/a |
 | none | — | `fromParts` validates stored parts | Core round-trip property; the spec has no counterpart, since its states are well-formed by construction | n/a |
+| none | — | `applyEdits` applies a list, then checks `fromParts` once | Core tests. A sequence of individually accepted steps matches. A middle state `addDependencyEdge` would refuse can still be accepted. `setState` of an absent goal names its index. The spec has no batch | n/a |
 
 `setGoal` on an existing id replaces the payload in the core and leaves the spec backlog unchanged
 (`run_setGoal_existing`).
@@ -180,6 +181,6 @@ Haskell counterpart.
 - Carrier assumptions: 3 rows. 1 is tested (`Uid`) and 2 are gaps.
 - Goals and statuses: 2 rows, both tested. Payload text is core state, checked against the command.
 - Backlog structure: 9 rows. 6 are tested, 1 is a gap (`IsDescendantOf`) and 2 are n/a.
-- Backlog mutations: 9 rows. 7 are tested and 2 are n/a. Every mutation the spec defines runs as written in Lean.
+- Backlog mutations: 10 rows. 7 are tested and 3 are n/a. Every mutation the spec defines runs as written in Lean.
 - Cycles and tracks: 6 rows, all gaps. `cycleAt?` is evaluated in `Examples.lean`.
 - Plans: 6 rows, all gaps.
