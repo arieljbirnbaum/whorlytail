@@ -1,0 +1,74 @@
+# Web client inventory
+
+What the Whorlytail web client contains, and what the data-layout design still leaves out.
+The path on the site is `/app/`. `site/index.html` stays the coming-soon page. The name `/app/`
+is still open. The session cookie is host-wide, so the path does not split the session.
+
+The client is a TypeScript and Vite app in `web/`. It does not use a UI framework. A goal row
+is updated when that goal's record is a different object, which is enough for one changed goal.
+Production config is `web/public/config.json`: the API origin is
+`https://whorlytail-api.ailurid.app` and entity URIs use the server name
+`whorlytail.ailurid.app`. A build writes `web/dist` with Vite `base` `/app/`. Publishing that
+directory as `site/app/` on Cloudflare Pages is not done here.
+
+## Implemented in this client
+
+- Cookie sessions only. Sign-up, log-in, log-out, and change password. `signUp` and `logIn` send
+  `deliverSessionAs: "cookie"`. Later calls use `credentials: 'include'` and do not read
+  `__Host-session`.
+- Sign-up sends an invite code, because the server redeems one, and a time zone. The field starts
+  with the browser's zone so it can be confirmed or replaced. There is no separate app-settings
+  zone above the account zone.
+- The plan list and `createPlan`. Reads and writes for that list use `accounts.revision`.
+- The backlog `goals` query for one open plan, and `setGoal`, `setState`, and `removeGoal`.
+- Goal records live in a map keyed by goal id. The screen reads that map, not the wire array.
+  Wire goals are `{goal, state, title, description}`.
+- Two copies for one plan: the confirmed snapshot and its `version`, and the visible copy, which
+  is the confirmed goals plus commands this tab has sent and not had confirmed. The screen binds
+  to the visible copy.
+- An accepted write is `{"accepted": null, "version": ...}`. The client applies the command
+  itself. Commands for one plan go out one at a time, each with its own `idempotencyKey` and the
+  confirmed version. A refusal drops that command. HTTP 412 refetches the full `goals` result
+  (the request omits `version`) and replays the commands still waiting.
+- A fresh snapshot merges by goal id and keeps the same object when the fields did not change.
+- The confirmed plan list and the confirmed goals of the open plan, with their versions, are
+  stored in IndexedDB (`whorlytail`), not `localStorage`. A reload paints that copy, then sends
+  a conditional read. A matching version omits `result` and the painted data stays. Log-out
+  deletes the database.
+- `sessionExpired` (401), rate-limit refusals (429 and 503, using `Retry-After` when the browser
+  exposes it), and 403 `originNotAllowed` each show their own message. A wrong password stays
+  distinct from a session that ended.
+- Tests use `web/tests/stub.mjs`, a local stand-in for this slice. Playwright runs the slice in
+  Chromium, Firefox, and WebKit. Nothing here is deployed, and the live API is not part of the run.
+
+Local trial, from `web/`, after `npm ci` and `npm run certificate`:
+
+- `npm run build` then `npm run serve`, and open `https://127.0.0.1:8443/app/`. The invite printed
+  by the stub is `dev-invite`. The certificate is local.
+- Or `npm run dev-api` in one shell and `npm run dev` in another. The dev server is
+  `https://127.0.0.1:5173/app/` and proxies `/rpc` and `/query`.
+
+`npm test` is the in-memory model. `npm run e2e` builds the client and runs the browsers against
+the stub.
+
+## Designed and not in this client
+
+- Dependency indexes in both directions, and the rule that removing an edge also drops a parent
+  link when that edge was the parent.
+- The parent forest: child to parent, and parent to children.
+- Per-track cycles sorted by start, cycle to scheduled goals, and goal to placement. The server
+  does not serve tracks or cycles.
+- Packed copies for a timeline, a hierarchy, or a goal detail. Those wait until the views exist.
+  The web UX and UI tickets are still empty, so which fields each screen reads together is open.
+- Interning UUID goal ids to dense integers.
+- One removal updating the canonical goal, its edges, its parent link, its schedule, and every
+  derived copy before render. `removeGoal` here only deletes the goal record.
+- Profile `setTimeZone`, plan rename, plan zone, `blocks`, `parents`, and the dependency and
+  parent commands.
+- `Clear-Site-Data` on log-out.
+- A version per goal, and returning the operations after a sequence. A stale write refetches the
+  whole query.
+- Deploying this build to Cloudflare Pages, or any other host, on `whorlytail.ailurid.app`.
+- The bulk backlog command. It is not on `master`.
+- Bearer tokens, and the server's rule that `Authorization` wins over the cookie. This client
+  never sends `Authorization`.

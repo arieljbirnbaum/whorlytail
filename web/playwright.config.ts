@@ -1,0 +1,39 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const port = "8443";
+const origin = `https://127.0.0.1:${port}`;
+
+export default defineConfig({
+  testDir: "tests",
+  testMatch: "*.spec.ts",
+  fullyParallel: false,
+  workers: 1,
+  forbidOnly: process.env.CI !== undefined,
+  timeout: 30_000,
+  expect: { timeout: 10_000 },
+  use: {
+    baseURL: origin,
+    ignoreHTTPSErrors: true,
+  },
+  webServer: {
+    command: "npm run certificate && npm run build && node tests/stub.mjs",
+    url: `${origin}/__test/health`,
+    ignoreHTTPSErrors: true,
+    reuseExistingServer: false,
+    timeout: 120_000,
+    env: {
+      PORT: port,
+      ALLOWED_ORIGIN: origin,
+      SERVER_NAME: "whorlytail.ailurid.app",
+      CERT: "tests/cert.pem",
+      KEY: "tests/key.pem",
+      STATIC_DIR: "dist",
+      CONFIG_JSON: JSON.stringify({ apiOrigin: "", serverName: "whorlytail.ailurid.app" }),
+    },
+  },
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+    { name: "webkit", use: { ...devices["Desktop Safari"] } },
+  ],
+});
