@@ -3,13 +3,14 @@
 module Whorlytail.JsonSpec (tests) where
 
 import Data.Aeson (Value, object, (.=))
+import Data.List (isInfixOf)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.UUID.Types qualified as UUID
 import Hedgehog (Property, forAllWith, property, (===))
 import Hedgehog.Range qualified as Range
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (testCase, (@?=))
+import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import Test.Tasty.Hedgehog (testProperty)
 import Whorlytail.Generators (acceptedBacklog, genCommands, showCommands)
 import Whorlytail.Json
@@ -22,7 +23,8 @@ tests =
     [ testProperty "a backlog survives encodeBacklog and decodeBacklog" backlogRoundTrips,
       testCase "decodeBacklog re-checks the invariants" cyclicBacklogIsRejected,
       testCase "decodeBacklog reports malformed input" malformedBacklogIsReported,
-      testCase "decodeBacklog reports a non-canonical goal id" uppercaseIdIsReported
+      testCase "decodeBacklog reports a non-canonical goal id" uppercaseIdIsReported,
+      testCase "decodeBacklog rejects an unexpected field" unexpectedBacklogFieldIsRejected
     ]
 
 backlogRoundTrips :: Property
@@ -64,3 +66,26 @@ uppercaseIdIsReported =
           "blocks" .= ([] :: [Value]),
           "parents" .= ([] :: [Value])
         ]
+
+unexpectedBacklogFieldIsRejected :: IO ()
+unexpectedBacklogFieldIsRejected = do
+  assertUnexpected (object ["goals" .= ([] :: [Value]), "blocks" .= ([] :: [Value]), "parents" .= ([] :: [Value]), "note" .= ("" :: String)])
+  assertUnexpected
+    ( object
+        [ "goals"
+            .= [ object
+                   [ "goal" .= ("00000000-0000-0000-0000-000000000001" :: String),
+                     "title" .= ("A" :: String),
+                     "description" .= ("" :: String),
+                     "state" .= ("needsAction" :: String),
+                     "note" .= ("" :: String)
+                   ]
+               ],
+          "blocks" .= ([] :: [Value]),
+          "parents" .= ([] :: [Value])
+        ]
+    )
+  where
+    assertUnexpected value = case decodeBacklog plainGoalIds value of
+      Left (UndecodableBacklog (MalformedJson message)) -> assertBool message ("unexpected" `isInfixOf` message)
+      other -> assertFailure (show other)

@@ -177,7 +177,7 @@ replayEntry backlog (sequenceNumber, commandJson) = do
 decodeLogEntry :: Text -> Either (DecodeError NotACanonicalUuid) SomeBacklogCommand
 decodeLogEntry commandJson = do
   value <- first MalformedJson (eitherDecodeStrict (encodeUtf8 commandJson))
-  decodeWith (\fields -> objectFields fields >>= parseBacklogCommand plainGoalIds) value
+  decodeWith (\fields -> objectFields fields >>= parseBacklogCommand plainGoalIds []) value
   where
     objectFields (Object fields) = pure fields
     objectFields _ = lift (fail "a logged command must be an object")

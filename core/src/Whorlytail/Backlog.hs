@@ -10,11 +10,14 @@ module Whorlytail.Backlog
     SetParentError,
     SetStateError,
     InvalidBacklogError (..),
+    BacklogEdit (..),
+    EditRejection (..),
     goals,
     blocks,
     parents,
     emptyBacklog,
     fromParts,
+    applyEdits,
     setGoal,
     removeGoal,
     addDependencyEdge,
@@ -25,7 +28,7 @@ module Whorlytail.Backlog
   )
 where
 
-import Control.Monad (MonadPlus, guard, unless)
+import Control.Monad (MonadPlus, foldM, guard, unless)
 import Data.Foldable (traverse_)
 import Data.Functor (($>))
 import Data.Map.Strict (Map)
@@ -146,6 +149,14 @@ data GoalNotFoundError = GoalNotFound GoalId
 insertBlock :: GoalId -> GoalId -> Map GoalId (Set GoalId) -> Map GoalId (Set GoalId)
 insertBlock from to = Map.insertWith Set.union from (Set.singleton to)
 
+addEdge :: DependencyEdge -> Backlog -> Backlog
+addEdge (blocker `Blocks` blocked) backlog =
+  backlog {blocks = insertBlock blocker blocked (blocks backlog)}
+
+writeParent :: GoalId -> GoalId -> Backlog -> Backlog
+writeParent child parent backlog =
+  backlog {parents = Map.insert child parent (parents backlog)}
+
 -- Vertex path from start to target in the existing blocks graph (inclusive), if any.
 findPath :: GoalId -> GoalId -> Map GoalId (Set GoalId) -> Maybe [GoalId]
 findPath start target m
@@ -182,11 +193,7 @@ addDependencyEdge (blocker `Blocks` blocked) backlog = do
     Left (Left (GoalNotFound blocked))
   case cycleWitness blocker blocked (blocks backlog) of
     Just edges -> Left (Right (DependencyCycle edges))
-    Nothing ->
-      Right
-        backlog
-          { blocks = insertBlock blocker blocked (blocks backlog)
-          }
+    Nothing -> Right (addEdge (blocker `Blocks` blocked) backlog)
 
 -- Remove a dependency edge between two goals (idempotent)
 removeDependencyEdge :: DependencyEdge -> Backlog -> Backlog
@@ -204,7 +211,7 @@ type SetParentError = GoalNotFoundError :§ DependencyCycleError
 setParent :: DependencyEdge -> Backlog -> Either SetParentError Backlog
 setParent edge@(child `Blocks` parent) backlog = do
   backlog' <- addDependencyEdge edge backlog
-  pure backlog' {parents = Map.insert child parent (parents backlog')}
+  pure (writeParent child parent backlog')
 
 -- Remove the parent of a goal (idempotent)
 unsetParent :: GoalId -> Backlog -> Backlog
@@ -218,3 +225,39 @@ setState :: GoalStatus -> GoalId -> Backlog -> Either SetStateError Backlog
 setState newState goalId backlog = do
   (gd, _) <- maybe (Left (GoalNotFound goalId)) Right (Map.lookup goalId (goals backlog))
   pure backlog {goals = Map.insert goalId (gd, newState) (goals backlog)}
+
+data BacklogEdit
+  = EditSetGoal GoalId GoalPayload
+  | EditRemoveGoal GoalId
+  | EditAddDependency DependencyEdge
+  | EditRemoveDependency DependencyEdge
+  | EditSetParent DependencyEdge
+  | EditUnsetParent GoalId
+  | EditSetState GoalStatus GoalId
+  deriving (Eq, Show)
+
+data EditRejection
+  = EditGoalNotFound Int GoalNotFoundError
+  | EditInvalidBacklog InvalidBacklogError
+  deriving (Eq, Show)
+
+-- Every edit is applied, including ones that leave the invariants broken.
+-- The invariants are checked once, on the backlog the whole list produces.
+-- setState of a goal that is absent at that step stops the list there.
+applyEdits :: [BacklogEdit] -> Backlog -> Either EditRejection Backlog
+applyEdits edits start = do
+  edited <- foldM applyOne start (zip [0 :: Int ..] edits)
+  case fromParts (goals edited) (blocks edited) (parents edited) of
+    Left err -> Left (EditInvalidBacklog err)
+    Right checked -> Right checked
+  where
+    applyOne backlog (index, edit) = case edit of
+      EditSetGoal goalId payload -> Right (setGoal goalId payload backlog)
+      EditRemoveGoal goalId -> Right (removeGoal goalId backlog)
+      EditAddDependency edge -> Right (addEdge edge backlog)
+      EditRemoveDependency edge -> Right (removeDependencyEdge edge backlog)
+      EditSetParent edge@(child `Blocks` parent) -> Right (writeParent child parent (addEdge edge backlog))
+      EditUnsetParent goalId -> Right (unsetParent goalId backlog)
+      EditSetState status goalId -> case setState status goalId backlog of
+        Left err -> Left (EditGoalNotFound index err)
+        Right backlog' -> Right backlog'

@@ -22,7 +22,7 @@ import Whorlytail.Accounts.PasswordHasher (PasswordHasher (..))
 import Whorlytail.Accounts.Session (startSession)
 import Whorlytail.Accounts.SessionPolicy (SessionPolicy)
 import Whorlytail.Accounts.Types
-import Whorlytail.Json (encodeOutcome)
+import Whorlytail.Json (encodeOutcome, unexpectedFields)
 import Whorlytail.Time.Zone (parseZoneName)
 
 -- How the new session reaches the client. A browser has it set as a cookie that scripts cannot read, and
@@ -87,8 +87,12 @@ instance FromJSON SomeAccountCommand where
         password = Password <$> fields .: "password"
         delivery = fields .: "deliverSessionAs" >>= parseDelivery
     case tag of
-      "signUp" -> SomeAccountCommand <$> (SignUp . InviteCode <$> fields .: "invite" <*> username <*> password <*> (RequestedZone <$> fields .: "timeZone") <*> delivery)
-      "logIn" -> SomeAccountCommand <$> (LogIn <$> username <*> password <*> delivery)
+      "signUp" -> do
+        unexpectedFields ["command", "invite", "username", "password", "timeZone", "deliverSessionAs"] fields
+        SomeAccountCommand <$> (SignUp . InviteCode <$> fields .: "invite" <*> username <*> password <*> (RequestedZone <$> fields .: "timeZone") <*> delivery)
+      "logIn" -> do
+        unexpectedFields ["command", "username", "password", "deliverSessionAs"] fields
+        SomeAccountCommand <$> (LogIn <$> username <*> password <*> delivery)
       unknown -> fail ("unknown account command " <> show (unknown :: String))
 
 parseDelivery :: Text -> Parser SessionDelivery
