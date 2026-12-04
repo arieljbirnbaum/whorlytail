@@ -15,9 +15,8 @@ instances and either applies the spec mutation or reports which precondition fai
 the Haskell API is idempotent (removing something absent), a failed membership check is a
 no-op instead of a rejection.
 
-`setGoal` still carries the core's title and description, because that is the core command.
-The spec goal stores only a status, so those strings are checked and then dropped: a new uid
-is added as `needsAction`, and an existing uid is left unchanged.
+`setGoal` takes a title and a description. The interpreter checks the strings and does not store
+them: a new uid is added as `needsAction`, and an existing uid is left unchanged.
 
 Nothing here re-implements a spec relation: the state lists read the spec's definitions, and
 the theorems below pin each command and list to them.

@@ -200,8 +200,7 @@ removeDependencyEdge (blocker `Blocks` blocked) backlog =
 
 type SetParentError = GoalNotFoundError :§ DependencyCycleError
 
--- Set the parent of a goal, adding the dependency edge if needed.
--- A finished parent may have unfinished children; the backlog stores that state as it is.
+-- Set the parent of a goal, adding the dependency edge if needed
 setParent :: DependencyEdge -> Backlog -> Either SetParentError Backlog
 setParent edge@(child `Blocks` parent) backlog = do
   backlog' <- addDependencyEdge edge backlog

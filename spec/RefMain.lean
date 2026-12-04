@@ -13,8 +13,8 @@ gets exactly one response line:
   `{"result":"dependencyCycle"}`, and a rejected command leaves the backlog unchanged;
 * `{"op":"state"}` answers the goals (uid and status), dependency edges and parent links.
 
-`setGoal` requires `title` and `description`, the same fields as the core command. The spec does
-not store them: a new goal is `needsAction`, and an existing goal is unchanged.
+`setGoal` takes `title` and `description`. A new goal is `needsAction`, and an existing goal is
+unchanged.
 -/
 
 open Lean Json

@@ -8,8 +8,8 @@ tested, and where the two disagree.
 The spec requires structure: goals in a backlog, an acyclic dependency relation, parent links that
 carry a dependency edge, placement of goals into cycles that exist, and cycles with `startTime <
 endTime` that do not overlap on one track. `Instant` is the linear order on those cycle boundaries.
-Status is stored on a goal and changed by `setStatus`; the spec states no advisory law about it.
-Title and description stay in the core. The spec does not model that text.
+Status is stored on a goal and changed by `setStatus`.
+The core stores a goal's title and description beside its status. The spec goal is the status.
 
 ## How the comparison works
 
@@ -27,15 +27,13 @@ interpreter decides each one with the spec's decidability instances and reports 
 precondition (`goalNotFound` or `dependencyCycle`). Theorems in the same file pin each command
 and the state lists to the spec definition they stand for (see [Equivalences](#equivalences)).
 
-`setGoal` still requires `title` and `description`, because that is the core command. The spec
-goal has no payload, so the interpreter checks the strings and drops them. A new uid is
-`addGoal` with status `needsAction`. An existing uid leaves the spec backlog unchanged: the core
-replaces the stored text and keeps the status, and the text is not part of the spec state.
+`setGoal` takes `title` and `description`. The interpreter checks the strings and does not store
+them. A new uid is `addGoal` with status `needsAction`. An existing uid leaves the spec backlog
+unchanged. The core replaces the stored text and keeps the status.
 
 The differential suite compares uid, status, dependency edges and parent links with the reference.
 It checks the core's stored title and description against the `setGoal` command that wrote them,
-including the non-ASCII, quote and newline strings the generator draws. The reference does not
-keep a second copy of that text.
+including the non-ASCII, quote and newline strings the generator draws.
 
 **Executable.** `lake build whorlytail-ref` (in `spec/`) builds a process that reads one JSON request
 per line on stdin and answers one JSON line on stdout. Requests are `reset`, the seven commands,
@@ -45,7 +43,8 @@ and `state` (goals as uid and status, dependency edges, and parent links). The h
 **Differential suite.** `core/test-differential/` (`cabal test whorlytail-core-differential`)
 generates random command sequences with Hedgehog and runs each through both the core and the
 reference. After every step it compares the outcome and the canonical state, and, for an accepted
-`setGoal`, the title and description the core stored. Haskell goal ids are UUIDs and reference ids
+`setGoal`, the title and description the core stored. The property `agrees with the spec on every
+step` runs 1000 sequences over all four statuses. Haskell goal ids are UUIDs and reference ids
 are naturals, so each test draws a pool of distinct UUIDs and maps pool index `i` to reference uid
 `i`. When the core reports a cycle, the suite also checks that the reported witness is a closed
 cycle of existing edges plus the attempted one; the spec does not specify witnesses, so that check
@@ -85,28 +84,6 @@ replacement. The bridging lemmas, all proved (no `sorry`, no axioms beyond Lean'
 `Fintype.choose`. Non-overlap on a track makes the cycle containing an instant unique, and
 `cycleAt?` is that cycle.
 
-## Former divergences
-
-The first differential run found four places where the core disagreed with the spec. Three of them
-were about stored state. The core now follows the spec on those, and each one is an agreement test
-in the suite's `former divergences` group. The property `agrees with the spec on every step` runs
-1000 random sequences over all four statuses and compares every outcome and every state.
-
-D1 to D3 had one root cause: the core treated "a finished parent has an unfinished child" as a
-hard invariant and rewrote or refused that state. The spec never did. The core now stores the
-state it was given. The agreement that remains is that stored state: the child stays
-`needsAction`, and the parent link stays. There is no warning query.
-
-| Id | Repro (pool indices) | Old core behaviour | Spec and current core |
-| --- | --- | --- | --- |
-| D1 | `setGoal 0; setGoal 1; setParent 1 0; setStatus completed 0` | Goal 1 was cancelled. | Goal 1 stays `needsAction`; goal 0 is `completed`. |
-| D2 | `setGoal 0; setGoal 1; setParent 1 0; setStatus completed 1; setStatus completed 0; setStatus needsAction 1` | Refused: unfinished child. | Accepted; goal 1 is `needsAction` again and the parent link stays. |
-| D3 | `setGoal 0; setGoal 1; setStatus completed 0; setParent 1 0` | Refused: unfinished child. | Accepted; the parent link is stored. |
-
-D4 (`setGoal 0; setGoal 1; setGoal 2; addDependencyEdge 0 1; addDependencyEdge 1 2; setStatus
-completed 1`) disagreed only about which goals `nextGoals` returned. That query is gone. The
-dependency edges were already the same on both sides, and the suite still compares those edges.
-
 ## Inventory
 
 Status key: **tested** means the differential suite compares it; **gap** means the core has no
@@ -131,9 +108,9 @@ Zones are not an `Instant` concern. How the core stores a zone beside an instant
 | `Goal.Status` | `needsAction`, `inProgress`, `completed`, `cancelled` | yes | `GoalStatus` | Differential | tested |
 | `Goal` | The status field | yes | the status half of `goals` | Differential | tested |
 
-Title and description are `GoalPayload` in the core, accepted by `setGoal`, and absent from the
-spec. The differential suite checks them against the command, not against a spec field. Core
-tests also round-trip a backlog that contains them.
+Title and description are `GoalPayload` in the core and are accepted by `setGoal`. The differential
+suite checks them against the command that wrote them. Core tests also round-trip a backlog that
+contains them.
 
 ### Backlog structure (`Backlog/Basic.lean`)
 
@@ -163,8 +140,8 @@ tests also round-trip a backlog that contains them.
 | `MutationLemmas.lean` | keys and adjacency after each mutation | — | Covered by the state comparison | n/a |
 | none | — | `fromParts` validates stored parts | Core round-trip property; the spec has no counterpart, since its states are well-formed by construction | n/a |
 
-`setGoal` on an existing id replaces only the payload in the core. The spec has no payload, so
-that command is not an `updateGoal` there (`run_setGoal_existing`).
+`setGoal` on an existing id replaces the payload in the core and leaves the spec backlog unchanged
+(`run_setGoal_existing`).
 
 ### Cycles and tracks (`Cycle.lean`, `Track.lean`)
 
@@ -206,4 +183,3 @@ Haskell counterpart.
 - Backlog mutations: 9 rows. 7 are tested and 2 are n/a. Every mutation the spec defines runs as written in Lean.
 - Cycles and tracks: 6 rows, all gaps. `cycleAt?` is evaluated in `Examples.lean`.
 - Plans: 6 rows, all gaps.
-- Divergences: none open. D1–D3 agree on stored state. D4 retired with `nextGoals`.

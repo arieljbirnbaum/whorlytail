@@ -96,7 +96,6 @@ data CanonicalGoal = CanonicalGoal
   deriving (Eq, Ord, Show)
 
 -- | A backlog in reference uids, every list ascending.
--- Titles and descriptions are not here: the spec does not store them.
 data CanonicalState = CanonicalState
   { canonicalGoals :: [CanonicalGoal],
     canonicalBlocks :: [(Int, Int)],

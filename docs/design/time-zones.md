@@ -1,7 +1,7 @@
 # Time zones
 
-Decisions of 2026-12-02. Zone logic is Haskell. The spec's `Instant` is the linear order on
-cycle boundaries; it does not model zones.
+Decisions of 2026-12-02. Zone logic is Haskell. Cycle boundaries in the spec are the linear order
+`Instant`.
 
 ## Dates carry their zone
 

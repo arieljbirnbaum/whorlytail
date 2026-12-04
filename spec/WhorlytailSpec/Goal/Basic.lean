@@ -3,7 +3,7 @@ module
 /-!
 # Goal data
 
-A goal stores its status. Text stored beside that status is not part of the spec.
+A goal stores its status.
 -/
 
 public section

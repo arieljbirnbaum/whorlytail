@@ -29,7 +29,7 @@ tests path =
     [ withReference path $ \reference ->
         testProperty "agrees with the spec on every step" $
           withTests 1000 (agreesWithSpec reference),
-      testGroup "former divergences" [withReference path (agreement a) | a <- formerDivergences]
+      testGroup "parent and status" [withReference path (agreement a) | a <- parentStatusCases]
     ]
 
 -- | Each test gets its own reference process, since a process holds a single backlog.
@@ -221,9 +221,6 @@ outcomeLabel = \case
   GoalNotFound _ -> "some command refused: goal not found"
   DependencyCycle -> "some command refused: cycle"
 
--- Stored-state cases where the core used to diverge from the spec.
--- The old D4 disagreement was only about next goals, which the core no longer computes.
-
 data Agreement = Agreement
   { agreementName :: String,
     agreementCommands :: [Command],
@@ -233,15 +230,15 @@ data Agreement = Agreement
 plainGoal :: Int -> Text -> CanonicalGoal
 plainGoal = CanonicalGoal
 
-formerDivergences :: [Agreement]
-formerDivergences =
+parentStatusCases :: [Agreement]
+parentStatusCases =
   [ Agreement
-      { agreementName = "D1: finishing a parent leaves its unfinished children alone",
+      { agreementName = "finishing a parent leaves its unfinished children alone",
         agreementCommands = [SetGoal 0 "" "", SetGoal 1 "" "", SetParent 1 0, SetStatus Core.Completed 0],
         expected = (Accepted, CanonicalState [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)])
       },
     Agreement
-      { agreementName = "D2: a child of a finished parent can be reopened",
+      { agreementName = "a child of a finished parent can be reopened",
         agreementCommands =
           [ SetGoal 0 "" "",
             SetGoal 1 "" "",
@@ -253,7 +250,7 @@ formerDivergences =
         expected = (Accepted, CanonicalState [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)])
       },
     Agreement
-      { agreementName = "D3: an unfinished child can be put under a finished parent",
+      { agreementName = "an unfinished child can be put under a finished parent",
         agreementCommands = [SetGoal 0 "" "", SetGoal 1 "" "", SetStatus Core.Completed 0, SetParent 1 0],
         expected = (Accepted, CanonicalState [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)])
       }

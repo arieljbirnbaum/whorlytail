@@ -6,7 +6,7 @@ public import Mathlib.Order.Defs.PartialOrder
 # Instants
 
 Instants are linearly ordered. Cycle boundaries are compared with `≤` and `<`, and two instants
-that compare both ways are equal. There is no separate moment quotient.
+that compare both ways are equal.
 -/
 
 public section
