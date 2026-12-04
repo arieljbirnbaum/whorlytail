@@ -76,14 +76,18 @@ the stub.
 - `Clear-Site-Data` on log-out.
 - A version per goal, and returning the operations after a sequence. A stale write refetches the
   whole query.
-- Publishing the static files. [Web client files](../../.github/workflows/web-client.yml) is
-  `workflow_dispatch` only, and only for the default branch. It builds `web/dist`, runs
-  `web/write-config.sh dist/config.json` with the `server` environment variables, and uploads
-  that directory as the `whorlytail-web-dist` artifact. It does not copy the files to a host.
-  Still missing: a publisher for the site (the coming-soon page and this client), and
-  `WHORLYTAIL_API_ORIGIN` set on the `server` environment before a dispatch can succeed.
-  The path under the site is still `/app/`, and that name is still open, so the workflow
-  does not assemble a site root.
-- The bulk backlog command. It is not on `master`.
+- Publishing the static files. [Publish site](../../.github/workflows/publish-site.yml) is
+  `workflow_dispatch` only, only for the default branch, and only a commit whose CI run has
+  already succeeded. It builds `web/dist`, runs `web/write-config.sh dist/config.json` with
+  the `server` environment variables, and copies `site/` to the publish root and `web/dist`
+  to `app/`. `/` stays the coming-soon page. `/app/` is this client. Wrangler uploads that
+  directory to the existing Pages project. The host names stay in those variables.
+  A dispatch publishes nothing until the `server` environment has the secret
+  `CLOUDFLARE_API_TOKEN` and the variables `CLOUDFLARE_ACCOUNT_ID` and
+  `CLOUDFLARE_PAGES_PROJECT`. The Pages production branch has to be the repository default
+  branch. A later Git build of `site/` still publishes only that directory and replaces this
+  upload. [Web client files](../../.github/workflows/web-client.yml) still only builds the
+  `whorlytail-web-dist` artifact and does not copy it to a host.
+  The path under the site is still `/app/`, and that name is still open.
 - Bearer tokens, and the server's rule that `Authorization` wins over the cookie. This client
   never sends `Authorization`.
