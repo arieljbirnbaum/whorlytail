@@ -37,9 +37,10 @@ import Whorlytail.Accounts.Db
   )
 import Whorlytail.Accounts.Session (Session, sessionAccount, sessionTimeZone)
 import Whorlytail.Accounts.Types
+import Whorlytail.Api.Conditional (workingDataFields)
 import Whorlytail.Api.Errors (ApiError (..))
 import Whorlytail.Api.Uri (UriContext, UriRejection, parsePlanUri, renderPlanUri)
-import Whorlytail.Json (IdParser, encodeAccepted, encodeOutcome)
+import Whorlytail.Json (IdParser, encodeAccepted, encodeOutcome, unexpectedFields)
 import Whorlytail.Time.Zone (ZoneName, effectiveZone, parseZoneName, renderZoneName)
 
 data PlanCommand r where
@@ -66,6 +67,7 @@ data SomePlanQuery where
 parsePlanCommand :: UriContext -> Object -> IdParser UriRejection SomePlanCommand
 parsePlanCommand context fields = do
   tag <- lift (fields .: "command")
+  lift (planCommandFields tag fields)
   plan <- lift (fields .: "plan") >>= except . parsePlanUri context
   let name = lift (PlanName <$> fields .: "name")
       zone = lift (RequestedZone <$> fields .: "timeZone")
@@ -76,8 +78,17 @@ parsePlanCommand context fields = do
     "clearPlanTimeZone" -> pure (SomePlanCommand (ClearPlanTimeZone plan))
     unknown -> lift (fail ("unknown plan command " <> show unknown))
 
+planCommandFields :: Text -> Object -> Parser ()
+planCommandFields tag = case tag of
+  "createPlan" -> unexpectedFields (["command", "plan", "name"] <> workingDataFields)
+  "renamePlan" -> unexpectedFields (["command", "plan", "name"] <> workingDataFields)
+  "setPlanTimeZone" -> unexpectedFields (["command", "plan", "timeZone"] <> workingDataFields)
+  "clearPlanTimeZone" -> unexpectedFields (["command", "plan"] <> workingDataFields)
+  _ -> const (pure ())
+
 parsePlanQuery :: Object -> Parser SomePlanQuery
 parsePlanQuery fields = do
+  unexpectedFields ["query", "version"] fields
   tag <- fields .: "query"
   case tag :: Text of
     "listPlans" -> pure (SomePlanQuery ListPlans)

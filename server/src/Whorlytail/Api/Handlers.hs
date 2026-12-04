@@ -35,10 +35,10 @@ import Whorlytail.Accounts.Session (Session, endSession, sessionAccount, session
 import Whorlytail.Accounts.Types (PlanId, SessionToken, Username (..), usernameIsValid)
 import Whorlytail.Api.Account (AccountCommand (..), SessionDelivery (..), SomeAccountCommand (..), encodeSessionToken, runAccountCommand)
 import Whorlytail.Api.Auth (AuthFailure (..), Channel (..), Presented (..), presented, sessionFor)
-import Whorlytail.Api.BacklogCommandResult (BacklogFailure (..), backlogCommandOutcome)
+import Whorlytail.Api.BacklogCommandResult (backlogCommandOutcome)
 import Whorlytail.Api.BacklogQuery (SomeBacklogQuery (..), encodeQueryResult, parseBacklogQuery, runQuery)
 import Whorlytail.Api.ClientAddress (ClientKey, clientKey)
-import Whorlytail.Api.Conditional (acceptedAt, keyText, parseRequestedVersion, parseWrite, readResponse)
+import Whorlytail.Api.Conditional (acceptedAt, keyText, parseRequestedVersion, parseWrite, readResponse, workingDataFields)
 import Whorlytail.Api.Cors (cors, isAllowedOrigin)
 import Whorlytail.Api.Errors
 import Whorlytail.Api.Plans
@@ -50,7 +50,7 @@ import Whorlytail.Api.SessionCookie (clearedSessionCookie, newSessionCookie)
 import Whorlytail.Api.Uri (UriContext (..), UriRejection, goalUris, parsePlanUri, renderPlanUri)
 import Whorlytail.BacklogCommand (BacklogCommand, SomeBacklogCommand (..), parseBacklogCommand)
 import Whorlytail.Config (AllowedOrigin, ServerName)
-import Whorlytail.Json (DecodeError (..), IdParser, decodeWith, encodeAccepted)
+import Whorlytail.Json (DecodeError (..), IdParser, decodeWith, encodeAccepted, unexpectedFields)
 import Whorlytail.Tenant.BacklogStore (LoadError, LoadedBacklog (..), StoredCommand (..), executeCommand, loadBacklog)
 import Whorlytail.Tenant.Db qualified as Tenant
 import Whorlytail.Tenant.Db (PlanDb)
@@ -106,6 +106,7 @@ rpc env authorization cookie posted =
       (kind, payload) <- either throwApiError pure (requestKind body)
       case kind of
         "logOut" -> do
+          emptyObject payload
           liftIO (endSession (accountsDb env) session)
           pure $ case channel of
             ByBearer -> noHeader (encodeAccepted ())
@@ -132,7 +133,7 @@ rpc env authorization cookie posted =
         "backlog" -> fmap noHeader $ do
           let context = uriContext env session
           (plan, (SomeBacklogCommand command, (key, expected))) <-
-            decodeRequest (addressed context (\plan fields -> (,) <$> parseBacklogCommand (goalUris context plan) fields <*> lift (parseWrite fields))) payload
+            decodeRequest (addressed context (\plan fields -> (,) <$> parseBacklogCommand (goalUris context plan) (["plan"] <> workingDataFields) fields <*> lift (parseWrite fields))) payload
           stored <- withPlan env session plan (\planDb -> executeCommand planDb (keyText key) expected command)
           case stored of
             StoredRepeated version -> pure (acceptedAt version)
@@ -309,9 +310,13 @@ finishWorking result = case result of
 finishBacklog :: UriContext -> PlanId -> BacklogCommand r -> Int64 -> r -> Handler Value
 finishBacklog context plan command version result =
   case backlogCommandOutcome (goalUris context plan) command result of
-    Left (Unprocessable rejection) -> throwApiError (RefusedAt version (BacklogRefused rejection))
-    Left (Conflict rejection) -> throwApiError (RefusedAt version (BacklogConflict rejection))
+    Left rejection -> throwApiError (RefusedAt version (BacklogRefused rejection))
     Right _ -> pure (acceptedAt version)
+
+emptyObject :: Value -> Handler ()
+emptyObject (Object fields) =
+  either (throwApiError . MalformedRequest . Text.pack) pure (parseEither (unexpectedFields []) fields)
+emptyObject _ = throwApiError (MalformedRequest "expected an object")
 
 profileResult :: ProfileCommand r -> r -> Either ApiError ProfileReply
 profileResult command = case command of

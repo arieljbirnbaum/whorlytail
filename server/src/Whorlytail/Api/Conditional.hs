@@ -8,12 +8,14 @@ module Whorlytail.Api.Conditional
     maxIdempotencyKeyCodePoints,
     parseWrite,
     parseRequestedVersion,
+    workingDataFields,
     readResponse,
     acceptedAt,
   )
 where
 
 import Data.Aeson (Object, Value (Null), object, (.:), (.=))
+import Data.Aeson.Key (Key)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, parseJSON, parseMaybe)
 import Data.Int (Int64)
@@ -29,6 +31,10 @@ keyText (IdempotencyKey text) = text
 -- Long enough for a UUID, short enough that one key cannot dominate a request
 maxIdempotencyKeyCodePoints :: Int
 maxIdempotencyKeyCodePoints = 128
+
+-- Fields every working-data command carries besides its own. Reads allow version and not the key.
+workingDataFields :: [Key]
+workingDataFields = ["idempotencyKey", "version"]
 
 parseWrite :: Object -> Parser (IdempotencyKey, Int64)
 parseWrite fields = do

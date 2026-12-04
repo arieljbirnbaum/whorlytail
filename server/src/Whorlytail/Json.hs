@@ -27,6 +27,7 @@ module Whorlytail.Json
     encodeInvalidBacklog,
     encodeAccepted,
     encodeOutcome,
+    unexpectedFields,
   )
 where
 
@@ -34,6 +35,7 @@ import Control.Monad (foldM)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT, except, runExceptT)
 import Data.Aeson (Key, KeyValue, Object, Value (..), object, toJSON, withText, (.:), (.=))
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, explicitParseField, parseEither)
 import Data.Bifunctor (first)
 import Data.Map.Strict (Map)
@@ -72,6 +74,12 @@ data DecodeError e
   = MalformedJson String
   | BadId e
   deriving (Eq, Show)
+
+-- A present field outside this list is a malformed request. Absence is left to the field parsers.
+unexpectedFields :: [Key] -> Object -> Parser ()
+unexpectedFields allowed fields = case filter (`notElem` allowed) (KeyMap.keys fields) of
+  [] -> pure ()
+  unexpected -> fail ("unexpected fields " <> show unexpected)
 
 decodeWith :: (a -> IdParser e b) -> a -> Either (DecodeError e) b
 decodeWith parser input = case parseEither (runExceptT . parser) input of
@@ -158,9 +166,10 @@ decodeBacklog ids value = do
 parseParts :: GoalIds e -> Value -> IdParser e (Map GoalId (GoalPayload, GoalStatus), Map GoalId (Set GoalId), Map GoalId GoalId)
 parseParts ids value = do
   fields <- lift (objectOf "Backlog" value)
+  lift (unexpectedFields ["goals", "blocks", "parents"] fields)
   goalEntries <- lift (fields .: "goals") >>= mapM (parseGoalEntry ids)
-  blockEdges <- lift (fields .: "blocks") >>= mapM (\edge -> lift (objectOf "Block" edge) >>= parseDependencyEdge ids "blocker" "blocked")
-  parentEdges <- lift (fields .: "parents") >>= mapM (\edge -> lift (objectOf "Parent" edge) >>= parseDependencyEdge ids "child" "parent")
+  blockEdges <- lift (fields .: "blocks") >>= mapM (parseStoredEdge ids "Block" "blocker" "blocked")
+  parentEdges <- lift (fields .: "parents") >>= mapM (parseStoredEdge ids "Parent" "child" "parent")
   (,,)
     <$> uniqueByKey "goal" goalEntries
     <*> pure (Map.fromListWith Set.union [(from, Set.singleton to) | from `Blocks` to <- blockEdges])
@@ -170,9 +179,16 @@ objectOf :: String -> Value -> Parser Object
 objectOf _ (Object fields) = pure fields
 objectOf name _ = fail ("expected an object for " <> name)
 
+parseStoredEdge :: GoalIds e -> String -> Key -> Key -> Value -> IdParser e DependencyEdge
+parseStoredEdge ids name from to value = do
+  fields <- lift (objectOf name value)
+  lift (unexpectedFields [from, to] fields)
+  parseDependencyEdge ids from to fields
+
 parseGoalEntry :: GoalIds e -> Value -> IdParser e (GoalId, (GoalPayload, GoalStatus))
 parseGoalEntry ids value = do
   fields <- lift (objectOf "Goal" value)
+  lift (unexpectedFields ["goal", "title", "description", "state"] fields)
   goalId <- goalIdField ids fields "goal"
   payload <- lift (parseGoalPayload fields)
   status <- lift (explicitParseField parseGoalStatus fields "state")

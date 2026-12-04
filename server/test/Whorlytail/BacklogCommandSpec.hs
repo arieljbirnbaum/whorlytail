@@ -48,14 +48,14 @@ commands =
 
 roundTrips :: SomeBacklogCommand -> IO ()
 roundTrips (SomeBacklogCommand command) = case encodeBacklogCommand plainGoalIds command of
-  Object fields -> case decodeWith (parseBacklogCommand plainGoalIds) fields of
+  Object fields -> case decodeWith (parseBacklogCommand plainGoalIds []) fields of
     Left err -> assertFailure (show err)
     Right (SomeBacklogCommand decoded) -> encodeBacklogCommand plainGoalIds decoded @?= encodeBacklogCommand plainGoalIds command
   other -> assertFailure ("not an object: " <> show other)
 
 unexpectedEntryField :: IO ()
 unexpectedEntryField = case object body of
-  Object fields -> case decodeWith (parseBacklogCommand plainGoalIds) fields of
+  Object fields -> case decodeWith (parseBacklogCommand plainGoalIds []) fields of
     Left (MalformedJson message) -> assertBool message ("idempotencyKey" `Text.isInfixOf` Text.pack message)
     Left err -> assertFailure (show err)
     Right _ -> assertFailure "unexpected field was accepted"
@@ -76,7 +76,7 @@ unexpectedEntryField = case object body of
 
 nestedBulkDoesNotParse :: IO ()
 nestedBulkDoesNotParse = case encodeBacklogCommand plainGoalIds (Bulk [SomeBacklogCommand (Bulk [])]) of
-  Object fields -> case decodeWith (parseBacklogCommand plainGoalIds) fields of
+  Object fields -> case decodeWith (parseBacklogCommand plainGoalIds []) fields of
     Left (MalformedJson message) -> assertBool message ("nested" `Text.isInfixOf` Text.pack message)
     Left err -> assertFailure (show err)
     Right _ -> assertFailure "nested bulk parsed"

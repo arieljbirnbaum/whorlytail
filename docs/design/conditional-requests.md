@@ -4,6 +4,10 @@ Resource reads and working-data writes carry a `version` in the JSON body of `PO
 `POST /rpc`. Every response keeps `Cache-Control: no-store`. The routes do not gain a GET
 resource, and the server does not read or send `If-None-Match`, `If-Match`, or `ETag`.
 
+Every JSON object a request sends has a fixed set of fields. A field outside that set is a
+malformed request. The command log and a backlog snapshot are the objects the server writes, and
+an unexpected field there is undecodable.
+
 ## The version field
 
 A read that omits `version`, or sends one other than the current version, answers 200 with
@@ -128,9 +132,12 @@ name an index.
 
 An entry that cannot be applied stops the list and names its position, counting from 0. That is
 `setState` on a goal that is not in the backlog at that position. The status would otherwise
-have nowhere to go. The entries before it are not kept. This is HTTP 409, the same class as
-`planIdTaken` and `usernameTaken`: the entry conflicts with the backlog at that position. The
-body is `rejected` with `commandFailed`, plus the version that did not move.
+have nowhere to go, so the entries before it are not kept. The body is `commandFailed` with
+`goalNotFound`, the same refusal a single `setState` of a missing goal returns. Both are HTTP
+422, and both carry the version that did not move. The command conflicts with the backlog at
+that position: nothing is written, and the key is not stored. That is the situation a 409 names.
+The response stays the backlog refusal, HTTP 422, so the batch and the single command report it
+the same way.
 
 Nothing is written unless every entry applies and the final backlog passes. The plan log gains
 one row, the encoded `bulk`, in the same transaction as the decision. The row's
@@ -138,7 +145,7 @@ one row, the encoded `bulk`, in the same transaction as the decision. The row's
 not checked again on the way back.
 
 A final backlog that fails the structural checks is HTTP 422 and carries the version that did
-not move. A single backlog command is unchanged: its `goalNotFound` stays HTTP 422.
+not move.
 
 ```json
 {"rejected": {"commandFailed": {"index": 1, "goalNotFound": "whorlytail://…/goal/…"}}, "version": 4}

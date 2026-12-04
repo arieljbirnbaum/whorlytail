@@ -101,8 +101,6 @@ data ApiError
   | SetPlanTimeZoneRefused SetPlanTimeZoneRejection
   | ClearPlanTimeZoneRefused ClearPlanTimeZoneRejection
   | BacklogRefused Value
-  | -- A bulk entry conflicts with the backlog at its position
-    BacklogConflict Value
   | -- The client's version is not the current one. The number is the current version.
     VersionMismatch Int64
   | -- A domain refusal of a working-data command, carrying the version that did not move
@@ -143,7 +141,6 @@ httpStatus err = case err of
   SignUpRefused UsernameTaken -> conflict409
   SignUpRefused InviteInvalid -> unprocessableEntity422
   BacklogRefused _ -> unprocessableEntity422
-  BacklogConflict _ -> conflict409
   VersionMismatch _ -> preconditionFailed412
   RefusedAt _ inner -> httpStatus inner
   Internal -> internalServerError500
@@ -179,7 +176,6 @@ responseBody err = case err of
   CreatePlanRefused PlanIdTaken -> rejected "planIdTaken"
   RenamePlanRefused UnknownPlan -> rejected "unknownPlan"
   BacklogRefused rejection -> object ["rejected" .= rejection]
-  BacklogConflict rejection -> object ["rejected" .= rejection]
   VersionMismatch version -> wrapped ("versionMismatch" .= object ["version" .= version])
   RefusedAt version inner -> addVersion version (responseBody inner)
   where

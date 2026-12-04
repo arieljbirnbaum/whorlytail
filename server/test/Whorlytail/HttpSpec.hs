@@ -54,6 +54,7 @@ tests =
       testCase "every response says no-store" responsesAreNotCached,
       testCase "working-data writes repeat by key and reject a stale version" conditionalWrites,
       testCase "a bulk command is one versioned write, and a failure writes nothing" bulkCommand,
+      testCase "an unexpected field is a malformed request" unexpectedFieldIsRejected,
       testCase "an expired session is 401 sessionExpired, distinct from an unknown token" expiredSessionIsTyped,
       testCase "use over HTTP slides the expiry, and idleness ends it" useSlidesExpiryOverHttp,
       testCase "changing the password ends the other sessions and rotates the caller's" changePasswordEndsSessions,
@@ -300,13 +301,9 @@ bulkCommand = withAppAndServer $ \app testServer -> do
         response <- expect app methodPost "/query" auth blocksQuery
         statusCode (simpleStatus response) @?= 200
         jsonEq (object ["version" .= (version :: Int), "result" .= encodeBlocks ids blockMap]) response
-      refused version rejection response =
-        answered 422 version (BacklogRefused (encodeBatchRejection ids rejection)) response
-      conflict version rejection response =
-        answered 409 version (BacklogConflict (encodeBatchRejection ids rejection)) response
-      answered code version err response = do
-        statusCode (simpleStatus response) @?= code
-        jsonEq (responseBody (RefusedAt version err)) response
+      refused version rejection response = do
+        statusCode (simpleStatus response) @?= 422
+        jsonEq (responseBody (RefusedAt version (BacklogRefused (encodeBatchRejection ids rejection)))) response
   _ <- expectJson app methodPost "/rpc" auth (setGoal planUri (goal goalA) "a" "g1" 0) 200 (has "accepted")
   _ <- expectJson app methodPost "/rpc" auth (setGoal planUri (goal goalB) "b" "g2" 1) 200 (has "accepted")
   _ <- expectJson app methodPost "/rpc" auth (addEdge planUri (goal goalA) (goal goalB) "e1" 2) 200 (has "accepted")
@@ -333,8 +330,26 @@ bulkCommand = withAppAndServer $ \app testServer -> do
   retried <- postRpc (bulk "cycle" 5 [describe goalC "c"])
   statusCode (simpleStatus retried) @?= 200
   jsonEq (object ["accepted" .= Null, "version" .= (6 :: Int)]) retried
+  alone <-
+    postRpc
+      ( encode
+          ( object
+              [ "backlog"
+                  .= object
+                    [ "plan" .= planUri,
+                      "command" .= ("setState" :: Text),
+                      "state" .= ("completed" :: Text),
+                      "goal" .= goal missing,
+                      "idempotencyKey" .= ("solo-missing" :: Text),
+                      "version" .= (6 :: Int)
+                    ]
+              ]
+          )
+      )
+  statusCode (simpleStatus alone) @?= 422
+  jsonEq (responseBody (RefusedAt 6 (BacklogRefused (object ["goalNotFound" .= goal missing])))) alone
   failed <- postRpc (bulk "missing" 6 [describe goalD "d", setStatus missing])
-  conflict 6 (CommandFailed 1 (FailedGoalNotFound (GoalNotFound missing))) failed
+  refused 6 (CommandFailed 1 (FailedGoalNotFound (GoalNotFound missing))) failed
   goalsAfter <- expect app methodPost "/query" auth goalsQuery
   statusCode (simpleStatus goalsAfter) @?= 200
   case decode (simpleBody goalsAfter) of
@@ -384,6 +399,37 @@ bulkCommand = withAppAndServer $ \app testServer -> do
   assertBool "an unexpected field on an entry is rejected" $
     "unexpected" `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody extra))
   expectBlocks 7 (Map.singleton goalB (Set.singleton goalA))
+
+unexpectedFieldIsRejected :: IO ()
+unexpectedFieldIsRejected = withAppAndServer $ \app testServer -> do
+  (token, session) <- signUpBearer testServer "ada"
+  plan <- newPlan testServer session 1
+  let auth = jsonHeaders <> bearerHeader token
+      context = UriContext (Username "ada") (ServerName "whorlytail.test")
+      planUri = renderPlanUri context plan
+      goal = renderGoalUri context plan (Uid (UUID.fromWords64 0 1))
+      extra note = ["note" .= (note :: Text)]
+      refused path auth' body = do
+        response <- expect app methodPost path auth' body
+        statusCode (simpleStatus response) @?= 400
+        assertBool (show (simpleBody response)) $
+          "unexpected" `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody response))
+      rpc = refused "/rpc"
+      query = refused "/query"
+  rpc jsonHeaders (encode (object ["account" .= object (["command" .= ("signUp" :: Text), "invite" .= ("x" :: Text), "username" .= ("ada" :: Text), "password" .= ("pw" :: Text), "timeZone" .= ("Europe/Berlin" :: Text), "deliverSessionAs" .= ("token" :: Text)] <> extra "signup")]))
+  rpc jsonHeaders (encode (object ["account" .= object (["command" .= ("logIn" :: Text), "username" .= ("ada" :: Text), "password" .= ("pw" :: Text), "deliverSessionAs" .= ("token" :: Text)] <> extra "login")]))
+  rpc auth (encode (object ["logOut" .= object (extra "logout")]))
+  rpc auth (encode (object ["plans" .= object (["command" .= ("renamePlan" :: Text), "plan" .= planUri, "name" .= ("renamed" :: Text), "idempotencyKey" .= ("rename-extra" :: Text), "version" .= (1 :: Int)] <> extra "plan")]))
+  query auth (encode (object ["plans" .= object (["query" .= ("listPlans" :: Text)] <> extra "plans")]))
+  rpc auth (encode (object ["profile" .= object (["command" .= ("setTimeZone" :: Text), "timeZone" .= ("Asia/Tokyo" :: Text), "idempotencyKey" .= ("zone-extra" :: Text), "version" .= (0 :: Int)] <> extra "zone")]))
+  rpc auth (encode (object ["profile" .= object (["command" .= ("changePassword" :: Text), "currentPassword" .= ("pw" :: Text), "newPassword" .= ("long-enough" :: Text)] <> extra "password")]))
+  query auth (encode (object ["profile" .= object (["query" .= ("account" :: Text)] <> extra "profile")]))
+  rpc auth (encode (object ["backlog" .= object (["plan" .= planUri, "command" .= ("setGoal" :: Text), "goal" .= goal, "title" .= ("nope" :: Text), "description" .= ("" :: Text), "idempotencyKey" .= ("goal-extra" :: Text), "version" .= (0 :: Int)] <> extra "goal")]))
+  query auth (encode (object ["backlog" .= object (["plan" .= planUri, "query" .= ("goals" :: Text)] <> extra "goals")]))
+  goals <- expect app methodPost "/query" auth (encode (object ["backlog" .= object ["plan" .= planUri, "query" .= ("goals" :: Text)]]))
+  statusCode (simpleStatus goals) @?= 200
+  assertBool "the refused setGoal must not be stored" $
+    not ("nope" `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody goals)))
 
 responsesAreNotCached :: IO ()
 responsesAreNotCached = withAppAndServer $ \app testServer -> do

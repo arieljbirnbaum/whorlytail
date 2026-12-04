@@ -16,8 +16,7 @@ where
 import Control.Monad.Trans.Class (lift)
 import Data.Aeson (Object, Value (Object), object, (.:), (.=))
 import Data.Aeson.Key (Key)
-import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Types (Parser, explicitParseField)
+import Data.Aeson.Types (explicitParseField)
 import Data.Text (Text)
 import Whorlytail.Backlog
 import Whorlytail.Json
@@ -106,17 +105,15 @@ encodeSome ids (SomeBacklogCommand command) = encodeBacklogCommand ids command
 
 data BulkPosition = Outer | Inner
 
-parseBacklogCommand :: GoalIds e -> Object -> IdParser e SomeBacklogCommand
-parseBacklogCommand ids = parseCommand ids Outer
+parseBacklogCommand :: GoalIds e -> [Key] -> Object -> IdParser e SomeBacklogCommand
+parseBacklogCommand ids extra = parseCommand ids extra Outer
 
-parseCommand :: GoalIds e -> BulkPosition -> Object -> IdParser e SomeBacklogCommand
-parseCommand ids position fields = do
+parseCommand :: GoalIds e -> [Key] -> BulkPosition -> Object -> IdParser e SomeBacklogCommand
+parseCommand ids extra position fields = do
   tag <- lift (fields .: "command")
-  case position of
-    Inner -> case innerFields tag of
-      Just allowed -> lift (onlyExpected allowed fields)
-      Nothing -> pure ()
-    Outer -> pure ()
+  case commandFields tag of
+    Just own -> lift (unexpectedFields (own <> extras) fields)
+    Nothing -> pure ()
   case (tag :: Text, position) of
     ("bulk", Outer) -> do
       entries <- lift (fields .: "commands")
@@ -133,13 +130,16 @@ parseCommand ids position fields = do
     (unknown, _) -> lift (fail ("unknown command " <> show unknown))
   where
     goal = goalIdField ids fields
+    extras = case position of
+      Inner -> []
+      Outer -> extra
 
 parseEntry :: GoalIds e -> Value -> IdParser e SomeBacklogCommand
-parseEntry ids (Object fields) = parseCommand ids Inner fields
+parseEntry ids (Object fields) = parseCommand ids [] Inner fields
 parseEntry _ _ = lift (fail "each bulk entry must be an object")
 
-innerFields :: Text -> Maybe [Key]
-innerFields tag = case tag of
+commandFields :: Text -> Maybe [Key]
+commandFields tag = case tag of
   "setGoal" -> Just ["command", "goal", "title", "description"]
   "removeGoal" -> Just ["command", "goal"]
   "addDependencyEdge" -> Just ["command", "blocker", "blocked"]
@@ -147,9 +147,5 @@ innerFields tag = case tag of
   "setParent" -> Just ["command", "child", "parent"]
   "unsetParent" -> Just ["command", "goal"]
   "setState" -> Just ["command", "state", "goal"]
+  "bulk" -> Just ["command", "commands"]
   _ -> Nothing
-
-onlyExpected :: [Key] -> Object -> Parser ()
-onlyExpected allowed fields = case filter (`notElem` allowed) (KeyMap.keys fields) of
-  [] -> pure ()
-  unexpected -> fail ("unexpected fields " <> show unexpected)

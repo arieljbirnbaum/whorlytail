@@ -18,6 +18,8 @@ where
 
 import Data.Aeson (Object, Value, object, (.:), (.=))
 import Data.Aeson.Types (Parser)
+import Whorlytail.Api.Conditional (workingDataFields)
+import Whorlytail.Json (unexpectedFields)
 import Data.Text (Text)
 import Data.Time (UTCTime)
 import Database.SQLite.Simple (Connection)
@@ -48,8 +50,11 @@ parseProfileCommand :: Object -> Parser SomeProfileCommand
 parseProfileCommand fields = do
   tag <- fields .: "command"
   case tag :: Text of
-    "setTimeZone" -> SomeProfileCommand . SetTimeZone . RequestedZone <$> fields .: "timeZone"
+    "setTimeZone" -> do
+      unexpectedFields (["command", "timeZone"] <> workingDataFields) fields
+      SomeProfileCommand . SetTimeZone . RequestedZone <$> fields .: "timeZone"
     "changePassword" -> do
+      unexpectedFields ["command", "currentPassword", "newPassword"] fields
       current <- Password <$> fields .: "currentPassword"
       new <- Password <$> fields .: "newPassword"
       pure (SomeProfileCommand (ChangePassword current new))
@@ -57,6 +62,7 @@ parseProfileCommand fields = do
 
 parseProfileQuery :: Object -> Parser SomeProfileQuery
 parseProfileQuery fields = do
+  unexpectedFields ["query", "version"] fields
   tag <- fields .: "query"
   case tag :: Text of
     "account" -> pure (SomeProfileQuery GetProfile)
