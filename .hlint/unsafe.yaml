@@ -1,0 +1,16 @@
+# Unsafe IO is banned in every Haskell module, including tests.
+# Separate from .hlint.yaml so this check does not apply the layering rules.
+- functions:
+    - name: unsafePerformIO
+      within: []
+      message: "unsafePerformIO is banned"
+    - name: unsafeDupablePerformIO
+      within: []
+      message: "unsafeDupablePerformIO is banned"
+- modules:
+    - name: System.IO.Unsafe
+      within: []
+      message: "System.IO.Unsafe is banned"
+    - name: GHC.IO.Unsafe
+      within: []
+      message: "GHC.IO.Unsafe is banned"
