@@ -94,5 +94,8 @@ The other settings (port, database paths, server name, allowed origin) stay envi
 | Password length, no composition rules | 8 to 255 code points |
 | Renew the session on a credential change | `changePassword` gives the caller a new token |
 
+`no-store` is set on every response, not only on those that carry a token. Whether a resource read
+keeps that header once it has a validator is open in [conditional-requests.md](conditional-requests.md).
+
 Timing of log-in and rate limiting of log-in, sign-up and `changePassword` are in
 [login-hardening.md](login-hardening.md). Not covered here: where the client keeps the token.
