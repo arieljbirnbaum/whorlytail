@@ -1,29 +1,21 @@
 module
 
-public import Mathlib.Data.List.Sort
 public import WhorlytailSpec.Backlog.Mutations
 public import WhorlytailSpec.Domain
-public import WhorlytailSpec.Goal.Schedule
 public import WhorlytailSpec.Track
 
 /-!
 # Plans
 
-Global container: a calendar, scale-ordered tracks, a backlog, and a
-partial schedule of goals into cycles.
+Global container: tracks, a backlog, and a partial schedule of goals into cycles.
+A schedule can only point at a cycle that exists on a track.
 -/
 
 public section
 
-/--
-A plan over the carrier types of `D` (calendar kind, scales, uids, instants, durations).
-
-Tracks are nondescending in scale (larger = longer cadence; repeats allowed).
-Further well-formedness of `scheduled?` comes later.
--/
+/-- A plan over the carrier types of `D`: tracks, a backlog, and where each goal is placed. -/
 structure Plan (D : Domain) where
   tracks : List (Track D)
-  tracks_sorted : (tracks.map (·.scale)).SortedLE
   backlog : Backlog D
   scheduled? : (g : backlog.keys) → Option (Σ i : Fin tracks.length, (tracks[i]).cycles.keys)
 
@@ -49,15 +41,12 @@ private def moveSchedules (tracks' : List (Track D))
     (g : plan.backlog.keys) : Option (Σ j' : Fin tracks'.length, (tracks'[j']).cycles.keys) :=
   (plan.scheduled? g).bind fun ⟨j, c⟩ => move j c
 
-/-- Insert `track` at index `i`, given the result stays scale-sorted. -/
-def addTrack (i : Fin (plan.tracks.length + 1))
-    (track : Track D)
-    (hsorted : ((plan.tracks.insertIdx i track).map (·.scale)).SortedLE) : Plan D :=
+/-- Insert `track` at index `i`. Schedules into existing tracks are reindexed. -/
+def addTrack (i : Fin (plan.tracks.length + 1)) (track : Track D) : Plan D :=
   let tracks' := plan.tracks.insertIdx i.val track
   have hi : i.val ≤ plan.tracks.length := Nat.le_of_lt_succ i.isLt
   have hlen : tracks'.length = plan.tracks.length + 1 := List.length_insertIdx_of_le_length hi track
   { tracks := tracks'
-    tracks_sorted := hsorted
     backlog := plan.backlog
     scheduled? :=
       plan.moveSchedules tracks' fun j c =>
@@ -82,9 +71,6 @@ def removeTrack (i : Fin plan.tracks.length) : Plan D :=
   let tracks' := plan.tracks.eraseIdx i.val
   have hlen : tracks'.length = plan.tracks.length - 1 := List.length_eraseIdx_of_lt i.isLt
   { tracks := tracks'
-    tracks_sorted := by
-      rw [← List.eraseIdx_map, List.sortedLE_iff_pairwise]
-      exact plan.tracks_sorted.pairwise.eraseIdx i.val
     backlog := plan.backlog
     scheduled? :=
       plan.moveSchedules tracks' fun j c =>
@@ -110,21 +96,15 @@ def removeTrack (i : Fin plan.tracks.length) : Plan D :=
             some ⟨j', remapCycleKey teq c⟩ }
 
 /--
-Replace track `i` with `f old` in place, given the result stays scale-sorted.
+Replace track `i` with `f old` in place.
 Schedules into `i` whose cycle uid still exists are kept; others into `i` clear.
 -/
-def updateTrack (i : Fin plan.tracks.length)
-    (f : Track D → Track D)
-    (hsorted : ((plan.tracks.set i (f plan.tracks[i])).map (·.scale)).SortedLE) : Plan D :=
+def updateTrack (i : Fin plan.tracks.length) (f : Track D → Track D) : Plan D :=
   let old := plan.tracks[i]
   let new := f old
   let tracks' := plan.tracks.set i.val new
   have hlen : tracks'.length = plan.tracks.length := List.length_set
   { tracks := tracks'
-    tracks_sorted := by
-      subst old
-      subst new
-      simpa [tracks', List.map_set] using hsorted
     backlog := plan.backlog
     scheduled? :=
       plan.moveSchedules tracks' fun j c =>
@@ -160,7 +140,6 @@ structure ScheduleLink (plan : Plan D) where
 @[expose]
 def setSchedule (link : plan.ScheduleLink) : Plan D where
   tracks := plan.tracks
-  tracks_sorted := plan.tracks_sorted
   backlog := plan.backlog
   scheduled? := fun g =>
     if g = link.goal then some ⟨link.trackIdx, link.cycle⟩
@@ -170,7 +149,6 @@ def setSchedule (link : plan.ScheduleLink) : Plan D where
 @[expose]
 def unsetSchedule (goal : plan.backlog.keys) : Plan D where
   tracks := plan.tracks
-  tracks_sorted := plan.tracks_sorted
   backlog := plan.backlog
   scheduled? := fun g => if g = goal then none else plan.scheduled? g
 
@@ -206,7 +184,6 @@ Goals absent from the old backlog start unscheduled.
 @[expose]
 def withBacklog (backlog' : Backlog D) : Plan D where
   tracks := plan.tracks
-  tracks_sorted := plan.tracks_sorted
   backlog := backlog'
   scheduled? := fun g =>
     if hold : ↑g ∈ plan.backlog.keys then plan.scheduled? ⟨↑g, hold⟩ else none
@@ -294,11 +271,6 @@ def cycleOf? (g : plan.backlog.keys) : Option D.Cycle :=
 def trackOf? (g : plan.backlog.keys) : Option (Fin plan.tracks.length) :=
   (plan.scheduled? g).map Sigma.fst
 
-/-- The scale of the track `g` is scheduled on, if any. -/
-@[expose]
-def scaleOf? (g : plan.backlog.keys) : Option D.Scale :=
-  (plan.scheduled? g).map fun ⟨i, _⟩ => (plan.tracks[i]).scale
-
 /-- The goals scheduled into cycle `c` of track `i`. -/
 @[expose]
 def goalsInCycle (i : Fin plan.tracks.length) (c : (plan.tracks[i]).cycles.keys) :
@@ -309,65 +281,6 @@ theorem mem_goalsInCycle (i : Fin plan.tracks.length) (c : (plan.tracks[i]).cycl
     (g : plan.backlog.keys) :
     g ∈ plan.goalsInCycle i c ↔ plan.scheduled? g = some ⟨i, c⟩ := by
   simp [goalsInCycle]
-
-/-!
-### Goal–cycle warnings
--/
-
-/-- Soft warning: `g` is unfinished and not scheduled into any cycle. -/
-@[expose]
-def UnfinishedUnscheduled (g : plan.backlog.keys) : Prop :=
-  Goal.IsUnfinished g ∧ plan.scheduled? g = none
-
-/--
-Soft warning: `g` is scheduled on a track with a strictly larger index than its parent's track.
-Tracks are sorted by nondescending scale, and larger scales are longer cadences, so a higher
-track is at least as coarse; this is a child planned above its parent. Tracks are compared by
-index rather than scale because several tracks may share a scale (a week track and a 2-week
-sprint track). The same track does not warn.
--/
-@[expose]
-def ScheduledOnHigherTrackThanParent (g : plan.backlog.keys) : Prop :=
-  ∃ parent ∈ plan.backlog.parentKey? g,
-    ∃ childTrack ∈ plan.trackOf? g, ∃ parentTrack ∈ plan.trackOf? parent, parentTrack < childTrack
-
-/--
-Soft warning: `g`'s cycle starts after `startBy g`. Work on `g` begins no earlier than
-its cycle, so under the lower-bound reading of estimates `g` is already late.
--/
-@[expose]
-def ScheduledAfterStartBy (g : plan.backlog.keys) : Prop :=
-  ∃ cycle ∈ plan.cycleOf? g, Goal.startBy g < Instant.moment cycle.startTime
-
-/--
-Soft warning: `g`'s cycle ends after `finishBy g`. A cycle is the half-open
-`[startTime, endTime)`, so work inside it finishes by `endTime` at the latest, and a cycle
-ending exactly at `finishBy g` does not warn. This flags risk rather than certain
-lateness: `g` may still finish early in its cycle.
--/
-@[expose]
-def ScheduledPastFinishBy (g : plan.backlog.keys) : Prop :=
-  ∃ cycle ∈ plan.cycleOf? g, Goal.finishBy g < Instant.moment cycle.endTime
-
-instance decidableUnfinishedUnscheduled (g : plan.backlog.keys) :
-    Decidable (plan.UnfinishedUnscheduled g) := by
-  unfold UnfinishedUnscheduled
-  infer_instance
-
-instance decidableScheduledAfterStartBy (g : plan.backlog.keys) :
-    Decidable (plan.ScheduledAfterStartBy g) := by
-  unfold ScheduledAfterStartBy
-  infer_instance
-
-instance decidableScheduledPastFinishBy (g : plan.backlog.keys) :
-    Decidable (plan.ScheduledPastFinishBy g) := by
-  unfold ScheduledPastFinishBy
-  infer_instance
-
-instance decidableScheduledOnHigherTrackThanParent (g : plan.backlog.keys) :
-    Decidable (plan.ScheduledOnHigherTrackThanParent g) := by
-  unfold ScheduledOnHigherTrackThanParent
-  infer_instance
 
 end Plan
 

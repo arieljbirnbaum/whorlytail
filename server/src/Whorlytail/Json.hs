@@ -19,7 +19,6 @@ module Whorlytail.Json
     encodeGoals,
     encodeBlocks,
     encodeParents,
-    encodeGoalSet,
     BacklogDecodeError (..),
     encodeBacklog,
     decodeBacklog,
@@ -136,9 +135,6 @@ encodeParents ids parentMap =
     [ object ["child" .= renderGoalId ids child, "parent" .= renderGoalId ids parent]
     | (child, parent) <- Map.toList parentMap
     ]
-
-encodeGoalSet :: GoalIds e -> Set GoalId -> Value
-encodeGoalSet ids = toJSON . map (renderGoalId ids) . Set.toList
 
 data BacklogDecodeError e
   = UndecodableBacklog (DecodeError e)

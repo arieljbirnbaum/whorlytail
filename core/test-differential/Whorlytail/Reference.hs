@@ -91,25 +91,22 @@ data Outcome
 
 data CanonicalGoal = CanonicalGoal
   { goalUid :: Int,
-    goalTitle :: Text,
-    goalDescription :: Text,
     goalStatus :: Text
   }
   deriving (Eq, Ord, Show)
 
 -- | A backlog in reference uids, every list ascending.
+-- Titles and descriptions are not here: the spec does not store them.
 data CanonicalState = CanonicalState
   { canonicalGoals :: [CanonicalGoal],
     canonicalBlocks :: [(Int, Int)],
-    canonicalParents :: [(Int, Int)],
-    canonicalNextGoals :: [Int],
-    canonicalFinishedWithUnfinishedChild :: [Int]
+    canonicalParents :: [(Int, Int)]
   }
   deriving (Eq, Show)
 
 instance FromJSON CanonicalGoal where
   parseJSON = withObject "goal" $ \o ->
-    CanonicalGoal <$> o .: "uid" <*> o .: "title" <*> o .: "description" <*> o .: "status"
+    CanonicalGoal <$> o .: "uid" <*> o .: "status"
 
 instance FromJSON CanonicalState where
   parseJSON = withObject "state" $ \o ->
@@ -117,8 +114,6 @@ instance FromJSON CanonicalState where
       <$> o .: "goals"
       <*> o .: "blocks"
       <*> o .: "parents"
-      <*> o .: "nextGoals"
-      <*> o .: "finishedWithUnfinishedChild"
 
 parseOutcome :: Value -> Parser Outcome
 parseOutcome = withObject "outcome" $ \o -> do

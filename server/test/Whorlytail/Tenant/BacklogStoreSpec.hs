@@ -71,7 +71,7 @@ acceptedAreReplayed = withTenant $ \tenant -> do
   _ <- executeCommand tenant (AddDependencyEdge (goalA `Blocks` goalB))
   backlog <- expectBacklog tenant
   Map.keys (goals backlog) @?= [goalA, goalB]
-  nextGoals backlog @?= Set.singleton goalA
+  Map.lookup goalA (blocks backlog) @?= Just (Set.singleton goalB)
   logLength tenant >>= (@?= 3)
 
 refusedAreNotLogged :: IO ()
@@ -179,7 +179,7 @@ contradictingSnapshotIsSkipped = withSnapshottedTenant $ \tenant -> do
   case loaded of
     Right LoadedBacklog {loadedBacklog, skippedSnapshot = Just (SnapshotContradictsLog (SequenceNumber position) (ReplayRefused _ _))} -> do
       position @?= fromIntegral interval
-      nextGoals loadedBacklog @?= Set.singleton goalA
+      Map.lookup goalA (blocks loadedBacklog) @?= Just (Set.singleton goalB)
     other -> assertFailure (show other)
 
 badSnapshotAtEndIsReplaced :: IO ()

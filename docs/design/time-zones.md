@@ -1,8 +1,7 @@
 # Time zones
 
-Decisions of 2026-12-02. Nothing here is in the Lean spec: the spec's `Instant` is a total
-preorder and `Zoned.lean` is a reference model of an instant plus a zone, which the Haskell side
-follows. All zone logic is Haskell.
+Decisions of 2026-12-02. Zone logic is Haskell. The spec's `Instant` is the linear order on
+cycle boundaries; it does not model zones.
 
 ## Dates carry their zone
 
@@ -14,8 +13,8 @@ A date in the core is a `DateTime`:
   zone's rules are applied (`resolve`). Future dates, which should follow the zone's rules even if
   they change.
 
-`Zoned` has no `Eq` or `Ord`. Two values at one moment in different zones are equivalent but not
-equal, so they are compared with `atOrBefore` and `sameMoment`, the preorder of the spec.
+`Zoned` has no `Eq` or `Ord`. Two values at one moment in different zones are the same instant
+written two ways, so they are compared with `atOrBefore` and `sameMoment`.
 
 ## Defaults come from a cascade
 

@@ -4,7 +4,7 @@
 -- | Differential tests: the Haskell core against the Lean spec run as a reference.
 module Whorlytail.DifferentialSpec (tests) where
 
-import Control.Monad (forM_, unless)
+import Control.Monad (forM_)
 import Control.Monad.IO.Class (liftIO)
 import Data.List (nub, sort)
 import Data.Map.Strict (Map)
@@ -101,6 +101,12 @@ statusName = \case
   Core.Completed -> "completed"
   Core.Cancelled -> "cancelled"
 
+finishedStatus :: Core.GoalStatus -> Bool
+finishedStatus Core.Completed = True
+finishedStatus Core.Cancelled = True
+finishedStatus Core.NeedsAction = False
+finishedStatus Core.InProgress = False
+
 -- | The outcome, the new backlog, and a cycle witness to check when the core reports one.
 runCore :: Pool -> Command -> Core.Backlog -> (Outcome, Core.Backlog, Maybe [Core.DependencyEdge])
 runCore pool command backlog = case command of
@@ -137,8 +143,8 @@ canonical pool backlog =
   CanonicalState
     { canonicalGoals =
         sort
-          [ CanonicalGoal (uid goal) (Core.title payload) (Core.description payload) (statusName status)
-          | (goal, (payload, status)) <- Map.toList (Core.goals backlog)
+          [ CanonicalGoal (uid goal) (statusName status)
+          | (goal, (_payload, status)) <- Map.toList (Core.goals backlog)
           ],
       canonicalBlocks =
         sort
@@ -146,9 +152,7 @@ canonical pool backlog =
           | (blocker, blockedSet) <- Map.toList (Core.blocks backlog),
             blocked <- Set.toList blockedSet
           ],
-      canonicalParents = sort [(uid child, uid parent) | (child, parent) <- Map.toList (Core.parents backlog)],
-      canonicalNextGoals = sort (map uid (Set.toList (Core.nextGoals backlog))),
-      canonicalFinishedWithUnfinishedChild = sort (map uid (Set.toList (Core.finishedWithUnfinishedChild backlog)))
+      canonicalParents = sort [(uid child, uid parent) | (child, parent) <- Map.toList (Core.parents backlog)]
     }
   where
     uid = uidOf pool
@@ -193,10 +197,20 @@ replay reference pool backlog ((step, command) : rest) = do
   label (outcomeLabel coreOutcome)
   let coreAfter = canonical pool backlog'
   case command of
-    SetStatus status _ | Core.isFinished status, coreOutcome == Accepted -> label "some goal finished"
+    SetGoal index title description
+      | coreOutcome == Accepted ->
+          case Map.lookup (goalId pool index) (Core.goals backlog') of
+            Just (Core.GoalPayload storedTitle storedDescription, status) -> do
+              storedTitle === title
+              storedDescription === description
+              case Map.lookup (goalId pool index) (Core.goals backlog) of
+                Just (_, previous) -> status === previous
+                Nothing -> status === Core.NeedsAction
+            Nothing -> do
+              annotate "setGoal was accepted but stored no goal"
+              assert False
+    SetStatus status _ | finishedStatus status && coreOutcome == Accepted -> label "some goal finished"
     _ -> pure ()
-  unless (null (canonicalFinishedWithUnfinishedChild coreAfter)) $
-    label "some finished goal had an unfinished child"
   coreOutcome === referenceOutcome
   coreAfter === referenceAfter
   replay reference pool backlog' rest
@@ -207,7 +221,8 @@ outcomeLabel = \case
   GoalNotFound _ -> "some command refused: goal not found"
   DependencyCycle -> "some command refused: cycle"
 
--- The four cases where the core used to diverge from the spec, as agreement tests.
+-- Stored-state cases where the core used to diverge from the spec.
+-- The old D4 disagreement was only about next goals, which the core no longer computes.
 
 data Agreement = Agreement
   { agreementName :: String,
@@ -216,14 +231,14 @@ data Agreement = Agreement
   }
 
 plainGoal :: Int -> Text -> CanonicalGoal
-plainGoal uid = CanonicalGoal uid "" ""
+plainGoal = CanonicalGoal
 
 formerDivergences :: [Agreement]
 formerDivergences =
   [ Agreement
       { agreementName = "D1: finishing a parent leaves its unfinished children alone",
         agreementCommands = [SetGoal 0 "" "", SetGoal 1 "" "", SetParent 1 0, SetStatus Core.Completed 0],
-        expected = (Accepted, CanonicalState [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)] [1] [0])
+        expected = (Accepted, CanonicalState [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)])
       },
     Agreement
       { agreementName = "D2: a child of a finished parent can be reopened",
@@ -235,32 +250,12 @@ formerDivergences =
             SetStatus Core.Completed 0,
             SetStatus Core.NeedsAction 1
           ],
-        expected = (Accepted, CanonicalState [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)] [1] [0])
+        expected = (Accepted, CanonicalState [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)])
       },
     Agreement
       { agreementName = "D3: an unfinished child can be put under a finished parent",
         agreementCommands = [SetGoal 0 "" "", SetGoal 1 "" "", SetStatus Core.Completed 0, SetParent 1 0],
-        expected = (Accepted, CanonicalState [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)] [1] [0])
-      },
-    Agreement
-      { agreementName = "D4: a finished goal between two unfinished ones blocks nothing",
-        agreementCommands =
-          [ SetGoal 0 "" "",
-            SetGoal 1 "" "",
-            SetGoal 2 "" "",
-            AddDependencyEdge 0 1,
-            AddDependencyEdge 1 2,
-            SetStatus Core.Completed 1
-          ],
-        expected =
-          ( Accepted,
-            CanonicalState
-              [plainGoal 0 "needsAction", plainGoal 1 "completed", plainGoal 2 "needsAction"]
-              [(0, 1), (1, 2)]
-              []
-              [0, 2]
-              []
-          )
+        expected = (Accepted, CanonicalState [plainGoal 0 "completed", plainGoal 1 "needsAction"] [(1, 0)] [(1, 0)])
       }
   ]
 

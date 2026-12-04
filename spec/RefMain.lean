@@ -11,8 +11,10 @@ gets exactly one response line:
 * a command (`setGoal`, `removeGoal`, `addDependencyEdge`, `removeDependencyEdge`, `setParent`,
   `unsetParent`, `setStatus`) answers `{"result":"ok"}`, `{"result":"goalNotFound","uid":n}` or
   `{"result":"dependencyCycle"}`, and a rejected command leaves the backlog unchanged;
-* `{"op":"state"}` answers the goals, dependency edges, parent links, next goals and the goals
-  `Goal.FinishedWithUnfinishedChild` warns about.
+* `{"op":"state"}` answers the goals (uid and status), dependency edges and parent links.
+
+`setGoal` requires `title` and `description`, the same fields as the core command. The spec does
+not store them: a new goal is `needsAction`, and an existing goal is unchanged.
 -/
 
 open Lean Json
@@ -40,8 +42,8 @@ def parseCommand (request : Json) : Except String (Reference.Command Reference.d
   match ← request.getObjValAs? String "op" with
   | "setGoal" =>
     pure <| .setGoal (← uidField request "uid")
-      { title := ← request.getObjValAs? String "title"
-        description := ← request.getObjValAs? String "description" }
+      (← request.getObjValAs? String "title")
+      (← request.getObjValAs? String "description")
   | "removeGoal" => pure <| .removeGoal (← uidField request "uid")
   | "addDependencyEdge" =>
     pure <| .addDependencyEdge (← uidField request "blocker") (← uidField request "blocked")
@@ -67,14 +69,9 @@ def stateJson (backlog : RefBacklog) : Json :=
         toJson <| (Reference.goals backlog).map fun (uid, goal) =>
           mkObj
             [ ("uid", toJson uid.val),
-              ("title", toJson goal.payload.title),
-              ("description", toJson goal.payload.description),
               ("status", toJson (statusName goal.status)) ]),
       ("blocks", toJson <| (Reference.blocks backlog).map pairJson),
-      ("parents", toJson <| (Reference.parents backlog).map pairJson),
-      ("nextGoals", toJson <| (Reference.nextGoals backlog).map (·.val)),
-      ("finishedWithUnfinishedChild",
-        toJson <| (Reference.finishedWithUnfinishedChild backlog).map (·.val)) ]
+      ("parents", toJson <| (Reference.parents backlog).map pairJson) ]
 
 def respond (backlog : RefBacklog) (line : String) : RefBacklog × Json :=
   match Json.parse line with
