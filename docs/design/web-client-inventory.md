@@ -7,9 +7,12 @@ is still open. The session cookie is host-wide, so the path does not split the s
 The client is a TypeScript and Vite app in `web/`. It does not use a UI framework. A goal row
 is updated when that goal's record is a different object, which is enough for one changed goal.
 `web/public/config.json` names the two settings the page reads (`apiOrigin`, `serverName`) and
-leaves both empty. Those values are deployment-specific, the same way the server's host and
-origin are not in the tree. A build writes `web/dist` with Vite `base` `/app/`. Publishing that
-directory is not done here, and this tree does not fill the file in for a host.
+leaves both empty, so a build that has not been given host settings does not start the client.
+The committed file has no deployment host names. A build writes `web/dist` with Vite `base`
+`/app/`. `web/write-config.sh` replaces `web/dist/config.json` from `WHORLYTAIL_API_ORIGIN` and
+`WHORLYTAIL_SERVER_NAME`. Those are GitHub Actions variables on the `server` environment, the
+same place as the server's host settings, and they are not credentials. `WHORLYTAIL_SERVER_NAME`
+is the variable the server deploy already uses. `WHORLYTAIL_API_ORIGIN` is only for this file.
 
 ## Implemented in this client
 
@@ -73,10 +76,14 @@ the stub.
 - `Clear-Site-Data` on log-out.
 - A version per goal, and returning the operations after a sequence. A stale write refetches the
   whole query.
-- Deploying this build. The page still reads `/app/config.json`. Filling `apiOrigin` and
-  `serverName` for a host is not done here. One way is to write that file when the static
-  files are published, the same idea as substituting the server env template. Another is a
-  build that receives the two values from outside the tree. Neither is wired up.
+- Publishing the static files. [Web client files](../../.github/workflows/web-client.yml) is
+  `workflow_dispatch` only, and only for the default branch. It builds `web/dist`, runs
+  `web/write-config.sh dist/config.json` with the `server` environment variables, and uploads
+  that directory as the `whorlytail-web-dist` artifact. It does not copy the files to a host.
+  Still missing: a publisher for the site (the coming-soon page and this client), and
+  `WHORLYTAIL_API_ORIGIN` set on the `server` environment before a dispatch can succeed.
+  The path under the site is still `/app/`, and that name is still open, so the workflow
+  does not assemble a site root.
 - The bulk backlog command. It is not on `master`.
 - Bearer tokens, and the server's rule that `Authorization` wins over the cookie. This client
   never sends `Authorization`.

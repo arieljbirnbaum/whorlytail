@@ -53,7 +53,8 @@ Nothing in this list is written in the repository. The workflow only names the v
 | `WHORLYTAIL_PORT` | variable | environment `server` | Port in the env file. The server binds `127.0.0.1`. |
 | `WHORLYTAIL_ACCOUNTS_DB` | variable | environment `server` | Accounts database path. The schema check opens it when the file exists, and the env file names it. |
 | `WHORLYTAIL_TENANTS_DIR` | variable | environment `server` | Tenants directory, created mode `0750`, owner `SERVICE_USER`. |
-| `WHORLYTAIL_SERVER_NAME` | variable | environment `server` | Name that is part of every entity URI. |
+| `WHORLYTAIL_SERVER_NAME` | variable | environment `server` | Name that is part of every entity URI. The web client workflow writes the same value into `serverName`. |
+| `WHORLYTAIL_API_ORIGIN` | variable | environment `server` | Browser origin of the API (`https://` host, optional port, no path). The web client workflow writes it into `apiOrigin`. The server deploy does not read it. Not a credential. |
 | `WHORLYTAIL_ALLOWED_ORIGIN` | variable | environment `server` | The one browser origin allowed to call the API. Exact, never `*`. |
 | `WHORLYTAIL_CONFIG` | variable | environment `server` | Installed path of `config.yaml`, mode `0640`, group `SERVICE_GROUP`. |
 | `SERVER_GLIBC` | variable | repository | Highest glibc version the host provides, such as a dotted version. Not an environment variable. |
