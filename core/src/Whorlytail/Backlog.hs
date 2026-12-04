@@ -10,7 +10,6 @@ module Whorlytail.Backlog
     SetParentError,
     SetStateError,
     InvalidBacklogError (..),
-    isFinished,
     goals,
     blocks,
     parents,
@@ -23,8 +22,6 @@ module Whorlytail.Backlog
     setParent,
     unsetParent,
     setState,
-    nextGoals,
-    finishedWithUnfinishedChild,
   )
 where
 
@@ -56,12 +53,6 @@ data GoalStatus
   | Completed
   | Cancelled
   deriving (Eq, Show)
-
-isFinished :: GoalStatus -> Bool
-isFinished Completed = True
-isFinished Cancelled = True
-isFinished NeedsAction = False
-isFinished InProgress = False
 
 data Backlog = Backlog
   { goals :: Map GoalId (GoalPayload, GoalStatus),
@@ -210,7 +201,6 @@ removeDependencyEdge (blocker `Blocks` blocked) backlog =
 type SetParentError = GoalNotFoundError :§ DependencyCycleError
 
 -- Set the parent of a goal, adding the dependency edge if needed
--- Note: a finished parent may have unfinished children; finishedWithUnfinishedChild reports them
 setParent :: DependencyEdge -> Backlog -> Either SetParentError Backlog
 setParent edge@(child `Blocks` parent) backlog = do
   backlog' <- addDependencyEdge edge backlog
@@ -228,25 +218,3 @@ setState :: GoalStatus -> GoalId -> Backlog -> Either SetStateError Backlog
 setState newState goalId backlog = do
   (gd, _) <- maybe (Left (GoalNotFound goalId)) Right (Map.lookup goalId (goals backlog))
   pure backlog {goals = Map.insert goalId (gd, newState) (goals backlog)}
-
--- Return all unfinished goals that no unfinished goal blocks
--- A finished goal blocks nothing, so only a goal's direct blockers matter: a chain of
--- unfinished blockers always ends in an unfinished direct blocker
-nextGoals :: Backlog -> Set GoalId
-nextGoals backlog =
-  let unfinished = Map.keysSet (Map.filter (not . isFinished . snd) (goals backlog))
-      blockedByUnfinished =
-        Set.unions [blocked | (blocker, blocked) <- Map.toList (blocks backlog), Set.member blocker unfinished]
-   in unfinished Set.\\ blockedByUnfinished
-
--- Soft warning: finished goals with at least one unfinished child
-finishedWithUnfinishedChild :: Backlog -> Set GoalId
-finishedWithUnfinishedChild backlog =
-  Set.fromList
-    [ parent
-    | (child, parent) <- Map.toList (parents backlog),
-      Just (_, parentStatus) <- [Map.lookup parent (goals backlog)],
-      Just (_, childStatus) <- [Map.lookup child (goals backlog)],
-      isFinished parentStatus,
-      not (isFinished childStatus)
-    ]

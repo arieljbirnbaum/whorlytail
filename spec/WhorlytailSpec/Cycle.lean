@@ -4,54 +4,23 @@ public import WhorlytailSpec.Instant
 
 public section
 
-structure Cycle.Payload where
-  title : String
-  description : String
-
 structure Cycle (τ : Type) [Instant τ] where
-  payload : Cycle.Payload
   startTime : τ
   endTime : τ
   well_formed : startTime < endTime
 
-/-- Where a time sits relative to the half-open cycle interval `[startTime, endTime)`. -/
-inductive Cycle.Relative where
-  | before
-  | during
-  | after
-  deriving DecidableEq
-
-inductive Cycle.Status where
-  | future
-  | ongoing
-  | past
-  deriving DecidableEq
-
 variable {τ : Type} [Instant τ]
-
-/-- Classify `time` as before, during, or after the cycle. -/
-def Cycle.relative (cycle : Cycle τ) (time : τ) : Cycle.Relative :=
-  if cycle.startTime ≤ time then if cycle.endTime ≤ time then .after else .during else .before
-
-/-- Whether the cycle lies in the future, is ongoing, or is past, as seen at `now`. -/
-def Cycle.status (cycle : Cycle τ) (now : τ) : Cycle.Status :=
-  match cycle.relative now with
-  | .before => .future
-  | .during => .ongoing
-  | .after => .past
 
 /-- `time ∈ cycle`: `time` falls within the half-open interval `[startTime, endTime)`. -/
 instance Cycle.instMembership : Membership τ (Cycle τ) where
-  mem cycle time := cycle.relative time = .during
+  mem cycle time := cycle.startTime ≤ time ∧ time < cycle.endTime
 
 theorem Cycle.mem_iff (cycle : Cycle τ) (time : τ) :
-    time ∈ cycle ↔ cycle.startTime ≤ time ∧ time < cycle.endTime := by
-  change cycle.relative time = .during ↔ _
-  unfold relative
-  split_ifs <;> grind [Instant.not_le_iff_lt, lt_iff_le_not_ge]
+    time ∈ cycle ↔ cycle.startTime ≤ time ∧ time < cycle.endTime :=
+  Iff.rfl
 
 instance Cycle.decidableMem (cycle : Cycle τ) (time : τ) : Decidable (time ∈ cycle) := by
-  change Decidable (cycle.relative time = .during)
+  unfold Membership.mem instMembership
   infer_instance
 
 @[expose]

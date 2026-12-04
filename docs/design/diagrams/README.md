@@ -4,9 +4,8 @@ Category-style diagrams of the Lean spec: relations are subobjects of products, 
 
 | file | content (Lean) |
 |---|---|
-| `src/01-instant-order.tex` | `≤ ↪ Instant × Instant`, laws of a linear order, monotone `after`, `after_strict` (`Instant.lean`, `Time.lean`) |
-| `src/02-time-galois-connection.tex` | `after (d,-) ⊣ residual (d,-)`: unit/counit, hom-relation pullbacks, slices, mates (`Time.lean`) |
-| `src/03-backlog-relations.tex` | `Requires`, `ImmediatelyBlocks`, `Blocks`, `parentKey?`, `IsChildOf`/`Comprises` on `backlog.keys` (`Backlog/Basic.lean`) |
+| `src/01-instant-order.tex` | `≤ ↪ Instant × Instant` and the laws of that linear order (`Instant.lean`) |
+| `src/03-backlog-relations.tex` | `Requires`, `parentKey?`, `IsChildOf`/`Comprises` on `backlog.keys` (`Backlog/Basic.lean`) |
 
 Conventions: hooked arrow = mono (dashed = derived mono), dashed harpoon = partial map, red = a Lean law, `⌟` = pullback.
 

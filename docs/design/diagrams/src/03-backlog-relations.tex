@@ -1,7 +1,6 @@
-% Whorlytail spec, diagram 3: Backlog -- dependency, blocking, and the parent link as relations on K = backlog.keys.
-% Lean: Backlog/Basic.lean (structure Backlog; Goal.Requires, IsUnfinished, ImmediatelyBlocks, Blocks,
-%       IsChildOf, Comprises; Backlog.parentKey?).
-% Conventions are those of diagrams 1 and 2 (hook = mono, dashed hook = derived mono, dashed + harpoon = partial map,
+% Whorlytail spec, diagram 3: Backlog -- dependency and the parent link as relations on K = backlog.keys.
+% Lean: Backlog/Basic.lean (structure Backlog; Goal.Requires, IsChildOf, Comprises; Backlog.parentKey?).
+% Conventions are those of diagram 1 (hook = mono, dashed hook = derived mono, dashed + harpoon = partial map,
 % red = law, corner = pullback).  A relation R on K is drawn as a subobject  R >-> K x K  whose first and second
 % coordinates are the first and second explicit arguments in Lean (`a requires b` is the point (a, b)).
 % sigma : K x K -> K x K swaps the coordinates.
@@ -11,63 +10,39 @@
 \usepackage{xcolor}
 \definecolor{ink}{HTML}{161213}
 \definecolor{law}{HTML}{A3161B}
-\def\Dpfx{D.}% write \def\Dpfx{} for the short names Instant, Duration
-\newcommand{\Inst}{\mathsf{\Dpfx Instant}}
-\newcommand{\Dur}{\mathsf{\Dpfx Duration}}
+\def\Dpfx{D.}
 \newcommand{\Uid}{\mathsf{\Dpfx Uid}}
 \newcommand{\Goal}{\mathsf{\Dpfx Goal}}
 \newcommand{\K}{K}% K := backlog.keys, the finset of uids as a subtype
 \tikzcdset{every arrow/.append style={color=ink}, every label/.append style={color=ink, font=\normalsize}, row sep=3.2em, column sep=3.4em, font=\large}
 \tikzset{law/.style={color=law, every label/.append style={color=law, font=\normalsize}}}
-% sub: a diagram with a small caption underneath: a diagram with a small caption underneath
+% sub: a diagram with a small caption underneath
 \newsavebox{\cdbox}
 \newenvironment{sub}[1]{\begin{lrbox}{\cdbox}\gdef\cdcap{#1}}{\end{lrbox}\vtop{\hbox{\usebox{\cdbox}}\vskip 6pt\hbox{\small\cdcap}}}
 \begin{document}
 \color{ink}
 \begin{tikzpicture}\node[inner sep=0]{%
 \vbox{%
-\hbox{\textbf{(a)}\ \ the keys, and \texttt{IsUnfinished} as a pullback of the status}
+\hbox{\textbf{(a)}\ \ the keys, and a goal's stored status}
 \vskip 6pt
-\hbox{\begin{sub}{$\K=$ \texttt{backlog.keys} (a finset of uids, as a subtype); $\mathsf{Pending}\hookrightarrow\mathsf{Status}$ is $\{\texttt{needsAction},\texttt{inProgress}\}$, the complement of finished}\begin{tikzcd}[column sep=3.4em]
-& U \arrow[d, hook, dashed] \arrow[rr, dashed] \arrow[drr, phantom, "\lrcorner", very near start] & & \mathsf{Pending} \arrow[d, hook] \\
-\Uid & \K \arrow[l, "\mathrm{val}"', hook] \arrow[r, "\mathsf{get}"] \arrow[rr, "\mathsf{status}\circ\mathsf{get}"', bend right=28, shift right=0] & \Goal \arrow[r, "\mathsf{status}"] & \mathsf{Status}
+\hbox{\begin{sub}{$\K=$ \texttt{backlog.keys} (a finset of uids, as a subtype)}\begin{tikzcd}[column sep=3.4em]
+\Uid & \K \arrow[l, "\mathrm{val}"', hook] \arrow[r, "\mathsf{get}"] & \Goal \arrow[r, "\mathsf{status}"] & \mathsf{Status}
 \end{tikzcd}\end{sub}}
 \vskip 18pt
-\hbox{\textbf{(b)}\ \ relations as subobjects of $\K\times\K$: \texttt{Requires} (a field) and \texttt{ImmediatelyBlocks} (derived)}
+\hbox{\textbf{(b)}\ \ \texttt{Requires} as a subobject of $\K\times\K$}
 \vskip 6pt
 \hbox{\begin{sub}{\texttt{Requires} $=$ \texttt{dependency.Adj}: $a$ requires $b$}\begin{tikzcd}[column sep=7.5em]
 \mathsf{Requires} \arrow[r, "\mathrm{dependency.Adj}", hook] \arrow[d, "\cong"', dashed] \arrow[dr, phantom, "\lrcorner", very near start] & \K\times\K \arrow[d, "\sigma", "\cong"'] \\
 \sigma\mathsf{Requires} \arrow[r, hook, dashed] & \K\times\K
-\end{tikzcd}\end{sub}
-\hspace{4em}
-\begin{sub}{\texttt{ImmediatelyBlocks}: $(\mathit{blocker},\mathit{blocked})$ with blocker unfinished and blocked requires blocker}\begin{tikzcd}[column sep=3.4em]
-\mathsf{ImmBlocks} \arrow[r, hook, dashed] \arrow[d, hook, dashed] \arrow[dr, phantom, "\lrcorner", very near start] & \sigma\mathsf{Requires} \arrow[d, hook, dashed] \\
-U\times\K \arrow[r, "u\times\mathrm{id}"', hook, dashed] & \K\times\K
 \end{tikzcd}\end{sub}}
 \vskip 18pt
-\hbox{\textbf{(c)}\ \ \texttt{Blocks} is the transitive closure of \texttt{ImmediatelyBlocks}, and is irreflexive (\texttt{blocks\_trans}, \texttt{not\_blocks\_self})}
-\vskip 6pt
-\hbox{\begin{sub}{\texttt{TransGen.single}; $\iota_B$ is the subobject \texttt{Blocks}}\begin{tikzcd}[column sep=3.4em]
-\mathsf{ImmBlocks} \arrow[r, "\mathrm{single}", hook, dashed] & \mathsf{Blocks} \arrow[r, "\iota_B", hook, dashed] & \K\times\K
-\end{tikzcd}\end{sub}
-\hspace{3em}
-\begin{sub}{irreflexive: $\mathsf{Blocks}\cap\Delta=\varnothing$ (pullback)}\begin{tikzcd}[column sep=3.4em]
-\varnothing \arrow[r, "!", law] \arrow[d, "!"', law] \arrow[dr, phantom, "\lrcorner", very near start] & \K \arrow[d, "\Delta"] \\
-\mathsf{Blocks} \arrow[r, "\iota_B"', hook, dashed] & \K\times\K
-\end{tikzcd}\end{sub}
-\hspace{3em}
-\begin{sub}{transitive: composable pairs ($p_2q_1=p_1q_2$) land in \texttt{Blocks}}\begin{tikzcd}[column sep=3.4em]
-\mathsf{Blocks}\times_{\K}\mathsf{Blocks} \arrow[r, "c", dashed, law] \arrow[dr, "{\langle p_1q_1,\,p_2q_2\rangle}"'] & \mathsf{Blocks} \arrow[d, "\iota_B", hook, dashed] \\
-& \K\times\K
-\end{tikzcd}\end{sub}}
-\vskip 18pt
-\hbox{\textbf{(d)}\ \ the parent link: a partial map $\K\rightharpoonup\K$ whose graph is \texttt{IsChildOf}}
+\hbox{\textbf{(c)}\ \ the parent link: a partial map $\K\rightharpoonup\K$ whose graph is \texttt{IsChildOf}}
 \vskip 6pt
 \hbox{\begin{sub}{$p_1$ is mono: each key has at most one parent (\texttt{parent?} returns an \texttt{Option})}\begin{tikzcd}[column sep=6.5em]
 \K \arrow[rr, "\mathsf{parentKey?}", harpoon, dashed, bend left=40] & \mathsf{IsChildOf} \arrow[l, "p_1=\mathit{child}"', hook, dashed] \arrow[r, "p_2=\mathit{parent}"'] & \K
 \end{tikzcd}\end{sub}}
 \vskip 18pt
-\hbox{\textbf{(e)}\ \ invariant: a parent link carries a dependency, \texttt{Comprises} $\subseteq$ \texttt{Requires} ($\sigma$ turns \texttt{IsChildOf} into \texttt{Comprises})}
+\hbox{\textbf{(d)}\ \ invariant: a parent link carries a dependency, \texttt{Comprises} $\subseteq$ \texttt{Requires} ($\sigma$ turns \texttt{IsChildOf} into \texttt{Comprises})}
 \vskip 6pt
 \hbox{\begin{sub}{\texttt{parent?} $:(g:\K)\to\mathsf{Option}\{b\mid\mathsf{Adj}\,b\,g\}$ supplies the proof, so the inclusion exists}\begin{tikzcd}[column sep=3.6em]
 \mathsf{IsChildOf} \arrow[r, "\cong", dashed] \arrow[d, hook, dashed] \arrow[dr, phantom, "\lrcorner", very near start] & \mathsf{Comprises} \arrow[r, "\subseteq", hook, dashed, law] \arrow[d, hook, dashed] & \mathsf{Requires} \arrow[dl, "\mathrm{dependency.Adj}", hook] \\
