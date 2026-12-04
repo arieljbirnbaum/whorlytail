@@ -1,7 +1,7 @@
 # Cookie sessions: what was checked, and how
 
 The cookie design ([cookie-sessions.md](cookie-sessions.md)) depends on facts about browsers. They were
-checked on 2026-12-02, and one check runs in CI.
+checked on 2026-12-02, and one check runs in CI on Ubuntu.
 
 ## Same site
 
