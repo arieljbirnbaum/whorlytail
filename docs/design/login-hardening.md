@@ -7,7 +7,7 @@ approach to rate limiting. Nothing here is specific to Whorlytail.
 
 The code is `Accounts.PasswordHasher` and `Accounts.Gate` (hashing), `Api.RateLimit`,
 `Api.ClientAddress` (limits) and `Api.Account` (the log-in path). The numbers are in
-`deploy/bluepine/config.yaml`; the server refuses to start without them.
+`deploy/server/config.yaml`; the server refuses to start without them.
 
 ## A name that does not exist looks like a wrong password
 
@@ -71,7 +71,7 @@ smallest block a subscriber normally gets, so one subscriber cannot hold billion
 ### Who the client is, and why the header cannot be spoofed
 
 The server listens on **127.0.0.1 only**; the only things that can open a connection to it are
-processes on bluepine, and in production that is `cloudflared`. Cloudflare sets `CF-Connecting-IP`
+processes on the same host. The proxy that does so is `cloudflared`. Cloudflare sets `CF-Connecting-IP`
 to the address it saw the browser connect from, and cloudflared forwards it. (Cloudflare's
 documentation: *"CF-Connecting-IP provides the client IP address connecting to Cloudflare to the
 origin web server."*)
@@ -90,7 +90,7 @@ origin web server."*)
 
 So a browser cannot choose its own bucket: it reaches the server only through Cloudflare, which
 supplies the header, and nothing else can reach the port. The risk to watch is **anything else on
-bluepine that can open a local connection**; such a process could claim any address, but it can
+the same host that can open a local connection**; such a process could claim any address, but it can
 already do more than that. Tests: from the tunnel, different header values are different clients;
 from another address, changing the header changes nothing; from loopback without a usable header,
 everyone is one client.
@@ -116,7 +116,7 @@ over that is a fixed number of blocks, so the cost is the same 64 MiB and a simi
 
 **Nothing in Cloudflare has been changed.** The in-server limits are the ones that know about
 names and accounts; a Cloudflare rule is a cheap first line that stops floods before they reach
-bluepine. On the **free plan**, the limits of the product are (Cloudflare docs, *Rate limiting
+the host. On the **free plan**, the limits of the product are (Cloudflare docs, *Rate limiting
 rules*, Availability):
 
 - one rule;
@@ -156,9 +156,9 @@ API/Terraform body (zone ruleset phase `http_ratelimit`):
 
 Things to know before turning it on:
 
-- The path is matched across the whole `ailurid.app` zone, since the free plan cannot match the
-  host. Nothing else in the zone uses `/rpc` or `/query` today; if that changes, the rule needs the host
-  (Pro plan) or another path.
+- The path is matched across the whole DNS zone, since the free plan cannot match the
+  host. A zone that also serves `/rpc` or `/query` on another host needs a host match
+  (a paid plan) or another path.
 - 40 requests per 10 seconds is 4 a second from one address (to `/rpc` and `/query` together); the
   site makes a few requests per page. Shared addresses (an office, a mobile carrier) count together, so the number is generous.
 - Cloudflare's counters are per data centre and may lag by a few seconds, so this does not give

@@ -7,7 +7,7 @@
 import https from 'node:https';
 import fs from 'node:fs';
 
-export const SITE_ORIGIN = 'https://whorlytail.ailurid.app:9444';
+export const SITE_ORIGIN = 'https://app.example.com:9444';
 export const COOKIE = '__Host-session=token123; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=3600';
 
 // What the API received and answered, oldest first
@@ -15,7 +15,7 @@ export const received = [];
 
 function api(request, response) {
   const origin = request.headers.origin;
-  const url = new URL(request.url, 'https://whorlytail-api.ailurid.app:9443');
+  const url = new URL(request.url, 'https://api.example.com:9443');
   const corsMode = url.searchParams.get('cors') ?? 'exact';
   const cors = {};
   if (origin === SITE_ORIGIN) {
