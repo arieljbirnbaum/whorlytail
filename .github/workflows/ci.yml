@@ -83,7 +83,7 @@ jobs:
         run: hlint server/src server/app --only="Avoid restricted module"
 
       # Layering rules do not apply to tests, which import across layers.
-      # This hint file is only the unsafe-IO ban, over every Haskell tree. The spec is Lean.
+      # This hint file is the restriction ban, over every Haskell tree. The spec is Lean.
       - name: Ban unsafe IO
         run: >
           hlint
@@ -92,6 +92,8 @@ jobs:
           --hint=.hlint/unsafe.yaml
           --only="Avoid restricted function"
           --only="Avoid restricted module"
+          --only="Avoid restricted extensions"
+          --only="Avoid restricted flags"
 
   spec:
     name: spec

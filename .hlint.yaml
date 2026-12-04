@@ -29,18 +29,3 @@
     - name: "Whorlytail.Backlog"
       within: ["Whorlytail.BacklogCommand", "Whorlytail.Json", "Whorlytail.Tenant.*", "Whorlytail.Api.*"]
       message: "Accounts and Config do not know about backlogs"
-    - name: System.IO.Unsafe
-      within: []
-      message: "System.IO.Unsafe is banned"
-    - name: GHC.IO.Unsafe
-      within: []
-      message: "GHC.IO.Unsafe is banned"
-
-# within: [] means the name is allowed in no module, tests included.
-- functions:
-    - name: unsafePerformIO
-      within: []
-      message: "unsafePerformIO is banned"
-    - name: unsafeDupablePerformIO
-      within: []
-      message: "unsafeDupablePerformIO is banned"
