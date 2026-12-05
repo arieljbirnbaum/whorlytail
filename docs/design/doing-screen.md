@@ -1,9 +1,10 @@
 # Doing
 
-The Doing screen is the main execution view of one Whorlytail plan. The web client and the
-planned Android client share it. This is a UX spec: the principles and the layout. Depth, strain,
-and ordering are judgements the screen makes for display. The Lean spec and the core stay
-structural. Decisions of 2026-12-05.
+The Doing screen is the main execution view of one Whorlytail plan. This is a UX spec, and it
+is abstract: orthogonal to any particular client. It defines regions, axes, budgets, and
+behaviours. Each client maps that layout onto its own screen, whether the client is web and
+desktop or Android. Depth, strain, and ordering are judgements the screen makes for display.
+The Lean spec and the core stay structural. Decisions of 2026-12-05.
 
 ## What the screen reads
 
@@ -44,7 +45,9 @@ Every goal on the plan is on this screen. The player can reach any of it by look
 enough. The limit is how much can be shown at once without overwhelming, and how clearly the
 screen says where to look when there is more.
 
-Each region has a detail budget. What does not fit the budget collapses into a visible signpost.
+Each region has a detail budget. The budget is not a fixed count of goals. It varies with the
+real estate of the device: a larger screen shows more before the rest collapses, and a smaller
+one shows less. What does not fit the budget collapses into a visible signpost.
 The signpost stays in the region and names the kind of thing behind it and how much of it there
 is, for example "4 more you could start" or "9 further downstream". Following a signpost
 reveals more inside that region, on this screen.
@@ -84,6 +87,16 @@ dependency depth: how many steps from being unblocked.
 An `inProgress` goal stays in Now when it still requires a goal that is not finished. The screen
 shows that disagreement as different from an ordinary in-progress goal, and keeps the goal in the
 present.
+
+## A second axis
+
+Web and desktop screens have more room across than down. That spare width is a second dimension
+of the layout.
+
+A proposal, awaiting Ariel's decision: time stays on the vertical axis on every client, so what
+the player learns on one client transfers to the others.
+
+What the horizontal axis carries, when the screen has room for it, is open.
 
 ## The current cycle adds weight, not walls
 
@@ -168,8 +181,13 @@ that child. How a parent looks once every child is done is open.
 
 ## Open questions
 
-- What is the detail budget of each band: how much is shown in full, how much is compressed, and
-  what a signpost has to say before the player follows it?
+- How does each band's detail budget scale with the real estate of the device: how much is shown
+  in full, how much is compressed, and what a signpost has to say before the player follows it?
+- What does the horizontal axis carry when a screen has room for one? Candidates: a selected
+  goal's detail beside the bands, parents or subtrees as columns, the cycle, or critical-path
+  emphasis.
+- A proposal, awaiting Ariel's decision: time stays on the vertical axis on every client, so
+  what the player learns transfers between clients.
 - How is the past band bounded? How far up does history go, and does that bound move?
 - How does a parent appear when every child is done? A proposal on the table: it sits in Now as
   a distinct close-out item, separate from a goal the player could start.
