@@ -3,8 +3,11 @@
 The Doing screen is the main execution view of one Whorlytail plan. This is a UX spec, and it
 is abstract: orthogonal to any particular client. It defines regions, axes, budgets, and
 behaviours. Each client maps that layout onto its own screen, whether the client is web and
-desktop or Android. Depth, strain, and ordering are judgements the screen makes for display.
-The Lean spec and the core stay structural. Decisions of 2026-12-05.
+desktop or Android. The layout designed now is mobile and portrait, so the screen stays
+simple. Desktop and landscape wait for a later iteration. A wide client maps this
+portrait column. Depth, strain, and ordering are judgements the screen makes for display.
+The Lean spec and the core stay structural.
+Decisions of 2026-12-05.
 
 ## What the screen reads
 
@@ -47,7 +50,8 @@ screen says where to look when there is more.
 
 Each region has a detail budget. The budget is not a fixed count of goals. It varies with the
 real estate of the device: a larger screen shows more before the rest collapses, and a smaller
-one shows less. What does not fit the budget collapses into a visible signpost.
+one shows less. How that scaling works is tried in the experiments below, not fixed here.
+What does not fit the budget collapses into a visible signpost.
 The signpost stays in the region and names the kind of thing behind it and how much of it there
 is, for example "4 more you could start" or "9 further downstream". Following a signpost
 reveals more inside that region, on this screen.
@@ -88,15 +92,14 @@ An `inProgress` goal stays in Now when it still requires a goal that is not fini
 shows that disagreement as different from an ordinary in-progress goal, and keeps the goal in the
 present.
 
-## A second axis
+## Portrait first
 
-Web and desktop screens have more room across than down. That spare width is a second dimension
-of the layout.
+This iteration is a single column. Time runs down it. There is no horizontal axis. Desktop and
+landscape layouts are deferred, which is why the column stays the whole screen for now.
 
-A proposal, awaiting Ariel's decision: time stays on the vertical axis on every client, so what
-the player learns on one client transfers to the others.
-
-What the horizontal axis carries, when the screen has room for it, is open.
+When landscape is revisited, Ariel's leaning is that the horizontal axis carries scale and
+hierarchy, as an earlier prototype did. Also noted for that later pass: a selected goal's detail
+beside the bands, the cycle, or critical-path emphasis.
 
 ## The current cycle adds weight, not walls
 
@@ -135,7 +138,8 @@ the past, and the present is clearer for that.
 
 Bands stay strictly ordered in time, top to bottom. Inside a band, a due date or the current
 cycle may pull a goal up, and only inside that band. When the goal can be acted on decides the
-band. The due date and the cycle decide emphasis and order inside it.
+band. The due date and the cycle decide emphasis. Which of those pulls wins the order inside
+the band is an experiment, below.
 
 The rules guide the layout. They do not outrank the mission of the tool. The player is a
 flexible agent dealing with messy realities, and the screen has to show a situation the rule did
@@ -162,7 +166,7 @@ Strain is a drawing of this screen.
 **Past**, above Now. Finished, cancelled, and missed work, with less detail further up. Missed
 work is work whose moment has passed and that is no longer being acted on. It shares this band
 with finished and cancelled work. An overdue goal is still actionable, so it is in Now. How far
-up the band runs is open.
+up the band runs is an experiment, below.
 
 **Now**, the anchor, and where the screen opens. In-progress goals, goals that can be acted on,
 and overdue goals with their strain. Goals in a current cycle at full prominence. Other
@@ -177,19 +181,77 @@ by dependency depth. Detail thins as the bands get further from Now. A signpost 
 shape of "9 further downstream".
 
 A parent requires its children. While a child is unfinished, the parent is drawn downstream of
-that child. How a parent looks once every child is done is open.
+that child. How a parent looks once every child is finished or cancelled is an experiment,
+below.
 
-## Open questions
+## Experiments
 
-- How does each band's detail budget scale with the real estate of the device: how much is shown
-  in full, how much is compressed, and what a signpost has to say before the player follows it?
-- What does the horizontal axis carry when a screen has room for one? Candidates: a selected
-  goal's detail beside the bands, parents or subtrees as columns, the cycle, or critical-path
-  emphasis.
-- A proposal, awaiting Ariel's decision: time stays on the vertical axis on every client, so
-  what the player learns transfers between clients.
-- How is the past band bounded? How far up does history go, and does that bound move?
-- How does a parent appear when every child is done? A proposal on the table: it sits in Now as
-  a distinct close-out item, separate from a goal the player could start.
-- What orders the goals inside a band, after the band has been fixed and a due date or the
-  current cycle has been allowed to pull a goal up within it?
+The four questions below are settled by trying them, not up front. The client offers every
+candidate listed here, and switches among them through an experiments panel. The panel is a
+development and alpha affordance, sometimes called cheats. It stays hidden in normal use. Each
+list is candidates for that panel, not a decision. None of them is a new field in the spec.
+
+### How the detail budget scales
+
+The budget varies with the space on screen. These are ways to spend it.
+
+- **Row shares.** Each band is given a number of rows, and those numbers grow in proportion to
+  the viewport height. Past a band's rows, the rest is that band's signpost.
+- **Now first.** Now takes rows up to a cap that still leaves a glimpse of the past above and of
+  Next below, because the screen opens on Now. The height that remains is split among the other
+  bands, with bands further from Now getting less, and each leftover is a signpost.
+- **Thinner with distance.** Now has the largest share. Each band further from Now, up or down,
+  has a strictly smaller share. Viewport height scales the shares together.
+- **One goal, then a signpost.** Past, Next, and the first band below Next each show one goal and
+  a signpost. Now uses the height that remains.
+
+### How far the past band runs
+
+For these candidates a past goal takes the instant the screen already has: its due point, or else
+the cycle it was scheduled in. A goal with neither is treated as among the newest. That
+placement is part of the trial. The windows differ in where they cut.
+
+- **Today.** Finished, cancelled, and missed work whose instant falls on the local day that
+  contains now. Older work is one signpost.
+- **This cycle so far.** The same kinds of work, from the current cycle's `startTime` up to now.
+  When more than one track has a current cycle, the window starts at the earliest of those start
+  times. Older work is one signpost.
+- **This cycle and the previous one.** The current cycle so far, plus, on each track, the cycle
+  that ended most recently, so the band crosses the boundary just passed.
+- **No cutoff.** Every finished, cancelled, and missed goal is in the band. Detail thins as the
+  player scrolls up, and signposts mark the stretches in between.
+- **A short count.** A few of the most recently over sit nearest Now. The rest is one signpost.
+  A taller screen does not reach further back; it only spends more detail inside that count.
+
+### A parent whose children are all done
+
+Every child is finished or cancelled, so those parent links no longer stand in the way. The
+parent may still require some other goal. These candidates are for a parent that can now be
+acted on.
+
+- **Close-out.** The parent sits in Now as its own kind of row, distinct from a goal the player
+  could start. The row is there to finish the parent.
+- **Ordinary goal.** The parent sits in Now like any other goal that can be acted on. The row
+  does not say close-out.
+- **Behind the signpost.** The parent is counted in Now's signpost until the player opens it, so
+  it does not take a full row ahead of work to start.
+- **In Next, and signalled.** The parent stays in Next, and the row is marked as a goal that
+  could already be acted on. That is a deviation from placement by when the goal can be acted on,
+  so the signal is required. It tries keeping close-out out of the list of goals to start.
+
+### Order inside a band
+
+The band is already fixed. These orders only move goals inside it.
+
+- **Due point.** The earliest due point toward the top. Goals with no due point follow, in a
+  stable order. The current cycle changes prominence, not this order.
+- **Cycle, then due point.** Goals scheduled into a current cycle come first, then the earliest
+  due point, then goals with neither.
+- **In progress, then due point.** In Now, `inProgress` goals come first, then the earliest due
+  point, which also brings the strongest strain up with it. Other bands use the due-point order.
+- **Fewest steps.** Fewer dependency steps toward the top, with the due point breaking ties. In
+  Now the goals that can be acted on are already unblocked, so this order shows itself in Next
+  and further down.
+- **Manual.** The player orders the band. A due point and the cycle are markers on the row. The
+  order does not cross a band boundary. A move that carries a goal down into a later band is
+  punting.
