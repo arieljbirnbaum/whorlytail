@@ -134,6 +134,9 @@ async function api(req, res, path, arrivedMs) {
     status: null,
     responseHasResult: null,
     responseVersion: null,
+    idempotencyKey: null,
+    blocker: null,
+    blocked: null,
   };
   state.log.push(entry);
   const finish = (status, body, headers) => {
@@ -161,6 +164,9 @@ async function api(req, res, path, arrivedMs) {
   entry.command = typeof kind.fields.command === "string" ? kind.fields.command : kind.name === "logOut" ? "logOut" : null;
   entry.query = typeof kind.fields.query === "string" ? kind.fields.query : null;
   if (typeof kind.fields.version === "number") entry.requestVersion = kind.fields.version;
+  entry.idempotencyKey = typeof kind.fields.idempotencyKey === "string" ? kind.fields.idempotencyKey : null;
+  entry.blocker = typeof kind.fields.blocker === "string" ? kind.fields.blocker : null;
+  entry.blocked = typeof kind.fields.blocked === "string" ? kind.fields.blocked : null;
   if (state.arm !== null) {
     const fault = state.arm;
     state.arm = null;
@@ -342,6 +348,7 @@ function createPlan(username, fields, finish) {
       timeZone: null,
       version: 0,
       goals: new Map(),
+      blocks: new Map(),
       receipts: new Map(),
     });
     account.revision += 1;
@@ -391,7 +398,9 @@ function backlogWrite(username, fields, finish) {
 }
 
 async function query(username, kind, finish) {
-  if (kind.name === "backlog" && kind.fields.query === "goals") await delay(state.queryDelayMs);
+  if (kind.name === "backlog" && (kind.fields.query === "goals" || kind.fields.query === "blocks")) {
+    await delay(state.queryDelayMs);
+  }
   if (kind.name === "profile" && kind.fields.query === "account") {
     const account = state.accounts.get(username);
     if (account === undefined) {
@@ -457,6 +466,24 @@ async function query(username, kind, finish) {
     finish(200, readBody(requested.version, located.plan.version, goals));
     return;
   }
+  if (kind.name === "backlog" && kind.fields.query === "blocks") {
+    const located = locatePlan(username, kind.fields.plan);
+    if (located.kind === "malformed") {
+      finish(400, { error: { malformedRequest: "blocks" } });
+      return;
+    }
+    if (located.kind === "missing") {
+      finish(404, { error: { planNotFound: kind.fields.plan } });
+      return;
+    }
+    const requested = requestedVersion(kind.fields);
+    if (!requested.ok) {
+      finish(400, { error: { malformedRequest: "version" } });
+      return;
+    }
+    finish(200, readBody(requested.version, located.plan.version, encodeBlockList(located.plan.blocks)));
+    return;
+  }
   finish(400, { error: { malformedRequest: "unknown query kind" } });
 }
 
@@ -482,6 +509,9 @@ function mutate(body) {
 }
 
 function applyGoalCommand(planUri, plan, fields) {
+  if (fields.command === "addDependencyEdge" || fields.command === "removeDependencyEdge") {
+    return applyDependencyCommand(planUri, plan, fields);
+  }
   const goal = fields.goal;
   if (typeof planUri !== "string" || typeof goal !== "string" || !goal.startsWith(`${planUri}/goal/`)) {
     return { kind: "malformed", message: "goal" };
@@ -501,6 +531,7 @@ function applyGoalCommand(planUri, plan, fields) {
   if (fields.command === "removeGoal") {
     if (typeof goal !== "string") return { kind: "malformed", message: "removeGoal" };
     plan.goals.delete(goal);
+    deleteEdgesTouching(plan, goal);
     return { kind: "applied" };
   }
   if (fields.command === "setState") {
@@ -511,6 +542,89 @@ function applyGoalCommand(planUri, plan, fields) {
     return { kind: "applied" };
   }
   return { kind: "malformed", message: "command" };
+}
+
+function applyDependencyCommand(planUri, plan, fields) {
+  const blocker = fields.blocker;
+  const blocked = fields.blocked;
+  if (!goalOnPlan(planUri, blocker) || !goalOnPlan(planUri, blocked)) {
+    return { kind: "malformed", message: fields.command };
+  }
+  if (fields.command === "removeDependencyEdge") {
+    deleteEdge(plan, blocker, blocked);
+    return { kind: "applied" };
+  }
+  if (!plan.goals.has(blocker)) return { kind: "refused", rejected: { goalNotFound: blocker } };
+  if (!plan.goals.has(blocked)) return { kind: "refused", rejected: { goalNotFound: blocked } };
+  const witness = cycleWitness(blocker, blocked, plan.blocks);
+  if (witness !== null) return { kind: "refused", rejected: { dependencyCycle: witness } };
+  const blockedSet = plan.blocks.get(blocker) ?? new Set();
+  blockedSet.add(blocked);
+  plan.blocks.set(blocker, blockedSet);
+  return { kind: "applied" };
+}
+
+function goalOnPlan(planUri, goal) {
+  return typeof goal === "string" && goal.startsWith(`${planUri}/goal/`);
+}
+
+function deleteEdge(plan, blocker, blocked) {
+  const blockedSet = plan.blocks.get(blocker);
+  if (blockedSet === undefined) return;
+  blockedSet.delete(blocked);
+  if (blockedSet.size === 0) plan.blocks.delete(blocker);
+}
+
+function deleteEdgesTouching(plan, goal) {
+  const blockers = [...plan.blocks.keys()];
+  for (const blocker of blockers) {
+    deleteEdge(plan, blocker, goal);
+  }
+  plan.blocks.delete(goal);
+}
+
+function encodeBlockList(blocks) {
+  const edges = [];
+  const blockers = [...blocks.keys()].sort();
+  for (const blocker of blockers) {
+    const blockedSet = blocks.get(blocker);
+    if (blockedSet === undefined) continue;
+    const blockedIds = [...blockedSet].sort();
+    for (const blocked of blockedIds) edges.push({ blocker, blocked });
+  }
+  return edges;
+}
+
+function cycleWitness(blocker, blocked, blocks) {
+  if (blocker === blocked) return [{ blocker, blocked }];
+  const path = findPath(blocked, blocker, blocks);
+  if (path === null) return null;
+  const edges = [];
+  for (let index = 0; index < path.length - 1; index += 1) {
+    const from = path[index];
+    const to = path[index + 1];
+    if (typeof from !== "string" || typeof to !== "string") return null;
+    edges.push({ blocker: from, blocked: to });
+  }
+  edges.push({ blocker, blocked });
+  return edges;
+}
+
+function findPath(start, target, blocks) {
+  if (start === target) return [start];
+  const visited = new Set();
+  const queue = [{ node: start, path: [start] }];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (current === undefined || visited.has(current.node)) continue;
+    visited.add(current.node);
+    const nexts = [...(blocks.get(current.node) ?? [])].sort();
+    if (nexts.includes(target)) return [...current.path, target];
+    for (const next of nexts) {
+      if (!visited.has(next)) queue.push({ node: next, path: [...current.path, next] });
+    }
+  }
+  return null;
 }
 
 function locatePlan(username, planUri) {
