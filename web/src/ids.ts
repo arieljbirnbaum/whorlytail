@@ -1,6 +1,10 @@
 const scheme = "whorlytail://";
 
-export function planUri(username: string, serverName: string, planId: string): string {
+export function planUri(
+  username: string,
+  serverName: string,
+  planId: string,
+): string {
   return `${scheme}${username}@${serverName}/plan/${planId}`;
 }
 

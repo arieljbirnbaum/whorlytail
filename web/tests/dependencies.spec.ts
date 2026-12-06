@@ -1,4 +1,10 @@
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import {
+  type APIRequestContext,
+  expect,
+  type Locator,
+  type Page,
+  test,
+} from "@playwright/test";
 
 const invite = "test-invite";
 const password = "long-enough-password";
@@ -15,12 +21,18 @@ test.beforeEach(async ({ page, request }) => {
   await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
 });
 
-test("adds, removes, and reloads a goal's requirements", async ({ page, request }) => {
+test("adds, removes, and reloads a goal's requirements", async ({
+  page,
+  request,
+}) => {
   await signUp(page, "ada");
   await createPlan(page, "Home");
   await addGoal(page, "Alpha", "First");
   await addGoal(page, "Bravo", "Second");
-  await expect(page.locator("#plan-detail")).toHaveAttribute("data-backlog-version", "2");
+  await expect(page.locator("#plan-detail")).toHaveAttribute(
+    "data-backlog-version",
+    "2",
+  );
   const alpha = await articleWithTitle(page, "Alpha");
   const bravo = await articleWithTitle(page, "Bravo");
   const alphaId = await goalId(alpha);
@@ -30,14 +42,19 @@ test("adds, removes, and reloads a goal's requirements", async ({ page, request 
   await expect(requirementItems(alpha)).toHaveCount(0);
   await expect(requirementItems(bravo)).toHaveCount(0);
   await expect(alpha).not.toHaveAttribute("data-blocked");
-  await expect(alpha.getByLabel("Required goal").locator("option")).toHaveText(["Bravo"]);
+  await expect(alpha.getByLabel("Required goal").locator("option")).toHaveText([
+    "Bravo",
+  ]);
 
   await request.post("/__test/clear-log");
   await alpha.getByLabel("Required goal").selectOption({ label: "Bravo" });
   await alpha.getByRole("button", { name: "Add requirement" }).click();
   await expect(requirementItems(alpha)).toContainText("Bravo");
   await expect(alpha).toHaveAttribute("data-blocked", "true");
-  await expect(page.locator("#plan-detail")).toHaveAttribute("data-backlog-version", "3");
+  await expect(page.locator("#plan-detail")).toHaveAttribute(
+    "data-backlog-version",
+    "3",
+  );
   const added = await finishedCommands(request, "addDependencyEdge");
   expect(added).toHaveLength(1);
   const addWrite = added[0];
@@ -53,7 +70,10 @@ test("adds, removes, and reloads a goal's requirements", async ({ page, request 
   await expect(alpha.getByRole("list", { name: "Requirements" })).toBeVisible();
   await expect(requirementItems(alpha)).toHaveCount(0);
   await expect(alpha).not.toHaveAttribute("data-blocked");
-  await expect(page.locator("#plan-detail")).toHaveAttribute("data-backlog-version", "4");
+  await expect(page.locator("#plan-detail")).toHaveAttribute(
+    "data-backlog-version",
+    "4",
+  );
   const removed = await finishedCommands(request, "removeDependencyEdge");
   expect(removed).toHaveLength(1);
   const removeWrite = removed[0];
@@ -67,15 +87,22 @@ test("adds, removes, and reloads a goal's requirements", async ({ page, request 
 
   await alpha.getByLabel("Required goal").selectOption({ label: "Bravo" });
   await alpha.getByRole("button", { name: "Add requirement" }).click();
-  await expect(page.locator("#plan-detail")).toHaveAttribute("data-backlog-version", "5");
+  await expect(page.locator("#plan-detail")).toHaveAttribute(
+    "data-backlog-version",
+    "5",
+  );
   await request.post("/__test/clear-log");
   await page.reload();
   const reloaded = await articleWithTitle(page, "Alpha");
   await expect(requirementItems(reloaded)).toContainText("Bravo");
-  await expect.poll(async () => matchingBlocksRead(await readLog(request), 5)).toBe(true);
+  await expect
+    .poll(async () => matchingBlocksRead(await readLog(request), 5))
+    .toBe(true);
 });
 
-test("marks a goal blocked only while a requirement is unfinished", async ({ page }) => {
+test("marks a goal blocked only while a requirement is unfinished", async ({
+  page,
+}) => {
   await signUp(page, "ada");
   await createPlan(page, "Home");
   await addGoal(page, "Alpha", "First");
@@ -117,44 +144,73 @@ test("shows a cycle refusal and keeps the accepted edge", async ({ page }) => {
   await expect(alpha.getByRole("list", { name: "Requirements" })).toBeVisible();
   await alpha.getByLabel("Required goal").selectOption({ label: "Bravo" });
   await alpha.getByRole("button", { name: "Add requirement" }).click();
-  await expect(page.locator("#plan-detail")).toHaveAttribute("data-backlog-version", "3");
+  await expect(page.locator("#plan-detail")).toHaveAttribute(
+    "data-backlog-version",
+    "3",
+  );
 
   await bravo.getByLabel("Required goal").selectOption({ label: "Alpha" });
   await bravo.getByRole("button", { name: "Add requirement" }).click();
-  await expect(page.getByRole("alert")).toHaveText(cycleMessage(alphaId, bravoId));
+  await expect(page.getByRole("alert")).toHaveText(
+    cycleMessage(alphaId, bravoId),
+  );
   await expect(alpha.getByRole("list", { name: "Requirements" })).toBeVisible();
   await expect(bravo.getByRole("list", { name: "Requirements" })).toBeVisible();
   await expect(requirementItems(bravo)).toHaveCount(0);
   await expect(requirementItems(alpha)).toContainText("Bravo");
-  await expect(page.locator("#plan-detail")).toHaveAttribute("data-backlog-version", "3");
+  await expect(page.locator("#plan-detail")).toHaveAttribute(
+    "data-backlog-version",
+    "3",
+  );
 });
 
-test("retries a dependency write with the same idempotency key after a stale version", async ({ page, request }) => {
+test("retries a dependency write with the same idempotency key after a stale version", async ({
+  page,
+  request,
+}) => {
   await signUp(page, "ada");
   await createPlan(page, "Home");
   await addGoal(page, "Alpha", "First");
   await addGoal(page, "Bravo", "Second");
-  await expect(page.locator("#plan-detail")).toHaveAttribute("data-backlog-version", "2");
+  await expect(page.locator("#plan-detail")).toHaveAttribute(
+    "data-backlog-version",
+    "2",
+  );
   const alpha = await articleWithTitle(page, "Alpha");
   const bravoId = await goalId(await articleWithTitle(page, "Bravo"));
   const alphaId = await goalId(alpha);
   const plan = await page.locator("#plan-detail").getAttribute("data-plan");
   if (plan === null) throw new Error("missing plan");
   const injected = await request.post("/__test/mutate", {
-    data: { username: "ada", plan, op: "setGoal", goal: alphaId, title: "Alpha", description: "elsewhere" },
+    data: {
+      username: "ada",
+      plan,
+      op: "setGoal",
+      goal: alphaId,
+      title: "Alpha",
+      description: "elsewhere",
+    },
   });
   expect(injected.ok()).toBe(true);
   await request.post("/__test/clear-log");
   await alpha.getByLabel("Required goal").selectOption({ label: "Bravo" });
   await alpha.getByRole("button", { name: "Add requirement" }).click();
-  await expect.poll(async () => finishedCommandsFrom(await readLog(request), "addDependencyEdge")).toHaveLength(2);
+  await expect
+    .poll(async () =>
+      finishedCommandsFrom(await readLog(request), "addDependencyEdge"),
+    )
+    .toHaveLength(2);
   await expect(alpha.getByLabel("Description")).toHaveValue("elsewhere");
   await expect(requirementItems(alpha)).toContainText("Bravo");
-  await expect(page.locator("#plan-detail")).toHaveAttribute("data-backlog-version", "4");
+  await expect(page.locator("#plan-detail")).toHaveAttribute(
+    "data-backlog-version",
+    "4",
+  );
   const writes = await finishedCommands(request, "addDependencyEdge");
   const first = writes[0];
   const second = writes[1];
-  if (first === undefined || second === undefined) throw new Error("missing write");
+  if (first === undefined || second === undefined)
+    throw new Error("missing write");
   expect(first.status).toBe(412);
   expect(first.requestVersion).toBe(2);
   expect(second.status).toBe(200);
@@ -167,7 +223,9 @@ test("retries a dependency write with the same idempotency key after a stale ver
   expect(second.blocked).toBe(alphaId);
 });
 
-test("removing a goal drops the requirements that touch it", async ({ page }) => {
+test("removing a goal drops the requirements that touch it", async ({
+  page,
+}) => {
   await signUp(page, "ada");
   await createPlan(page, "Home");
   await addGoal(page, "Alpha", "First");
@@ -181,7 +239,9 @@ test("removing a goal drops the requirements that touch it", async ({ page }) =>
   await bravo.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(page.getByRole("article")).toHaveCount(1);
   const remaining = await articleWithTitle(page, "Alpha");
-  await expect(remaining.getByRole("list", { name: "Requirements" })).toBeVisible();
+  await expect(
+    remaining.getByRole("list", { name: "Requirements" }),
+  ).toBeVisible();
   await expect(requirementItems(remaining)).toHaveCount(0);
   await expect(remaining).not.toHaveAttribute("data-blocked");
 });
@@ -203,7 +263,11 @@ async function createPlan(page: Page, name: string): Promise<void> {
   await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
 }
 
-async function addGoal(page: Page, title: string, description: string): Promise<void> {
+async function addGoal(
+  page: Page,
+  title: string,
+  description: string,
+): Promise<void> {
   const form = page.getByRole("form", { name: "Add goal" });
   await form.getByLabel("Title").fill(title);
   await form.getByLabel("Description").fill(description);
@@ -217,7 +281,8 @@ async function articleWithTitle(page: Page, title: string): Promise<Locator> {
   const count = await articles.count();
   for (let index = 0; index < count; index += 1) {
     const candidate = articles.nth(index);
-    if ((await candidate.getByLabel("Title").inputValue()) === title) return candidate;
+    if ((await candidate.getByLabel("Title").inputValue()) === title)
+      return candidate;
   }
   throw new Error(`missing goal ${title}`);
 }
@@ -229,7 +294,9 @@ async function goalId(article: Locator): Promise<string> {
 }
 
 function requirementItems(article: Locator): Locator {
-  return article.getByRole("list", { name: "Requirements" }).getByRole("listitem");
+  return article
+    .getByRole("list", { name: "Requirements" })
+    .getByRole("listitem");
 }
 
 function cycleMessage(dependent: string, requisite: string): string {
@@ -237,22 +304,32 @@ function cycleMessage(dependent: string, requisite: string): string {
 }
 
 async function titles(page: Page): Promise<string[]> {
-  return page.getByRole("article").getByLabel("Title").evaluateAll((elements) =>
-    elements.map((element) => (element instanceof HTMLInputElement ? element.value : "")),
-  );
+  return page
+    .getByRole("article")
+    .getByLabel("Title")
+    .evaluateAll((elements) =>
+      elements.map((element) =>
+        element instanceof HTMLInputElement ? element.value : "",
+      ),
+    );
 }
 
 async function deleteDatabase(page: Page): Promise<void> {
   await page.evaluate(async () => {
-    await new Promise<void>((resolve, reject) => {
-      const deleting = indexedDB.deleteDatabase("whorlytail");
-      deleting.onsuccess = () => resolve();
-      deleting.onerror = () => {
-        const error = deleting.error;
-        reject(error === null ? new Error("delete failed") : error);
-      };
-      deleting.onblocked = () => reject(new Error("delete blocked"));
-    });
+    const databases = await indexedDB.databases();
+    for (const info of databases) {
+      if (info.name === undefined || !info.name.startsWith("whorlytail:"))
+        continue;
+      await new Promise<void>((resolve, reject) => {
+        const deleting = indexedDB.deleteDatabase(info.name!);
+        deleting.onsuccess = () => resolve();
+        deleting.onerror = () => {
+          const error = deleting.error;
+          reject(error === null ? new Error("delete failed") : error);
+        };
+        deleting.onblocked = () => reject(new Error("delete blocked"));
+      });
+    }
   });
 }
 
@@ -282,9 +359,24 @@ async function readLog(request: APIRequestContext): Promise<LogEntry[]> {
 
 function isLogEntry(value: unknown): value is LogEntry {
   if (typeof value !== "object" || value === null) return false;
-  if (!("command" in value) || !("query" in value) || !("requestVersion" in value)) return false;
-  if (!("status" in value) || !("finishedMs" in value) || !("responseHasResult" in value)) return false;
-  if (!("idempotencyKey" in value) || !("blocker" in value) || !("blocked" in value)) return false;
+  if (
+    !("command" in value) ||
+    !("query" in value) ||
+    !("requestVersion" in value)
+  )
+    return false;
+  if (
+    !("status" in value) ||
+    !("finishedMs" in value) ||
+    !("responseHasResult" in value)
+  )
+    return false;
+  if (
+    !("idempotencyKey" in value) ||
+    !("blocker" in value) ||
+    !("blocked" in value)
+  )
+    return false;
   return (
     nullableString(value.command) &&
     nullableString(value.query) &&
@@ -310,15 +402,26 @@ function nullableBoolean(value: unknown): boolean {
   return value === null || typeof value === "boolean";
 }
 
-async function finishedCommands(request: APIRequestContext, command: string): Promise<LogEntry[]> {
+async function finishedCommands(
+  request: APIRequestContext,
+  command: string,
+): Promise<LogEntry[]> {
   return finishedCommandsFrom(await readLog(request), command);
 }
 
-function finishedCommandsFrom(entries: readonly LogEntry[], command: string): LogEntry[] {
-  return entries.filter((entry) => entry.command === command && entry.finishedMs !== null);
+function finishedCommandsFrom(
+  entries: readonly LogEntry[],
+  command: string,
+): LogEntry[] {
+  return entries.filter(
+    (entry) => entry.command === command && entry.finishedMs !== null,
+  );
 }
 
-function matchingBlocksRead(entries: readonly LogEntry[], version: number): boolean {
+function matchingBlocksRead(
+  entries: readonly LogEntry[],
+  version: number,
+): boolean {
   return entries.some(
     (entry) =>
       entry.query === "blocks" &&

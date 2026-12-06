@@ -1,0 +1,31 @@
+---
+
+description: Structured JSON/domain record shapes — nest composites, exact schemas, exhaustive command match
+alwaysApply: true
+---
+
+# Interface shape
+
+Follow [docs/design/interface-shape.md](docs/design/interface-shape.md).
+
+## Do
+
+- Nest meaningful composites as records. A dependency command carries `edge: DependencyEdge` (`{ blocker, blocked }`), the same shape as `blocks` entries and cycle witnesses.
+- Keep exact-match / closed schemas at every nesting level.
+- **Haskell owns the wire schema (alpha)** via autodocodec (`Whorlytail.Wire`). Decode with `parseJSONClosedVia` / closed `FromJSON` (never bare `parseJSONViaCodec` for objects). Publish schema with `jsonSchemaSealedViaCodec`.
+- Infer client types from the sealed schema; do not hand-maintain a parallel loose shape.
+- Dispatch discriminated commands with exhaustive matching (`match(…).exhaustive()` via `ts-pattern` in the web client).
+
+## Don't
+
+- Flatten composite fields onto the parent (`command` + sibling `blocker`/`blocked`). That makes a command accidentally a structural edge.
+- Assume autodocodec rejects unknown fields or emits `additionalProperties: false` — it does not (autodocodec#64). Always close objects explicitly.
+- Re-introduce flat dependency (or other relation) wire fields when adding client, stub, server, or reference harness code.
+
+```json
+// BAD
+{ "command": "addDependencyEdge", "blocker": "…", "blocked": "…" }
+
+// GOOD
+{ "command": "addDependencyEdge", "edge": { "blocker": "…", "blocked": "…" } }
+```

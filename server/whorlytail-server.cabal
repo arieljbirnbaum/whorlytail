@@ -59,9 +59,13 @@ library
     Whorlytail.Tenant.Db
     Whorlytail.Tenant.Erasure
     Whorlytail.Tenant.Migrations
+    Whorlytail.Wire
+    Whorlytail.Wire.Backlog
 
   build-depends:
     aeson,
+    autodocodec ^>=0.7,
+    autodocodec-schema ^>=0.2.0.2,
     base ^>=4.22.0.0,
     bytestring,
     containers,
@@ -127,9 +131,12 @@ test-suite whorlytail-server-test
     Whorlytail.Tenant.BacklogStoreSpec
     Whorlytail.TestAccounts
     Whorlytail.UriSpec
+    Whorlytail.WireSpec
 
   build-depends:
     aeson,
+    autodocodec,
+    autodocodec-schema,
     base ^>=4.22.0.0,
     bytestring,
     containers,

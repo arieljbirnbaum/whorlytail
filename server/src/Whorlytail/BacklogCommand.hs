@@ -90,8 +90,8 @@ encodeBacklogCommand :: GoalIds e -> BacklogCommand r -> Value
 encodeBacklogCommand ids command = object $ case command of
   SetGoal goalId payload -> tag "setGoal" <> [goal goalId] <> goalPayloadFields payload
   RemoveGoal goalId -> tag "removeGoal" <> [goal goalId]
-  AddDependencyEdge edge -> tag "addDependencyEdge" <> edgeFields ids "blocker" "blocked" edge
-  RemoveDependencyEdge edge -> tag "removeDependencyEdge" <> edgeFields ids "blocker" "blocked" edge
+  AddDependencyEdge edge -> tag "addDependencyEdge" <> ["edge" .= encodeEdge ids edge]
+  RemoveDependencyEdge edge -> tag "removeDependencyEdge" <> ["edge" .= encodeEdge ids edge]
   SetParent edge -> tag "setParent" <> edgeFields ids "child" "parent" edge
   UnsetParent goalId -> tag "unsetParent" <> [goal goalId]
   SetState status goalId -> tag "setState" <> ["state" .= encodeGoalStatus status, goal goalId]
@@ -122,8 +122,12 @@ parseCommand ids extra position fields = do
     ("bulk", Inner) -> lift (fail "bulk commands cannot be nested")
     ("setGoal", _) -> SomeBacklogCommand <$> (SetGoal <$> goal "goal" <*> lift (parseGoalPayload fields))
     ("removeGoal", _) -> SomeBacklogCommand . RemoveGoal <$> goal "goal"
-    ("addDependencyEdge", _) -> SomeBacklogCommand . AddDependencyEdge <$> parseDependencyEdge ids "blocker" "blocked" fields
-    ("removeDependencyEdge", _) -> SomeBacklogCommand . RemoveDependencyEdge <$> parseDependencyEdge ids "blocker" "blocked" fields
+    ("addDependencyEdge", _) ->
+      SomeBacklogCommand . AddDependencyEdge
+        <$> (lift (fields .: "edge") >>= parseStoredEdge ids "DependencyEdge" "blocker" "blocked")
+    ("removeDependencyEdge", _) ->
+      SomeBacklogCommand . RemoveDependencyEdge
+        <$> (lift (fields .: "edge") >>= parseStoredEdge ids "DependencyEdge" "blocker" "blocked")
     ("setParent", _) -> SomeBacklogCommand . SetParent <$> parseDependencyEdge ids "child" "parent" fields
     ("unsetParent", _) -> SomeBacklogCommand . UnsetParent <$> goal "goal"
     ("setState", _) -> SomeBacklogCommand <$> (SetState <$> lift (explicitParseField parseGoalStatus fields "state") <*> goal "goal")
@@ -142,8 +146,8 @@ commandFields :: Text -> Maybe [Key]
 commandFields tag = case tag of
   "setGoal" -> Just ["command", "goal", "title", "description"]
   "removeGoal" -> Just ["command", "goal"]
-  "addDependencyEdge" -> Just ["command", "blocker", "blocked"]
-  "removeDependencyEdge" -> Just ["command", "blocker", "blocked"]
+  "addDependencyEdge" -> Just ["command", "edge"]
+  "removeDependencyEdge" -> Just ["command", "edge"]
   "setParent" -> Just ["command", "child", "parent"]
   "unsetParent" -> Just ["command", "goal"]
   "setState" -> Just ["command", "state", "goal"]

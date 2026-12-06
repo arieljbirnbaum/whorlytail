@@ -28,7 +28,10 @@ export default defineConfig({
       CERT: "tests/cert.pem",
       KEY: "tests/key.pem",
       STATIC_DIR: "dist",
-      CONFIG_JSON: JSON.stringify({ apiOrigin: "", serverName: "whorlytail.test" }),
+      CONFIG_JSON: JSON.stringify({
+        apiOrigin: "",
+        serverName: "whorlytail.test",
+      }),
     },
   },
   projects: [

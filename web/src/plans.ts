@@ -1,10 +1,19 @@
-export interface PlanRecord {
-  readonly plan: string;
-  readonly name: string;
-  readonly createdAt: string;
-  readonly timeZone: string | null;
-  readonly effectiveTimeZone: string;
-}
+import { z } from "zod";
+import { uniqueOn } from "./json.ts";
+
+export const planRecordSchema = z.strictObject({
+  plan: z.string(),
+  name: z.string(),
+  createdAt: z.string(),
+  timeZone: z.string().nullable(),
+  effectiveTimeZone: z.string(),
+});
+
+export type PlanRecord = z.infer<typeof planRecordSchema>;
+
+export const planListSchema = z
+  .array(planRecordSchema)
+  .refine(uniqueOn<PlanRecord, "plan">("plan"));
 
 export interface CreatePlanCommand {
   readonly kind: "createPlan";
@@ -52,12 +61,17 @@ export function hasConfirmedPlan(model: PlanModel, plan: string): boolean {
 }
 
 export function dropPlanHead(model: PlanModel): PlanModel {
-  return { version: model.version, confirmed: model.confirmed, pending: model.pending.slice(1) };
+  return {
+    version: model.version,
+    confirmed: model.confirmed,
+    pending: model.pending.slice(1),
+  };
 }
 
 export function takePlan(model: PlanModel, version: number): PlanModel {
   const command = model.pending[0];
-  if (command === undefined) return { version, confirmed: model.confirmed, pending: model.pending };
+  if (command === undefined)
+    return { version, confirmed: model.confirmed, pending: model.pending };
   return {
     version,
     confirmed: confirmCreate(model.confirmed, command),
@@ -65,11 +79,22 @@ export function takePlan(model: PlanModel, version: number): PlanModel {
   };
 }
 
-export function replacePlans(model: PlanModel, version: number, plans: readonly PlanRecord[]): PlanModel {
-  return { version, confirmed: mergePlans(model.confirmed, plans), pending: model.pending };
+export function replacePlans(
+  model: PlanModel,
+  version: number,
+  plans: readonly PlanRecord[],
+): PlanModel {
+  return {
+    version,
+    confirmed: mergePlans(model.confirmed, plans),
+    pending: model.pending,
+  };
 }
 
-export function mergePlans(previous: readonly PlanRecord[], incoming: readonly PlanRecord[]): PlanRecord[] {
+export function mergePlans(
+  previous: readonly PlanRecord[],
+  incoming: readonly PlanRecord[],
+): PlanRecord[] {
   const prior = new Map(previous.map((plan) => [plan.plan, plan]));
   return incoming.map((plan) => {
     const existing = prior.get(plan.plan);
@@ -78,7 +103,10 @@ export function mergePlans(previous: readonly PlanRecord[], incoming: readonly P
   });
 }
 
-export function confirmCreate(plans: readonly PlanRecord[], command: CreatePlanCommand): readonly PlanRecord[] {
+export function confirmCreate(
+  plans: readonly PlanRecord[],
+  command: CreatePlanCommand,
+): readonly PlanRecord[] {
   const existing = plans.find((plan) => plan.plan === command.plan);
   const record = recordFromCreate(command, existing);
   if (existing !== undefined && samePlan(existing, record)) return plans;
@@ -86,7 +114,10 @@ export function confirmCreate(plans: readonly PlanRecord[], command: CreatePlanC
   return plans.map((plan) => (plan.plan === command.plan ? record : plan));
 }
 
-function recordFromCreate(command: CreatePlanCommand, existing: PlanRecord | undefined): PlanRecord {
+function recordFromCreate(
+  command: CreatePlanCommand,
+  existing: PlanRecord | undefined,
+): PlanRecord {
   if (existing === undefined) {
     return {
       plan: command.plan,

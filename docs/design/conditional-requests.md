@@ -5,8 +5,13 @@ Resource reads and working-data writes carry a `version` in the JSON body of `PO
 resource, and the server does not read or send `If-None-Match`, `If-Match`, or `ETag`.
 
 Every JSON object a request sends has a fixed set of fields. A field outside that set is a
-malformed request. The command log and a backlog snapshot are the objects the server writes, and
+malformed request. The same exact-match rule applies at every nesting level: nested records are
+closed objects too. The command log and a backlog snapshot are the objects the server writes, and
 an unexpected field there is undecodable.
+
+Meaningful composites are nested records, not flattened sibling fields. A dependency command
+carries `edge: { blocker, blocked }` — the same `DependencyEdge` shape used in `blocks` lists and
+`dependencyCycle` witnesses — so a command is not accidentally an edge.
 
 ## The version field
 
@@ -113,8 +118,8 @@ A `bulk` entry is a malformed request.
     "plan": "whorlytail://ada@whorlytail.test/plan/…",
     "command": "bulk",
     "commands": [
-      {"command": "addDependencyEdge", "blocker": "whorlytail://…/goal/…", "blocked": "whorlytail://…/goal/…"},
-      {"command": "removeDependencyEdge", "blocker": "whorlytail://…/goal/…", "blocked": "whorlytail://…/goal/…"}
+      {"command": "addDependencyEdge", "edge": {"blocker": "whorlytail://…/goal/…", "blocked": "whorlytail://…/goal/…"}},
+      {"command": "removeDependencyEdge", "edge": {"blocker": "whorlytail://…/goal/…", "blocked": "whorlytail://…/goal/…"}}
     ],
     "idempotencyKey": "rewire-1",
     "version": 4
