@@ -20,6 +20,7 @@ import Whorlytail.SessionPolicySpec qualified as SessionPolicySpec
 import Whorlytail.SessionsSpec qualified as SessionsSpec
 import Whorlytail.Tenant.BacklogStoreSpec qualified as BacklogStoreSpec
 import Whorlytail.UriSpec qualified as UriSpec
+import Whorlytail.WireSpec qualified as WireSpec
 
 main :: IO ()
 main =
@@ -44,5 +45,6 @@ main =
         SessionPolicySpec.tests,
         SessionsSpec.tests,
         UriSpec.tests,
+        WireSpec.tests,
         HttpSpec.tests
       ]

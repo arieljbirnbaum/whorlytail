@@ -1,12 +1,21 @@
-import { readVersion } from "./json.ts";
+import { versionSchema } from "./json.ts";
 import { classifyFailure, endpoint, type Failure } from "./protocol.ts";
 
 export type TransportResult =
-  | { readonly kind: "json"; readonly status: number; readonly body: unknown; readonly retryAfter: number | null }
+  | {
+      readonly kind: "json";
+      readonly status: number;
+      readonly body: unknown;
+      readonly retryAfter: number | null;
+    }
   | { readonly kind: "unreadable"; readonly status: number }
   | { readonly kind: "network" };
 
-export async function postJson(apiOrigin: string, path: "/rpc" | "/query", body: unknown): Promise<TransportResult> {
+export async function postJson(
+  apiOrigin: string,
+  path: "/rpc" | "/query",
+  body: unknown,
+): Promise<TransportResult> {
   let response: Response;
   try {
     response = await fetch(endpoint(apiOrigin, path), {
@@ -38,11 +47,17 @@ export function resultFailure(result: TransportResult): Failure | null {
   if (result.kind === "network") return { kind: "network" };
   if (result.kind === "unreadable") return { kind: "unreadable" };
   if (result.status === 200) return null;
-  return classifyFailure(result.status, result.body, result.retryAfter);
+  try {
+    return classifyFailure(result.status, result.body, result.retryAfter);
+  } catch (error) {
+    console.error(error);
+    return { kind: "unreadable" };
+  }
 }
 
 function parseRetryAfter(header: string | null): number | null {
   if (header === null) return null;
   if (!/^[0-9]+$/.test(header)) return null;
-  return readVersion(Number(header));
+  const parsed = versionSchema.safeParse(Number(header));
+  return parsed.success ? parsed.data : null;
 }

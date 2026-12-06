@@ -1,17 +1,29 @@
-export const goalStates = ["needsAction", "inProgress", "completed", "cancelled"] as const;
+import { match } from "ts-pattern";
+import { z } from "zod";
 
-export type GoalState = (typeof goalStates)[number];
+export const goalStates = [
+  "needsAction",
+  "inProgress",
+  "completed",
+  "cancelled",
+] as const;
+
+export const goalStateSchema = z.enum(goalStates);
+
+export type GoalState = z.infer<typeof goalStateSchema>;
 
 export function isGoalState(value: unknown): value is GoalState {
-  return value === "needsAction" || value === "inProgress" || value === "completed" || value === "cancelled";
+  return goalStateSchema.safeParse(value).success;
 }
 
-export interface GoalRecord {
-  readonly id: string;
-  readonly state: GoalState;
-  readonly title: string;
-  readonly description: string;
-}
+export const goalRecordSchema = z.strictObject({
+  id: z.string(),
+  state: goalStateSchema,
+  title: z.string(),
+  description: z.string(),
+});
+
+export type GoalRecord = z.infer<typeof goalRecordSchema>;
 
 export type BacklogCommand =
   | {
@@ -59,7 +71,8 @@ export function mergeGoalRecords(
   const next = new Map<string, GoalRecord>();
   for (const [id, record] of incoming) {
     const existing = previous.get(id);
-    if (existing !== undefined && sameGoal(existing, record)) next.set(id, existing);
+    if (existing !== undefined && sameGoal(existing, record))
+      next.set(id, existing);
     else next.set(id, record);
   }
   return next;
@@ -69,9 +82,13 @@ export function applyBacklogCommand(
   goals: ReadonlyMap<string, GoalRecord>,
   command: BacklogCommand,
 ): ReadonlyMap<string, GoalRecord> {
-  if (command.kind === "setGoal") return applySetGoal(goals, command);
-  if (command.kind === "setState") return applySetState(goals, command);
-  return applyRemoveGoal(goals, command.goal);
+  return match(command)
+    .with({ kind: "setGoal" }, (setGoal) => applySetGoal(goals, setGoal))
+    .with({ kind: "setState" }, (setState) => applySetState(goals, setState))
+    .with({ kind: "removeGoal" }, (remove) =>
+      applyRemoveGoal(goals, remove.goal),
+    )
+    .exhaustive();
 }
 
 export function overlayGoals(
@@ -84,12 +101,20 @@ export function overlayGoals(
 }
 
 export function dropPendingHead(model: BacklogModel): BacklogModel {
-  return { version: model.version, confirmed: model.confirmed, pending: model.pending.slice(1) };
+  return {
+    version: model.version,
+    confirmed: model.confirmed,
+    pending: model.pending.slice(1),
+  };
 }
 
-export function takeBacklog(model: BacklogModel, version: number): BacklogModel {
+export function takeBacklog(
+  model: BacklogModel,
+  version: number,
+): BacklogModel {
   const command = model.pending[0];
-  if (command === undefined) return { version, confirmed: model.confirmed, pending: model.pending };
+  if (command === undefined)
+    return { version, confirmed: model.confirmed, pending: model.pending };
   return {
     version,
     confirmed: applyBacklogCommand(model.confirmed, command),
@@ -134,11 +159,19 @@ function applySetState(
   if (existing === undefined) return goals;
   if (existing.state === command.state) return goals;
   const next = new Map(goals);
-  next.set(command.goal, { id: existing.id, title: existing.title, description: existing.description, state: command.state });
+  next.set(command.goal, {
+    id: existing.id,
+    title: existing.title,
+    description: existing.description,
+    state: command.state,
+  });
   return next;
 }
 
-function applyRemoveGoal(goals: ReadonlyMap<string, GoalRecord>, goal: string): ReadonlyMap<string, GoalRecord> {
+function applyRemoveGoal(
+  goals: ReadonlyMap<string, GoalRecord>,
+  goal: string,
+): ReadonlyMap<string, GoalRecord> {
   if (!goals.has(goal)) return goals;
   const next = new Map(goals);
   next.delete(goal);

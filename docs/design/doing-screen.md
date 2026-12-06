@@ -88,8 +88,9 @@ act on sits in Now, and so does every goal in the in-progress state. A goal that
 sits below Now, deeper the further out it is. A goal with no date takes its distance from
 dependency depth: how many steps from being unblocked.
 
-An `inProgress` goal stays in Now when it still requires a goal that is not finished. The screen
-shows that disagreement as different from an ordinary in-progress goal, and keeps the goal in the
+An `inProgress` goal stays in Now when it still requires a `needsAction` or `inProgress`
+goal. A `cancelled` requirement no longer stands in the way. The screen shows that
+disagreement as different from an ordinary in-progress goal, and keeps the goal in the
 present.
 
 ## Portrait first
@@ -180,9 +181,9 @@ detail any future band gets.
 by dependency depth. Detail thins as the bands get further from Now. A signpost here has the
 shape of "9 further downstream".
 
-A parent requires its children. While a child is unfinished, the parent is drawn downstream of
-that child. How a parent looks once every child is finished or cancelled is an experiment,
-below.
+A parent requires its children. While a child is `needsAction` or `inProgress`, the parent
+is drawn downstream of that child. A `cancelled` child no longer stands in the way. How a
+parent looks once every child is finished or cancelled is an experiment, below.
 
 ## Experiments
 

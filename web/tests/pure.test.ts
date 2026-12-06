@@ -3,20 +3,42 @@ import { test } from "node:test";
 import {
   applyBacklogCommand,
   emptyBacklog,
+  type GoalRecord,
   mergeGoalRecords,
   overlayGoals,
   replaceBacklog,
   takeBacklog,
-  type GoalRecord,
 } from "../src/goals.ts";
 import { messageFor } from "../src/messages.ts";
-import { confirmCreate, mergePlans, visiblePlans, type CreatePlanCommand, type PlanRecord } from "../src/plans.ts";
 import { parseStoredAccount, parseStoredBacklog } from "../src/persist.ts";
-import { classifyFailure, endpoint, parseAccepted, parseGoalList, parseGoalsRead } from "../src/protocol.ts";
+import {
+  type CreatePlanCommand,
+  confirmCreate,
+  mergePlans,
+  type PlanRecord,
+  visiblePlans,
+} from "../src/plans.ts";
+import {
+  classifyFailure,
+  endpoint,
+  parseAccepted,
+  parseGoalList,
+  parseGoalsRead,
+} from "../src/protocol.ts";
 import { receipt } from "../src/receipt.ts";
 
-const goalA: GoalRecord = { id: "goal-a", state: "needsAction", title: "Alpha", description: "" };
-const goalB: GoalRecord = { id: "goal-b", state: "inProgress", title: "Beta", description: "note" };
+const goalA: GoalRecord = {
+  id: "goal-a",
+  state: "needsAction",
+  title: "Alpha",
+  description: "",
+};
+const goalB: GoalRecord = {
+  id: "goal-b",
+  state: "inProgress",
+  title: "Beta",
+  description: "note",
+};
 
 test("merge keeps the same goal object when the fields match", () => {
   const previous = new Map<string, GoalRecord>([
@@ -24,8 +46,24 @@ test("merge keeps the same goal object when the fields match", () => {
     [goalB.id, goalB],
   ]);
   const incoming = new Map<string, GoalRecord>([
-    [goalA.id, { id: goalA.id, state: goalA.state, title: goalA.title, description: goalA.description }],
-    [goalB.id, { id: goalB.id, state: "completed", title: goalB.title, description: goalB.description }],
+    [
+      goalA.id,
+      {
+        id: goalA.id,
+        state: goalA.state,
+        title: goalA.title,
+        description: goalA.description,
+      },
+    ],
+    [
+      goalB.id,
+      {
+        id: goalB.id,
+        state: "completed",
+        title: goalB.title,
+        description: goalB.description,
+      },
+    ],
   ]);
   const merged = mergeGoalRecords(previous, incoming);
   assert.equal(merged.get(goalA.id), goalA);
@@ -40,7 +78,13 @@ test("overlay changes only the goal a command touches", () => {
     [goalB.id, goalB],
   ]);
   const visible = overlayGoals(confirmed, [
-    { kind: "setGoal", idempotencyKey: "k", goal: goalA.id, title: "Renamed", description: "more" },
+    {
+      kind: "setGoal",
+      idempotencyKey: "k",
+      goal: goalA.id,
+      title: "Renamed",
+      description: "more",
+    },
   ]);
   assert.equal(visible.get(goalB.id), goalB);
   const renamed = visible.get(goalA.id);
@@ -66,8 +110,20 @@ test("a new goal starts as needs action and removal drops only that goal", () =>
     state: "completed",
   });
   assert.equal(withState.get(goalA.id)?.state, "completed");
-  assert.equal(applyBacklogCommand(withState, { kind: "setState", idempotencyKey: "m", goal: "missing", state: "cancelled" }), withState);
-  const removed = applyBacklogCommand(withState, { kind: "removeGoal", idempotencyKey: "r", goal: goalA.id });
+  assert.equal(
+    applyBacklogCommand(withState, {
+      kind: "setState",
+      idempotencyKey: "m",
+      goal: "missing",
+      state: "cancelled",
+    }),
+    withState,
+  );
+  const removed = applyBacklogCommand(withState, {
+    kind: "removeGoal",
+    idempotencyKey: "r",
+    goal: goalA.id,
+  });
   assert.equal(removed.has(goalA.id), false);
 });
 
@@ -75,7 +131,15 @@ test("taking an acceptance applies the head command and a past receipt does not 
   const model = {
     version: 0,
     confirmed: new Map<string, GoalRecord>(),
-    pending: [{ kind: "setGoal" as const, idempotencyKey: "k", goal: goalA.id, title: "Alpha", description: "" }],
+    pending: [
+      {
+        kind: "setGoal" as const,
+        idempotencyKey: "k",
+        goal: goalA.id,
+        title: "Alpha",
+        description: "",
+      },
+    ],
   };
   const taken = takeBacklog(model, 1);
   assert.equal(taken.version, 1);
@@ -123,32 +187,71 @@ test("plan merge keeps an unchanged record and create is idempotent", () => {
 
 test("a matching conditional read omits result and a miss keeps it", () => {
   assert.deepEqual(parseGoalsRead({ version: 7 }), { version: 7, goals: null });
-  assert.deepEqual(parseGoalsRead({ version: 8, result: [] }), { version: 8, goals: [] });
-  assert.equal(parseGoalsRead({ version: -1, result: [] }), null);
+  assert.deepEqual(parseGoalsRead({ version: 8, result: [] }), {
+    version: 8,
+    goals: [],
+  });
+  assert.throws(() => parseGoalsRead({ version: -1, result: [] }));
   assert.equal(endpoint("", "/rpc"), "/rpc");
-  assert.equal(endpoint("https://api.example/", "/query"), "https://api.example/query");
-  assert.equal(parseGoalsRead({ version: 7, unexpected: true }), null);
-  assert.equal(parseAccepted({ accepted: null, unexpected: true }), null);
   assert.equal(
-    parseGoalList([{ goal: "g", state: "needsAction", title: "t", description: "", unexpected: true }]),
-    null,
+    endpoint("https://api.example/", "/query"),
+    "https://api.example/query",
+  );
+  assert.throws(() => parseGoalsRead({ version: 7, unexpected: true }));
+  assert.throws(() => parseAccepted({ accepted: null, unexpected: true }));
+  assert.throws(() =>
+    parseGoalList([
+      {
+        goal: "g",
+        state: "needsAction",
+        title: "t",
+        description: "",
+        unexpected: true,
+      },
+    ]),
   );
 });
 
 test("typed errors keep session expiry, rate limits, and origin apart from a bad password", () => {
-  assert.equal(classifyFailure(401, { error: { sessionExpired: {} } }, null).kind, "sessionExpired");
-  assert.equal(classifyFailure(401, { rejected: "invalidCredentials" }, null).kind, "refused");
-  assert.deepEqual(classifyFailure(429, { error: { rateLimited: { retryAfterSeconds: 3 } } }, 12), {
-    kind: "rateLimited",
-    retryAfterSeconds: 12,
-  });
-  assert.equal(classifyFailure(403, { error: { originNotAllowed: {} } }, null).kind, "originNotAllowed");
-  assert.equal(classifyFailure(503, { error: { serverBusy: { retryAfterSeconds: 1 } } }, 1).kind, "serverBusy");
-  assert.deepEqual(classifyFailure(412, { error: { versionMismatch: { version: 4 } } }, null), {
-    kind: "versionMismatch",
-    version: 4,
-  });
-  assert.equal(messageFor({ kind: "sessionExpired" }), "Your session has ended. Sign in again.");
+  assert.equal(
+    classifyFailure(401, { error: { sessionExpired: {} } }, null).kind,
+    "sessionExpired",
+  );
+  assert.equal(
+    classifyFailure(401, { rejected: "invalidCredentials" }, null).kind,
+    "refused",
+  );
+  assert.deepEqual(
+    classifyFailure(
+      429,
+      { error: { rateLimited: { retryAfterSeconds: 3 } } },
+      12,
+    ),
+    {
+      kind: "rateLimited",
+      retryAfterSeconds: 12,
+    },
+  );
+  assert.equal(
+    classifyFailure(403, { error: { originNotAllowed: {} } }, null).kind,
+    "originNotAllowed",
+  );
+  assert.equal(
+    classifyFailure(503, { error: { serverBusy: { retryAfterSeconds: 1 } } }, 1)
+      .kind,
+    "serverBusy",
+  );
+  assert.deepEqual(
+    classifyFailure(412, { error: { versionMismatch: { version: 4 } } }, null),
+    {
+      kind: "versionMismatch",
+      version: 4,
+    },
+  );
+  assert.equal(
+    messageFor({ kind: "sessionExpired" }),
+    "Your session has ended. Sign in again.",
+  );
   assert.equal(
     messageFor({ kind: "rateLimited", retryAfterSeconds: 12 }),
     "Too many attempts. Try again in 12 seconds.",
@@ -158,30 +261,68 @@ test("typed errors keep session expiry, rate limits, and origin apart from a bad
     "This page is not allowed to call the server from here.",
   );
   assert.equal(
-    messageFor({ kind: "refused", rejection: { kind: "code", code: "timeZoneInvalid" }, version: null }),
+    messageFor({
+      kind: "refused",
+      rejection: { kind: "code", code: "timeZoneInvalid" },
+      version: null,
+    }),
     "That time zone is not in the time zone database.",
   );
   assert.equal(
-    messageFor({ kind: "refused", rejection: { kind: "goalNotFound", goal: "goal" }, version: 2 }),
+    messageFor({
+      kind: "refused",
+      rejection: { kind: "goalNotFound", goal: "goal" },
+      version: 2,
+    }),
     "That goal is no longer in the plan. The change was dropped.",
   );
-  assert.equal(classifyFailure(401, { error: { sessionExpired: {} }, unexpected: true }, null).kind, "unreadable");
-  assert.equal(classifyFailure(401, { error: { sessionExpired: { unexpected: true } } }, null).kind, "unreadable");
-  assert.equal(classifyFailure(412, { error: { versionMismatch: { version: 4, unexpected: true } } }, null).kind, "unreadable");
-  assert.equal(classifyFailure(422, { rejected: { goalNotFound: "g", unexpected: true }, version: 2 }, null).kind, "unreadable");
-  assert.equal(
-    parseStoredAccount(
-      { username: "ada", timeZone: "UTC", openPlan: null, serverName: "whorlytail.test", unexpected: true },
-      "whorlytail.test",
+  assert.throws(() =>
+    classifyFailure(
+      401,
+      { error: { sessionExpired: {} }, unexpected: true },
+      null,
     ),
-    null,
   );
-  assert.equal(parseStoredAccount({ username: "ada", timeZone: "UTC", openPlan: null, serverName: "whorlytail.test" }, "whorlytail.test")?.username, "ada");
+  assert.throws(() =>
+    classifyFailure(
+      401,
+      { error: { sessionExpired: { unexpected: true } } },
+      null,
+    ),
+  );
+  assert.throws(() =>
+    classifyFailure(
+      412,
+      { error: { versionMismatch: { version: 4, unexpected: true } } },
+      null,
+    ),
+  );
+  assert.throws(() =>
+    classifyFailure(
+      422,
+      { rejected: { goalNotFound: "g", unexpected: true }, version: 2 },
+      null,
+    ),
+  );
+  assert.throws(() =>
+    parseStoredAccount({ timeZone: "UTC", openPlan: null, unexpected: true }),
+  );
   assert.equal(
+    parseStoredAccount({ timeZone: "UTC", openPlan: null }).timeZone,
+    "UTC",
+  );
+  assert.throws(() =>
     parseStoredBacklog({
       version: 1,
-      goals: [{ id: "g", state: "needsAction", title: "t", description: "", unexpected: true }],
+      goals: [
+        {
+          id: "g",
+          state: "needsAction",
+          title: "t",
+          description: "",
+          unexpected: true,
+        },
+      ],
     }),
-    null,
   );
 });

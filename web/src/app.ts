@@ -1,30 +1,33 @@
+import { match } from "ts-pattern";
 import {
+  type BacklogCommand,
+  type BacklogModel,
   dropPendingHead,
   emptyBacklog,
+  type GoalState,
   overlayGoals,
   replaceBacklog,
   takeBacklog,
-  type BacklogCommand,
-  type BacklogModel,
-  type GoalState,
 } from "./goals.ts";
 import { goalUri, newId, planUri } from "./ids.ts";
 import { messageFor } from "./messages.ts";
-import { CacheStore, type CacheSnapshot } from "./persist.ts";
+import { type CacheSnapshot, CacheStore } from "./persist.ts";
 import {
+  type CreatePlanCommand,
   dropPlanHead,
   emptyPlans,
   hasConfirmedPlan,
+  type PlanModel,
+  type PlanRecord,
   replacePlans,
   takePlan,
   visiblePlans,
-  type CreatePlanCommand,
-  type PlanModel,
-  type PlanRecord,
 } from "./plans.ts";
 import {
+  type ClientConfig,
   changePasswordBody,
   createPlanBody,
+  type Failure,
   goalsQuery,
   listPlansQuery,
   logInBody,
@@ -39,8 +42,6 @@ import {
   setGoalBody,
   setStateBody,
   signUpBody,
-  type ClientConfig,
-  type Failure,
 } from "./protocol.ts";
 import { receipt } from "./receipt.ts";
 import { postJson, resultFailure } from "./transport.ts";
@@ -60,7 +61,7 @@ type WriteHit =
   | { readonly kind: "stop"; readonly failure: Failure };
 
 export class ClientApp {
-  private cache: CacheStore;
+  private cache: CacheStore | null = null;
   private generation = 0;
   private authBusy = false;
   private planRunning = false;
@@ -76,7 +77,6 @@ export class ClientApp {
     private readonly config: ClientConfig,
     private readonly view: View,
   ) {
-    this.cache = new CacheStore();
     this.view.bind({
       logIn: (username, password) => {
         void this.logIn(username, password);
@@ -164,13 +164,24 @@ export class ClientApp {
     this.generation += 1;
     const reuse = keepSameUser && this.cachedUsername === username;
     if (!reuse) {
-      await this.replaceCache();
+      if (this.cachedUsername === username) await this.replaceCache();
+      else this.cache = null;
       this.plans = emptyPlans();
       this.openPlan = null;
       this.backlog = null;
+      this.bindCache(username);
     } else {
-      const snapshot = await this.cache.load(this.config.serverName);
-      if (snapshot !== null) this.adopt(snapshot);
+      const cache = this.bindCache(username);
+      try {
+        const snapshot = await cache.load();
+        if (snapshot !== null) this.adopt(username, snapshot);
+      } catch (error) {
+        console.error(error);
+        this.view.setNotice(
+          "This browser could not read the local copy.",
+          "error",
+        );
+      }
     }
     this.cachedUsername = username;
     this.account = { username: profile.username, timeZone: profile.timeZone };
@@ -189,7 +200,11 @@ export class ClientApp {
 
   private async logOut(): Promise<void> {
     const failure = await this.postSession(logOutBody());
-    if (failure !== null && failure.kind !== "unauthorized" && failure.kind !== "sessionExpired") {
+    if (
+      failure !== null &&
+      failure.kind !== "unauthorized" &&
+      failure.kind !== "sessionExpired"
+    ) {
       this.view.setNotice(messageFor(failure), "error");
       return;
     }
@@ -206,9 +221,14 @@ export class ClientApp {
     this.render();
   }
 
-  private async changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  private async changePassword(
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<void> {
     if (this.account === null) return;
-    const failure = await this.postSession(changePasswordBody(currentPassword, newPassword));
+    const failure = await this.postSession(
+      changePasswordBody(currentPassword, newPassword),
+    );
     if (failure !== null) {
       if (this.ended(failure)) await this.loseSession(failure, true);
       else this.view.setNotice(messageFor(failure), "error");
@@ -232,7 +252,11 @@ export class ClientApp {
     };
     this.openPlan = command.plan;
     this.backlog = emptyBacklog();
-    this.plans = { version: this.plans.version, confirmed: this.plans.confirmed, pending: [...this.plans.pending, command] };
+    this.plans = {
+      version: this.plans.version,
+      confirmed: this.plans.confirmed,
+      pending: [...this.plans.pending, command],
+    };
     void this.persistAccount();
     this.render();
     this.kickPlans();
@@ -244,10 +268,13 @@ export class ClientApp {
     this.goalsEditable = false;
     this.backlog = emptyBacklog();
     this.render();
+    const cache = this.cache;
+    if (cache === null) return;
     let stored: Awaited<ReturnType<CacheStore["loadBacklog"]>> = null;
     try {
-      stored = await this.cache.loadBacklog(plan);
-    } catch {
+      stored = await cache.loadBacklog(plan);
+    } catch (error) {
+      console.error(error);
       stored = null;
     }
     if (generation !== this.generation || this.openPlan !== plan) return;
@@ -292,7 +319,12 @@ export class ClientApp {
   private setGoalState(goal: string, state: GoalState): void {
     const current = this.visibleGoal(goal);
     if (current === undefined || current.state === state) return;
-    this.enqueueBacklog({ kind: "setState", idempotencyKey: newId(), goal, state });
+    this.enqueueBacklog({
+      kind: "setState",
+      idempotencyKey: newId(),
+      goal,
+      state,
+    });
   }
 
   private removeGoal(goal: string): void {
@@ -302,7 +334,8 @@ export class ClientApp {
 
   private enqueueBacklog(command: BacklogCommand): void {
     if (this.backlog === null || this.openPlan === null) return;
-    if (!hasConfirmedPlan(this.plans, this.openPlan) || !this.goalsEditable) return;
+    if (!hasConfirmedPlan(this.plans, this.openPlan) || !this.goalsEditable)
+      return;
     this.backlog = {
       version: this.backlog.version,
       confirmed: this.backlog.confirmed,
@@ -318,11 +351,13 @@ export class ClientApp {
     this.planRunning = true;
     void this.runPlans(generation)
       .catch(() => {
-        if (generation === this.generation) this.view.setNotice("Something went wrong in this tab.", "error");
+        if (generation === this.generation)
+          this.view.setNotice("Something went wrong in this tab.", "error");
       })
       .finally(() => {
         this.planRunning = false;
-        if (generation === this.generation && this.plans.pending.length > 0) this.kickPlans();
+        if (generation === this.generation && this.plans.pending.length > 0)
+          this.kickPlans();
       });
   }
 
@@ -332,7 +367,8 @@ export class ClientApp {
     this.backlogRunning = true;
     void this.runBacklog(generation)
       .catch(() => {
-        if (generation === this.generation) this.view.setNotice("Something went wrong in this tab.", "error");
+        if (generation === this.generation)
+          this.view.setNotice("Something went wrong in this tab.", "error");
       })
       .finally(() => {
         this.backlogRunning = false;
@@ -355,13 +391,17 @@ export class ClientApp {
       const command = this.plans.pending[0];
       if (command === undefined) return;
       const hit = await this.sendPlan(command, this.plans.version);
-      if (generation !== this.generation || this.plans.pending[0] !== command) return;
+      if (generation !== this.generation || this.plans.pending[0] !== command)
+        return;
       if (hit.kind === "accepted") {
         const move = receipt(this.plans.version, hit.version);
         if (move === "gap") {
           mismatches += 1;
           if (mismatches > mismatchLimit) {
-            this.view.setNotice("The plan list changed repeatedly. The new plan is still waiting.", "error");
+            this.view.setNotice(
+              "The plan list changed repeatedly. The new plan is still waiting.",
+              "error",
+            );
             return;
           }
           const pulled = await this.pullPlans(null, generation);
@@ -369,19 +409,32 @@ export class ClientApp {
           continue;
         }
         mismatches = 0;
-        this.plans = move === "past" ? dropPlanHead(this.plans) : takePlan(this.plans, hit.version);
+        this.plans =
+          move === "past"
+            ? dropPlanHead(this.plans)
+            : takePlan(this.plans, hit.version);
         await this.persistPlans();
         this.render();
-        if (this.openPlan === command.plan && hasConfirmedPlan(this.plans, command.plan)) {
+        if (
+          this.openPlan === command.plan &&
+          hasConfirmedPlan(this.plans, command.plan)
+        ) {
           if (this.backlog === null) this.backlog = emptyBacklog();
-          await this.pullBacklog(command.plan, this.backlog.version, generation);
+          await this.pullBacklog(
+            command.plan,
+            this.backlog.version,
+            generation,
+          );
         }
         continue;
       }
       if (hit.kind === "versionMismatch") {
         mismatches += 1;
         if (mismatches > mismatchLimit) {
-          this.view.setNotice("The plan list changed repeatedly. The new plan is still waiting.", "error");
+          this.view.setNotice(
+            "The plan list changed repeatedly. The new plan is still waiting.",
+            "error",
+          );
           return;
         }
         const pulled = await this.pullPlans(null, generation);
@@ -391,7 +444,10 @@ export class ClientApp {
       if (hit.kind === "refused") {
         mismatches = 0;
         this.plans = dropPlanHead(this.plans);
-        if (this.openPlan === command.plan && !hasConfirmedPlan(this.plans, command.plan)) {
+        if (
+          this.openPlan === command.plan &&
+          !hasConfirmedPlan(this.plans, command.plan)
+        ) {
           this.openPlan = null;
           this.backlog = null;
           await this.persistAccount();
@@ -415,17 +471,26 @@ export class ClientApp {
       if (generation !== this.generation) return;
       const plan = this.openPlan;
       const command = this.backlog.pending[0];
-      if (plan === null || command === undefined || this.backlog === null) return;
+      if (plan === null || command === undefined || this.backlog === null)
+        return;
       const version = this.backlog.version;
       const hit = await this.sendBacklog(plan, command, version);
-      if (generation !== this.generation || this.openPlan !== plan || this.backlog === null) return;
+      if (
+        generation !== this.generation ||
+        this.openPlan !== plan ||
+        this.backlog === null
+      )
+        return;
       if (this.backlog.pending[0] !== command) return;
       if (hit.kind === "accepted") {
         const move = receipt(this.backlog.version, hit.version);
         if (move === "gap") {
           mismatches += 1;
           if (mismatches > mismatchLimit) {
-            this.view.setNotice("The plan changed repeatedly. The edit is still waiting.", "error");
+            this.view.setNotice(
+              "The plan changed repeatedly. The edit is still waiting.",
+              "error",
+            );
             return;
           }
           const pulled = await this.pullBacklog(plan, null, generation);
@@ -433,7 +498,10 @@ export class ClientApp {
           continue;
         }
         mismatches = 0;
-        this.backlog = move === "past" ? dropPendingHead(this.backlog) : takeBacklog(this.backlog, hit.version);
+        this.backlog =
+          move === "past"
+            ? dropPendingHead(this.backlog)
+            : takeBacklog(this.backlog, hit.version);
         await this.persistBacklog(plan);
         this.render();
         continue;
@@ -441,7 +509,10 @@ export class ClientApp {
       if (hit.kind === "versionMismatch") {
         mismatches += 1;
         if (mismatches > mismatchLimit) {
-          this.view.setNotice("The plan changed repeatedly. The edit is still waiting.", "error");
+          this.view.setNotice(
+            "The plan changed repeatedly. The edit is still waiting.",
+            "error",
+          );
           return;
         }
         const pulled = await this.pullBacklog(plan, null, generation);
@@ -464,8 +535,15 @@ export class ClientApp {
     }
   }
 
-  private async pullPlans(version: number | null, generation: number): Promise<boolean> {
-    const result = await postJson(this.config.apiOrigin, "/query", listPlansQuery(version));
+  private async pullPlans(
+    version: number | null,
+    generation: number,
+  ): Promise<boolean> {
+    const result = await postJson(
+      this.config.apiOrigin,
+      "/query",
+      listPlansQuery(version),
+    );
     if (generation !== this.generation) return false;
     const failure = resultFailure(result);
     if (failure !== null) {
@@ -474,14 +552,20 @@ export class ClientApp {
       return false;
     }
     if (result.kind !== "json") return false;
-    const read = parsePlansRead(result.body);
-    if (read === null) {
+    let read: ReturnType<typeof parsePlansRead>;
+    try {
+      read = parsePlansRead(result.body);
+    } catch (error) {
+      console.error(error);
       this.view.setNotice("The server sent an unreadable plan list.", "error");
       return false;
     }
     if (read.plans === null) {
       if (read.version !== this.plans.version) {
-        this.view.setNotice("The server confirmed a plan list this tab does not have.", "error");
+        this.view.setNotice(
+          "The server confirmed a plan list this tab does not have.",
+          "error",
+        );
         return false;
       }
     } else {
@@ -492,8 +576,16 @@ export class ClientApp {
     return true;
   }
 
-  private async pullBacklog(plan: string, version: number | null, generation: number): Promise<boolean> {
-    const result = await postJson(this.config.apiOrigin, "/query", goalsQuery(plan, version));
+  private async pullBacklog(
+    plan: string,
+    version: number | null,
+    generation: number,
+  ): Promise<boolean> {
+    const result = await postJson(
+      this.config.apiOrigin,
+      "/query",
+      goalsQuery(plan, version),
+    );
     if (generation !== this.generation || this.openPlan !== plan) return false;
     const failure = resultFailure(result);
     if (failure !== null) {
@@ -508,19 +600,29 @@ export class ClientApp {
       return false;
     }
     if (result.kind !== "json") return false;
-    const read = parseGoalsRead(result.body);
-    if (read === null) {
+    let read: ReturnType<typeof parseGoalsRead>;
+    try {
+      read = parseGoalsRead(result.body);
+    } catch (error) {
+      console.error(error);
       this.view.setNotice("The server sent an unreadable backlog.", "error");
       return false;
     }
     if (this.backlog === null) this.backlog = emptyBacklog();
     if (read.goals === null) {
       if (read.version !== this.backlog.version) {
-        this.view.setNotice("The server confirmed a backlog this tab does not have.", "error");
+        this.view.setNotice(
+          "The server confirmed a backlog this tab does not have.",
+          "error",
+        );
         return false;
       }
     } else {
-      this.backlog = replaceBacklog(this.backlog, read.version, recordsFromWire(read.goals));
+      this.backlog = replaceBacklog(
+        this.backlog,
+        read.version,
+        recordsFromWire(read.goals),
+      );
     }
     await this.persistBacklog(plan);
     if (generation !== this.generation || this.openPlan !== plan) return false;
@@ -529,7 +631,10 @@ export class ClientApp {
     return true;
   }
 
-  private async sendPlan(command: CreatePlanCommand, version: number): Promise<WriteHit> {
+  private async sendPlan(
+    command: CreatePlanCommand,
+    version: number,
+  ): Promise<WriteHit> {
     const result = await postJson(
       this.config.apiOrigin,
       "/rpc",
@@ -543,8 +648,18 @@ export class ClientApp {
     return writeHit(result);
   }
 
-  private async sendBacklog(plan: string, command: BacklogCommand, version: number): Promise<WriteHit> {
-    return writeHit(await postJson(this.config.apiOrigin, "/rpc", backlogBody(plan, command, version)));
+  private async sendBacklog(
+    plan: string,
+    command: BacklogCommand,
+    version: number,
+  ): Promise<WriteHit> {
+    return writeHit(
+      await postJson(
+        this.config.apiOrigin,
+        "/rpc",
+        backlogBody(plan, command, version),
+      ),
+    );
   }
 
   private async postSession(body: unknown): Promise<Failure | null> {
@@ -552,15 +667,30 @@ export class ClientApp {
     const failure = resultFailure(result);
     if (failure !== null) return failure;
     if (result.kind !== "json") return { kind: "unreadable" };
-    if (parseAccepted(result.body) === null) return { kind: "unreadable" };
+    try {
+      parseAccepted(result.body);
+    } catch (error) {
+      console.error(error);
+      return { kind: "unreadable" };
+    }
     return null;
   }
 
-  private async readProfile(quietUnauthorized: boolean): Promise<Account | null> {
-    const result = await postJson(this.config.apiOrigin, "/query", profileQuery());
+  private async readProfile(
+    quietUnauthorized: boolean,
+  ): Promise<Account | null> {
+    const result = await postJson(
+      this.config.apiOrigin,
+      "/query",
+      profileQuery(),
+    );
     const failure = resultFailure(result);
     if (failure !== null) {
-      if (this.ended(failure)) await this.loseSession(failure, !(quietUnauthorized && failure.kind === "unauthorized"));
+      if (this.ended(failure))
+        await this.loseSession(
+          failure,
+          !(quietUnauthorized && failure.kind === "unauthorized"),
+        );
       else {
         this.view.setMode("auth");
         this.view.setNotice(messageFor(failure), "error");
@@ -568,15 +698,21 @@ export class ClientApp {
       return null;
     }
     if (result.kind !== "json") return null;
-    const read = parseProfileRead(result.body);
-    if (read === null || read.profile === null) {
+    try {
+      const read = parseProfileRead(result.body);
+      if (read.profile === null) throw new Error("profile read omitted result");
+      return read.profile;
+    } catch (error) {
+      console.error(error);
       this.view.setNotice("The server sent an unreadable profile.", "error");
       return null;
     }
-    return read.profile;
   }
 
-  private async loseSession(failure: Failure, announce: boolean): Promise<void> {
+  private async loseSession(
+    failure: Failure,
+    announce: boolean,
+  ): Promise<void> {
     this.generation += 1;
     this.account = null;
     this.cachedUsername = null;
@@ -592,16 +728,19 @@ export class ClientApp {
   }
 
   private async restoreAfterSession(profile: Account): Promise<void> {
+    let cache = this.bindCache(profile.username);
     let snapshot: CacheSnapshot | null = null;
     let cacheFailed = false;
     try {
-      snapshot = await this.cache.load(this.config.serverName);
-    } catch {
+      snapshot = await cache.load();
+    } catch (error) {
+      console.error(error);
       cacheFailed = true;
+      await this.replaceCache();
+      cache = this.bindCache(profile.username);
     }
-    if (snapshot !== null && snapshot.account.username === profile.username) this.adopt(snapshot);
+    if (snapshot !== null) this.adopt(profile.username, snapshot);
     else {
-      if (snapshot !== null) await this.replaceCache();
       this.plans = emptyPlans();
       this.openPlan = null;
       this.backlog = null;
@@ -610,7 +749,11 @@ export class ClientApp {
     this.cachedUsername = profile.username;
     await this.persistAccount();
     this.view.setMode("workspace");
-    if (cacheFailed) this.view.setNotice("This browser could not read the local copy.", "error");
+    if (cacheFailed)
+      this.view.setNotice(
+        "This browser could not read the local copy.",
+        "error",
+      );
     else this.view.setNotice("", "clear");
     this.render();
     const generation = this.generation;
@@ -630,48 +773,72 @@ export class ClientApp {
     return overlayGoals(this.backlog.confirmed, this.backlog.pending).get(goal);
   }
 
-  private adopt(snapshot: CacheSnapshot): void {
+  private adopt(username: string, snapshot: CacheSnapshot): void {
     this.goalsEditable = false;
-    this.account = { username: snapshot.account.username, timeZone: snapshot.account.timeZone };
-    this.plans = { version: snapshot.plans.version, confirmed: [...snapshot.plans.plans], pending: [] };
+    this.account = { username, timeZone: snapshot.account.timeZone };
+    this.plans = {
+      version: snapshot.plans.version,
+      confirmed: [...snapshot.plans.plans],
+      pending: [],
+    };
     this.openPlan = snapshot.account.openPlan;
-    if (this.openPlan === null || snapshot.backlog === null) this.backlog = this.openPlan === null ? null : emptyBacklog();
+    if (this.openPlan === null || snapshot.backlog === null)
+      this.backlog = this.openPlan === null ? null : emptyBacklog();
     else {
       this.backlog = {
         version: snapshot.backlog.version,
-        confirmed: new Map(snapshot.backlog.goals.map((goal) => [goal.id, goal])),
+        confirmed: new Map(
+          snapshot.backlog.goals.map((goal) => [goal.id, goal]),
+        ),
         pending: [],
       };
     }
     this.view.setPlansVersion(this.plans.version);
-    this.view.setBacklogVersion(this.backlog === null ? null : this.backlog.version);
+    this.view.setBacklogVersion(
+      this.backlog === null ? null : this.backlog.version,
+    );
+  }
+
+  private bindCache(username: string): CacheStore {
+    if (this.cache !== null && this.cache.username === username)
+      return this.cache;
+    this.cache = new CacheStore(this.config.serverName, username);
+    return this.cache;
   }
 
   private async persistAccount(): Promise<void> {
-    if (this.account === null) return;
+    if (this.account === null || this.cache === null) return;
     try {
       await this.cache.saveAccount({
-        username: this.account.username,
         timeZone: this.account.timeZone,
         openPlan: this.openPlan,
-        serverName: this.config.serverName,
       });
     } catch {
-      this.view.setNotice("This browser could not store the session locally.", "error");
+      this.view.setNotice(
+        "This browser could not store the session locally.",
+        "error",
+      );
     }
   }
 
   private async persistPlans(): Promise<void> {
+    if (this.cache === null) return;
     try {
-      await this.cache.savePlans({ version: this.plans.version, plans: this.plans.confirmed });
+      await this.cache.savePlans({
+        version: this.plans.version,
+        plans: this.plans.confirmed,
+      });
       this.view.setPlansVersion(this.plans.version);
     } catch {
-      this.view.setNotice("This browser could not store the plan list locally.", "error");
+      this.view.setNotice(
+        "This browser could not store the plan list locally.",
+        "error",
+      );
     }
   }
 
   private async persistBacklog(plan: string): Promise<void> {
-    if (this.backlog === null) return;
+    if (this.backlog === null || this.cache === null) return;
     try {
       await this.cache.saveBacklog(plan, {
         version: this.backlog.version,
@@ -679,29 +846,49 @@ export class ClientApp {
       });
       this.view.setBacklogVersion(this.backlog.version);
     } catch {
-      this.view.setNotice("This browser could not store the plan locally.", "error");
+      this.view.setNotice(
+        "This browser could not store the plan locally.",
+        "error",
+      );
     }
   }
 
   private async replaceCache(): Promise<void> {
+    if (this.cache === null) return;
     try {
       await this.cache.clear();
     } catch {
-      this.view.setNotice("This browser could not clear the local copy.", "error");
+      this.view.setNotice(
+        "This browser could not clear the local copy.",
+        "error",
+      );
     }
-    this.cache = new CacheStore();
+    this.cache = null;
   }
 
   private render(): void {
     this.view.setWho(this.account === null ? null : this.account.username);
     const plans = visiblePlans(this.plans);
     this.view.paintPlans(plans, this.openPlan);
-    const open = this.openPlan === null ? null : (plans.find((plan) => plan.plan === this.openPlan) ?? null);
+    const open =
+      this.openPlan === null
+        ? null
+        : (plans.find((plan) => plan.plan === this.openPlan) ?? null);
     const confirmed = open !== null && hasConfirmedPlan(this.plans, open.plan);
-    const phase = open === null ? "ready" : !confirmed ? "saving" : this.goalsEditable ? "ready" : "loading";
+    const phase =
+      open === null
+        ? "ready"
+        : !confirmed
+          ? "saving"
+          : this.goalsEditable
+            ? "ready"
+            : "loading";
     this.view.showPlan(open, phase);
     if (this.backlog === null || !confirmed) this.view.paintGoals(new Map());
-    else this.view.paintGoals(overlayGoals(this.backlog.confirmed, this.backlog.pending));
+    else
+      this.view.paintGoals(
+        overlayGoals(this.backlog.confirmed, this.backlog.pending),
+      );
   }
 }
 
@@ -712,31 +899,51 @@ function writeHit(result: Awaited<ReturnType<typeof postJson>>): WriteHit {
     if (failure.kind === "refused") return { kind: "refused", failure };
     return { kind: "stop", failure };
   }
-  if (result.kind !== "json") return { kind: "stop", failure: { kind: "unreadable" } };
-  const accepted = parseAccepted(result.body);
-  if (accepted === null || accepted.version === null) return { kind: "stop", failure: { kind: "unreadable" } };
-  return { kind: "accepted", version: accepted.version };
+  if (result.kind !== "json")
+    return { kind: "stop", failure: { kind: "unreadable" } };
+  try {
+    const accepted = parseAccepted(result.body);
+    if (accepted.version === null)
+      throw new Error("accepted write missing version");
+    return { kind: "accepted", version: accepted.version };
+  } catch (error) {
+    console.error(error);
+    return { kind: "stop", failure: { kind: "unreadable" } };
+  }
 }
 
-function backlogBody(plan: string, command: BacklogCommand, version: number): unknown {
-  if (command.kind === "setGoal") {
-    return setGoalBody({
-      plan,
-      goal: command.goal,
-      title: command.title,
-      description: command.description,
-      idempotencyKey: command.idempotencyKey,
-      version,
-    });
-  }
-  if (command.kind === "setState") {
-    return setStateBody({
-      plan,
-      goal: command.goal,
-      state: command.state,
-      idempotencyKey: command.idempotencyKey,
-      version,
-    });
-  }
-  return removeGoalBody({ plan, goal: command.goal, idempotencyKey: command.idempotencyKey, version });
+function backlogBody(
+  plan: string,
+  command: BacklogCommand,
+  version: number,
+): unknown {
+  return match(command)
+    .with({ kind: "setGoal" }, (setGoal) =>
+      setGoalBody({
+        plan,
+        goal: setGoal.goal,
+        title: setGoal.title,
+        description: setGoal.description,
+        idempotencyKey: setGoal.idempotencyKey,
+        version,
+      }),
+    )
+    .with({ kind: "setState" }, (setState) =>
+      setStateBody({
+        plan,
+        goal: setState.goal,
+        state: setState.state,
+        idempotencyKey: setState.idempotencyKey,
+        version,
+      }),
+    )
+    .with({ kind: "removeGoal" }, (remove) =>
+      removeGoalBody({
+        plan,
+        goal: remove.goal,
+        idempotencyKey: remove.idempotencyKey,
+        version,
+      }),
+    )
+    .exhaustive();
 }

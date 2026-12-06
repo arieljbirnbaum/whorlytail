@@ -1,4 +1,4 @@
-import { isGoalState, type GoalRecord, type GoalState } from "./goals.ts";
+import { type GoalRecord, type GoalState, isGoalState } from "./goals.ts";
 import type { PlanRecord } from "./plans.ts";
 
 export interface SignUpInput {
@@ -30,7 +30,10 @@ export interface View {
   setPlansVersion(version: number): void;
   setBacklogVersion(version: number | null): void;
   paintPlans(plans: readonly PlanRecord[], openPlan: string | null): void;
-  showPlan(plan: PlanRecord | null, phase: "saving" | "loading" | "ready"): void;
+  showPlan(
+    plan: PlanRecord | null,
+    phase: "saving" | "loading" | "ready",
+  ): void;
   paintGoals(goals: ReadonlyMap<string, GoalRecord>): void;
 }
 
@@ -42,7 +45,8 @@ export function createView(document: Document): View {
   fillTimeZones(requiredElement(root, "time-zones", HTMLDataListElement));
   const signupZone = requiredElement(root, "signup-zone", HTMLInputElement);
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (typeof browserZone === "string" && browserZone.length > 0) signupZone.value = browserZone;
+  if (typeof browserZone === "string" && browserZone.length > 0)
+    signupZone.value = browserZone;
 
   const notice = requiredElement(root, "notice", HTMLElement);
   const auth = requiredElement(root, "auth", HTMLElement);
@@ -70,7 +74,10 @@ export function createView(document: Document): View {
     bind(actions) {
       loginForm.addEventListener("submit", (event) => {
         event.preventDefault();
-        actions.logIn(fieldValue(loginForm, "username"), fieldValue(loginForm, "password"));
+        actions.logIn(
+          fieldValue(loginForm, "username"),
+          fieldValue(loginForm, "password"),
+        );
       });
       signupForm.addEventListener("submit", (event) => {
         event.preventDefault();
@@ -81,18 +88,33 @@ export function createView(document: Document): View {
           timeZone: fieldValue(signupForm, "timeZone"),
         });
       });
-      requiredElement(root, "logout", HTMLButtonElement).addEventListener("click", () => {
-        actions.logOut();
-      });
-      requiredElement(root, "show-password", HTMLButtonElement).addEventListener("click", () => {
-        if (passwordPanel.hasAttribute("hidden")) passwordPanel.removeAttribute("hidden");
+      requiredElement(root, "logout", HTMLButtonElement).addEventListener(
+        "click",
+        () => {
+          actions.logOut();
+        },
+      );
+      requiredElement(
+        root,
+        "show-password",
+        HTMLButtonElement,
+      ).addEventListener("click", () => {
+        if (passwordPanel.hasAttribute("hidden"))
+          passwordPanel.removeAttribute("hidden");
         else passwordPanel.setAttribute("hidden", "");
       });
       passwordForm.addEventListener("submit", (event) => {
         event.preventDefault();
-        actions.changePassword(fieldValue(passwordForm, "currentPassword"), fieldValue(passwordForm, "newPassword"));
+        actions.changePassword(
+          fieldValue(passwordForm, "currentPassword"),
+          fieldValue(passwordForm, "newPassword"),
+        );
       });
-      requiredElement(root, "create-plan-form", HTMLFormElement).addEventListener("submit", (event) => {
+      requiredElement(
+        root,
+        "create-plan-form",
+        HTMLFormElement,
+      ).addEventListener("submit", (event) => {
         event.preventDefault();
         const form = requiredElement(root, "create-plan-form", HTMLFormElement);
         const name = fieldValue(form, "name");
@@ -156,11 +178,16 @@ export function createView(document: Document): View {
       setHidden(planSaving, phase !== "saving");
       setHidden(planLoading, phase !== "loading");
       setHidden(goalForm, phase !== "ready");
-      setHidden(goalEmpty, phase === "saving" || goalList.childElementCount > 0);
+      setHidden(
+        goalEmpty,
+        phase === "saving" || goalList.childElementCount > 0,
+      );
     },
     paintGoals(listed) {
       goals.paint(listed);
-      const blocking = !planSaving.hasAttribute("hidden") || !planLoading.hasAttribute("hidden");
+      const blocking =
+        !planSaving.hasAttribute("hidden") ||
+        !planLoading.hasAttribute("hidden");
       setHidden(goalEmpty, blocking || listed.size > 0);
     },
   };
@@ -262,7 +289,9 @@ class GoalListView {
         this.records.set(id, record);
       }
       const next: Element | null =
-        previous === null ? this.list.firstElementChild : previous.nextElementSibling;
+        previous === null
+          ? this.list.firstElementChild
+          : previous.nextElementSibling;
       if (next !== row) this.list.insertBefore(row, next);
       previous = row;
     }
@@ -299,7 +328,11 @@ class GoalListView {
     const goalId = record.id;
     const publishText = () => {
       if (!article.isConnected) return;
-      this.actions?.editGoal(goalId, title.control.value, description.control.value);
+      this.actions?.editGoal(
+        goalId,
+        title.control.value,
+        description.control.value,
+      );
     };
     title.control.addEventListener("blur", publishText);
     description.control.addEventListener("blur", publishText);
@@ -315,7 +348,10 @@ class GoalListView {
   }
 }
 
-const stateOptions: readonly { readonly value: GoalState; readonly label: string }[] = [
+const stateOptions: readonly {
+  readonly value: GoalState;
+  readonly label: string;
+}[] = [
   { value: "needsAction", label: "Needs action" },
   { value: "inProgress", label: "In progress" },
   { value: "completed", label: "Completed" },
@@ -325,7 +361,10 @@ const stateOptions: readonly { readonly value: GoalState; readonly label: string
 function labeledControl(
   text: string,
   tag: "input" | "textarea",
-): { label: HTMLLabelElement; control: HTMLInputElement | HTMLTextAreaElement } {
+): {
+  label: HTMLLabelElement;
+  control: HTMLInputElement | HTMLTextAreaElement;
+} {
   const label = document.createElement("label");
   label.append(document.createTextNode(text));
   const control = document.createElement(tag);
@@ -347,11 +386,15 @@ function writeGoal(row: HTMLElement, record: GoalRecord): void {
   const description = controls[1];
   const state = controls[2];
   if (title instanceof HTMLInputElement) writeValue(title, record.title);
-  if (description instanceof HTMLTextAreaElement) writeValue(description, record.description);
+  if (description instanceof HTMLTextAreaElement)
+    writeValue(description, record.description);
   if (state instanceof HTMLSelectElement) writeValue(state, record.state);
 }
 
-function writeValue(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): void {
+function writeValue(
+  element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
+  value: string,
+): void {
   if (document.activeElement === element) return;
   if (element.value !== value) element.value = value;
 }
@@ -366,7 +409,11 @@ function comparePlans(left: PlanRecord, right: PlanRecord): number {
 
 function fieldValue(form: HTMLFormElement, name: string): string {
   const element = form.elements.namedItem(name);
-  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) return element.value;
+  if (
+    element instanceof HTMLInputElement ||
+    element instanceof HTMLTextAreaElement
+  )
+    return element.value;
   return "";
 }
 
@@ -389,7 +436,11 @@ function fillTimeZones(list: HTMLDataListElement): void {
   }
 }
 
-function requiredElement<T extends Element>(root: ParentNode, id: string, type: new () => T): T {
+function requiredElement<T extends Element>(
+  root: ParentNode,
+  id: string,
+  type: new () => T,
+): T {
   const found = root.querySelector(`#${CSS.escape(id)}`);
   if (!(found instanceof type)) throw new Error(`missing #${id}`);
   return found;
