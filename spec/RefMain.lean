@@ -45,10 +45,12 @@ def parseCommand (request : Json) : Except String (Reference.Command Reference.d
       (← request.getObjValAs? String "title")
       (← request.getObjValAs? String "description")
   | "removeGoal" => pure <| .removeGoal (← uidField request "uid")
-  | "addDependencyEdge" =>
-    pure <| .addDependencyEdge (← uidField request "blocker") (← uidField request "blocked")
-  | "removeDependencyEdge" =>
-    pure <| .removeDependencyEdge (← uidField request "blocker") (← uidField request "blocked")
+  | "addDependencyEdge" => do
+    let edge ← request.getObjVal? "edge"
+    pure <| .addDependencyEdge (← uidField edge "blocker") (← uidField edge "blocked")
+  | "removeDependencyEdge" => do
+    let edge ← request.getObjVal? "edge"
+    pure <| .removeDependencyEdge (← uidField edge "blocker") (← uidField edge "blocked")
   | "setParent" => pure <| .setParent (← uidField request "child") (← uidField request "parent")
   | "unsetParent" => pure <| .unsetParent (← uidField request "child")
   | "setStatus" =>

@@ -17,12 +17,18 @@ import Whorlytail.Wire.Backlog
     WireDependencyEdge (..),
     dependencyEdgeKeys,
   )
+import Whorlytail.Wire.Command
+  ( WireBacklogCommand (..),
+    parseWireBacklogCommand,
+  )
 
 tests :: TestTree
 tests =
   testGroup
     "Whorlytail.Wire"
     [ testCase "dependency edge codec rejects unknown fields" edgeRejectsUnknown,
+      testCase "command codec rejects unknown fields" commandRejectsUnknown,
+      testCase "bulk entry rejects envelope fields" bulkEntryRejectsExtras,
       testCase "sealed backlog schema sets additionalProperties false" sealedSchemaClosesObjects
     ]
 
@@ -41,6 +47,46 @@ edgeRejectsUnknown = do
         [ "blocker" .= ("a" :: Text),
           "blocked" .= ("b" :: Text),
           "note" .= ("x" :: Text)
+        ]
+
+commandRejectsUnknown :: IO ()
+commandRejectsUnknown = do
+  case parseEither (parseWireBacklogCommand []) valid of
+    Right WireRemoveGoal {} -> pure ()
+    other -> assertFailure ("valid command failed: " <> show other)
+  case parseEither (parseWireBacklogCommand []) invalid of
+    Left message -> assertBool message ("unexpected" `isInfixOf` message)
+    Right _ -> assertFailure "unknown field was accepted"
+  where
+    valid =
+      object
+        [ "command" .= ("removeGoal" :: Text),
+          "goal" .= ("00000000-0000-0000-0000-000000000001" :: Text)
+        ]
+    invalid =
+      object
+        [ "command" .= ("removeGoal" :: Text),
+          "goal" .= ("00000000-0000-0000-0000-000000000001" :: Text),
+          "note" .= ("x" :: Text)
+        ]
+
+bulkEntryRejectsExtras :: IO ()
+bulkEntryRejectsExtras = do
+  case parseEither (parseWireBacklogCommand []) body of
+    Left message -> assertBool message ("idempotencyKey" `isInfixOf` message)
+    Right _ -> assertFailure "inner envelope field was accepted"
+  where
+    body =
+      object
+        [ "command" .= ("bulk" :: Text),
+          "commands"
+            .= [ object
+                   [ "command" .= ("setState" :: Text),
+                     "state" .= ("completed" :: Text),
+                     "goal" .= ("00000000-0000-0000-0000-000000000001" :: Text),
+                     "idempotencyKey" .= ("inner" :: Text)
+                   ]
+               ]
         ]
 
 sealedSchemaClosesObjects :: IO ()

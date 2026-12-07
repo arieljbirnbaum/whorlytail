@@ -61,6 +61,7 @@ library
     Whorlytail.Tenant.Migrations
     Whorlytail.Wire
     Whorlytail.Wire.Backlog
+    Whorlytail.Wire.Command
 
   build-depends:
     aeson,
@@ -84,6 +85,7 @@ library
     text,
     time,
     transformers,
+    unordered-containers,
     uuid-types,
     wai,
     warp,
@@ -118,8 +120,8 @@ test-suite whorlytail-server-test
     Whorlytail.CorsSpec
     Whorlytail.DeleteAccountSpec
     Whorlytail.ErrorsSpec
-    Whorlytail.Generators
     Whorlytail.GateSpec
+    Whorlytail.Generators
     Whorlytail.HttpSpec
     Whorlytail.JsonSpec
     Whorlytail.LoginHardeningSpec
