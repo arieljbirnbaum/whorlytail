@@ -1,9 +1,9 @@
 import {
+  confirmCreate,
   type PlanRecord,
   planListSchema,
   recordFromCreate,
   samePlan,
-  confirmCreate,
 } from "../domain/plans.ts";
 import {
   emptyPlansState,
@@ -11,7 +11,14 @@ import {
   type Plans,
   replacePlansState,
 } from "../model/plans.ts";
-import { parseVersioned } from "./account.ts";
+import { postJson } from "../transport.ts";
+import {
+  parseVersioned,
+  parseWriteAccepted,
+  type WriteRpcResult,
+} from "./account.ts";
+import type { Failure } from "./failure.ts";
+import { asFailure, type CallResult, decodeTransport } from "./result.ts";
 
 export interface CreatePlanCommand {
   readonly kind: "createPlan";
@@ -81,16 +88,21 @@ export function plansState(sync: PlanSync): Plans {
   return { version: sync.version, plans: sync.plans };
 }
 
-export { hasConfirmedPlan, confirmCreate };
+export { confirmCreate, hasConfirmedPlan };
+
+export type PlansRead = {
+  readonly version: number;
+  readonly plans: readonly PlanRecord[] | null;
+};
+
+export type PlansQueryFailure = Failure;
+export type PlansQueryResult = CallResult<PlansRead, PlansQueryFailure>;
 
 export function parsePlanList(value: unknown): readonly PlanRecord[] {
   return planListSchema.parse(value);
 }
 
-export function parsePlansRead(body: unknown): {
-  readonly version: number;
-  readonly plans: readonly PlanRecord[] | null;
-} {
+export function parsePlansRead(body: unknown): PlansRead {
   const read = parseVersioned(body);
   if (read.result === undefined) return { version: read.version, plans: null };
   return { version: read.version, plans: parsePlanList(read.result) };
@@ -117,4 +129,31 @@ export function createPlanBody(input: {
       version: input.version,
     },
   };
+}
+
+export async function queryPlans(
+  apiOrigin: string,
+  version: number | null,
+): Promise<PlansQueryResult> {
+  return decodeTransport(
+    await postJson(apiOrigin, "/query", listPlansQuery(version)),
+    parsePlansRead,
+    asFailure,
+  );
+}
+
+export async function createPlanRpc(
+  apiOrigin: string,
+  input: {
+    readonly plan: string;
+    readonly name: string;
+    readonly idempotencyKey: string;
+    readonly version: number;
+  },
+): Promise<WriteRpcResult> {
+  return decodeTransport(
+    await postJson(apiOrigin, "/rpc", createPlanBody(input)),
+    parseWriteAccepted,
+    asFailure,
+  );
 }

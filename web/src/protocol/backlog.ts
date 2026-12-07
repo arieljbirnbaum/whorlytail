@@ -16,12 +16,19 @@ import {
 } from "../domain/goals.ts";
 import { uniqueOn, versionSchema } from "../json.ts";
 import {
+  type Backlog,
   emptyBacklogState,
   mergeGoalRecords,
   replaceBacklogState,
-  type Backlog,
 } from "../model/backlog.ts";
-import { parseVersioned } from "./account.ts";
+import { postJson } from "../transport.ts";
+import {
+  parseVersioned,
+  parseWriteAccepted,
+  type WriteRpcResult,
+} from "./account.ts";
+import type { Failure } from "./failure.ts";
+import { asFailure, type CallResult, decodeTransport } from "./result.ts";
 
 export type BacklogCommand =
   | {
@@ -139,8 +146,10 @@ export function applyDependencyCommand(
   dependencies: readonly DependencyEdge[],
   command: DependencyCommand,
 ): readonly DependencyEdge[] {
-  return applyBacklogCommand({ goals: new Map(), blocks: dependencies }, command)
-    .blocks;
+  return applyBacklogCommand(
+    { goals: new Map(), blocks: dependencies },
+    command,
+  ).blocks;
 }
 
 export function overlayGoals(
@@ -155,8 +164,7 @@ export function overlayGoals(
 
 export function visibleBlocks(sync: BacklogSync): readonly DependencyEdge[] {
   let data = { goals: sync.goals, blocks: sync.blocks };
-  for (const command of sync.pending)
-    data = applyBacklogCommand(data, command);
+  for (const command of sync.pending) data = applyBacklogCommand(data, command);
   return data.blocks;
 }
 
@@ -243,15 +251,45 @@ export function recordsFromWire(
   return records;
 }
 
-export function parseGoalsRead(body: unknown): {
+export type GoalsRead = {
   readonly version: number;
   readonly goals: readonly WireGoal[] | null;
-} {
+};
+
+export type GoalsQueryFailure = Failure;
+export type GoalsQueryResult = CallResult<GoalsRead, GoalsQueryFailure>;
+
+export function parseGoalsRead(body: unknown): GoalsRead {
   const read = parseVersioned(body);
   if (read.result === undefined) return { version: read.version, goals: null };
   const goals = parseGoalList(read.result);
   if (goals === null) throw new Error("unreadable goal list");
   return { version: read.version, goals };
+}
+
+export async function queryGoals(
+  apiOrigin: string,
+  plan: string,
+  version: number | null,
+): Promise<GoalsQueryResult> {
+  return decodeTransport(
+    await postJson(apiOrigin, "/query", goalsQuery(plan, version)),
+    parseGoalsRead,
+    asFailure,
+  );
+}
+
+export async function backlogRpc(
+  apiOrigin: string,
+  plan: string,
+  command: BacklogCommand,
+  version: number,
+): Promise<WriteRpcResult> {
+  return decodeTransport(
+    await postJson(apiOrigin, "/rpc", backlogBody(plan, command, version)),
+    parseWriteAccepted,
+    asFailure,
+  );
 }
 
 export function parseBlockList(

@@ -1,5 +1,5 @@
 import { versionSchema } from "./json.ts";
-import { classifyFailure, endpoint, type Failure } from "./protocol/index.ts";
+import { endpoint } from "./protocol/config.ts";
 
 export type TransportResult =
   | {
@@ -40,18 +40,6 @@ export async function postJson(
     return { kind: "json", status: response.status, body: parsed, retryAfter };
   } catch {
     return { kind: "unreadable", status: response.status };
-  }
-}
-
-export function resultFailure(result: TransportResult): Failure | null {
-  if (result.kind === "network") return { kind: "network" };
-  if (result.kind === "unreadable") return { kind: "unreadable" };
-  if (result.status === 200) return null;
-  try {
-    return classifyFailure(result.status, result.body, result.retryAfter);
-  } catch (error) {
-    console.error(error);
-    return { kind: "unreadable" };
   }
 }
 
