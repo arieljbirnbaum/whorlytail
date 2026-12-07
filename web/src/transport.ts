@@ -1,5 +1,5 @@
 import { versionSchema } from "./json.ts";
-import { classifyFailure, endpoint, type Failure } from "./protocol.ts";
+import { classifyFailure, endpoint, type Failure } from "./protocol/index.ts";
 
 export type TransportResult =
   | {

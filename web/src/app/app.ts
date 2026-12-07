@@ -1,51 +1,50 @@
-import { match } from "ts-pattern";
+import type { GoalState } from "../domain/goals.ts";
+import { goalUri, newId, planUri } from "../ids.ts";
+import {
+  type CacheSnapshot,
+  CacheStore,
+  decodeBacklog,
+  encodeBacklog,
+} from "../persist.ts";
 import {
   type BacklogCommand,
-  type BacklogModel,
-  dropPendingHead,
-  emptyBacklog,
-  type GoalState,
-  overlayGoals,
-  replaceBacklog,
-  takeBacklog,
-} from "./goals.ts";
-import { goalUri, newId, planUri } from "./ids.ts";
-import { messageFor } from "./messages.ts";
-import { type CacheSnapshot, CacheStore } from "./persist.ts";
-import {
-  type CreatePlanCommand,
-  dropPlanHead,
-  emptyPlans,
-  hasConfirmedPlan,
-  type PlanModel,
-  type PlanRecord,
-  replacePlans,
-  takePlan,
-  visiblePlans,
-} from "./plans.ts";
-import {
+  type BacklogSync,
+  backlogBody,
+  backlogState,
   type ClientConfig,
   changePasswordBody,
+  type CreatePlanCommand,
   createPlanBody,
+  dropPendingHead,
+  dropPlanHead,
+  emptyBacklog,
+  emptyPlans,
   type Failure,
   goalsQuery,
+  hasConfirmedPlan,
   listPlansQuery,
   logInBody,
   logOutBody,
+  overlayGoals,
   parseAccepted,
   parseGoalsRead,
   parsePlansRead,
   parseProfileRead,
+  type PlanSync,
+  plansState,
   profileQuery,
   recordsFromWire,
-  removeGoalBody,
-  setGoalBody,
-  setStateBody,
+  replaceBacklog,
+  replacePlans,
   signUpBody,
-} from "./protocol.ts";
-import { receipt } from "./receipt.ts";
-import { postJson, resultFailure } from "./transport.ts";
-import type { View } from "./view.ts";
+  takeBacklog,
+  takePlan,
+  visiblePlans,
+} from "../protocol/index.ts";
+import { receipt } from "../receipt.ts";
+import { postJson, resultFailure } from "../transport.ts";
+import type { View } from "../view.ts";
+import { messageFor } from "./messages.ts";
 
 const mismatchLimit = 3;
 
@@ -68,9 +67,9 @@ export class ClientApp {
   private backlogRunning = false;
   private account: Account | null = null;
   private cachedUsername: string | null = null;
-  private plans: PlanModel = emptyPlans();
+  private plans: PlanSync = emptyPlans();
   private openPlan: string | null = null;
-  private backlog: BacklogModel | null = null;
+  private backlog: BacklogSync | null = null;
   private goalsEditable = false;
 
   constructor(
@@ -254,7 +253,7 @@ export class ClientApp {
     this.backlog = emptyBacklog();
     this.plans = {
       version: this.plans.version,
-      confirmed: this.plans.confirmed,
+      plans: this.plans.plans,
       pending: [...this.plans.pending, command],
     };
     void this.persistAccount();
@@ -280,9 +279,11 @@ export class ClientApp {
     if (generation !== this.generation || this.openPlan !== plan) return;
     if (stored === null) this.backlog = emptyBacklog();
     else {
+      const state = decodeBacklog(stored);
       this.backlog = {
-        version: stored.version,
-        confirmed: new Map(stored.goals.map((goal) => [goal.id, goal])),
+        version: state.version,
+        goals: state.goals,
+        blocks: state.blocks,
         pending: [],
       };
     }
@@ -338,7 +339,8 @@ export class ClientApp {
       return;
     this.backlog = {
       version: this.backlog.version,
-      confirmed: this.backlog.confirmed,
+      goals: this.backlog.goals,
+      blocks: this.backlog.blocks,
       pending: [...this.backlog.pending, command],
     };
     this.render();
@@ -622,6 +624,7 @@ export class ClientApp {
         this.backlog,
         read.version,
         recordsFromWire(read.goals),
+        this.backlog.blocks,
       );
     }
     await this.persistBacklog(plan);
@@ -770,7 +773,11 @@ export class ClientApp {
 
   private visibleGoal(goal: string) {
     if (this.backlog === null) return undefined;
-    return overlayGoals(this.backlog.confirmed, this.backlog.pending).get(goal);
+    return overlayGoals(
+      this.backlog.goals,
+      this.backlog.blocks,
+      this.backlog.pending,
+    ).get(goal);
   }
 
   private adopt(username: string, snapshot: CacheSnapshot): void {
@@ -778,18 +785,18 @@ export class ClientApp {
     this.account = { username, timeZone: snapshot.account.timeZone };
     this.plans = {
       version: snapshot.plans.version,
-      confirmed: [...snapshot.plans.plans],
+      plans: [...snapshot.plans.plans],
       pending: [],
     };
     this.openPlan = snapshot.account.openPlan;
     if (this.openPlan === null || snapshot.backlog === null)
       this.backlog = this.openPlan === null ? null : emptyBacklog();
     else {
+      const state = decodeBacklog(snapshot.backlog);
       this.backlog = {
-        version: snapshot.backlog.version,
-        confirmed: new Map(
-          snapshot.backlog.goals.map((goal) => [goal.id, goal]),
-        ),
+        version: state.version,
+        goals: state.goals,
+        blocks: state.blocks,
         pending: [],
       };
     }
@@ -824,10 +831,7 @@ export class ClientApp {
   private async persistPlans(): Promise<void> {
     if (this.cache === null) return;
     try {
-      await this.cache.savePlans({
-        version: this.plans.version,
-        plans: this.plans.confirmed,
-      });
+      await this.cache.savePlans(plansState(this.plans));
       this.view.setPlansVersion(this.plans.version);
     } catch {
       this.view.setNotice(
@@ -840,10 +844,10 @@ export class ClientApp {
   private async persistBacklog(plan: string): Promise<void> {
     if (this.backlog === null || this.cache === null) return;
     try {
-      await this.cache.saveBacklog(plan, {
-        version: this.backlog.version,
-        goals: [...this.backlog.confirmed.values()],
-      });
+      await this.cache.saveBacklog(
+        plan,
+        encodeBacklog(backlogState(this.backlog)),
+      );
       this.view.setBacklogVersion(this.backlog.version);
     } catch {
       this.view.setNotice(
@@ -887,7 +891,11 @@ export class ClientApp {
     if (this.backlog === null || !confirmed) this.view.paintGoals(new Map());
     else
       this.view.paintGoals(
-        overlayGoals(this.backlog.confirmed, this.backlog.pending),
+        overlayGoals(
+          this.backlog.goals,
+          this.backlog.blocks,
+          this.backlog.pending,
+        ),
       );
   }
 }
@@ -910,40 +918,4 @@ function writeHit(result: Awaited<ReturnType<typeof postJson>>): WriteHit {
     console.error(error);
     return { kind: "stop", failure: { kind: "unreadable" } };
   }
-}
-
-function backlogBody(
-  plan: string,
-  command: BacklogCommand,
-  version: number,
-): unknown {
-  return match(command)
-    .with({ kind: "setGoal" }, (setGoal) =>
-      setGoalBody({
-        plan,
-        goal: setGoal.goal,
-        title: setGoal.title,
-        description: setGoal.description,
-        idempotencyKey: setGoal.idempotencyKey,
-        version,
-      }),
-    )
-    .with({ kind: "setState" }, (setState) =>
-      setStateBody({
-        plan,
-        goal: setState.goal,
-        state: setState.state,
-        idempotencyKey: setState.idempotencyKey,
-        version,
-      }),
-    )
-    .with({ kind: "removeGoal" }, (remove) =>
-      removeGoalBody({
-        plan,
-        goal: remove.goal,
-        idempotencyKey: remove.idempotencyKey,
-        version,
-      }),
-    )
-    .exhaustive();
 }

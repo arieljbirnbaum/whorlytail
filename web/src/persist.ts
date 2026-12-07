@@ -1,7 +1,13 @@
 import { z } from "zod";
-import { type GoalRecord, goalRecordSchema } from "./goals.ts";
+import {
+  type DependencyEdge,
+  dependencyEdgeListSchema,
+} from "./domain/dependencies.ts";
+import { type GoalRecord, goalRecordSchema } from "./domain/goals.ts";
+import { type PlanRecord, planListSchema } from "./domain/plans.ts";
 import { uniqueOn, versionSchema } from "./json.ts";
-import { type PlanRecord, planListSchema } from "./plans.ts";
+import type { Backlog } from "./model/backlog.ts";
+import type { Plans } from "./model/plans.ts";
 
 export function cacheDatabaseName(
   serverName: string,
@@ -22,10 +28,7 @@ export const storedPlansSchema = z.strictObject({
   plans: planListSchema,
 });
 
-export type StoredPlans = {
-  readonly version: number;
-  readonly plans: readonly PlanRecord[];
-};
+export type StoredPlans = Plans;
 
 const storedGoalListSchema = z
   .array(goalRecordSchema)
@@ -34,17 +37,35 @@ const storedGoalListSchema = z
 export const storedBacklogSchema = z.strictObject({
   version: versionSchema,
   goals: storedGoalListSchema,
+  blocks: dependencyEdgeListSchema,
 });
 
 export type StoredBacklog = {
   readonly version: number;
   readonly goals: readonly GoalRecord[];
+  readonly blocks: readonly DependencyEdge[];
 };
 
 export interface CacheSnapshot {
   readonly account: StoredAccount;
   readonly plans: StoredPlans;
   readonly backlog: StoredBacklog | null;
+}
+
+export function encodeBacklog(state: Backlog): StoredBacklog {
+  return {
+    version: state.version,
+    goals: [...state.goals.values()],
+    blocks: state.blocks,
+  };
+}
+
+export function decodeBacklog(stored: StoredBacklog): Backlog {
+  return {
+    version: stored.version,
+    goals: new Map(stored.goals.map((goal) => [goal.id, goal])),
+    blocks: stored.blocks,
+  };
 }
 
 export class CacheStore {
@@ -269,6 +290,7 @@ export function parseStoredPlans(value: unknown): StoredPlans {
   return storedPlansSchema.parse(value);
 }
 
-export function parseStoredBacklog(value: unknown): StoredBacklog {
-  return storedBacklogSchema.parse(value);
+export function parseStoredBacklog(value: unknown): StoredBacklog | null {
+  const parsed = storedBacklogSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }

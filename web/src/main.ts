@@ -1,6 +1,6 @@
 import "./app.css";
-import { ClientApp } from "./app.ts";
-import { type ClientConfig, clientConfigSchema } from "./protocol.ts";
+import { ClientApp } from "./app/app.ts";
+import { type ClientConfig, clientConfigSchema } from "./protocol/index.ts";
 import { createView } from "./view.ts";
 
 const view = createView(document);

@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit",
     "format": "biome format --write .",
     "check": "biome check .",
-    "test": "node --experimental-strip-types --test tests/pure.test.ts tests/dependencies.test.ts",
+    "test": "node --experimental-strip-types --test tests/domain/*.test.ts tests/model/*.test.ts tests/protocol/*.test.ts tests/receipt.test.ts",
     "e2e": "playwright test"
   },
   "devDependencies": {

@@ -1,35 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  applyDependencyCommand,
-  type DependencyCommand,
-  type DependencyEdge,
-  edgesWithoutGoal,
-  goalIsBlocked,
-  mergeEdges,
-} from "../src/dependencies.ts";
-import {
-  type BacklogModel,
-  dropPendingHead,
-  emptyBacklog,
-  type GoalRecord,
-  type GoalState,
-  replaceBacklog,
-  takeBacklog,
-  visibleBlocks,
-} from "../src/goals.ts";
-import { messageFor } from "../src/messages.ts";
-import { parseStoredBacklog } from "../src/persist.ts";
+import type { DependencyEdge } from "../../src/domain/dependencies.ts";
+import type { GoalRecord } from "../../src/domain/goals.ts";
+import { parseStoredBacklog } from "../../src/persist.ts";
 import {
   addDependencyEdgeBody,
+  applyDependencyCommand,
+  applyGoalCommand,
+  type BacklogSync,
   blocksQuery,
-  classifyFailure,
-  type Failure,
+  type DependencyCommand,
+  dropPendingHead,
+  emptyBacklog,
+  endpoint,
+  overlayGoals,
+  parseAccepted,
   parseBlockList,
   parseBlocksRead,
   parseGoalList,
+  parseGoalsRead,
   removeDependencyEdgeBody,
-} from "../src/protocol.ts";
+  replaceBacklog,
+  takeBacklog,
+  visibleBlocks,
+} from "../../src/protocol/index.ts";
 
 const plan =
   "whorlytail://ada@whorlytail.test/plan/00000000-0000-4000-8000-000000000001";
@@ -136,52 +130,6 @@ test("sends add and remove dependency with an idempotency key and the planned ve
   });
 });
 
-test("a replay after 412 keeps the idempotency key and uses the server version", () => {
-  const failure = classifyFailure(
-    412,
-    { error: { versionMismatch: { version: 7 } } },
-    null,
-  );
-  assert.deepEqual(failure, { kind: "versionMismatch", version: 7 });
-  if (failure.kind !== "versionMismatch") return;
-  const command: DependencyCommand = {
-    kind: "addDependencyEdge",
-    idempotencyKey: "edge-1",
-    edge: { blocker: "goal-b", blocked: "goal-a" },
-  };
-  const replay = addDependencyEdgeBody({
-    plan,
-    edge: command.edge,
-    idempotencyKey: command.idempotencyKey,
-    version: failure.version,
-  });
-  assert.deepEqual(replay, {
-    backlog: {
-      plan,
-      command: "addDependencyEdge",
-      edge: { blocker: "goal-b", blocked: "goal-a" },
-      idempotencyKey: "edge-1",
-      version: 7,
-    },
-  });
-});
-
-test("merge keeps an unchanged edge object and drops edges the snapshot left out", () => {
-  const kept = edge("goal-b", "goal-a");
-  const incomingNew = edge("goal-a", "goal-d");
-  const merged = mergeEdges(
-    [edge("goal-c", "goal-a"), kept],
-    [incomingNew, edge("goal-b", "goal-a")],
-  );
-  assert.equal(findEdge(merged, "goal-b", "goal-a"), kept);
-  assert.equal(findEdge(merged, "goal-a", "goal-d"), incomingNew);
-  assert.equal(findEdge(merged, "goal-c", "goal-a"), undefined);
-  assert.deepEqual(
-    merged.map((item: DependencyEdge) => item.blocker),
-    ["goal-a", "goal-b"],
-  );
-});
-
 test("applying one dependency command twice stores a single edge", () => {
   const add: DependencyCommand = {
     kind: "addDependencyEdge",
@@ -225,16 +173,16 @@ test("accepting a dependency stores the edge and leaves the goal map in place", 
     idempotencyKey: "edge-1",
     edge: { blocker: goalB.id, blocked: goalA.id },
   };
-  const model: BacklogModel = {
+  const model: BacklogSync = {
     version: 4,
-    confirmed: new Map([[goalA.id, goalA]]),
+    goals: new Map([[goalA.id, goalA]]),
     blocks: [],
     pending: [add],
   };
   const taken = takeBacklog(model, 5);
   assert.equal(taken.version, 5);
   assert.deepEqual(taken.pending, []);
-  assert.equal(taken.confirmed, model.confirmed);
+  assert.equal(taken.goals, model.goals);
   assert.deepEqual(taken.blocks, [edge(goalB.id, goalA.id)]);
   assert.deepEqual(emptyBacklog().blocks, []);
   assert.deepEqual(emptyBacklog().pending, []);
@@ -243,7 +191,7 @@ test("accepting a dependency stores the edge and leaves the goal map in place", 
   const removed = takeBacklog(
     {
       version: 5,
-      confirmed: model.confirmed,
+      goals: model.goals,
       blocks: [edge(goalB.id, goalA.id), kept],
       pending: [
         {
@@ -255,19 +203,12 @@ test("accepting a dependency stores the edge and leaves the goal map in place", 
     },
     6,
   );
-  assert.equal(removed.confirmed, model.confirmed);
+  assert.equal(removed.goals, model.goals);
   assert.deepEqual(removed.blocks, [kept]);
   assert.equal(removed.blocks[0], kept);
 });
 
 test("a stale replacement keeps the pending dependency and its idempotency key", () => {
-  const failure = classifyFailure(
-    412,
-    { error: { versionMismatch: { version: 7 } } },
-    null,
-  );
-  assert.deepEqual(failure, { kind: "versionMismatch", version: 7 });
-  if (failure.kind !== "versionMismatch") return;
   const kept = edge("goal-b", "goal-a");
   const command: DependencyCommand = {
     kind: "addDependencyEdge",
@@ -278,11 +219,11 @@ test("a stale replacement keeps the pending dependency and its idempotency key",
   const replaced = replaceBacklog(
     {
       version: 4,
-      confirmed: new Map([[goalA.id, goalA]]),
+      goals: new Map([[goalA.id, goalA]]),
       blocks: [kept],
       pending: [command],
     },
-    failure.version,
+    7,
     new Map([
       [
         goalA.id,
@@ -298,7 +239,7 @@ test("a stale replacement keeps the pending dependency and its idempotency key",
   );
   assert.equal(replaced.version, 7);
   assert.equal(replaced.pending[0], command);
-  assert.equal(replaced.confirmed.get(goalA.id), goalA);
+  assert.equal(replaced.goals.get(goalA.id), goalA);
   assert.equal(findEdge(replaced.blocks, "goal-b", "goal-a"), kept);
   assert.equal(findEdge(replaced.blocks, "goal-a", "goal-d"), added);
   assert.deepEqual(
@@ -329,7 +270,7 @@ test("a refused dependency leaves the version and the confirmed edges", () => {
   };
   const dropped = dropPendingHead({
     version: 4,
-    confirmed: new Map([[goalA.id, goalA]]),
+    goals: new Map([[goalA.id, goalA]]),
     blocks,
     pending: [
       {
@@ -342,18 +283,16 @@ test("a refused dependency leaves the version and the confirmed edges", () => {
   });
   assert.equal(dropped.version, 4);
   assert.equal(dropped.blocks, blocks);
-  assert.equal(dropped.confirmed.get(goalA.id), goalA);
+  assert.equal(dropped.goals.get(goalA.id), goalA);
   assert.deepEqual(dropped.pending, [second]);
 });
 
 test("removing a goal drops edges that touch it, and changing state leaves those edges", () => {
   const blocks = [edge("goal-b", "goal-a"), edge("goal-a", "goal-c")];
-  assert.equal(edgesWithoutGoal(blocks, "goal-z"), blocks);
-  assert.deepEqual(edgesWithoutGoal(blocks, goalA.id), []);
   const removed = takeBacklog(
     {
       version: 3,
-      confirmed: new Map([
+      goals: new Map([
         [goalA.id, goalA],
         [goalB.id, goalB],
       ]),
@@ -362,14 +301,14 @@ test("removing a goal drops edges that touch it, and changing state leaves those
     },
     4,
   );
-  assert.equal(removed.confirmed.has(goalA.id), false);
-  assert.equal(removed.confirmed.get(goalB.id), goalB);
+  assert.equal(removed.goals.has(goalA.id), false);
+  assert.equal(removed.goals.get(goalB.id), goalB);
   assert.deepEqual(removed.blocks, []);
 
   const stated = takeBacklog(
     {
       version: 4,
-      confirmed: new Map([[goalA.id, goalA]]),
+      goals: new Map([[goalA.id, goalA]]),
       blocks,
       pending: [
         {
@@ -383,14 +322,14 @@ test("removing a goal drops edges that touch it, and changing state leaves those
     5,
   );
   assert.equal(stated.blocks, blocks);
-  assert.equal(stated.confirmed.get(goalA.id)?.state, "completed");
+  assert.equal(stated.goals.get(goalA.id)?.state, "completed");
 });
 
 test("pending dependency edits show on top of the confirmed edges", () => {
   const kept = edge("goal-b", "goal-d");
-  const idle: BacklogModel = {
+  const idle: BacklogSync = {
     version: 1,
-    confirmed: new Map([[goalA.id, goalA]]),
+    goals: new Map([[goalA.id, goalA]]),
     blocks: [kept],
     pending: [
       {
@@ -411,9 +350,9 @@ test("pending dependency edits show on top of the confirmed edges", () => {
   assert.equal(visibleBlocks(idle), idle.blocks);
 
   const confirmedEdge = edge("goal-b", "goal-a");
-  const editing: BacklogModel = {
+  const editing: BacklogSync = {
     version: 2,
-    confirmed: new Map([
+    goals: new Map([
       [goalA.id, goalA],
       [goalB.id, goalB],
     ]),
@@ -506,225 +445,119 @@ test("a stored backlog without blocks, or with a damaged edge, is rejected", () 
   );
 });
 
-test("a dependency cycle is shown with its witness, and an unknown endpoint is explained", () => {
-  const edges = [edge("goal-b", "goal-a"), edge("goal-a", "goal-b")];
-  const cycle = classifyFailure(
-    422,
-    { rejected: { dependencyCycle: edges }, version: 4 },
-    null,
-  );
-  assert.deepEqual(cycle, {
-    kind: "refused",
-    rejection: { kind: "dependencyCycle", edges },
-    version: 4,
-  });
-  assert.equal(messageFor(cycle), cycleMessage(edges));
-  assert.equal(
-    messageFor(cycleFailure([edge("goal-a", "goal-a")])),
-    cycleMessage([edge("goal-a", "goal-a")]),
-  );
-
-  const unknown = classifyFailure(
-    422,
-    { rejected: { unknownGoal: "goal-x" }, version: 4 },
-    null,
-  );
-  assert.deepEqual(unknown, {
-    kind: "refused",
-    rejection: { kind: "unknownGoal", goal: "goal-x" },
-    version: 4,
-  });
-  assert.equal(
-    messageFor(unknown),
-    "That dependency names a goal that is not in the plan: goal-x. The change was dropped.",
-  );
-});
-
-test("a missing goal on a dependency command keeps its explanation", () => {
-  const failure = classifyFailure(
-    422,
-    { rejected: { goalNotFound: "goal-b" }, version: 4 },
-    null,
-  );
-  assert.deepEqual(failure, {
-    kind: "refused",
-    rejection: { kind: "goalNotFound", goal: "goal-b" },
-    version: 4,
-  });
-  assert.equal(
-    messageFor(failure),
-    "That goal is no longer in the plan. The change was dropped.",
-  );
-});
-
-test("a malformed cycle witness stays unreadable", () => {
-  assert.equal(
-    classifyFailure(
-      422,
-      { rejected: { dependencyCycle: [] }, version: 4 },
-      null,
-    ).kind,
-    "unreadable",
-  );
-  assert.equal(
-    classifyFailure(
-      422,
-      { rejected: { dependencyCycle: [{ blocker: "goal-b" }] }, version: 4 },
-      null,
-    ).kind,
-    "unreadable",
-  );
-  assert.equal(
-    classifyFailure(
-      422,
-      {
-        rejected: {
-          dependencyCycle: [
-            { blocker: "goal-b", blocked: "goal-a", note: true },
-          ],
-        },
-        version: 4,
-      },
-      null,
-    ).kind,
-    "unreadable",
-  );
-  assert.equal(
-    classifyFailure(
-      422,
-      {
-        rejected: {
-          dependencyCycle: [{ blocker: "goal-b", blocked: "goal-a" }],
-          note: true,
-        },
-        version: 4,
-      },
-      null,
-    ).kind,
-    "unreadable",
-  );
-});
-
-test("a needs-action or in-progress requirement blocks the dependent goal", () => {
-  const edges = [edge("goal-b", "goal-a"), edge("goal-c", "goal-a")];
-  assert.equal(
-    goalIsBlocked(
-      "goal-a",
-      edges,
-      stateMap([
-        ["goal-a", "needsAction"],
-        ["goal-b", "needsAction"],
-        ["goal-c", "cancelled"],
-      ]),
-    ),
-    true,
-  );
-  assert.equal(
-    goalIsBlocked(
-      "goal-a",
-      [edge("goal-b", "goal-a")],
-      stateMap([
-        ["goal-a", "needsAction"],
-        ["goal-b", "inProgress"],
-      ]),
-    ),
-    true,
-  );
-});
-
-test("a completed requirement leaves the goal unblocked", () => {
-  const edges = [edge("goal-b", "goal-a")];
-  assert.equal(
-    goalIsBlocked(
-      "goal-a",
-      edges,
-      stateMap([
-        ["goal-a", "needsAction"],
-        ["goal-b", "completed"],
-      ]),
-    ),
-    false,
-  );
-  assert.deepEqual(edges, [edge("goal-b", "goal-a")]);
-});
-
-test("a cancelled requirement leaves the goal unblocked", () => {
-  const edges = [edge("goal-b", "goal-a"), edge("goal-c", "goal-a")];
-  assert.equal(
-    goalIsBlocked(
-      "goal-a",
-      edges,
-      stateMap([
-        ["goal-a", "inProgress"],
-        ["goal-b", "cancelled"],
-        ["goal-c", "completed"],
-      ]),
-    ),
-    false,
-  );
-});
-
-test("a requirement missing from the goal map blocks the dependent goal", () => {
-  assert.equal(
-    goalIsBlocked(
-      "goal-a",
-      [edge("goal-b", "goal-a")],
-      stateMap([["goal-a", "needsAction"]]),
-    ),
-    true,
-  );
-});
-
-test("the dependent goal is the blocked end of the edge", () => {
-  const edges = [edge("goal-b", "goal-a")];
-  const open = stateMap([
-    ["goal-a", "needsAction"],
-    ["goal-b", "needsAction"],
+test("overlay changes only the goal a command touches", () => {
+  const goals = new Map<string, GoalRecord>([
+    [goalA.id, goalA],
+    [goalB.id, goalB],
   ]);
-  assert.equal(goalIsBlocked("goal-a", edges, open), true);
-  assert.equal(goalIsBlocked("goal-b", edges, open), false);
+  const visible = overlayGoals(
+    goals,
+    [],
+    [
+      {
+        kind: "setGoal",
+        idempotencyKey: "k",
+        goal: goalA.id,
+        title: "Renamed",
+        description: "more",
+      },
+    ],
+  );
+  assert.equal(visible.get(goalB.id), goalB);
+  const renamed = visible.get(goalA.id);
+  assert.notEqual(renamed, goalA);
+  assert.equal(renamed?.title, "Renamed");
+  assert.equal(renamed?.state, "needsAction");
+  assert.equal(goals.get(goalA.id), goalA);
 });
 
-test("a goal with no requirements is unblocked", () => {
+test("a new goal starts as needs action and removal drops only that goal", () => {
+  const created = applyGoalCommand(new Map(), {
+    kind: "setGoal",
+    idempotencyKey: "k",
+    goal: goalA.id,
+    title: "Alpha",
+    description: "",
+  });
+  assert.equal(created.get(goalA.id)?.state, "needsAction");
+  const withState = applyGoalCommand(created, {
+    kind: "setState",
+    idempotencyKey: "s",
+    goal: goalA.id,
+    state: "completed",
+  });
+  assert.equal(withState.get(goalA.id)?.state, "completed");
   assert.equal(
-    goalIsBlocked("goal-a", [], stateMap([["goal-a", "needsAction"]])),
-    false,
+    applyGoalCommand(withState, {
+      kind: "setState",
+      idempotencyKey: "m",
+      goal: "missing",
+      state: "cancelled",
+    }),
+    withState,
   );
-  assert.equal(
-    goalIsBlocked(
-      "goal-z",
-      [edge("goal-b", "goal-a")],
-      stateMap([
-        ["goal-a", "needsAction"],
-        ["goal-b", "needsAction"],
-      ]),
-    ),
-    false,
-  );
+  const removed = applyGoalCommand(withState, {
+    kind: "removeGoal",
+    idempotencyKey: "r",
+    goal: goalA.id,
+  });
+  assert.equal(removed.has(goalA.id), false);
 });
 
-test("a finished goal with an unfinished requirement is blocked", () => {
-  assert.equal(
-    goalIsBlocked(
-      "goal-a",
-      [edge("goal-b", "goal-a")],
-      stateMap([
-        ["goal-a", "completed"],
-        ["goal-b", "needsAction"],
-      ]),
-    ),
-    true,
+test("taking an acceptance applies the head command and a past receipt does not rewrite a newer snapshot", () => {
+  const model: BacklogSync = {
+    version: 0,
+    goals: new Map(),
+    blocks: [],
+    pending: [
+      {
+        kind: "setGoal",
+        idempotencyKey: "k",
+        goal: goalA.id,
+        title: "Alpha",
+        description: "",
+      },
+    ],
+  };
+  const taken = takeBacklog(model, 1);
+  assert.equal(taken.version, 1);
+  assert.equal(taken.pending.length, 0);
+  assert.equal(taken.goals.get(goalA.id)?.title, "Alpha");
+  const replaced = replaceBacklog(
+    { version: 4, goals: taken.goals, blocks: [], pending: model.pending },
+    4,
+    taken.goals,
+    [],
   );
+  assert.equal(replaced.goals.get(goalA.id), taken.goals.get(goalA.id));
+  assert.equal(emptyBacklog().version, 0);
+});
+
+test("a matching conditional read omits result and a miss keeps it", () => {
+  assert.deepEqual(parseGoalsRead({ version: 7 }), { version: 7, goals: null });
+  assert.deepEqual(parseGoalsRead({ version: 8, result: [] }), {
+    version: 8,
+    goals: [],
+  });
+  assert.throws(() => parseGoalsRead({ version: -1, result: [] }));
+  assert.equal(endpoint("", "/rpc"), "/rpc");
   assert.equal(
-    goalIsBlocked(
-      "goal-a",
-      [edge("goal-b", "goal-a")],
-      stateMap([
-        ["goal-a", "cancelled"],
-        ["goal-b", "inProgress"],
-      ]),
-    ),
-    true,
+    endpoint("https://api.example/", "/query"),
+    "https://api.example/query",
+  );
+  assert.throws(() => parseGoalsRead({ version: 7, unexpected: true }));
+  assert.throws(() => parseAccepted({ accepted: null, unexpected: true }));
+  assert.equal(
+    parseGoalList([
+      {
+        goal: "g",
+        state: "needsAction",
+        title: "t",
+        description: "",
+        unexpected: true,
+      },
+    ]),
+    null,
   );
 });
 
@@ -749,25 +582,4 @@ function edgeBody(idempotencyKey: string, version: number) {
     idempotencyKey,
     version,
   };
-}
-
-function stateMap(
-  entries: readonly (readonly [string, GoalState])[],
-): ReadonlyMap<string, GoalState> {
-  return new Map(entries);
-}
-
-function cycleFailure(edges: readonly DependencyEdge[]): Failure {
-  return {
-    kind: "refused",
-    rejection: { kind: "dependencyCycle", edges },
-    version: 4,
-  };
-}
-
-function cycleMessage(edges: readonly DependencyEdge[]): string {
-  const steps = edges
-    .map((item) => `${item.blocked} requires ${item.blocker}`)
-    .join("; ");
-  return `That dependency would form a cycle: ${steps}. The change was dropped.`;
 }

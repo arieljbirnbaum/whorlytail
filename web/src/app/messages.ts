@@ -1,4 +1,5 @@
-import type { Failure, Rejection } from "./protocol.ts";
+import type { DependencyEdge } from "../domain/dependencies.ts";
+import type { Failure, Rejection } from "../protocol/index.ts";
 
 export function messageFor(failure: Failure): string {
   if (failure.kind === "network") return "Could not reach the server.";
@@ -24,6 +25,10 @@ export function messageFor(failure: Failure): string {
 export function refusalMessage(rejection: Rejection): string {
   if (rejection.kind === "goalNotFound")
     return "That goal is no longer in the plan. The change was dropped.";
+  if (rejection.kind === "unknownGoal")
+    return `That dependency names a goal that is not in the plan: ${rejection.goal}. The change was dropped.`;
+  if (rejection.kind === "dependencyCycle")
+    return cycleMessage(rejection.edges);
   if (rejection.code === "invalidCredentials")
     return "That username and password did not match.";
   if (rejection.code === "inviteInvalid")
@@ -43,6 +48,13 @@ export function refusalMessage(rejection: Rejection): string {
   if (rejection.code === "currentPasswordWrong")
     return "The current password does not match.";
   return "The server refused that change. The local edit was dropped.";
+}
+
+function cycleMessage(edges: readonly DependencyEdge[]): string {
+  const steps = edges
+    .map((item) => `${item.blocked} requires ${item.blocker}`)
+    .join("; ");
+  return `That dependency would form a cycle: ${steps}. The change was dropped.`;
 }
 
 function waitMessage(lead: string, seconds: number | null): string {

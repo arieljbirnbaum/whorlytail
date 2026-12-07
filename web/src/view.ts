@@ -1,5 +1,9 @@
-import { type GoalRecord, type GoalState, isGoalState } from "./goals.ts";
-import type { PlanRecord } from "./plans.ts";
+import {
+  type GoalRecord,
+  type GoalState,
+  isGoalState,
+} from "./domain/goals.ts";
+import type { PlanRecord } from "./domain/plans.ts";
 
 export interface SignUpInput {
   readonly invite: string;
