@@ -16,10 +16,10 @@ test.beforeEach(async ({ page, request }) => {
   expect(reset.ok()).toBe(true);
   await page.context().clearCookies();
   await page.goto("/app/");
-  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  await waitForSignedOutShell(page);
   await deleteDatabase(page);
   await page.goto("/app/");
-  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  await waitForSignedOutShell(page);
 });
 
 test("signs up, edits a backlog, and signs back in", async ({ page }) => {
@@ -245,6 +245,14 @@ test("signs up on a narrow screen", async ({ page }) => {
   await createPlan(page, "Home");
   await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
 });
+
+async function waitForSignedOutShell(page: Page): Promise<void> {
+  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  const bootNotice = page
+    .getByText("Loading…", { exact: true })
+    .or(page.getByText("Checking the session…", { exact: true }));
+  await expect(bootNotice).toHaveCount(0);
+}
 
 async function signUp(page: Page, username: string): Promise<void> {
   const form = page.getByRole("form", { name: "Sign up" });
