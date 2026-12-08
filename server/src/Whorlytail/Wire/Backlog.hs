@@ -134,7 +134,7 @@ instance HasObjectCodec WireGoal where
     WireGoal
       <$> requiredField "goal" "Goal id" .= wireGoal
       <*> goalPayloadObjectCodec .= wireGoalPayload
-      <*> requiredFieldWith "state" "Goal status" goalStatusCodec .= wireGoalState
+      <*> requiredFieldWith "state" goalStatusCodec "Goal status" .= wireGoalState
 
 instance FromJSON WireGoal where
   parseJSON = parseJSONClosedViaCodec wireGoalKeys

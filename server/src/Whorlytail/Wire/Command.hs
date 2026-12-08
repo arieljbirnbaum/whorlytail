@@ -84,7 +84,7 @@ instance HasObjectCodec WireBacklogCommand where
       edgeField = requiredField "edge" "Dependency edge"
       setStateFields =
         (,)
-          <$> requiredFieldWith "state" "New status" goalStatusCodec .= fst
+          <$> requiredFieldWith "state" goalStatusCodec "New status" .= fst
           <*> goalField .= snd
       commandsField =
         requiredFieldWith "commands" closedCommandListCodec "Bulk entries"
