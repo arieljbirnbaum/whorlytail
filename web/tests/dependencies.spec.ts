@@ -37,8 +37,8 @@ test("adds, removes, and reloads a goal's requirements", async ({
   const bravo = await articleWithTitle(page, "Bravo");
   const alphaId = await goalId(alpha);
   const bravoId = await goalId(bravo);
-  await expect(alpha.getByRole("list", { name: "Requirements" })).toBeVisible();
-  await expect(bravo.getByRole("list", { name: "Requirements" })).toBeVisible();
+  await expect(requirementsList(alpha)).toBeHidden();
+  await expect(requirementsList(bravo)).toBeHidden();
   await expect(requirementItems(alpha)).toHaveCount(0);
   await expect(requirementItems(bravo)).toHaveCount(0);
   await expect(alpha).not.toHaveAttribute("data-blocked");
@@ -49,6 +49,7 @@ test("adds, removes, and reloads a goal's requirements", async ({
   await request.post("/__test/clear-log");
   await alpha.getByLabel("Required goal").selectOption({ label: "Bravo" });
   await alpha.getByRole("button", { name: "Add requirement" }).click();
+  await expect(requirementsList(alpha)).toBeVisible();
   await expect(requirementItems(alpha)).toContainText("Bravo");
   await expect(alpha).toHaveAttribute("data-blocked", "true");
   await expect(page.locator("#plan-detail")).toHaveAttribute(
@@ -67,7 +68,7 @@ test("adds, removes, and reloads a goal's requirements", async ({
 
   await request.post("/__test/clear-log");
   await alpha.getByRole("button", { name: "Remove requirement" }).click();
-  await expect(alpha.getByRole("list", { name: "Requirements" })).toBeVisible();
+  await expect(requirementsList(alpha)).toBeHidden();
   await expect(requirementItems(alpha)).toHaveCount(0);
   await expect(alpha).not.toHaveAttribute("data-blocked");
   await expect(page.locator("#plan-detail")).toHaveAttribute(
@@ -109,9 +110,10 @@ test("marks a goal blocked only while a requirement is unfinished", async ({
   await addGoal(page, "Bravo", "Second");
   const alpha = await articleWithTitle(page, "Alpha");
   const bravo = await articleWithTitle(page, "Bravo");
-  await expect(alpha.getByRole("list", { name: "Requirements" })).toBeVisible();
+  await expect(requirementsList(alpha)).toBeHidden();
   await alpha.getByLabel("Required goal").selectOption({ label: "Bravo" });
   await alpha.getByRole("button", { name: "Add requirement" }).click();
+  await expect(requirementsList(alpha)).toBeVisible();
   await expect(alpha).toHaveAttribute("data-blocked", "true");
   await expect(bravo).not.toHaveAttribute("data-blocked");
 
@@ -141,7 +143,7 @@ test("shows a cycle refusal and keeps the accepted edge", async ({ page }) => {
   const bravo = await articleWithTitle(page, "Bravo");
   const alphaId = await goalId(alpha);
   const bravoId = await goalId(bravo);
-  await expect(alpha.getByRole("list", { name: "Requirements" })).toBeVisible();
+  await expect(requirementsList(alpha)).toBeHidden();
   await alpha.getByLabel("Required goal").selectOption({ label: "Bravo" });
   await alpha.getByRole("button", { name: "Add requirement" }).click();
   await expect(page.locator("#plan-detail")).toHaveAttribute(
@@ -154,8 +156,8 @@ test("shows a cycle refusal and keeps the accepted edge", async ({ page }) => {
   await expect(page.getByRole("alert")).toHaveText(
     cycleMessage(alphaId, bravoId),
   );
-  await expect(alpha.getByRole("list", { name: "Requirements" })).toBeVisible();
-  await expect(bravo.getByRole("list", { name: "Requirements" })).toBeVisible();
+  await expect(requirementsList(alpha)).toBeVisible();
+  await expect(requirementsList(bravo)).toBeHidden();
   await expect(requirementItems(bravo)).toHaveCount(0);
   await expect(requirementItems(alpha)).toContainText("Bravo");
   await expect(page.locator("#plan-detail")).toHaveAttribute(
@@ -232,16 +234,14 @@ test("removing a goal drops the requirements that touch it", async ({
   await addGoal(page, "Bravo", "Second");
   const alpha = await articleWithTitle(page, "Alpha");
   const bravo = await articleWithTitle(page, "Bravo");
-  await expect(alpha.getByRole("list", { name: "Requirements" })).toBeVisible();
+  await expect(requirementsList(alpha)).toBeHidden();
   await alpha.getByLabel("Required goal").selectOption({ label: "Bravo" });
   await alpha.getByRole("button", { name: "Add requirement" }).click();
   await expect(alpha).toHaveAttribute("data-blocked", "true");
   await bravo.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(page.getByRole("article")).toHaveCount(1);
   const remaining = await articleWithTitle(page, "Alpha");
-  await expect(
-    remaining.getByRole("list", { name: "Requirements" }),
-  ).toBeVisible();
+  await expect(requirementsList(remaining)).toBeHidden();
   await expect(requirementItems(remaining)).toHaveCount(0);
   await expect(remaining).not.toHaveAttribute("data-blocked");
 });
@@ -293,10 +293,12 @@ async function goalId(article: Locator): Promise<string> {
   return id;
 }
 
+function requirementsList(article: Locator): Locator {
+  return article.locator(".goal-requirements");
+}
+
 function requirementItems(article: Locator): Locator {
-  return article
-    .getByRole("list", { name: "Requirements" })
-    .getByRole("listitem");
+  return requirementsList(article).getByRole("listitem");
 }
 
 function cycleMessage(dependent: string, requisite: string): string {
@@ -318,10 +320,10 @@ async function deleteDatabase(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const databases = await indexedDB.databases();
     for (const info of databases) {
-      if (info.name === undefined || !info.name.startsWith("whorlytail:"))
-        continue;
+      const name = info.name;
+      if (name === undefined || !name.startsWith("whorlytail:")) continue;
       await new Promise<void>((resolve, reject) => {
-        const deleting = indexedDB.deleteDatabase(info.name!);
+        const deleting = indexedDB.deleteDatabase(name);
         deleting.onsuccess = () => resolve();
         deleting.onerror = () => {
           const error = deleting.error;

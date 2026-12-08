@@ -11,6 +11,7 @@ import Data.List (isInfixOf)
 import Data.Text (Text)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
+import Autodocodec (toJSONViaCodec)
 import Whorlytail.Wire (jsonSchemaSealedViaCodec, parseJSONClosedViaCodec, sealObjectSchemas)
 import Whorlytail.Wire.Backlog
   ( WireBacklog,
@@ -21,6 +22,12 @@ import Whorlytail.Wire.Command
   ( WireBacklogCommand (..),
     parseWireBacklogCommand,
   )
+import Whorlytail.Wire.Versioned
+  ( WireVersionedRead (..),
+    parseWireVersionedRead,
+    snapshotKeys,
+    unmodifiedKeys,
+  )
 
 tests :: TestTree
 tests =
@@ -29,7 +36,8 @@ tests =
     [ testCase "dependency edge codec rejects unknown fields" edgeRejectsUnknown,
       testCase "command codec rejects unknown fields" commandRejectsUnknown,
       testCase "bulk entry rejects envelope fields" bulkEntryRejectsExtras,
-      testCase "sealed backlog schema sets additionalProperties false" sealedSchemaClosesObjects
+      testCase "sealed backlog schema sets additionalProperties false" sealedSchemaClosesObjects,
+      testCase "versioned read codec round-trips and rejects unknowns" versionedReadCodec
     ]
 
 edgeRejectsUnknown :: IO ()
@@ -101,6 +109,46 @@ sealedSchemaClosesObjects = do
         "properties" .= object [],
         "additionalProperties" .= False
       ]
+  let versionedSchema = jsonSchemaSealedViaCodec @WireVersionedRead
+  assertBool ("missing additionalProperties on versioned read: " <> LB.unpack (encode versionedSchema)) $
+    hasClosedObjects versionedSchema
+
+versionedReadCodec :: IO ()
+versionedReadCodec = do
+  toJSONViaCodec (WireUnmodified 7)
+    @?= object ["unmodified" .= Null, "version" .= (7 :: Int)]
+  toJSONViaCodec (WireSnapshot 8 (Array mempty))
+    @?= object ["version" .= (8 :: Int), "result" .= Array mempty]
+  case parseEither parseWireVersionedRead (object ["unmodified" .= Null, "version" .= (7 :: Int)]) of
+    Right (WireUnmodified 7) -> pure ()
+    other -> assertFailure ("unmodified decode failed: " <> show other)
+  case parseEither parseWireVersionedRead (object ["version" .= (8 :: Int), "result" .= Array mempty]) of
+    Right (WireSnapshot 8 (Array xs)) | null xs -> pure ()
+    other -> assertFailure ("snapshot decode failed: " <> show other)
+  case parseEither parseWireVersionedRead (object ["version" .= (7 :: Int)]) of
+    Left message -> assertBool message ("needs unmodified or result" `isInfixOf` message)
+    Right _ -> assertFailure "bare version was accepted"
+  case parseEither parseWireVersionedRead invalidUnmodified of
+    Left message -> assertBool message ("unexpected" `isInfixOf` message)
+    Right _ -> assertFailure "unknown unmodified field was accepted"
+  case parseEither parseWireVersionedRead invalidSnapshot of
+    Left message -> assertBool message ("unexpected" `isInfixOf` message)
+    Right _ -> assertFailure "unknown snapshot field was accepted"
+  unmodifiedKeys @?= ["unmodified", "version"]
+  snapshotKeys @?= ["version", "result"]
+  where
+    invalidUnmodified =
+      object
+        [ "unmodified" .= Null,
+          "version" .= (7 :: Int),
+          "note" .= ("x" :: Text)
+        ]
+    invalidSnapshot =
+      object
+        [ "version" .= (8 :: Int),
+          "result" .= Array mempty,
+          "note" .= ("x" :: Text)
+        ]
 
 hasClosedObjects :: Value -> Bool
 hasClosedObjects value = case value of

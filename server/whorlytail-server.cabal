@@ -62,6 +62,7 @@ library
     Whorlytail.Wire
     Whorlytail.Wire.Backlog
     Whorlytail.Wire.Command
+    Whorlytail.Wire.Versioned
 
   build-depends:
     aeson,

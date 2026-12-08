@@ -4,6 +4,7 @@ import { goalUri, newId, planUri } from "../ids.ts";
 import {
   type CacheSnapshot,
   CacheStore,
+  clearCachesForServer,
   decodeBacklog,
   encodeBacklog,
 } from "../persist.ts";
@@ -28,6 +29,7 @@ import {
   type PlanSync,
   plansState,
   postSessionRpc,
+  queryBlocks,
   queryGoals,
   queryPlans,
   queryProfile,
@@ -37,6 +39,7 @@ import {
   signUpBody,
   takeBacklog,
   takePlan,
+  visibleBlocks,
   visiblePlans,
 } from "../protocol/index.ts";
 import { receipt } from "../receipt.ts";
@@ -97,6 +100,12 @@ export class ClientApp {
       },
       removeGoal: (goal) => {
         this.removeGoal(goal);
+      },
+      addRequirement: (blocker, blocked) => {
+        this.addRequirement(blocker, blocked);
+      },
+      removeRequirement: (blocker, blocked) => {
+        this.removeRequirement(blocker, blocked);
       },
     });
   }
@@ -362,6 +371,28 @@ export class ClientApp {
     this.kickBacklog();
   }
 
+  private addRequirement(blocker: string, blocked: string): void {
+    if (this.backlog === null || this.openPlan === null) return;
+    if (!hasConfirmedPlan(this.plans, this.openPlan) || !this.goalsEditable)
+      return;
+    this.enqueueBacklog({
+      kind: "addDependencyEdge",
+      idempotencyKey: newId(),
+      edge: { blocker, blocked },
+    });
+  }
+
+  private removeRequirement(blocker: string, blocked: string): void {
+    if (this.backlog === null || this.openPlan === null) return;
+    if (!hasConfirmedPlan(this.plans, this.openPlan) || !this.goalsEditable)
+      return;
+    this.enqueueBacklog({
+      kind: "removeDependencyEdge",
+      idempotencyKey: newId(),
+      edge: { blocker, blocked },
+    });
+  }
+
   private kickPlans(): void {
     const generation = this.generation;
     if (this.planRunning) return;
@@ -584,17 +615,23 @@ export class ClientApp {
         return false;
       })
       .with({ kind: "ok" }, async ({ value: read }) => {
-        if (read.plans === null) {
-          if (read.version !== this.plans.version) {
-            this.view.setNotice(
-              "The server confirmed a plan list this tab does not have.",
-              "error",
-            );
-            return false;
-          }
-        } else {
-          this.plans = replacePlans(this.plans, read.version, read.plans);
-        }
+        const ok = match(read)
+          .with({ kind: "unmodified" }, ({ version: confirmed }) => {
+            if (confirmed !== this.plans.version) {
+              this.view.setNotice(
+                "The server confirmed a plan list this tab does not have.",
+                "error",
+              );
+              return false;
+            }
+            return true;
+          })
+          .with({ kind: "snapshot" }, ({ version: next, plans }) => {
+            this.plans = replacePlans(this.plans, next, plans);
+            return true;
+          })
+          .exhaustive();
+        if (!ok) return false;
         await this.persistPlans();
         this.render();
         return true;
@@ -627,29 +664,105 @@ export class ClientApp {
         return false;
       })
       .with({ kind: "ok" }, async ({ value: read }) => {
-        if (this.backlog === null) this.backlog = emptyBacklog();
-        if (read.goals === null) {
-          if (read.version !== this.backlog.version) {
-            this.view.setNotice(
-              "The server confirmed a backlog this tab does not have.",
-              "error",
+        const backlog = this.backlog ?? emptyBacklog();
+        this.backlog = backlog;
+        const applied = await match(read)
+          .with({ kind: "unmodified" }, async ({ version: confirmed }) => {
+            if (confirmed !== backlog.version) {
+              this.view.setNotice(
+                "The server confirmed a backlog this tab does not have.",
+                "error",
+              );
+              return "fail" as const;
+            }
+            return (await this.confirmBlocks(plan, version, backlog.version))
+              ? ("ok" as const)
+              : ("fail" as const);
+          })
+          .with({ kind: "snapshot" }, async ({ version: next, goals }) => {
+            const blocks = await queryBlocks(
+              this.config.apiOrigin,
+              plan,
+              version,
             );
-            return false;
-          }
-        } else {
-          this.backlog = replaceBacklog(
-            this.backlog,
-            read.version,
-            recordsFromWire(read.goals),
-            this.backlog.blocks,
-          );
-        }
+            if (generation !== this.generation || this.openPlan !== plan)
+              return "fail" as const;
+            if (blocks.kind === "failure") {
+              this.view.setNotice(messageFor(blocks.failure), "error");
+              return "fail" as const;
+            }
+            return match(blocks.value)
+              .with({ kind: "unmodified" }, () => {
+                this.view.setNotice(
+                  "The server confirmed a block list this tab does not have.",
+                  "error",
+                );
+                return "fail" as const;
+              })
+              .with({ kind: "snapshot" }, (snapshot) => {
+                if (snapshot.version !== next) {
+                  if (version !== null) return "retry" as const;
+                  this.view.setNotice(
+                    "The server confirmed a block list this tab does not have.",
+                    "error",
+                  );
+                  return "fail" as const;
+                }
+                this.backlog = replaceBacklog(
+                  backlog,
+                  next,
+                  recordsFromWire(goals),
+                  snapshot.blocks,
+                );
+                return "ok" as const;
+              })
+              .exhaustive();
+          })
+          .exhaustive();
+        if (applied === "retry")
+          return this.pullBacklog(plan, null, generation);
+        if (applied === "fail") return false;
         await this.persistBacklog(plan);
         if (generation !== this.generation || this.openPlan !== plan)
           return false;
         this.goalsEditable = true;
         this.render();
         return true;
+      })
+      .exhaustive();
+  }
+
+  private async confirmBlocks(
+    plan: string,
+    requestVersion: number | null,
+    expectedVersion: number,
+  ): Promise<boolean> {
+    const blocks = await queryBlocks(
+      this.config.apiOrigin,
+      plan,
+      requestVersion,
+    );
+    if (blocks.kind === "failure") {
+      this.view.setNotice(messageFor(blocks.failure), "error");
+      return false;
+    }
+    return match(blocks.value)
+      .with({ kind: "unmodified" }, ({ version: confirmed }) => {
+        if (confirmed !== expectedVersion) {
+          this.view.setNotice(
+            "The server confirmed a block list this tab does not have.",
+            "error",
+          );
+          return false;
+        }
+        return true;
+      })
+      .with({ kind: "snapshot" }, () => {
+        this.view.setNotice(
+          "The server confirmed a block list this tab does not have.",
+          "error",
+        );
+        return false;
       })
       .exhaustive();
   }
@@ -671,16 +784,18 @@ export class ClientApp {
         }
         return null;
       })
-      .with({ kind: "ok" }, ({ value: read }) => {
-        if (read.profile === null) {
-          this.view.setNotice(
-            "The server sent an unreadable profile.",
-            "error",
-          );
-          return null;
-        }
-        return read.profile;
-      })
+      .with({ kind: "ok" }, ({ value: read }) =>
+        match(read)
+          .with({ kind: "unmodified" }, () => {
+            this.view.setNotice(
+              "The server sent an unreadable profile.",
+              "error",
+            );
+            return null;
+          })
+          .with({ kind: "snapshot" }, ({ profile }) => profile)
+          .exhaustive(),
+      )
       .exhaustive();
   }
 
@@ -830,9 +945,9 @@ export class ClientApp {
   }
 
   private async replaceCache(): Promise<void> {
-    if (this.cache === null) return;
     try {
-      await this.cache.clear();
+      if (this.cache !== null) await this.cache.clear();
+      else await clearCachesForServer(this.config.serverName);
     } catch {
       this.view.setNotice(
         "This browser could not clear the local copy.",
@@ -860,7 +975,8 @@ export class ClientApp {
             ? "ready"
             : "loading";
     this.view.showPlan(open, phase);
-    if (this.backlog === null || !confirmed) this.view.paintGoals(new Map());
+    if (this.backlog === null || !confirmed)
+      this.view.paintGoals(new Map(), []);
     else
       this.view.paintGoals(
         overlayGoals(
@@ -868,6 +984,7 @@ export class ClientApp {
           this.backlog.blocks,
           this.backlog.pending,
         ),
+        visibleBlocks(this.backlog),
       );
   }
 }

@@ -16,6 +16,19 @@ export function cacheDatabaseName(
   return `whorlytail:${serverName}:${username}`;
 }
 
+export function cacheDatabasePrefix(serverName: string): string {
+  return `whorlytail:${serverName}:`;
+}
+
+export async function clearCachesForServer(serverName: string): Promise<void> {
+  const prefix = cacheDatabasePrefix(serverName);
+  const databases = await indexedDB.databases();
+  for (const info of databases) {
+    if (info.name === undefined || !info.name.startsWith(prefix)) continue;
+    await deleteDatabaseNamed(info.name);
+  }
+}
+
 export const storedAccountSchema = z.strictObject({
   timeZone: z.string(),
   openPlan: z.string().nullable(),
@@ -232,22 +245,26 @@ export class CacheStore {
   private deleteDatabase(): Promise<void> {
     for (const db of this.openDatabases) db.close();
     this.openDatabases.clear();
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.deleteDatabase(this.databaseName);
-      const timer = setTimeout(
-        () => reject(new Error("indexedDB delete blocked")),
-        2000,
-      );
-      request.onsuccess = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-      request.onerror = () => {
-        clearTimeout(timer);
-        reject(errorOf(request.error, "indexedDB delete failed"));
-      };
-    });
+    return deleteDatabaseNamed(this.databaseName);
   }
+}
+
+function deleteDatabaseNamed(databaseName: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(databaseName);
+    const timer = setTimeout(
+      () => reject(new Error("indexedDB delete blocked")),
+      2000,
+    );
+    request.onsuccess = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    request.onerror = () => {
+      clearTimeout(timer);
+      reject(errorOf(request.error, "indexedDB delete failed"));
+    };
+  });
 }
 
 function waitForTurn(): Promise<void> {

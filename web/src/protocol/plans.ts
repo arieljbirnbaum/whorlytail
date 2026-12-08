@@ -90,10 +90,13 @@ export function plansState(sync: PlanSync): Plans {
 
 export { confirmCreate, hasConfirmedPlan };
 
-export type PlansRead = {
-  readonly version: number;
-  readonly plans: readonly PlanRecord[] | null;
-};
+export type PlansRead =
+  | { readonly kind: "unmodified"; readonly version: number }
+  | {
+      readonly kind: "snapshot";
+      readonly version: number;
+      readonly plans: readonly PlanRecord[];
+    };
 
 export type PlansQueryFailure = Failure;
 export type PlansQueryResult = CallResult<PlansRead, PlansQueryFailure>;
@@ -104,8 +107,13 @@ export function parsePlanList(value: unknown): readonly PlanRecord[] {
 
 export function parsePlansRead(body: unknown): PlansRead {
   const read = parseVersioned(body);
-  if (read.result === undefined) return { version: read.version, plans: null };
-  return { version: read.version, plans: parsePlanList(read.result) };
+  if (read.kind === "unmodified")
+    return { kind: "unmodified", version: read.version };
+  return {
+    kind: "snapshot",
+    version: read.version,
+    plans: parsePlanList(read.result),
+  };
 }
 
 export function listPlansQuery(version: number | null): unknown {

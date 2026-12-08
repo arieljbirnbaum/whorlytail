@@ -780,7 +780,8 @@ function locatePlan(username, planUri) {
 }
 
 function readBody(requested, current, result) {
-  if (requested !== null && requested === current) return { version: current };
+  if (requested !== null && requested === current)
+    return { unmodified: null, version: current };
   return { version: current, result };
 }
 

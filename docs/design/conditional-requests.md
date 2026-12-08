@@ -16,8 +16,9 @@ carries `edge: { blocker, blocked }` — the same `DependencyEdge` shape used in
 ## The version field
 
 A read that omits `version`, or sends one other than the current version, answers 200 with
-`version` and `result`. A read whose `version` is current answers 200 with `version` and without
-`result`. 304 is not a status these routes use.
+`version` and `result`. A read whose `version` is current answers 200 with
+`unmodified: null` and `version` (no `result`). 304 is not a status these routes use. The
+envelope is the autodocodec type `WireVersionedRead` in `Whorlytail.Wire.Versioned`.
 
 `goals`, `blocks`, `parents`, and the plan list are arrays, so the response is an object. The
 profile uses the same object. `result` is the representation: the array, or for the profile the
@@ -32,7 +33,7 @@ object with `username` and `timeZone`.
 ```
 
 ```json
-{"version": 7}
+{"unmodified": null, "version": 7}
 ```
 
 The second body is a miss or a read that sent no version. The third is a match. A `version` that

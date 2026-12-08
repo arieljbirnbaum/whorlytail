@@ -36,13 +36,14 @@ is the variable the server deploy already uses. `WHORLYTAIL_API_ORIGIN` is only 
 - A fresh snapshot merges by goal id and keeps the same object when the fields did not change.
 - The confirmed plan list and the confirmed goals of the open plan, with their versions, are
   stored in IndexedDB (`whorlytail`), not `localStorage`. A reload checks the session before it
-  paints that copy, then sends a conditional read. A matching version omits `result` and the
-  painted data stays. Log-out deletes the database. A session that has ended, and a request the
-  server answers as not signed in, delete it too, so the stored copy is not shown first.
+  paints that copy, then sends a conditional read. A matching version answers
+  `{"unmodified": null, "version": …}` and the painted data stays. Log-out deletes the database.
+  A session that has ended, and a request the server answers as not signed in, delete it too, so
+  the stored copy is not shown first.
 - Parsers of server responses and of the stored copy reject an object that has a field they do
-  not name. A missing field is rejected the same way. A version match is the one place `result`
-  may be absent. An accepted write may omit `version` when the command is not a working-data
-  command.
+  not name. A missing field is rejected the same way. A version match is tagged `unmodified`
+  and has no `result`. An accepted write may omit `version` when the command is not a
+  working-data command.
 - `sessionExpired` (401), rate-limit refusals (429 and 503, using `Retry-After` when the browser
   exposes it), and 403 `originNotAllowed` each show their own message. A wrong password stays
   distinct from a session that ended.

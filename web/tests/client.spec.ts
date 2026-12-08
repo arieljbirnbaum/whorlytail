@@ -301,10 +301,10 @@ async function deleteDatabase(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const databases = await indexedDB.databases();
     for (const info of databases) {
-      if (info.name === undefined || !info.name.startsWith("whorlytail:"))
-        continue;
+      const name = info.name;
+      if (name === undefined || !name.startsWith("whorlytail:")) continue;
       await new Promise<void>((resolve, reject) => {
-        const deleting = indexedDB.deleteDatabase(info.name!);
+        const deleting = indexedDB.deleteDatabase(name);
         deleting.onsuccess = () => resolve();
         deleting.onerror = () => {
           const error = deleting.error;

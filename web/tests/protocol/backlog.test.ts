@@ -40,18 +40,19 @@ const goalB: GoalRecord = {
   description: "",
 };
 
-test("decodes a blocks query in wire order, and a version match omits the edges", () => {
+test("decodes a blocks query in wire order, and a version match is unmodified", () => {
   assert.deepEqual(blocksQuery(plan, null), {
     backlog: { plan, query: "blocks" },
   });
   assert.deepEqual(blocksQuery(plan, 7), {
     backlog: { plan, query: "blocks", version: 7 },
   });
-  assert.deepEqual(parseBlocksRead({ version: 7 }), {
+  assert.deepEqual(parseBlocksRead({ unmodified: null, version: 7 }), {
+    kind: "unmodified",
     version: 7,
-    blocks: null,
   });
   assert.deepEqual(parseBlocksRead({ version: 8, result: [] }), {
+    kind: "snapshot",
     version: 8,
     blocks: [],
   });
@@ -64,6 +65,7 @@ test("decodes a blocks query in wire order, and a version match omits the edges"
       ],
     }),
     {
+      kind: "snapshot",
       version: 8,
       blocks: [
         { blocker: "goal-b", blocked: "goal-a" },
@@ -75,6 +77,7 @@ test("decodes a blocks query in wire order, and a version match omits the edges"
 
 test("rejects a blocks payload that is not a distinct list of edges", () => {
   assert.equal(parseBlocksRead({ version: -1, result: [] }), null);
+  assert.equal(parseBlocksRead({ version: 7 }), null);
   assert.equal(parseBlocksRead({ version: 7, unexpected: true }), null);
   assert.equal(parseBlocksRead({ version: 7, result: null }), null);
   assert.equal(
@@ -533,12 +536,17 @@ test("taking an acceptance applies the head command and a past receipt does not 
   assert.equal(emptyBacklog().version, 0);
 });
 
-test("a matching conditional read omits result and a miss keeps it", () => {
-  assert.deepEqual(parseGoalsRead({ version: 7 }), { version: 7, goals: null });
+test("a matching conditional read is unmodified and a miss keeps the snapshot", () => {
+  assert.deepEqual(parseGoalsRead({ unmodified: null, version: 7 }), {
+    kind: "unmodified",
+    version: 7,
+  });
   assert.deepEqual(parseGoalsRead({ version: 8, result: [] }), {
+    kind: "snapshot",
     version: 8,
     goals: [],
   });
+  assert.throws(() => parseGoalsRead({ version: 7 }));
   assert.throws(() => parseGoalsRead({ version: -1, result: [] }));
   assert.equal(endpoint("", "/rpc"), "/rpc");
   assert.equal(

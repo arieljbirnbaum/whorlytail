@@ -11,10 +11,17 @@ export const profileSchema = z.strictObject({
 
 export type Profile = z.infer<typeof profileSchema>;
 
-export type ProfileRead = {
-  readonly version: number;
-  readonly profile: Profile | null;
-};
+export type VersionedRead<T> =
+  | { readonly kind: "unmodified"; readonly version: number }
+  | { readonly kind: "snapshot"; readonly version: number; readonly result: T };
+
+export type ProfileRead =
+  | { readonly kind: "unmodified"; readonly version: number }
+  | {
+      readonly kind: "snapshot";
+      readonly version: number;
+      readonly profile: Profile;
+    };
 
 export type ProfileQueryFailure = Failure;
 export type ProfileQueryResult = CallResult<ProfileRead, ProfileQueryFailure>;
@@ -28,7 +35,7 @@ export type WriteRpcFailure = Failure;
 export type WriteRpcResult = CallResult<WriteAccepted, WriteRpcFailure>;
 
 const versionedReadSchema = z.union([
-  z.strictObject({ version: versionSchema }),
+  z.strictObject({ unmodified: z.null(), version: versionSchema }),
   z.strictObject({ version: versionSchema, result: z.unknown() }),
 ]);
 
@@ -37,11 +44,15 @@ const acceptedSchema = z.union([
   z.strictObject({ accepted: z.null(), version: versionSchema }),
 ]);
 
-export function parseVersioned(body: unknown): {
-  readonly version: number;
-  readonly result?: unknown;
-} {
-  return versionedReadSchema.parse(body);
+export function parseVersioned(body: unknown): VersionedRead<unknown> {
+  const parsed = versionedReadSchema.parse(body);
+  if ("unmodified" in parsed)
+    return { kind: "unmodified", version: parsed.version };
+  return {
+    kind: "snapshot",
+    version: parsed.version,
+    result: parsed.result,
+  };
 }
 
 export function parseAccepted(body: unknown): SessionAccepted {
@@ -62,9 +73,13 @@ export function parseProfile(value: unknown): Profile {
 
 export function parseProfileRead(body: unknown): ProfileRead {
   const read = parseVersioned(body);
-  if (read.result === undefined)
-    return { version: read.version, profile: null };
-  return { version: read.version, profile: parseProfile(read.result) };
+  if (read.kind === "unmodified")
+    return { kind: "unmodified", version: read.version };
+  return {
+    kind: "snapshot",
+    version: read.version,
+    profile: parseProfile(read.result),
+  };
 }
 
 export async function queryProfile(

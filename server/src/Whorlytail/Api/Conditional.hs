@@ -14,6 +14,7 @@ module Whorlytail.Api.Conditional
   )
 where
 
+import Autodocodec (toJSONViaCodec)
 import Data.Aeson (Object, Value (Null), object, (.:), (.=))
 import Data.Aeson.Key (Key)
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -21,6 +22,7 @@ import Data.Aeson.Types (Parser, parseJSON, parseMaybe)
 import Data.Int (Int64)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Whorlytail.Wire.Versioned (WireVersionedRead (..))
 
 newtype IdempotencyKey = IdempotencyKey Text
   deriving (Eq, Show)
@@ -48,8 +50,10 @@ parseRequestedVersion :: Object -> Parser (Maybe Int64)
 parseRequestedVersion = requestedVersion
 
 readResponse :: Maybe Int64 -> Int64 -> Value -> Value
-readResponse (Just wanted) current _ | wanted == current = object ["version" .= current]
-readResponse _ current result = object ["version" .= current, "result" .= result]
+readResponse (Just wanted) current _ | wanted == current =
+  toJSONViaCodec (WireUnmodified current)
+readResponse _ current result =
+  toJSONViaCodec (WireSnapshot current result)
 
 acceptedAt :: Int64 -> Value
 acceptedAt version = object ["accepted" .= Null, "version" .= version]

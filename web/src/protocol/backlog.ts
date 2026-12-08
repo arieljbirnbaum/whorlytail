@@ -251,20 +251,24 @@ export function recordsFromWire(
   return records;
 }
 
-export type GoalsRead = {
-  readonly version: number;
-  readonly goals: readonly WireGoal[] | null;
-};
+export type GoalsRead =
+  | { readonly kind: "unmodified"; readonly version: number }
+  | {
+      readonly kind: "snapshot";
+      readonly version: number;
+      readonly goals: readonly WireGoal[];
+    };
 
 export type GoalsQueryFailure = Failure;
 export type GoalsQueryResult = CallResult<GoalsRead, GoalsQueryFailure>;
 
 export function parseGoalsRead(body: unknown): GoalsRead {
   const read = parseVersioned(body);
-  if (read.result === undefined) return { version: read.version, goals: null };
+  if (read.kind === "unmodified")
+    return { kind: "unmodified", version: read.version };
   const goals = parseGoalList(read.result);
   if (goals === null) throw new Error("unreadable goal list");
-  return { version: read.version, goals };
+  return { kind: "snapshot", version: read.version, goals };
 }
 
 export async function queryGoals(
@@ -299,22 +303,46 @@ export function parseBlockList(
   return parsed.success ? parsed.data : null;
 }
 
-export function parseBlocksRead(body: unknown): {
-  readonly version: number;
-  readonly blocks: readonly DependencyEdge[] | null;
-} | null {
+export type BlocksRead =
+  | { readonly kind: "unmodified"; readonly version: number }
+  | {
+      readonly kind: "snapshot";
+      readonly version: number;
+      readonly blocks: readonly DependencyEdge[];
+    };
+
+export type BlocksQueryFailure = Failure;
+export type BlocksQueryResult = CallResult<BlocksRead, BlocksQueryFailure>;
+
+export function parseBlocksRead(body: unknown): BlocksRead | null {
   const envelope = z
     .union([
-      z.strictObject({ version: versionSchema }),
+      z.strictObject({ unmodified: z.null(), version: versionSchema }),
       z.strictObject({ version: versionSchema, result: z.unknown() }),
     ])
     .safeParse(body);
   if (!envelope.success) return null;
-  if (!("result" in envelope.data))
-    return { version: envelope.data.version, blocks: null };
+  if ("unmodified" in envelope.data)
+    return { kind: "unmodified", version: envelope.data.version };
   const blocks = parseBlockList(envelope.data.result);
   if (blocks === null) return null;
-  return { version: envelope.data.version, blocks };
+  return { kind: "snapshot", version: envelope.data.version, blocks };
+}
+
+export async function queryBlocks(
+  apiOrigin: string,
+  plan: string,
+  version: number | null,
+): Promise<BlocksQueryResult> {
+  return decodeTransport(
+    await postJson(apiOrigin, "/query", blocksQuery(plan, version)),
+    (body) => {
+      const read = parseBlocksRead(body);
+      if (read === null) throw new Error("unreadable block list");
+      return read;
+    },
+    asFailure,
+  );
 }
 
 export function goalsQuery(plan: string, version: number | null): unknown {

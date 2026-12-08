@@ -247,7 +247,7 @@ conditionalWrites = withAppAndServer $ \app testServer -> do
   expectJson app methodPost "/rpc" auth (zone "zone-1" 1 "America/New_York") 200 (== object ["accepted" .= Null, "version" .= (2 :: Int)])
   expectJson app methodPost "/rpc" auth (zone "zone-1" 0 "Asia/Tokyo") 200 (== object ["accepted" .= Null, "version" .= (2 :: Int)])
   expectJson app methodPost "/query" auth profile 200 (== object ["version" .= (2 :: Int), "result" .= object ["username" .= ("ada" :: Text), "timeZone" .= ("America/New_York" :: Text)]])
-  expectJson app methodPost "/query" auth (encode (object ["profile" .= object ["query" .= ("account" :: Text), "version" .= (2 :: Int)]])) 200 (== object ["version" .= (2 :: Int)])
+  expectJson app methodPost "/query" auth (encode (object ["profile" .= object ["query" .= ("account" :: Text), "version" .= (2 :: Int)]])) 200 (== object ["unmodified" .= Null, "version" .= (2 :: Int)])
   stale <- expect app methodPost "/rpc" auth (zone "zone-2" 0 "Europe/Berlin")
   statusCode (simpleStatus stale) @?= 412
   jsonEq (responseBody (VersionMismatch 2)) stale
