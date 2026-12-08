@@ -5,14 +5,22 @@ Resource reads and working-data writes carry a `version` in the JSON body of `PO
 resource, and the server does not read or send `If-None-Match`, `If-Match`, or `ETag`.
 
 Every JSON object a request sends has a fixed set of fields. A field outside that set is a
-malformed request. The command log and a backlog snapshot are the objects the server writes, and
+malformed request. The same exact-match rule applies at every nesting level: nested records are
+closed objects too. The command log and a backlog snapshot are the objects the server writes, and
 an unexpected field there is undecodable.
+
+Meaningful composites are nested records, not flattened sibling fields. A dependency command
+carries `edge: { blocker, blocked }` — the same `DependencyEdge` shape used in `blocks` lists and
+`dependencyCycle` witnesses — so a command is not accidentally an edge. Live `POST /rpc` accepts
+only that nested shape. The append-only `command_log` still replays the older flat form
+(`command` with sibling `blocker` / `blocked`) so plans logged before the nest keep loading.
 
 ## The version field
 
 A read that omits `version`, or sends one other than the current version, answers 200 with
-`version` and `result`. A read whose `version` is current answers 200 with `version` and without
-`result`. 304 is not a status these routes use.
+`version` and `result`. A read whose `version` is current answers 200 with
+`unmodified: null` and `version` (no `result`). 304 is not a status these routes use. The
+envelope is the autodocodec type `WireVersionedRead` in `Whorlytail.Wire.Versioned`.
 
 `goals`, `blocks`, `parents`, and the plan list are arrays, so the response is an object. The
 profile uses the same object. `result` is the representation: the array, or for the profile the
@@ -27,7 +35,7 @@ object with `username` and `timeZone`.
 ```
 
 ```json
-{"version": 7}
+{"unmodified": null, "version": 7}
 ```
 
 The second body is a miss or a read that sent no version. The third is a match. A `version` that
@@ -113,8 +121,8 @@ A `bulk` entry is a malformed request.
     "plan": "whorlytail://ada@whorlytail.test/plan/…",
     "command": "bulk",
     "commands": [
-      {"command": "addDependencyEdge", "blocker": "whorlytail://…/goal/…", "blocked": "whorlytail://…/goal/…"},
-      {"command": "removeDependencyEdge", "blocker": "whorlytail://…/goal/…", "blocked": "whorlytail://…/goal/…"}
+      {"command": "addDependencyEdge", "edge": {"blocker": "whorlytail://…/goal/…", "blocked": "whorlytail://…/goal/…"}},
+      {"command": "removeDependencyEdge", "edge": {"blocker": "whorlytail://…/goal/…", "blocked": "whorlytail://…/goal/…"}}
     ],
     "idempotencyKey": "rewire-1",
     "version": 4

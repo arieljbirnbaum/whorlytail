@@ -1,27 +1,63 @@
-import { isGoalState, type GoalRecord, type GoalState } from "./goals.ts";
-import { exactKeys, isRecord, readString, readVersion } from "./json.ts";
-import type { PlanRecord } from "./plans.ts";
-import { parsePlanList } from "./protocol.ts";
+import { z } from "zod";
+import {
+  type DependencyEdge,
+  dependencyEdgeListSchema,
+} from "./domain/dependencies.ts";
+import { type GoalRecord, goalRecordSchema } from "./domain/goals.ts";
+import { planListSchema } from "./domain/plans.ts";
+import { uniqueOn, versionSchema } from "./json.ts";
+import type { Backlog } from "./model/backlog.ts";
+import type { Plans } from "./model/plans.ts";
 
-const databaseName = "whorlytail";
-const openDatabases = new Set<IDBDatabase>();
-
-export interface StoredAccount {
-  readonly username: string;
-  readonly timeZone: string;
-  readonly openPlan: string | null;
-  readonly serverName: string;
+export function cacheDatabaseName(
+  serverName: string,
+  username: string,
+): string {
+  return `whorlytail:${serverName}:${username}`;
 }
 
-export interface StoredPlans {
-  readonly version: number;
-  readonly plans: readonly PlanRecord[];
+export function cacheDatabasePrefix(serverName: string): string {
+  return `whorlytail:${serverName}:`;
 }
 
-export interface StoredBacklog {
+export async function clearCachesForServer(serverName: string): Promise<void> {
+  const prefix = cacheDatabasePrefix(serverName);
+  const databases = await indexedDB.databases();
+  for (const info of databases) {
+    if (info.name === undefined || !info.name.startsWith(prefix)) continue;
+    await deleteDatabaseNamed(info.name);
+  }
+}
+
+export const storedAccountSchema = z.strictObject({
+  timeZone: z.string(),
+  openPlan: z.string().nullable(),
+});
+
+export type StoredAccount = z.infer<typeof storedAccountSchema>;
+
+export const storedPlansSchema = z.strictObject({
+  version: versionSchema,
+  plans: planListSchema,
+});
+
+export type StoredPlans = Plans;
+
+const storedGoalListSchema = z
+  .array(goalRecordSchema)
+  .refine(uniqueOn<GoalRecord, "id">("id"));
+
+export const storedBacklogSchema = z.strictObject({
+  version: versionSchema,
+  goals: storedGoalListSchema,
+  blocks: dependencyEdgeListSchema,
+});
+
+export type StoredBacklog = {
   readonly version: number;
   readonly goals: readonly GoalRecord[];
-}
+  readonly blocks: readonly DependencyEdge[];
+};
 
 export interface CacheSnapshot {
   readonly account: StoredAccount;
@@ -29,17 +65,45 @@ export interface CacheSnapshot {
   readonly backlog: StoredBacklog | null;
 }
 
+export function encodeBacklog(state: Backlog): StoredBacklog {
+  return {
+    version: state.version,
+    goals: [...state.goals.values()],
+    blocks: state.blocks,
+  };
+}
+
+export function decodeBacklog(stored: StoredBacklog): Backlog {
+  return {
+    version: stored.version,
+    goals: new Map(stored.goals.map((goal) => [goal.id, goal])),
+    blocks: stored.blocks,
+  };
+}
+
 export class CacheStore {
+  readonly username: string;
+  private readonly databaseName: string;
+  private readonly openDatabases = new Set<IDBDatabase>();
   private tail: Promise<void> = Promise.resolve();
   private closed = false;
 
-  load(serverName: string): Promise<CacheSnapshot | null> {
-    return this.enqueue(() => this.read(serverName));
+  constructor(serverName: string, username: string) {
+    this.username = username;
+    this.databaseName = cacheDatabaseName(serverName, username);
+  }
+
+  load(): Promise<CacheSnapshot | null> {
+    return this.enqueue(() => this.read());
   }
 
   loadBacklog(plan: string): Promise<StoredBacklog | null> {
     return this.enqueue(() =>
-      this.transact("readonly", async (stores) => parseStoredBacklog(await requestResult(stores.backlogs.get(plan)))),
+      this.transact("readonly", async (stores) => {
+        const value = await requestResult(stores.backlogs.get(plan));
+        if (value === undefined) return null;
+        return parseStoredBacklog(value);
+      }),
     );
   }
 
@@ -71,8 +135,8 @@ export class CacheStore {
     this.closed = true;
     await this.barrier();
     await waitForTurn();
-    await emptyStores();
-    await deleteDatabase();
+    await this.emptyStores();
+    await this.deleteDatabase();
   }
 
   private enqueue<T>(work: () => Promise<T>): Promise<T> {
@@ -89,27 +153,22 @@ export class CacheStore {
     return this.tail;
   }
 
-  private async read(serverName: string): Promise<CacheSnapshot | null> {
+  private async read(): Promise<CacheSnapshot | null> {
     return this.transact("readonly", async (stores) => {
       const accountValue = await requestResult(stores.meta.get("account"));
       if (accountValue === undefined) return null;
-      const account = parseStoredAccount(accountValue, serverName);
-      if (account === null) return null;
+      const account = parseStoredAccount(accountValue);
       const plansValue = await requestResult(stores.plans.get("list"));
       let plans: StoredPlans;
       if (plansValue === undefined) plans = { version: 0, plans: [] };
-      else {
-        const parsed = parseStoredPlans(plansValue);
-        if (parsed === null) return null;
-        plans = parsed;
-      }
+      else plans = parseStoredPlans(plansValue);
       let backlog: StoredBacklog | null = null;
       if (account.openPlan !== null) {
-        const backlogValue = await requestResult(stores.backlogs.get(account.openPlan));
-        if (backlogValue !== undefined) {
+        const backlogValue = await requestResult(
+          stores.backlogs.get(account.openPlan),
+        );
+        if (backlogValue !== undefined)
           backlog = parseStoredBacklog(backlogValue);
-          if (backlog === null) return null;
-        }
       }
       return { account, plans, backlog };
     });
@@ -117,9 +176,13 @@ export class CacheStore {
 
   private async transact<T>(
     mode: IDBTransactionMode,
-    work: (stores: { meta: IDBObjectStore; plans: IDBObjectStore; backlogs: IDBObjectStore }) => Promise<T>,
+    work: (stores: {
+      meta: IDBObjectStore;
+      plans: IDBObjectStore;
+      backlogs: IDBObjectStore;
+    }) => Promise<T>,
   ): Promise<T> {
-    const db = await openDatabase();
+    const db = await this.openDatabase();
     try {
       const transaction = db.transaction(["meta", "plans", "backlogs"], mode);
       const stores = {
@@ -131,55 +194,68 @@ export class CacheStore {
       await transactionDone(transaction);
       return result;
     } finally {
-      openDatabases.delete(db);
+      this.openDatabases.delete(db);
       db.close();
     }
   }
-}
 
-function openDatabase(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(databaseName, 1);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta");
-      if (!db.objectStoreNames.contains("plans")) db.createObjectStore("plans");
-      if (!db.objectStoreNames.contains("backlogs")) db.createObjectStore("backlogs");
-    };
-    request.onsuccess = () => {
-      const db = request.result;
-      openDatabases.add(db);
-      db.onversionchange = () => {
-        openDatabases.delete(db);
-        db.close();
+  private openDatabase(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open(this.databaseName, 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta");
+        if (!db.objectStoreNames.contains("plans"))
+          db.createObjectStore("plans");
+        if (!db.objectStoreNames.contains("backlogs"))
+          db.createObjectStore("backlogs");
       };
-      resolve(db);
-    };
-    request.onerror = () => reject(errorOf(request.error, "indexedDB open failed"));
-  });
-}
+      request.onsuccess = () => {
+        const db = request.result;
+        this.openDatabases.add(db);
+        db.onversionchange = () => {
+          this.openDatabases.delete(db);
+          db.close();
+        };
+        resolve(db);
+      };
+      request.onerror = () =>
+        reject(errorOf(request.error, "indexedDB open failed"));
+    });
+  }
 
-async function emptyStores(): Promise<void> {
-  const db = await openDatabase();
-  try {
-    if (!db.objectStoreNames.contains("meta")) return;
-    const transaction = db.transaction(["meta", "plans", "backlogs"], "readwrite");
-    transaction.objectStore("meta").clear();
-    transaction.objectStore("plans").clear();
-    transaction.objectStore("backlogs").clear();
-    await transactionDone(transaction);
-  } finally {
-    openDatabases.delete(db);
-    db.close();
+  private async emptyStores(): Promise<void> {
+    const db = await this.openDatabase();
+    try {
+      if (!db.objectStoreNames.contains("meta")) return;
+      const transaction = db.transaction(
+        ["meta", "plans", "backlogs"],
+        "readwrite",
+      );
+      transaction.objectStore("meta").clear();
+      transaction.objectStore("plans").clear();
+      transaction.objectStore("backlogs").clear();
+      await transactionDone(transaction);
+    } finally {
+      this.openDatabases.delete(db);
+      db.close();
+    }
+  }
+
+  private deleteDatabase(): Promise<void> {
+    for (const db of this.openDatabases) db.close();
+    this.openDatabases.clear();
+    return deleteDatabaseNamed(this.databaseName);
   }
 }
 
-function deleteDatabase(): Promise<void> {
-  for (const db of openDatabases) db.close();
-  openDatabases.clear();
+function deleteDatabaseNamed(databaseName: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.deleteDatabase(databaseName);
-    const timer = setTimeout(() => reject(new Error("indexedDB delete blocked")), 2000);
+    const timer = setTimeout(
+      () => reject(new Error("indexedDB delete blocked")),
+      2000,
+    );
     request.onsuccess = () => {
       clearTimeout(timer);
       resolve();
@@ -203,15 +279,18 @@ function requestResult(request: IDBRequest): Promise<unknown> {
       const value: unknown = request.result;
       resolve(value);
     };
-    request.onerror = () => reject(errorOf(request.error, "indexedDB request failed"));
+    request.onerror = () =>
+      reject(errorOf(request.error, "indexedDB request failed"));
   });
 }
 
 function transactionDone(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(errorOf(transaction.error, "indexedDB transaction failed"));
-    transaction.onabort = () => reject(errorOf(transaction.error, "indexedDB transaction aborted"));
+    transaction.onerror = () =>
+      reject(errorOf(transaction.error, "indexedDB transaction failed"));
+    transaction.onabort = () =>
+      reject(errorOf(transaction.error, "indexedDB transaction aborted"));
   });
 }
 
@@ -220,46 +299,15 @@ function errorOf(error: DOMException | null, fallback: string): Error {
   return error;
 }
 
-export function parseStoredAccount(value: unknown, serverName: string): StoredAccount | null {
-  if (!isRecord(value) || !exactKeys(value, ["username", "timeZone", "openPlan", "serverName"])) return null;
-  const username = readString(value, "username");
-  const timeZone = readString(value, "timeZone");
-  const storedServer = readString(value, "serverName");
-  if (username === null || timeZone === null || storedServer !== serverName) return null;
-  if (value.openPlan !== null && typeof value.openPlan !== "string") return null;
-  return { username, timeZone, openPlan: value.openPlan, serverName };
+export function parseStoredAccount(value: unknown): StoredAccount {
+  return storedAccountSchema.parse(value);
 }
 
-export function parseStoredPlans(value: unknown): StoredPlans | null {
-  if (!isRecord(value) || !exactKeys(value, ["version", "plans"])) return null;
-  const version = readVersion(value.version);
-  const plans = parsePlanList(value.plans);
-  if (version === null || plans === null) return null;
-  return { version, plans };
+export function parseStoredPlans(value: unknown): StoredPlans {
+  return storedPlansSchema.parse(value);
 }
 
 export function parseStoredBacklog(value: unknown): StoredBacklog | null {
-  if (!isRecord(value) || !exactKeys(value, ["version", "goals"])) return null;
-  const version = readVersion(value.version);
-  if (version === null || !Array.isArray(value.goals)) return null;
-  const goals: GoalRecord[] = [];
-  const seen = new Set<string>();
-  for (const entry of value.goals) {
-    const goal = parseStoredGoal(entry);
-    if (goal === null || seen.has(goal.id)) return null;
-    seen.add(goal.id);
-    goals.push(goal);
-  }
-  return { version, goals };
-}
-
-function parseStoredGoal(value: unknown): GoalRecord | null {
-  if (!isRecord(value) || !exactKeys(value, ["id", "state", "title", "description"])) return null;
-  const id = readString(value, "id");
-  const title = readString(value, "title");
-  const description = readString(value, "description");
-  if (id === null || title === null || description === null) return null;
-  if (!isGoalState(value.state)) return null;
-  const state: GoalState = value.state;
-  return { id, state, title, description };
+  const parsed = storedBacklogSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }

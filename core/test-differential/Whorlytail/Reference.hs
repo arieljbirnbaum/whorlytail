@@ -154,9 +154,15 @@ encodeCommand = \case
     object ["op" .= op "setGoal", "uid" .= uid, "title" .= title, "description" .= description]
   RefRemoveGoal uid -> object ["op" .= op "removeGoal", "uid" .= uid]
   RefAddDependencyEdge blocker blocked ->
-    object ["op" .= op "addDependencyEdge", "blocker" .= blocker, "blocked" .= blocked]
+    object
+      [ "op" .= op "addDependencyEdge",
+        "edge" .= object ["blocker" .= blocker, "blocked" .= blocked]
+      ]
   RefRemoveDependencyEdge blocker blocked ->
-    object ["op" .= op "removeDependencyEdge", "blocker" .= blocker, "blocked" .= blocked]
+    object
+      [ "op" .= op "removeDependencyEdge",
+        "edge" .= object ["blocker" .= blocker, "blocked" .= blocked]
+      ]
   RefSetParent child parent -> object ["op" .= op "setParent", "child" .= child, "parent" .= parent]
   RefUnsetParent child -> object ["op" .= op "unsetParent", "child" .= child]
   RefSetStatus status uid -> object ["op" .= op "setStatus", "status" .= status, "uid" .= uid]

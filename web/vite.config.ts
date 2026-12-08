@@ -4,8 +4,10 @@ import { defineConfig, type Plugin } from "vite";
 function devConfig(): string {
   const apiOrigin = process.env.WHORLYTAIL_API_ORIGIN;
   const serverName = process.env.WHORLYTAIL_SERVER_NAME;
-  if (typeof apiOrigin !== "string") throw new Error("WHORLYTAIL_API_ORIGIN is not set");
-  if (typeof serverName !== "string" || serverName.length === 0) throw new Error("WHORLYTAIL_SERVER_NAME is not set");
+  if (typeof apiOrigin !== "string")
+    throw new Error("WHORLYTAIL_API_ORIGIN is not set");
+  if (typeof serverName !== "string" || serverName.length === 0)
+    throw new Error("WHORLYTAIL_SERVER_NAME is not set");
   return JSON.stringify({ apiOrigin, serverName });
 }
 

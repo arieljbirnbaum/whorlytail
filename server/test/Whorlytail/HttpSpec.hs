@@ -247,7 +247,7 @@ conditionalWrites = withAppAndServer $ \app testServer -> do
   expectJson app methodPost "/rpc" auth (zone "zone-1" 1 "America/New_York") 200 (== object ["accepted" .= Null, "version" .= (2 :: Int)])
   expectJson app methodPost "/rpc" auth (zone "zone-1" 0 "Asia/Tokyo") 200 (== object ["accepted" .= Null, "version" .= (2 :: Int)])
   expectJson app methodPost "/query" auth profile 200 (== object ["version" .= (2 :: Int), "result" .= object ["username" .= ("ada" :: Text), "timeZone" .= ("America/New_York" :: Text)]])
-  expectJson app methodPost "/query" auth (encode (object ["profile" .= object ["query" .= ("account" :: Text), "version" .= (2 :: Int)]])) 200 (== object ["version" .= (2 :: Int)])
+  expectJson app methodPost "/query" auth (encode (object ["profile" .= object ["query" .= ("account" :: Text), "version" .= (2 :: Int)]])) 200 (== object ["unmodified" .= Null, "version" .= (2 :: Int)])
   stale <- expect app methodPost "/rpc" auth (zone "zone-2" 0 "Europe/Berlin")
   statusCode (simpleStatus stale) @?= 412
   jsonEq (responseBody (VersionMismatch 2)) stale
@@ -277,8 +277,16 @@ bulkCommand = withAppAndServer $ \app testServer -> do
       goalC = Uid (UUID.fromWords64 0 3)
       goalD = Uid (UUID.fromWords64 0 4)
       missing = Uid (UUID.fromWords64 0 9)
-      edge from to = object ["command" .= ("addDependencyEdge" :: Text), "blocker" .= goal from, "blocked" .= goal to]
-      remove from to = object ["command" .= ("removeDependencyEdge" :: Text), "blocker" .= goal from, "blocked" .= goal to]
+      edge from to =
+        object
+          [ "command" .= ("addDependencyEdge" :: Text),
+            "edge" .= object ["blocker" .= goal from, "blocked" .= goal to]
+          ]
+      remove from to =
+        object
+          [ "command" .= ("removeDependencyEdge" :: Text),
+            "edge" .= object ["blocker" .= goal from, "blocked" .= goal to]
+          ]
       setStatus goalId = object ["command" .= ("setState" :: Text), "state" .= ("completed" :: Text), "goal" .= goal goalId]
       describe goalId title = object ["command" .= ("setGoal" :: Text), "goal" .= goal goalId, "title" .= (title :: Text), "description" .= ("" :: Text)]
       bulk key version commands =
@@ -572,7 +580,18 @@ setGoal plan goal title key version =
 
 addEdge :: Text -> Text -> Text -> Text -> Int -> LazyByteString.ByteString
 addEdge plan blocker blocked key version =
-  encode (object ["backlog" .= object ["plan" .= plan, "command" .= ("addDependencyEdge" :: Text), "blocker" .= blocker, "blocked" .= blocked, "idempotencyKey" .= key, "version" .= version]])
+  encode
+    ( object
+        [ "backlog"
+            .= object
+              [ "plan" .= plan,
+                "command" .= ("addDependencyEdge" :: Text),
+                "edge" .= object ["blocker" .= blocker, "blocked" .= blocked],
+                "idempotencyKey" .= key,
+                "version" .= version
+              ]
+        ]
+    )
 
 expect :: Application -> Method -> ByteString -> [Header] -> LazyByteString.ByteString -> IO SResponse
 expect app method path headers body =

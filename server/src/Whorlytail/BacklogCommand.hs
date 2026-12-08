@@ -1,4 +1,5 @@
 {-# LANGUAGE GADTs #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Whorlytail.BacklogCommand
@@ -10,16 +11,27 @@ module Whorlytail.BacklogCommand
     applyBacklogCommand,
     encodeBacklogCommand,
     parseBacklogCommand,
+    parseLoggedBacklogCommand,
   )
 where
 
+import Autodocodec (toJSONViaCodec)
 import Control.Monad.Trans.Class (lift)
-import Data.Aeson (Object, Value (Object), object, (.:), (.=))
+import Control.Monad.Trans.Except (except)
+import Data.Aeson (Object, Value (Object))
 import Data.Aeson.Key (Key)
-import Data.Aeson.Types (explicitParseField)
 import Data.Text (Text)
 import Whorlytail.Backlog
 import Whorlytail.Json
+import Whorlytail.Wire.Backlog
+  ( WireDependencyEdge (..),
+    WireParentEdge (..),
+  )
+import Whorlytail.Wire.Command
+  ( WireBacklogCommand (..),
+    parseWireBacklogCommand,
+    parseWireBacklogCommandFromLog,
+  )
 
 type EdgeRejection = Either GoalNotFoundError DependencyCycleError
 
@@ -87,65 +99,82 @@ refusable mutation backlog = case mutation backlog of
   Right backlog' -> (Right (), Just backlog')
 
 encodeBacklogCommand :: GoalIds e -> BacklogCommand r -> Value
-encodeBacklogCommand ids command = object $ case command of
-  SetGoal goalId payload -> tag "setGoal" <> [goal goalId] <> goalPayloadFields payload
-  RemoveGoal goalId -> tag "removeGoal" <> [goal goalId]
-  AddDependencyEdge edge -> tag "addDependencyEdge" <> edgeFields ids "blocker" "blocked" edge
-  RemoveDependencyEdge edge -> tag "removeDependencyEdge" <> edgeFields ids "blocker" "blocked" edge
-  SetParent edge -> tag "setParent" <> edgeFields ids "child" "parent" edge
-  UnsetParent goalId -> tag "unsetParent" <> [goal goalId]
-  SetState status goalId -> tag "setState" <> ["state" .= encodeGoalStatus status, goal goalId]
-  Bulk commands -> tag "bulk" <> ["commands" .= map (encodeSome ids) commands]
-  where
-    tag name = ["command" .= (name :: Text)]
-    goal goalId = "goal" .= renderGoalId ids goalId
+encodeBacklogCommand ids = toJSONViaCodec . toWire ids
 
-encodeSome :: GoalIds e -> SomeBacklogCommand -> Value
-encodeSome ids (SomeBacklogCommand command) = encodeBacklogCommand ids command
+toWire :: GoalIds e -> BacklogCommand r -> WireBacklogCommand
+toWire ids = \case
+  SetGoal goalId payload -> WireSetGoal (renderGoalId ids goalId) payload
+  RemoveGoal goalId -> WireRemoveGoal (renderGoalId ids goalId)
+  AddDependencyEdge edge -> WireAddDependencyEdge (wireDependency ids edge)
+  RemoveDependencyEdge edge -> WireRemoveDependencyEdge (wireDependency ids edge)
+  SetParent edge -> WireSetParent (toWireParent ids edge)
+  UnsetParent goalId -> WireUnsetParent (renderGoalId ids goalId)
+  SetState status goalId -> WireSetState status (renderGoalId ids goalId)
+  Bulk commands -> WireBulk (map (encodeSomeWire ids) commands)
+
+encodeSomeWire :: GoalIds e -> SomeBacklogCommand -> WireBacklogCommand
+encodeSomeWire ids (SomeBacklogCommand command) = toWire ids command
+
+wireDependency :: GoalIds e -> DependencyEdge -> WireDependencyEdge
+wireDependency ids (from `Blocks` to) =
+  WireDependencyEdge
+    { wireBlocker = renderGoalId ids from,
+      wireBlocked = renderGoalId ids to
+    }
+
+toWireParent :: GoalIds e -> DependencyEdge -> WireParentEdge
+toWireParent ids (child `Blocks` parent) =
+  WireParentEdge
+    { wireChild = renderGoalId ids child,
+      wireParent = renderGoalId ids parent
+    }
 
 data BulkPosition = Outer | Inner
 
 parseBacklogCommand :: GoalIds e -> [Key] -> Object -> IdParser e SomeBacklogCommand
-parseBacklogCommand ids extra = parseCommand ids extra Outer
+parseBacklogCommand ids extra fields = do
+  wire <- lift (parseWireBacklogCommand extra (Object fields))
+  fromWire ids Outer wire
 
-parseCommand :: GoalIds e -> [Key] -> BulkPosition -> Object -> IdParser e SomeBacklogCommand
-parseCommand ids extra position fields = do
-  tag <- lift (fields .: "command")
-  case commandFields tag of
-    Just own -> lift (unexpectedFields (own <> extras) fields)
-    Nothing -> pure ()
-  case (tag :: Text, position) of
-    ("bulk", Outer) -> do
-      entries <- lift (fields .: "commands")
-      steps <- traverse (parseEntry ids) entries
+-- | Replay path for append-only command_log rows, including pre-nesting dependency shapes.
+parseLoggedBacklogCommand :: GoalIds e -> Object -> IdParser e SomeBacklogCommand
+parseLoggedBacklogCommand ids fields = do
+  wire <- lift (parseWireBacklogCommandFromLog (Object fields))
+  fromWire ids Outer wire
+
+fromWire :: GoalIds e -> BulkPosition -> WireBacklogCommand -> IdParser e SomeBacklogCommand
+fromWire ids position = \case
+  WireSetGoal goal payload ->
+    SomeBacklogCommand <$> (SetGoal <$> resolve ids goal <*> pure payload)
+  WireRemoveGoal goal ->
+    SomeBacklogCommand . RemoveGoal <$> resolve ids goal
+  WireAddDependencyEdge edge ->
+    SomeBacklogCommand . AddDependencyEdge <$> resolveDependency ids edge
+  WireRemoveDependencyEdge edge ->
+    SomeBacklogCommand . RemoveDependencyEdge <$> resolveDependency ids edge
+  WireSetParent edge ->
+    SomeBacklogCommand . SetParent <$> resolveParent ids edge
+  WireUnsetParent goal ->
+    SomeBacklogCommand . UnsetParent <$> resolve ids goal
+  WireSetState status goal ->
+    SomeBacklogCommand <$> (SetState status <$> resolve ids goal)
+  WireBulk commands -> case position of
+    Inner -> lift (fail "bulk commands cannot be nested")
+    Outer -> do
+      steps <- traverse (fromWire ids Inner) commands
       pure (SomeBacklogCommand (Bulk steps))
-    ("bulk", Inner) -> lift (fail "bulk commands cannot be nested")
-    ("setGoal", _) -> SomeBacklogCommand <$> (SetGoal <$> goal "goal" <*> lift (parseGoalPayload fields))
-    ("removeGoal", _) -> SomeBacklogCommand . RemoveGoal <$> goal "goal"
-    ("addDependencyEdge", _) -> SomeBacklogCommand . AddDependencyEdge <$> parseDependencyEdge ids "blocker" "blocked" fields
-    ("removeDependencyEdge", _) -> SomeBacklogCommand . RemoveDependencyEdge <$> parseDependencyEdge ids "blocker" "blocked" fields
-    ("setParent", _) -> SomeBacklogCommand . SetParent <$> parseDependencyEdge ids "child" "parent" fields
-    ("unsetParent", _) -> SomeBacklogCommand . UnsetParent <$> goal "goal"
-    ("setState", _) -> SomeBacklogCommand <$> (SetState <$> lift (explicitParseField parseGoalStatus fields "state") <*> goal "goal")
-    (unknown, _) -> lift (fail ("unknown command " <> show unknown))
-  where
-    goal = goalIdField ids fields
-    extras = case position of
-      Inner -> []
-      Outer -> extra
 
-parseEntry :: GoalIds e -> Value -> IdParser e SomeBacklogCommand
-parseEntry ids (Object fields) = parseCommand ids [] Inner fields
-parseEntry _ _ = lift (fail "each bulk entry must be an object")
+resolve :: GoalIds e -> Text -> IdParser e GoalId
+resolve ids = except . resolveGoalId ids
 
-commandFields :: Text -> Maybe [Key]
-commandFields tag = case tag of
-  "setGoal" -> Just ["command", "goal", "title", "description"]
-  "removeGoal" -> Just ["command", "goal"]
-  "addDependencyEdge" -> Just ["command", "blocker", "blocked"]
-  "removeDependencyEdge" -> Just ["command", "blocker", "blocked"]
-  "setParent" -> Just ["command", "child", "parent"]
-  "unsetParent" -> Just ["command", "goal"]
-  "setState" -> Just ["command", "state", "goal"]
-  "bulk" -> Just ["command", "commands"]
-  _ -> Nothing
+resolveDependency :: GoalIds e -> WireDependencyEdge -> IdParser e DependencyEdge
+resolveDependency ids edge =
+  Blocks
+    <$> resolve ids (wireBlocker edge)
+    <*> resolve ids (wireBlocked edge)
+
+resolveParent :: GoalIds e -> WireParentEdge -> IdParser e DependencyEdge
+resolveParent ids edge =
+  Blocks
+    <$> resolve ids (wireChild edge)
+    <*> resolve ids (wireParent edge)

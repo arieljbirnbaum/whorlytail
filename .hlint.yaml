@@ -2,10 +2,11 @@
 #
 #   Config            imports nothing internal
 #   Accounts.*        imports only Accounts.*
-#   BacklogCommand    imports only Json and core
-#   Json              imports only core
+#   Wire              imports only core (Wire.Backlog / Wire.Command)
+#   Json              imports Wire and core
+#   BacklogCommand    imports Wire, Json and core
 #   Tenant.*          imports Accounts.Session and Accounts.Types (Tenant.Db only), BacklogCommand, Json and core
-#   Api.*             imports Accounts, Tenant, BacklogCommand, Json, Config and core
+#   Api.*             imports Accounts, Tenant, BacklogCommand, Json, Wire, Config and core
 #   Server            composes everything
 - modules:
     - name: "Whorlytail.Api.*"
@@ -22,10 +23,13 @@
       message: "BacklogCommand must stay below Tenant, Accounts and Api"
     - name: "Whorlytail.Json"
       within: ["Whorlytail.BacklogCommand", "Whorlytail.Tenant.*", "Whorlytail.Api.*"]
-      message: "Json depends only on core"
+      message: "Json depends only on Wire and core"
+    - name: ["Whorlytail.Wire", "Whorlytail.Wire.*"]
+      within: ["Whorlytail.Wire", "Whorlytail.Wire.*", "Whorlytail.Json", "Whorlytail.BacklogCommand", "Whorlytail.Tenant.*", "Whorlytail.Api.*"]
+      message: "Wire may be imported only by Json, BacklogCommand, Tenant and Api"
     - name: "Whorlytail.Config"
       within: ["Whorlytail.Api.*", "Whorlytail.Server"]
       message: "Config may be imported only by Api and Server"
     - name: "Whorlytail.Backlog"
-      within: ["Whorlytail.BacklogCommand", "Whorlytail.Json", "Whorlytail.Tenant.*", "Whorlytail.Api.*"]
+      within: ["Whorlytail.BacklogCommand", "Whorlytail.Json", "Whorlytail.Wire", "Whorlytail.Wire.*", "Whorlytail.Tenant.*", "Whorlytail.Api.*"]
       message: "Accounts and Config do not know about backlogs"

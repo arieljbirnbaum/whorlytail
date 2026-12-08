@@ -1,5 +1,11 @@
-import { isGoalState, type GoalRecord, type GoalState } from "./goals.ts";
-import type { PlanRecord } from "./plans.ts";
+import { type DependencyEdge, goalIsBlocked } from "./domain/dependencies.ts";
+import {
+  type GoalRecord,
+  type GoalState,
+  type GoalStateMap,
+  isGoalState,
+} from "./domain/goals.ts";
+import type { PlanRecord } from "./domain/plans.ts";
 
 export interface SignUpInput {
   readonly invite: string;
@@ -19,6 +25,8 @@ export interface ViewActions {
   editGoal(goal: string, title: string, description: string): void;
   setGoalState(goal: string, state: GoalState): void;
   removeGoal(goal: string): void;
+  addRequirement(blocker: string, blocked: string): void;
+  removeRequirement(blocker: string, blocked: string): void;
 }
 
 export interface View {
@@ -30,8 +38,14 @@ export interface View {
   setPlansVersion(version: number): void;
   setBacklogVersion(version: number | null): void;
   paintPlans(plans: readonly PlanRecord[], openPlan: string | null): void;
-  showPlan(plan: PlanRecord | null, phase: "saving" | "loading" | "ready"): void;
-  paintGoals(goals: ReadonlyMap<string, GoalRecord>): void;
+  showPlan(
+    plan: PlanRecord | null,
+    phase: "saving" | "loading" | "ready",
+  ): void;
+  paintGoals(
+    goals: ReadonlyMap<string, GoalRecord>,
+    blocks: readonly DependencyEdge[],
+  ): void;
 }
 
 export function createView(document: Document): View {
@@ -42,7 +56,8 @@ export function createView(document: Document): View {
   fillTimeZones(requiredElement(root, "time-zones", HTMLDataListElement));
   const signupZone = requiredElement(root, "signup-zone", HTMLInputElement);
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (typeof browserZone === "string" && browserZone.length > 0) signupZone.value = browserZone;
+  if (typeof browserZone === "string" && browserZone.length > 0)
+    signupZone.value = browserZone;
 
   const notice = requiredElement(root, "notice", HTMLElement);
   const auth = requiredElement(root, "auth", HTMLElement);
@@ -70,7 +85,10 @@ export function createView(document: Document): View {
     bind(actions) {
       loginForm.addEventListener("submit", (event) => {
         event.preventDefault();
-        actions.logIn(fieldValue(loginForm, "username"), fieldValue(loginForm, "password"));
+        actions.logIn(
+          fieldValue(loginForm, "username"),
+          fieldValue(loginForm, "password"),
+        );
       });
       signupForm.addEventListener("submit", (event) => {
         event.preventDefault();
@@ -81,18 +99,33 @@ export function createView(document: Document): View {
           timeZone: fieldValue(signupForm, "timeZone"),
         });
       });
-      requiredElement(root, "logout", HTMLButtonElement).addEventListener("click", () => {
-        actions.logOut();
-      });
-      requiredElement(root, "show-password", HTMLButtonElement).addEventListener("click", () => {
-        if (passwordPanel.hasAttribute("hidden")) passwordPanel.removeAttribute("hidden");
+      requiredElement(root, "logout", HTMLButtonElement).addEventListener(
+        "click",
+        () => {
+          actions.logOut();
+        },
+      );
+      requiredElement(
+        root,
+        "show-password",
+        HTMLButtonElement,
+      ).addEventListener("click", () => {
+        if (passwordPanel.hasAttribute("hidden"))
+          passwordPanel.removeAttribute("hidden");
         else passwordPanel.setAttribute("hidden", "");
       });
       passwordForm.addEventListener("submit", (event) => {
         event.preventDefault();
-        actions.changePassword(fieldValue(passwordForm, "currentPassword"), fieldValue(passwordForm, "newPassword"));
+        actions.changePassword(
+          fieldValue(passwordForm, "currentPassword"),
+          fieldValue(passwordForm, "newPassword"),
+        );
       });
-      requiredElement(root, "create-plan-form", HTMLFormElement).addEventListener("submit", (event) => {
+      requiredElement(
+        root,
+        "create-plan-form",
+        HTMLFormElement,
+      ).addEventListener("submit", (event) => {
         event.preventDefault();
         const form = requiredElement(root, "create-plan-form", HTMLFormElement);
         const name = fieldValue(form, "name");
@@ -156,11 +189,16 @@ export function createView(document: Document): View {
       setHidden(planSaving, phase !== "saving");
       setHidden(planLoading, phase !== "loading");
       setHidden(goalForm, phase !== "ready");
-      setHidden(goalEmpty, phase === "saving" || goalList.childElementCount > 0);
+      setHidden(
+        goalEmpty,
+        phase === "saving" || goalList.childElementCount > 0,
+      );
     },
-    paintGoals(listed) {
-      goals.paint(listed);
-      const blocking = !planSaving.hasAttribute("hidden") || !planLoading.hasAttribute("hidden");
+    paintGoals(listed, blocks) {
+      goals.paint(listed, blocks);
+      const blocking =
+        !planSaving.hasAttribute("hidden") ||
+        !planLoading.hasAttribute("hidden");
       setHidden(goalEmpty, blocking || listed.size > 0);
     },
   };
@@ -244,8 +282,12 @@ class GoalListView {
     this.actions = actions;
   }
 
-  paint(goals: ReadonlyMap<string, GoalRecord>): void {
+  paint(
+    goals: ReadonlyMap<string, GoalRecord>,
+    blocks: readonly DependencyEdge[],
+  ): void {
     const ordered = [...goals.keys()].sort();
+    const states = goalStateMap(goals);
     const seen = new Set<string>();
     let previous: HTMLElement | null = null;
     for (const id of ordered) {
@@ -261,8 +303,13 @@ class GoalListView {
         writeGoal(row, record);
         this.records.set(id, record);
       }
+      writeRequirements(row, id, goals, blocks, this.actions);
+      if (goalIsBlocked(id, blocks, states)) row.dataset.blocked = "true";
+      else delete row.dataset.blocked;
       const next: Element | null =
-        previous === null ? this.list.firstElementChild : previous.nextElementSibling;
+        previous === null
+          ? this.list.firstElementChild
+          : previous.nextElementSibling;
       if (next !== row) this.list.insertBefore(row, next);
       previous = row;
     }
@@ -279,11 +326,16 @@ class GoalListView {
     const article = document.createElement("article");
     article.className = "goal";
     article.dataset.goal = record.id;
-    const title = labeledControl("Title", "input");
-    const description = labeledControl("Description", "textarea");
+    const title = labeledControl("Title", "input", "goal-title");
+    const description = labeledControl(
+      "Description",
+      "textarea",
+      "goal-description",
+    );
     const stateLabel = document.createElement("label");
-    stateLabel.textContent = "State";
+    stateLabel.append(document.createTextNode("State"));
     const state = document.createElement("select");
+    state.className = "goal-state";
     for (const option of stateOptions) {
       const item = document.createElement("option");
       item.value = option.value;
@@ -291,15 +343,35 @@ class GoalListView {
       state.append(item);
     }
     stateLabel.append(state);
+    const requirements = document.createElement("ul");
+    requirements.className = "goal-requirements";
+    requirements.setAttribute("aria-label", "Requirements");
+    requirements.setAttribute("hidden", "");
+    const required = labeledControl("Required goal", "select", "goal-required");
+    const addRequirement = document.createElement("button");
+    addRequirement.type = "button";
+    addRequirement.textContent = "Add requirement";
     const remove = document.createElement("button");
     remove.type = "button";
     remove.textContent = "Remove";
-    article.append(title.label, description.label, stateLabel, remove);
+    article.append(
+      title.label,
+      description.label,
+      stateLabel,
+      requirements,
+      required.label,
+      addRequirement,
+      remove,
+    );
     writeGoal(article, record);
     const goalId = record.id;
     const publishText = () => {
       if (!article.isConnected) return;
-      this.actions?.editGoal(goalId, title.control.value, description.control.value);
+      this.actions?.editGoal(
+        goalId,
+        title.control.value,
+        description.control.value,
+      );
     };
     title.control.addEventListener("blur", publishText);
     description.control.addEventListener("blur", publishText);
@@ -308,6 +380,12 @@ class GoalListView {
       if (!isGoalState(state.value)) return;
       this.actions?.setGoalState(goalId, state.value);
     });
+    addRequirement.addEventListener("click", () => {
+      if (!article.isConnected) return;
+      const blocker = required.control.value;
+      if (blocker.length === 0) return;
+      this.actions?.addRequirement(blocker, goalId);
+    });
     remove.addEventListener("click", () => {
       this.actions?.removeGoal(goalId);
     });
@@ -315,7 +393,10 @@ class GoalListView {
   }
 }
 
-const stateOptions: readonly { readonly value: GoalState; readonly label: string }[] = [
+const stateOptions: readonly {
+  readonly value: GoalState;
+  readonly label: string;
+}[] = [
   { value: "needsAction", label: "Needs action" },
   { value: "inProgress", label: "In progress" },
   { value: "completed", label: "Completed" },
@@ -325,10 +406,31 @@ const stateOptions: readonly { readonly value: GoalState; readonly label: string
 function labeledControl(
   text: string,
   tag: "input" | "textarea",
-): { label: HTMLLabelElement; control: HTMLInputElement | HTMLTextAreaElement } {
+  className: string,
+): {
+  label: HTMLLabelElement;
+  control: HTMLInputElement | HTMLTextAreaElement;
+};
+function labeledControl(
+  text: string,
+  tag: "select",
+  className: string,
+): {
+  label: HTMLLabelElement;
+  control: HTMLSelectElement;
+};
+function labeledControl(
+  text: string,
+  tag: "input" | "textarea" | "select",
+  className: string,
+): {
+  label: HTMLLabelElement;
+  control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+} {
   const label = document.createElement("label");
   label.append(document.createTextNode(text));
   const control = document.createElement(tag);
+  control.className = className;
   if (control instanceof HTMLInputElement) control.type = "text";
   label.append(control);
   return { label, control };
@@ -342,16 +444,71 @@ function writePlan(row: HTMLElement, plan: PlanRecord): void {
 }
 
 function writeGoal(row: HTMLElement, record: GoalRecord): void {
-  const controls = [...row.querySelectorAll("input, textarea, select")];
-  const title = controls[0];
-  const description = controls[1];
-  const state = controls[2];
+  const title = row.querySelector(".goal-title");
+  const description = row.querySelector(".goal-description");
+  const state = row.querySelector(".goal-state");
   if (title instanceof HTMLInputElement) writeValue(title, record.title);
-  if (description instanceof HTMLTextAreaElement) writeValue(description, record.description);
+  if (description instanceof HTMLTextAreaElement)
+    writeValue(description, record.description);
   if (state instanceof HTMLSelectElement) writeValue(state, record.state);
 }
 
-function writeValue(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): void {
+function writeRequirements(
+  row: HTMLElement,
+  goalId: string,
+  goals: ReadonlyMap<string, GoalRecord>,
+  blocks: readonly DependencyEdge[],
+  actions: ViewActions | null,
+): void {
+  const list = row.querySelector(".goal-requirements");
+  const pick = row.querySelector(".goal-required");
+  if (!(list instanceof HTMLUListElement)) return;
+  if (!(pick instanceof HTMLSelectElement)) return;
+
+  const required = blocks.filter((edge) => edge.blocked === goalId);
+  const requiredIds = new Set(required.map((edge) => edge.blocker));
+  list.replaceChildren();
+  for (const edge of required) {
+    const item = document.createElement("li");
+    item.className = "goal-requirement";
+    const title = document.createElement("span");
+    const blocker = goals.get(edge.blocker);
+    title.textContent = blocker === undefined ? edge.blocker : blocker.title;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove requirement";
+    remove.addEventListener("click", () => {
+      actions?.removeRequirement(edge.blocker, goalId);
+    });
+    item.append(title, remove);
+    list.append(item);
+  }
+  setHidden(list, required.length === 0);
+
+  const previous = pick.value;
+  pick.replaceChildren();
+  const candidates = [...goals.values()]
+    .filter((goal) => goal.id !== goalId && !requiredIds.has(goal.id))
+    .sort((left, right) => left.title.localeCompare(right.title));
+  for (const goal of candidates) {
+    const option = document.createElement("option");
+    option.value = goal.id;
+    option.textContent = goal.title;
+    pick.append(option);
+  }
+  if (candidates.some((goal) => goal.id === previous)) pick.value = previous;
+}
+
+function goalStateMap(goals: ReadonlyMap<string, GoalRecord>): GoalStateMap {
+  const states = new Map<string, GoalState>();
+  for (const [id, record] of goals) states.set(id, record.state);
+  return states;
+}
+
+function writeValue(
+  element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
+  value: string,
+): void {
   if (document.activeElement === element) return;
   if (element.value !== value) element.value = value;
 }
@@ -366,7 +523,11 @@ function comparePlans(left: PlanRecord, right: PlanRecord): number {
 
 function fieldValue(form: HTMLFormElement, name: string): string {
   const element = form.elements.namedItem(name);
-  if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) return element.value;
+  if (
+    element instanceof HTMLInputElement ||
+    element instanceof HTMLTextAreaElement
+  )
+    return element.value;
   return "";
 }
 
@@ -389,7 +550,11 @@ function fillTimeZones(list: HTMLDataListElement): void {
   }
 }
 
-function requiredElement<T extends Element>(root: ParentNode, id: string, type: new () => T): T {
+function requiredElement<T extends Element>(
+  root: ParentNode,
+  id: string,
+  type: new () => T,
+): T {
   const found = root.querySelector(`#${CSS.escape(id)}`);
   if (!(found instanceof type)) throw new Error(`missing #${id}`);
   return found;

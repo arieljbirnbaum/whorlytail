@@ -38,6 +38,7 @@ tests =
       testCase "refused commands are not logged" refusedAreNotLogged,
       testCase "a refused logged command is reported as corruption" refusedLogEntryIsCorruption,
       testCase "an undecodable logged command is reported as corruption" undecodableLogEntryIsCorruption,
+      testCase "a flat legacy dependency log entry still replays" flatLegacyDependencyReplays,
       testCase "the log cannot be rewritten" logIsAppendOnly,
       testCase "a snapshot is taken every snapshotInterval accepted commands" snapshotCadence,
       testProperty "snapshot and tail replay equal the backlog the commands produce" snapshotReplayMatches,
@@ -187,6 +188,17 @@ undecodableLogEntryIsCorruption = withTenant $ \tenant _ -> do
   case loaded of
     Left (UndecodableLogEntry (SequenceNumber 1) _) -> pure ()
     other -> assertFailure (show other)
+
+flatLegacyDependencyReplays :: IO ()
+flatLegacyDependencyReplays = withTenant $ \tenant _ -> do
+  _ <- executeCommand tenant "a" 0 (SetGoal goalA (namedGoal "a"))
+  _ <- executeCommand tenant "b" 1 (SetGoal goalB (namedGoal "b"))
+  appendRaw
+    tenant
+    "{\"command\":\"addDependencyEdge\",\"blocker\":\"00000000-0000-0000-0000-000000000001\",\"blocked\":\"00000000-0000-0000-0000-000000000002\"}"
+  backlog <- expectBacklog tenant
+  Map.lookup goalA (blocks backlog) @?= Just (Set.singleton goalB)
+  logLength tenant >>= (@?= 3)
 
 logIsAppendOnly :: IO ()
 logIsAppendOnly = withTenant $ \tenant commands -> do

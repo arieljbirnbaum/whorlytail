@@ -1,25 +1,18 @@
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+import { z } from "zod";
 
-export function exactKeys(record: Record<string, unknown>, keys: readonly string[]): boolean {
-  const present = Object.keys(record);
-  if (present.length !== keys.length) return false;
-  for (const key of keys) {
-    if (!Object.hasOwn(record, key)) return false;
-  }
-  return true;
-}
+export const versionSchema = z.number().safe().nonnegative();
 
-export function readString(record: Record<string, unknown>, key: string): string | null {
-  const value = record[key];
-  if (typeof value !== "string") return null;
-  return value;
-}
-
-export function readVersion(value: unknown): number | null {
-  if (typeof value !== "number") return null;
-  if (!Number.isSafeInteger(value)) return null;
-  if (value < 0) return null;
-  return value;
+/** Rejects arrays that repeat the same string field. */
+export function uniqueOn<Item extends Record<Key, string>, Key extends string>(
+  key: Key,
+): (items: Item[]) => boolean {
+  return (items) => {
+    const seen = new Set<string>();
+    for (const item of items) {
+      const value = item[key];
+      if (seen.has(value)) return false;
+      seen.add(value);
+    }
+    return true;
+  };
 }

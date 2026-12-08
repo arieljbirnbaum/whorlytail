@@ -59,9 +59,15 @@ library
     Whorlytail.Tenant.Db
     Whorlytail.Tenant.Erasure
     Whorlytail.Tenant.Migrations
+    Whorlytail.Wire
+    Whorlytail.Wire.Backlog
+    Whorlytail.Wire.Command
+    Whorlytail.Wire.Versioned
 
   build-depends:
     aeson,
+    autodocodec ^>=0.7,
+    autodocodec-schema ^>=0.2.0.2,
     base ^>=4.22.0.0,
     bytestring,
     containers,
@@ -80,6 +86,7 @@ library
     text,
     time,
     transformers,
+    unordered-containers,
     uuid-types,
     wai,
     warp,
@@ -114,8 +121,8 @@ test-suite whorlytail-server-test
     Whorlytail.CorsSpec
     Whorlytail.DeleteAccountSpec
     Whorlytail.ErrorsSpec
-    Whorlytail.Generators
     Whorlytail.GateSpec
+    Whorlytail.Generators
     Whorlytail.HttpSpec
     Whorlytail.JsonSpec
     Whorlytail.LoginHardeningSpec
@@ -127,9 +134,12 @@ test-suite whorlytail-server-test
     Whorlytail.Tenant.BacklogStoreSpec
     Whorlytail.TestAccounts
     Whorlytail.UriSpec
+    Whorlytail.WireSpec
 
   build-depends:
     aeson,
+    autodocodec,
+    autodocodec-schema,
     base ^>=4.22.0.0,
     bytestring,
     containers,
