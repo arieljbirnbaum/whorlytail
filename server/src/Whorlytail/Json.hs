@@ -33,7 +33,7 @@ module Whorlytail.Json
   )
 where
 
-import Autodocodec (parseJSONViaCodec, toJSONViaCodec)
+import Autodocodec (parseJSONVia, toJSONVia, toJSONViaCodec)
 import Control.Monad (foldM)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (ExceptT, except, runExceptT)
@@ -55,6 +55,7 @@ import Whorlytail.Wire.Backlog
     WireGoal (..),
     WireParentEdge (..),
     dependencyEdgeKeys,
+    goalStatusCodec,
     parentEdgeKeys,
   )
 
@@ -102,10 +103,10 @@ parseGoalPayload :: Object -> Parser GoalPayload
 parseGoalPayload fields = GoalPayload <$> fields .: "title" <*> fields .: "description"
 
 encodeGoalStatus :: GoalStatus -> Value
-encodeGoalStatus = toJSONViaCodec
+encodeGoalStatus = toJSONVia goalStatusCodec
 
 parseGoalStatus :: Value -> Parser GoalStatus
-parseGoalStatus = parseJSONViaCodec
+parseGoalStatus = parseJSONVia goalStatusCodec
 
 parseDependencyEdge :: GoalIds e -> Key -> Key -> Object -> IdParser e DependencyEdge
 parseDependencyEdge ids fromKey toKey fields =

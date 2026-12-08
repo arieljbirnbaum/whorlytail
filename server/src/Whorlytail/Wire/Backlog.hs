@@ -1,9 +1,11 @@
 {-# LANGUAGE DerivingVia #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TypeApplications #-}
-{-# OPTIONS_GHC -Wno-orphans #-}
 
 -- | Backlog wire shapes owned by autodocodec. Domain id resolution stays in 'Whorlytail.Json'.
+--
+-- Codecs for core 'GoalStatus' / 'GoalPayload' are named values here, not orphan
+-- instances: the types live in whorlytail-core, which does not depend on autodocodec.
 module Whorlytail.Wire.Backlog
   ( WireDependencyEdge (..),
     WireParentEdge (..),
@@ -17,6 +19,9 @@ module Whorlytail.Wire.Backlog
     wireParentEdgeCodec,
     wireGoalCodec,
     wireBacklogCodec,
+    goalStatusCodec,
+    goalPayloadCodec,
+    goalPayloadObjectCodec,
   )
 where
 
@@ -25,8 +30,10 @@ import Autodocodec
     HasCodec (..),
     HasObjectCodec (..),
     JSONCodec,
+    JSONObjectCodec,
     object,
     requiredField,
+    requiredFieldWith,
     stringConstCodec,
     (.=),
   )
@@ -87,23 +94,23 @@ instance HasObjectCodec WireParentEdge where
 instance FromJSON WireParentEdge where
   parseJSON = parseJSONClosedViaCodec parentEdgeKeys
 
-instance HasCodec GoalStatus where
-  codec =
-    stringConstCodec $
-      (NeedsAction, "needsAction")
-        :| [ (InProgress, "inProgress"),
-             (Completed, "completed"),
-             (Cancelled, "cancelled")
-           ]
+goalStatusCodec :: JSONCodec GoalStatus
+goalStatusCodec =
+  stringConstCodec $
+    (NeedsAction, "needsAction")
+      :| [ (InProgress, "inProgress"),
+           (Completed, "completed"),
+           (Cancelled, "cancelled")
+         ]
 
-instance HasCodec GoalPayload where
-  codec = object "GoalPayload" objectCodec
+goalPayloadObjectCodec :: JSONObjectCodec GoalPayload
+goalPayloadObjectCodec =
+  GoalPayload
+    <$> requiredField "title" "Goal title" .= title
+    <*> requiredField "description" "Goal description" .= description
 
-instance HasObjectCodec GoalPayload where
-  objectCodec =
-    GoalPayload
-      <$> requiredField "title" "Goal title" .= title
-      <*> requiredField "description" "Goal description" .= description
+goalPayloadCodec :: JSONCodec GoalPayload
+goalPayloadCodec = object "GoalPayload" goalPayloadObjectCodec
 
 data WireGoal = WireGoal
   { wireGoal :: Text,
@@ -126,8 +133,8 @@ instance HasObjectCodec WireGoal where
   objectCodec =
     WireGoal
       <$> requiredField "goal" "Goal id" .= wireGoal
-      <*> objectCodec .= wireGoalPayload
-      <*> requiredField "state" "Goal status" .= wireGoalState
+      <*> goalPayloadObjectCodec .= wireGoalPayload
+      <*> requiredFieldWith "state" "Goal status" goalStatusCodec .= wireGoalState
 
 instance FromJSON WireGoal where
   parseJSON = parseJSONClosedViaCodec wireGoalKeys

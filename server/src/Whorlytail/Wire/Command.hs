@@ -23,7 +23,7 @@ import Autodocodec
     mapToDecoder,
     mapToEncoder,
     object,
-    parseJSONViaCodec,
+    parseJSONVia,
     requiredField,
     requiredFieldWith,
     toJSONVia,
@@ -35,7 +35,12 @@ import Data.HashMap.Strict qualified as HashMap
 import Data.Text (Text)
 import Whorlytail.Backlog (GoalPayload (..), GoalStatus)
 import Whorlytail.Wire (unexpectedFields)
-import Whorlytail.Wire.Backlog (WireDependencyEdge, WireParentEdge (..))
+import Whorlytail.Wire.Backlog
+  ( WireDependencyEdge,
+    WireParentEdge (..),
+    goalPayloadObjectCodec,
+    goalStatusCodec,
+  )
 
 data WireBacklogCommand
   = WireSetGoal Text GoalPayload
@@ -71,16 +76,15 @@ instance HasObjectCodec WireBacklogCommand where
   objectCodec = discriminatedUnionCodec "command" enc dec
     where
       goalField = requiredField "goal" "Goal id"
-      payloadFields = objectCodec :: JSONObjectCodec GoalPayload
       parentFields = objectCodec :: JSONObjectCodec WireParentEdge
       setGoalFields =
         (,)
           <$> goalField .= fst
-          <*> payloadFields .= snd
+          <*> goalPayloadObjectCodec .= snd
       edgeField = requiredField "edge" "Dependency edge"
       setStateFields =
         (,)
-          <$> requiredField "state" "New status" .= fst
+          <$> requiredFieldWith "state" "New status" goalStatusCodec .= fst
           <*> goalField .= snd
       commandsField =
         requiredFieldWith "commands" closedCommandListCodec "Bulk entries"
@@ -135,7 +139,7 @@ parseWireBacklogCommand extra = withObject "BacklogCommand" $ \o -> do
     "unsetParent" -> WireUnsetParent <$> o .: "goal"
     "setState" ->
       WireSetState
-        <$> ((o .: "state") >>= parseJSONViaCodec)
+        <$> ((o .: "state") >>= parseJSONVia goalStatusCodec)
         <*> o .: "goal"
     "bulk" -> do
       entries <- o .: "commands"
