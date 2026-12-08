@@ -15,10 +15,10 @@ test.beforeEach(async ({ page, request }) => {
   expect(reset.ok()).toBe(true);
   await page.context().clearCookies();
   await page.goto("/app/");
-  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  await waitForSignedOutShell(page);
   await deleteDatabase(page);
   await page.goto("/app/");
-  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  await waitForSignedOutShell(page);
 });
 
 test("adds, removes, and reloads a goal's requirements", async ({
@@ -245,6 +245,14 @@ test("removing a goal drops the requirements that touch it", async ({
   await expect(requirementItems(remaining)).toHaveCount(0);
   await expect(remaining).not.toHaveAttribute("data-blocked");
 });
+
+async function waitForSignedOutShell(page: Page): Promise<void> {
+  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  const bootNotice = page
+    .getByText("Loading…", { exact: true })
+    .or(page.getByText("Checking the session…", { exact: true }));
+  await expect(bootNotice).toHaveCount(0);
+}
 
 async function signUp(page: Page, username: string): Promise<void> {
   const form = page.getByRole("form", { name: "Sign up" });
