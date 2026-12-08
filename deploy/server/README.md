@@ -18,9 +18,9 @@ The SSH user must be able to `sudo` without a password (`sudo -n`). The host key
 
 ## What CI runs
 
-Pushing the default branch runs [CI](../../.github/workflows/ci.yml), which builds and tests and uploads the arm64 binary. That push does not deploy.
+Pushing the default branch runs the build side of [CI](../../.github/workflows/ci.yml): the Cabal store, GHCup, Lean packages, and the npm install, then the arm64 server build and the `whorlytail-server-linux-arm64` upload. That push skips tests, lints, browser runs, and the differential suite. It does not deploy.
 
-[Deploy server](../../.github/workflows/deploy.yml) is `workflow_dispatch` only, and the job runs only when the selected ref is the repository's default branch. It downloads the `whorlytail-server-linux-arm64` artifact from a successful CI run of that same commit, checks the binary's glibc symbol versions against the repository variable `SERVER_GLIBC`, and then runs `deploy.sh`. A dispatch before that CI run has succeeded installs nothing. A dispatch of any other branch installs nothing. Pull requests do not deploy.
+[Deploy server](../../.github/workflows/deploy.yml) is `workflow_dispatch` only, and the job runs only when the selected ref is the repository's default branch. It downloads `whorlytail-server-linux-arm64` from the CI run that built that exact commit, checks the binary's glibc symbol versions against the repository variable `SERVER_GLIBC`, and then runs `deploy.sh`. The artifact is kept for 30 days. It installs nothing unless the newest pull request or manual CI run whose head commit has the same tree succeeded. A push run does not count: that run skips the checks. A dispatch before the binary exists, or after the artifact has expired, installs nothing. A dispatch of any other branch installs nothing. Pull requests do not deploy.
 
 The arm64 build runs on the GitHub-hosted runner `ubuntu-26.04-arm`, which is the image that produces `whorlytail-server-linux-arm64`. `SERVER_GLIBC` is the highest glibc version the host that runs the binary provides. The build job reads that repository variable and refuses the artifact when the binary needs a newer glibc. The deploy job checks again before it copies. The deploy job itself runs on `ubuntu-latest`; that runner only opens SSH.
 

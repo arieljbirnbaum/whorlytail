@@ -13,11 +13,11 @@ deploy/site/publish.sh /path/to/wrangler /path/to/output BRANCH COMMIT MESSAGE
 
 ## What CI runs
 
-Pushing the default branch runs [CI](../../.github/workflows/ci.yml), which tests the client and checks this assembly. That push does not publish.
+Pushing the default branch runs the build side of [CI](../../.github/workflows/ci.yml) and skips the checks, including this assembly check. That push does not publish.
 
 [Web client files](../../.github/workflows/web-client.yml) is `workflow_dispatch` only. It builds the client, writes `config.json`, and uploads the `whorlytail-web-dist` artifact. It does not check that CI succeeded, and it does not copy the files to a host.
 
-[Publish site](../../.github/workflows/publish-site.yml) is `workflow_dispatch` only, and the job runs only when the selected ref is the repository's default branch. It publishes nothing unless a CI run for that same commit has already succeeded. It then builds the client again, writes `dist/config.json` from the `server` environment, assembles the site, and runs `publish.sh`. The client build is repeated here so the published config is written at publish time and is not taken from a CI artifact.
+[Publish site](../../.github/workflows/publish-site.yml) is `workflow_dispatch` only, and the job runs only when the selected ref is the repository's default branch. It publishes nothing unless the newest pull request or manual CI run whose head commit has the same tree succeeded. A push run does not count: that run skips the checks. It then builds the client again, writes `dist/config.json` from the `server` environment, assembles the site, and runs `publish.sh`. The client build is repeated here so the published config is written at publish time and is not taken from a CI artifact.
 
 The Pages project can take this upload while it stays connected to Git. A later push that Cloudflare builds from Git still publishes only `site/`. That deployment replaces this one, and `/app/` is gone until this workflow is dispatched again. Turning off the project's production deployments from Git would stop that. This workflow does not change the project.
 
@@ -33,7 +33,7 @@ The publish job uses the GitHub Environment `server`, the same one as the server
 | `WHORLYTAIL_API_ORIGIN` | variable | environment `server` | Written into the published `apiOrigin`. The server deploy does not read it. |
 | `WHORLYTAIL_SERVER_NAME` | variable | environment `server` | Written into the published `serverName`. The same variable the server deploy uses. |
 
-A dispatch before those three Cloudflare settings exist publishes nothing. A dispatch before CI has succeeded publishes nothing. A dispatch of any other branch publishes nothing.
+A dispatch before those three Cloudflare settings exist publishes nothing. A dispatch before a pull request or manual CI run for that tree has succeeded publishes nothing. A dispatch of any other branch publishes nothing.
 
 ## Checking the assembly locally
 

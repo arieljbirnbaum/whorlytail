@@ -1,7 +1,9 @@
 name: Deploy server
 
-# A push does not deploy. Dispatch deploys only the default branch, and only a
-# commit whose CI run has already succeeded.
+# A push does not deploy. Dispatch deploys only the default branch.
+# The binary is the artifact CI built for this exact commit.
+# Checks must be green on a pull request or manual CI run whose head
+# commit has the same tree. A push run skips those checks.
 on:
   workflow_dispatch:
 
@@ -23,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Download the CI artifact
+      - name: Require green checks for this tree
         env:
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -33,19 +35,20 @@ jobs:
             echo "refusing to deploy $GITHUB_REF" >&2
             exit 1
           fi
-          run_id=$(gh run list \
-            --repo "$GITHUB_REPOSITORY" \
-            --workflow ci.yml \
-            --commit "$GITHUB_SHA" \
-            --status success \
-            --json databaseId \
-            --jq '.[0].databaseId' \
-            --limit 20)
-          if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
-            echo "no successful CI run for $GITHUB_SHA; nothing was installed" >&2
+          recent_ci_runs=100
+          deploy/green-checks-run.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$recent_ci_runs" "nothing was installed"
+
+      - name: Download the server built for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/${DEFAULT_BRANCH}" ]; then
+            echo "refusing to deploy $GITHUB_REF" >&2
             exit 1
           fi
-          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name whorlytail-server-linux-arm64 --dir artifact
+          deploy/server/download-built-server.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" artifact
 
       - name: Check glibc
         env:

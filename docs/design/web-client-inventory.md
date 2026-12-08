@@ -78,10 +78,12 @@ the stub.
 - A version per goal, and returning the operations after a sequence. A stale write refetches the
   whole query.
 - Publishing the static files. [Publish site](../../.github/workflows/publish-site.yml) is
-  `workflow_dispatch` only, only for the default branch, and only a commit whose CI run has
-  already succeeded. It builds `web/dist`, runs `web/write-config.sh dist/config.json` with
-  the `server` environment variables, and copies `site/` to the publish root and `web/dist`
-  to `app/`. `/` stays the coming-soon page. `/app/` is this client. Wrangler uploads that
+  `workflow_dispatch` only, only for the default branch, and only when the newest
+  pull request or manual CI run whose head commit has the same tree has succeeded.
+  A push run does not count: that run skips the checks. It builds `web/dist`, runs
+  `web/write-config.sh dist/config.json` with the `server` environment variables, and
+  copies `site/` to the publish root and `web/dist` to `app/`. `/` stays the coming-soon
+  page. `/app/` is this client. Wrangler uploads that
   directory to the existing Pages project. The host names stay in those variables.
   A dispatch publishes nothing until the `server` environment has the secret
   `CLOUDFLARE_API_TOKEN` and the variables `CLOUDFLARE_ACCOUNT_ID` and
