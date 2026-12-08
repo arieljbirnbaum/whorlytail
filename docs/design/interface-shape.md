@@ -13,7 +13,7 @@ records too. Flatness is not required for this — a structured grammar is still
 If a group of fields is one concept in the domain, it is one nested record on the wire
 and in the client types. Do not flatten those fields onto the parent object.
 
-`DependencyEdge` is `{ blocker, blocked }`. Dependency commands carry that record as
+`DependencyEdge` is `{ blocker, blocked }`. Live dependency commands carry that record as
 `edge`, the same shape used in `blocks` lists and `dependencyCycle` witnesses:
 
 ```json
@@ -25,7 +25,9 @@ and in the client types. Do not flatten those fields onto the parent object.
 
 Flattening the endpoints onto the command (`"blocker"` / `"blocked"` next to
 `"command"`) makes a command accidentally a structural edge. Accidental structural
-compatibility between distinct concepts is a misfeature, not uniformity.
+compatibility between distinct concepts is a misfeature, not uniformity. Live `POST /rpc`
+rejects that flat form; the append-only command log still replays it so older plan databases
+keep loading.
 
 The same rule applies when introducing other relation-valued commands: nest the
 relation record; reuse the list/witness edge shape where the endpoints are the same

@@ -7,7 +7,9 @@
 module Whorlytail.Wire.Command
   ( WireBacklogCommand (..),
     commandKeys,
+    legacyFlatDependencyKeys,
     parseWireBacklogCommand,
+    parseWireBacklogCommandFromLog,
     wireBacklogCommandCodec,
   )
 where
@@ -29,14 +31,15 @@ import Autodocodec
     toJSONVia,
     (.=),
   )
-import Data.Aeson (Key, ToJSON (..), Value, withObject, (.:))
+import Data.Aeson (Key, Object, ToJSON (..), Value, withObject, (.:))
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, parseEither)
 import Data.HashMap.Strict qualified as HashMap
 import Data.Text (Text)
 import Whorlytail.Backlog (GoalPayload (..), GoalStatus)
 import Whorlytail.Wire (unexpectedFields)
 import Whorlytail.Wire.Backlog
-  ( WireDependencyEdge,
+  ( WireDependencyEdge (..),
     WireParentEdge (..),
     goalPayloadObjectCodec,
     goalStatusCodec,
@@ -54,6 +57,7 @@ data WireBacklogCommand
   deriving stock (Eq, Show)
   deriving (ToJSON) via Autodocodec WireBacklogCommand
 
+-- | Live wire allow-list. Dependency commands carry a nested @edge@.
 commandKeys :: Text -> Maybe [Key]
 commandKeys = \case
   "setGoal" -> Just ["command", "goal", "title", "description"]
@@ -65,6 +69,10 @@ commandKeys = \case
   "setState" -> Just ["command", "state", "goal"]
   "bulk" -> Just ["command", "commands"]
   _ -> Nothing
+
+-- | Pre-nesting command_log shape: endpoints sat beside @command@.
+legacyFlatDependencyKeys :: [Key]
+legacyFlatDependencyKeys = ["command", "blocker", "blocked"]
 
 wireBacklogCommandCodec :: JSONCodec WireBacklogCommand
 wireBacklogCommandCodec = codec
@@ -120,28 +128,60 @@ closedCommandListCodec =
     decode values = traverse (parseEither (parseWireBacklogCommand [])) values
     encode = map (toJSONVia codec)
 
--- | Closed decode: allow-list depends on the command tag, plus optional outer extras.
+-- | Closed live decode: dependency commands require nested @edge@.
 parseWireBacklogCommand :: [Key] -> Value -> Parser WireBacklogCommand
-parseWireBacklogCommand extra = withObject "BacklogCommand" $ \o -> do
+parseWireBacklogCommand = parseCommand LiveWire
+
+-- | Log decode: also accepts the old flat @blocker@/@blocked@ dependency shape.
+parseWireBacklogCommandFromLog :: Value -> Parser WireBacklogCommand
+parseWireBacklogCommandFromLog = parseCommand LegacyLog []
+
+data CommandSource = LiveWire | LegacyLog
+
+parseCommand :: CommandSource -> [Key] -> Value -> Parser WireBacklogCommand
+parseCommand source extra = withObject "BacklogCommand" $ \o -> do
   tag <- o .: "command"
-  own <- maybe (fail ("unknown command " <> show tag)) pure (commandKeys tag)
-  unexpectedFields (own <> extra) o
   case tag of
-    "setGoal" ->
-      WireSetGoal
-        <$> o .: "goal"
-        <*> (GoalPayload <$> o .: "title" <*> o .: "description")
-    "removeGoal" -> WireRemoveGoal <$> o .: "goal"
-    "addDependencyEdge" -> WireAddDependencyEdge <$> o .: "edge"
-    "removeDependencyEdge" -> WireRemoveDependencyEdge <$> o .: "edge"
-    "setParent" ->
-      WireSetParent <$> (WireParentEdge <$> o .: "child" <*> o .: "parent")
-    "unsetParent" -> WireUnsetParent <$> o .: "goal"
-    "setState" ->
-      WireSetState
-        <$> ((o .: "state") >>= parseJSONVia goalStatusCodec)
-        <*> o .: "goal"
-    "bulk" -> do
-      entries <- o .: "commands"
-      WireBulk <$> traverse (parseWireBacklogCommand []) entries
-    _ -> fail ("unknown command " <> show tag)
+    "addDependencyEdge" ->
+      WireAddDependencyEdge <$> parseDependencyPayload source extra o
+    "removeDependencyEdge" ->
+      WireRemoveDependencyEdge <$> parseDependencyPayload source extra o
+    _ -> do
+      own <- maybe (fail ("unknown command " <> show tag)) pure (commandKeys tag)
+      unexpectedFields (own <> extra) o
+      case tag of
+        "setGoal" ->
+          WireSetGoal
+            <$> o .: "goal"
+            <*> (GoalPayload <$> o .: "title" <*> o .: "description")
+        "removeGoal" -> WireRemoveGoal <$> o .: "goal"
+        "setParent" ->
+          WireSetParent <$> (WireParentEdge <$> o .: "child" <*> o .: "parent")
+        "unsetParent" -> WireUnsetParent <$> o .: "goal"
+        "setState" ->
+          WireSetState
+            <$> ((o .: "state") >>= parseJSONVia goalStatusCodec)
+            <*> o .: "goal"
+        "bulk" -> do
+          entries <- o .: "commands"
+          -- Bulk entries are wire-shaped; nested bulk is rejected later.
+          WireBulk <$> traverse (parseWireBacklogCommand []) entries
+        _ -> fail ("unknown command " <> show tag)
+
+parseDependencyPayload ::
+  CommandSource -> [Key] -> Object -> Parser WireDependencyEdge
+parseDependencyPayload source extra o =
+  case (KeyMap.member "edge" o, KeyMap.member "blocker" o || KeyMap.member "blocked" o) of
+    (True, True) ->
+      fail "dependency command cannot mix edge with blocker/blocked"
+    (True, False) -> do
+      unexpectedFields (["command", "edge"] <> extra) o
+      o .: "edge"
+    (False, True) -> case source of
+      LegacyLog -> do
+        unexpectedFields (legacyFlatDependencyKeys <> extra) o
+        WireDependencyEdge <$> o .: "blocker" <*> o .: "blocked"
+      LiveWire ->
+        fail "dependency command requires nested edge"
+    (False, False) ->
+      fail "dependency command needs edge"

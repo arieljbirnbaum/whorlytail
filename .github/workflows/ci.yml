@@ -357,6 +357,9 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
         run: npm ci
 
+      - name: Format and lint
+        run: npm run check
+
       - name: Typecheck
         run: npm run typecheck
 

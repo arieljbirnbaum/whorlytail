@@ -21,6 +21,7 @@ import Whorlytail.Wire.Backlog
 import Whorlytail.Wire.Command
   ( WireBacklogCommand (..),
     parseWireBacklogCommand,
+    parseWireBacklogCommandFromLog,
   )
 import Whorlytail.Wire.Versioned
   ( WireVersionedRead (..),
@@ -35,6 +36,9 @@ tests =
     "Whorlytail.Wire"
     [ testCase "dependency edge codec rejects unknown fields" edgeRejectsUnknown,
       testCase "command codec rejects unknown fields" commandRejectsUnknown,
+      testCase "live dependency commands require nested edge" liveDependencyRequiresNestedEdge,
+      testCase "log decode accepts flat dependency endpoints" logDecodeAcceptsFlatDependency,
+      testCase "log decode rejects mixed edge and flat endpoints" logDecodeRejectsMixedDependency,
       testCase "bulk entry rejects envelope fields" bulkEntryRejectsExtras,
       testCase "sealed backlog schema sets additionalProperties false" sealedSchemaClosesObjects,
       testCase "versioned read codec round-trips and rejects unknowns" versionedReadCodec
@@ -76,6 +80,85 @@ commandRejectsUnknown = do
         [ "command" .= ("removeGoal" :: Text),
           "goal" .= ("00000000-0000-0000-0000-000000000001" :: Text),
           "note" .= ("x" :: Text)
+        ]
+
+liveDependencyRequiresNestedEdge :: IO ()
+liveDependencyRequiresNestedEdge = do
+  case parseEither (parseWireBacklogCommand []) nested of
+    Right WireAddDependencyEdge {} -> pure ()
+    other -> assertFailure ("nested edge failed: " <> show other)
+  case parseEither (parseWireBacklogCommand []) flat of
+    Left message -> assertBool message ("nested edge" `isInfixOf` message)
+    Right _ -> assertFailure "flat dependency was accepted on the live wire"
+  where
+    nested =
+      object
+        [ "command" .= ("addDependencyEdge" :: Text),
+          "edge"
+            .= object
+              [ "blocker" .= ("a" :: Text),
+                "blocked" .= ("b" :: Text)
+              ]
+        ]
+    flat =
+      object
+        [ "command" .= ("addDependencyEdge" :: Text),
+          "blocker" .= ("a" :: Text),
+          "blocked" .= ("b" :: Text)
+        ]
+
+logDecodeAcceptsFlatDependency :: IO ()
+logDecodeAcceptsFlatDependency = do
+  case parseEither parseWireBacklogCommandFromLog flatAdd of
+    Right (WireAddDependencyEdge WireDependencyEdge {wireBlocker = "a", wireBlocked = "b"}) ->
+      pure ()
+    other -> assertFailure ("flat add failed: " <> show other)
+  case parseEither parseWireBacklogCommandFromLog flatRemove of
+    Right (WireRemoveDependencyEdge WireDependencyEdge {wireBlocker = "a", wireBlocked = "b"}) ->
+      pure ()
+    other -> assertFailure ("flat remove failed: " <> show other)
+  case parseEither parseWireBacklogCommandFromLog nested of
+    Right WireAddDependencyEdge {} -> pure ()
+    other -> assertFailure ("nested log edge failed: " <> show other)
+  where
+    flatAdd =
+      object
+        [ "command" .= ("addDependencyEdge" :: Text),
+          "blocker" .= ("a" :: Text),
+          "blocked" .= ("b" :: Text)
+        ]
+    flatRemove =
+      object
+        [ "command" .= ("removeDependencyEdge" :: Text),
+          "blocker" .= ("a" :: Text),
+          "blocked" .= ("b" :: Text)
+        ]
+    nested =
+      object
+        [ "command" .= ("addDependencyEdge" :: Text),
+          "edge"
+            .= object
+              [ "blocker" .= ("a" :: Text),
+                "blocked" .= ("b" :: Text)
+              ]
+        ]
+
+logDecodeRejectsMixedDependency :: IO ()
+logDecodeRejectsMixedDependency =
+  case parseEither parseWireBacklogCommandFromLog mixed of
+    Left message -> assertBool message ("mix" `isInfixOf` message)
+    Right _ -> assertFailure "mixed dependency shape was accepted"
+  where
+    mixed =
+      object
+        [ "command" .= ("addDependencyEdge" :: Text),
+          "edge"
+            .= object
+              [ "blocker" .= ("a" :: Text),
+                "blocked" .= ("b" :: Text)
+              ],
+          "blocker" .= ("a" :: Text),
+          "blocked" .= ("b" :: Text)
         ]
 
 bulkEntryRejectsExtras :: IO ()

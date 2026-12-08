@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isFinished, type GoalStateMap } from "./goals.ts";
+import { type GoalStateMap, isFinished } from "./goals.ts";
 
 export const dependencyEdgeSchema = z.strictObject({
   blocker: z.string(),
@@ -26,10 +26,7 @@ export const dependencyEdgeListSchema = z
     }
   });
 
-export function sameEdge(
-  left: DependencyEdge,
-  right: DependencyEdge,
-): boolean {
+export function sameEdge(left: DependencyEdge, right: DependencyEdge): boolean {
   return left.blocker === right.blocker && left.blocked === right.blocked;
 }
 

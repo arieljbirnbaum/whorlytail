@@ -21,6 +21,8 @@
 }
 
 [hidden] {
+  /* Attribute hiding must beat later display rules on the same node. */
+  /* biome-ignore lint/complexity/noImportantStyles: attribute override */
   display: none !important;
 }
 

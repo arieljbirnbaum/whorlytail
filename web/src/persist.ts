@@ -4,7 +4,7 @@ import {
   dependencyEdgeListSchema,
 } from "./domain/dependencies.ts";
 import { type GoalRecord, goalRecordSchema } from "./domain/goals.ts";
-import { type PlanRecord, planListSchema } from "./domain/plans.ts";
+import { planListSchema } from "./domain/plans.ts";
 import { uniqueOn, versionSchema } from "./json.ts";
 import type { Backlog } from "./model/backlog.ts";
 import type { Plans } from "./model/plans.ts";

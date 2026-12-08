@@ -17,6 +17,7 @@ import {
   type CreatePlanCommand,
   changePasswordBody,
   createPlanRpc,
+  decideBacklogPair,
   dropPendingHead,
   dropPlanHead,
   emptyBacklog,
@@ -643,6 +644,7 @@ export class ClientApp {
     plan: string,
     version: number | null,
     generation: number,
+    retried = false,
   ): Promise<boolean> {
     const result = await queryGoals(this.config.apiOrigin, plan, version);
     if (generation !== this.generation || this.openPlan !== plan) return false;
@@ -663,106 +665,61 @@ export class ClientApp {
         else this.view.setNotice(messageFor(failure), "error");
         return false;
       })
-      .with({ kind: "ok" }, async ({ value: read }) => {
+      .with({ kind: "ok" }, async ({ value: goals }) => {
         const backlog = this.backlog ?? emptyBacklog();
         this.backlog = backlog;
-        const applied = await match(read)
-          .with({ kind: "unmodified" }, async ({ version: confirmed }) => {
-            if (confirmed !== backlog.version) {
-              this.view.setNotice(
-                "The server confirmed a backlog this tab does not have.",
-                "error",
-              );
-              return "fail" as const;
-            }
-            return (await this.confirmBlocks(plan, version, backlog.version))
-              ? ("ok" as const)
-              : ("fail" as const);
-          })
-          .with({ kind: "snapshot" }, async ({ version: next, goals }) => {
-            const blocks = await queryBlocks(
-              this.config.apiOrigin,
-              plan,
-              version,
-            );
-            if (generation !== this.generation || this.openPlan !== plan)
-              return "fail" as const;
-            if (blocks.kind === "failure") {
-              this.view.setNotice(messageFor(blocks.failure), "error");
-              return "fail" as const;
-            }
-            return match(blocks.value)
-              .with({ kind: "unmodified" }, () => {
-                this.view.setNotice(
-                  "The server confirmed a block list this tab does not have.",
-                  "error",
-                );
-                return "fail" as const;
-              })
-              .with({ kind: "snapshot" }, (snapshot) => {
-                if (snapshot.version !== next) {
-                  if (version !== null) return "retry" as const;
-                  this.view.setNotice(
-                    "The server confirmed a block list this tab does not have.",
-                    "error",
-                  );
-                  return "fail" as const;
-                }
-                this.backlog = replaceBacklog(
-                  backlog,
-                  next,
-                  recordsFromWire(goals),
-                  snapshot.blocks,
-                );
-                return "ok" as const;
-              })
-              .exhaustive();
-          })
-          .exhaustive();
-        if (applied === "retry")
-          return this.pullBacklog(plan, null, generation);
-        if (applied === "fail") return false;
-        await this.persistBacklog(plan);
+        const blocks = await queryBlocks(this.config.apiOrigin, plan, version);
         if (generation !== this.generation || this.openPlan !== plan)
           return false;
-        this.goalsEditable = true;
-        this.render();
-        return true;
-      })
-      .exhaustive();
-  }
-
-  private async confirmBlocks(
-    plan: string,
-    requestVersion: number | null,
-    expectedVersion: number,
-  ): Promise<boolean> {
-    const blocks = await queryBlocks(
-      this.config.apiOrigin,
-      plan,
-      requestVersion,
-    );
-    if (blocks.kind === "failure") {
-      this.view.setNotice(messageFor(blocks.failure), "error");
-      return false;
-    }
-    return match(blocks.value)
-      .with({ kind: "unmodified" }, ({ version: confirmed }) => {
-        if (confirmed !== expectedVersion) {
-          this.view.setNotice(
-            "The server confirmed a block list this tab does not have.",
-            "error",
-          );
+        if (blocks.kind === "failure") {
+          if (this.ended(blocks.failure))
+            await this.loseSession(blocks.failure, true);
+          else this.view.setNotice(messageFor(blocks.failure), "error");
           return false;
         }
-        return true;
-      })
-      .with({ kind: "snapshot" }, () => {
-        this.view.setNotice(
-          "The server confirmed a block list this tab does not have.",
-          "error",
-        );
-        return false;
+        const decision = decideBacklogPair({
+          localVersion: backlog.version,
+          goals,
+          blocks: blocks.value,
+        });
+        return match(decision)
+          .with({ kind: "keep" }, async () => {
+            await this.persistBacklog(plan);
+            if (generation !== this.generation || this.openPlan !== plan)
+              return false;
+            this.goalsEditable = true;
+            this.render();
+            return true;
+          })
+          .with({ kind: "replace" }, async (snapshot) => {
+            this.backlog = replaceBacklog(
+              backlog,
+              snapshot.version,
+              recordsFromWire(snapshot.goals),
+              snapshot.blocks,
+            );
+            await this.persistBacklog(plan);
+            if (generation !== this.generation || this.openPlan !== plan)
+              return false;
+            this.goalsEditable = true;
+            this.render();
+            return true;
+          })
+          .with({ kind: "retry" }, async () => {
+            if (retried) {
+              this.view.setNotice(
+                "The server confirmed a block list this tab does not have.",
+                "error",
+              );
+              return false;
+            }
+            return this.pullBacklog(plan, null, generation, true);
+          })
+          .with({ kind: "fail" }, async ({ notice }) => {
+            this.view.setNotice(notice, "error");
+            return false;
+          })
+          .exhaustive();
       })
       .exhaustive();
   }

@@ -1,7 +1,4 @@
-import {
-  type DependencyEdge,
-  sameEdge,
-} from "../domain/dependencies.ts";
+import { type DependencyEdge, sameEdge } from "../domain/dependencies.ts";
 import { type GoalRecord, sameGoal } from "../domain/goals.ts";
 
 export interface Backlog {

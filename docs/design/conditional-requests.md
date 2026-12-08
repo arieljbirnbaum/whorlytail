@@ -11,7 +11,9 @@ an unexpected field there is undecodable.
 
 Meaningful composites are nested records, not flattened sibling fields. A dependency command
 carries `edge: { blocker, blocked }` — the same `DependencyEdge` shape used in `blocks` lists and
-`dependencyCycle` witnesses — so a command is not accidentally an edge.
+`dependencyCycle` witnesses — so a command is not accidentally an edge. Live `POST /rpc` accepts
+only that nested shape. The append-only `command_log` still replays the older flat form
+(`command` with sibling `blocker` / `blocked`) so plans logged before the nest keep loading.
 
 ## The version field
 

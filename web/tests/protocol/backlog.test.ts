@@ -10,6 +10,7 @@ import {
   type BacklogSync,
   blocksQuery,
   type DependencyCommand,
+  decideBacklogPair,
   dropPendingHead,
   emptyBacklog,
   endpoint,
@@ -567,6 +568,79 @@ test("a matching conditional read is unmodified and a miss keeps the snapshot", 
     ]),
     null,
   );
+});
+
+test("matching goals and blocks snapshots replace local state", () => {
+  const goals = [
+    {
+      goal: goalA.id,
+      state: goalA.state,
+      title: goalA.title,
+      description: goalA.description,
+    },
+  ] as const;
+  const blocks = [edge(goalB.id, goalA.id)];
+  assert.deepEqual(
+    decideBacklogPair({
+      localVersion: 3,
+      goals: { kind: "snapshot", version: 8, goals },
+      blocks: { kind: "snapshot", version: 8, blocks },
+    }),
+    { kind: "replace", version: 8, goals, blocks },
+  );
+});
+
+test("matching unmodified goals and blocks keep local state", () => {
+  assert.deepEqual(
+    decideBacklogPair({
+      localVersion: 7,
+      goals: { kind: "unmodified", version: 7 },
+      blocks: { kind: "unmodified", version: 7 },
+    }),
+    { kind: "keep", version: 7 },
+  );
+});
+
+test("disagreeing goals and blocks versions ask for a retry", () => {
+  assert.deepEqual(
+    decideBacklogPair({
+      localVersion: 0,
+      goals: { kind: "snapshot", version: 8, goals: [] },
+      blocks: { kind: "snapshot", version: 9, blocks: [] },
+    }),
+    { kind: "retry" },
+  );
+});
+
+test("an unexpected blocks snapshot beside unmodified goals asks for a retry", () => {
+  assert.deepEqual(
+    decideBacklogPair({
+      localVersion: 7,
+      goals: { kind: "unmodified", version: 7 },
+      blocks: { kind: "snapshot", version: 8, blocks: [] },
+    }),
+    { kind: "retry" },
+  );
+});
+
+test("unmodified blocks beside a goals snapshot ask for a retry", () => {
+  assert.deepEqual(
+    decideBacklogPair({
+      localVersion: 4,
+      goals: { kind: "snapshot", version: 5, goals: [] },
+      blocks: { kind: "unmodified", version: 4 },
+    }),
+    { kind: "retry" },
+  );
+});
+
+test("an unmodified goals confirmation for the wrong local version fails", () => {
+  const decision = decideBacklogPair({
+    localVersion: 3,
+    goals: { kind: "unmodified", version: 7 },
+    blocks: { kind: "unmodified", version: 7 },
+  });
+  assert.equal(decision.kind, "fail");
 });
 
 function edge(blocker: string, blocked: string): DependencyEdge {

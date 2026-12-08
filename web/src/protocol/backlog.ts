@@ -314,6 +314,53 @@ export type BlocksRead =
 export type BlocksQueryFailure = Failure;
 export type BlocksQueryResult = CallResult<BlocksRead, BlocksQueryFailure>;
 
+export type BacklogPairDecision =
+  | { readonly kind: "keep"; readonly version: number }
+  | {
+      readonly kind: "replace";
+      readonly version: number;
+      readonly goals: readonly WireGoal[];
+      readonly blocks: readonly DependencyEdge[];
+    }
+  | { readonly kind: "retry" }
+  | { readonly kind: "fail"; readonly notice: string };
+
+const backlogDesyncNotice =
+  "The server confirmed a backlog this tab does not have.";
+const blocksDesyncNotice =
+  "The server confirmed a block list this tab does not have.";
+
+/**
+ * Combine a goals read with the following blocks read.
+ * Matching snapshots replace local state. Matching unmodified keeps it.
+ * Mixed shapes or disagreeing versions ask the caller to refetch without a version.
+ */
+export function decideBacklogPair(input: {
+  readonly localVersion: number;
+  readonly goals: GoalsRead;
+  readonly blocks: BlocksRead;
+}): BacklogPairDecision {
+  if (input.goals.kind === "unmodified") {
+    if (input.goals.version !== input.localVersion)
+      return { kind: "fail", notice: backlogDesyncNotice };
+    if (input.blocks.kind === "unmodified") {
+      if (input.blocks.version !== input.localVersion)
+        return { kind: "fail", notice: blocksDesyncNotice };
+      return { kind: "keep", version: input.localVersion };
+    }
+    return { kind: "retry" };
+  }
+
+  if (input.blocks.kind === "unmodified") return { kind: "retry" };
+  if (input.blocks.version !== input.goals.version) return { kind: "retry" };
+  return {
+    kind: "replace",
+    version: input.goals.version,
+    goals: input.goals.goals,
+    blocks: input.blocks.blocks,
+  };
+}
+
 export function parseBlocksRead(body: unknown): BlocksRead | null {
   const envelope = z
     .union([

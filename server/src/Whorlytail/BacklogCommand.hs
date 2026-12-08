@@ -11,6 +11,7 @@ module Whorlytail.BacklogCommand
     applyBacklogCommand,
     encodeBacklogCommand,
     parseBacklogCommand,
+    parseLoggedBacklogCommand,
   )
 where
 
@@ -29,6 +30,7 @@ import Whorlytail.Wire.Backlog
 import Whorlytail.Wire.Command
   ( WireBacklogCommand (..),
     parseWireBacklogCommand,
+    parseWireBacklogCommandFromLog,
   )
 
 type EdgeRejection = Either GoalNotFoundError DependencyCycleError
@@ -132,6 +134,12 @@ data BulkPosition = Outer | Inner
 parseBacklogCommand :: GoalIds e -> [Key] -> Object -> IdParser e SomeBacklogCommand
 parseBacklogCommand ids extra fields = do
   wire <- lift (parseWireBacklogCommand extra (Object fields))
+  fromWire ids Outer wire
+
+-- | Replay path for append-only command_log rows, including pre-nesting dependency shapes.
+parseLoggedBacklogCommand :: GoalIds e -> Object -> IdParser e SomeBacklogCommand
+parseLoggedBacklogCommand ids fields = do
+  wire <- lift (parseWireBacklogCommandFromLog (Object fields))
   fromWire ids Outer wire
 
 fromWire :: GoalIds e -> BulkPosition -> WireBacklogCommand -> IdParser e SomeBacklogCommand

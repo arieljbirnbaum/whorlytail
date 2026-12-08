@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { DependencyEdge } from "../../src/domain/dependencies.ts";
 import { messageFor } from "../../src/app/messages.ts";
+import type { DependencyEdge } from "../../src/domain/dependencies.ts";
 import { parseStoredAccount, parseStoredBacklog } from "../../src/persist.ts";
 import {
   classifyFailure,
