@@ -5,7 +5,6 @@ import {
   type CacheSnapshot,
   CacheStore,
   decodeBacklog,
-  deleteCacheDatabase,
   encodeBacklog,
   incarnationIdFromDatabaseName,
   listCacheDatabaseNames,
@@ -70,83 +69,82 @@ export type Session = {
   planRunning: boolean;
   backlogRunning: boolean;
   cacheOwned: boolean;
+  disposed: boolean;
 };
 
 type SessionSeed =
   | { readonly kind: "empty" }
-  | { readonly kind: "snapshot"; readonly snapshot: CacheSnapshot }
-  | {
-      readonly kind: "memory";
-      readonly plans: PlanSync;
-      readonly loaded: LoadedBacklog | null;
-    };
+  | { readonly kind: "snapshot"; readonly snapshot: CacheSnapshot };
 
 export function openNewSession(
   config: ClientConfig,
   account: Account,
 ): Session {
-  return buildSession(
-    config,
-    account,
-    new CacheStore(config.serverName, account.username, newId()),
-    { kind: "empty" },
+  const cache = new CacheStore(config.serverName, account.username, newId());
+  writeIncarnationPointer(
+    config.serverName,
+    account.username,
+    cache.incarnationId,
   );
+  return buildSession(config, account, cache, { kind: "empty" });
 }
 
 export async function openRestoredSession(
   config: ClientConfig,
   account: Account,
-): Promise<{
-  session: Session;
-  rememberedPlan: string | null;
-  cacheFailed: boolean;
-}> {
-  const names = await listCacheDatabaseNames(
+): Promise<{ session: Session; cacheFailed: boolean }> {
+  let names: readonly string[];
+  try {
+    names = await listCacheDatabaseNames(config.serverName, account.username);
+  } catch (error) {
+    console.error(error);
+    return {
+      session: openNewSession(config, account),
+      cacheFailed: true,
+    };
+  }
+
+  const preferredId = readIncarnationPointer(
     config.serverName,
     account.username,
   );
   let chosen: CacheStore | null = null;
-  const extras: string[] = [];
+  let fallback: CacheStore | null = null;
   for (const name of names) {
     const incarnationId = incarnationIdFromDatabaseName(
       config.serverName,
       account.username,
       name,
     );
-    if (incarnationId === null) {
-      extras.push(name);
-      continue;
-    }
-    if (chosen === null)
-      chosen = new CacheStore(
-        config.serverName,
-        account.username,
-        incarnationId,
-      );
-    else extras.push(name);
+    if (incarnationId === null) continue;
+    const store = new CacheStore(
+      config.serverName,
+      account.username,
+      incarnationId,
+    );
+    if (preferredId !== null && incarnationId === preferredId) chosen = store;
+    else if (fallback === null) fallback = store;
   }
-  for (const name of extras) {
-    try {
-      await deleteCacheDatabase(name);
-    } catch (error) {
-      console.error(error);
-    }
-  }
+  if (chosen === null) chosen = fallback;
 
   if (chosen === null) {
     return {
       session: openNewSession(config, account),
-      rememberedPlan: null,
       cacheFailed: false,
     };
   }
+
+  writeIncarnationPointer(
+    config.serverName,
+    account.username,
+    chosen.incarnationId,
+  );
 
   try {
     const snapshot = await chosen.load();
     if (snapshot === null) {
       return {
         session: buildSession(config, account, chosen, { kind: "empty" }),
-        rememberedPlan: null,
         cacheFailed: false,
       };
     }
@@ -155,86 +153,52 @@ export async function openRestoredSession(
         kind: "snapshot",
         snapshot,
       }),
-      rememberedPlan: snapshot.account.openPlan,
       cacheFailed: false,
     };
   } catch (error) {
     console.error(error);
-    void chosen.clear().catch(() => undefined);
+    void chosen.clear().catch((clearError) => {
+      console.error(clearError);
+    });
     return {
       session: openNewSession(config, account),
-      rememberedPlan: null,
       cacheFailed: true,
     };
   }
 }
 
-export async function openReusingSession(
-  config: ClientConfig,
-  account: Account,
-  previous: Session,
-): Promise<{
-  session: Session;
-  rememberedPlan: string | null;
-  cacheFailed: boolean;
-}> {
-  previous.cacheOwned = false;
-  const cache = previous.cache;
-  try {
-    const snapshot = await cache.load();
-    if (snapshot !== null) {
-      return {
-        session: buildSession(config, account, cache, {
-          kind: "snapshot",
-          snapshot,
-        }),
-        rememberedPlan: snapshot.account.openPlan,
-        cacheFailed: false,
-      };
-    }
-    return {
-      session: buildSession(config, account, cache, {
-        kind: "memory",
-        plans: previous.plans,
-        loaded: previous.loaded,
-      }),
-      rememberedPlan: previous.loaded === null ? null : previous.loaded.plan,
-      cacheFailed: false,
-    };
-  } catch (error) {
-    console.error(error);
-    return {
-      session: buildSession(config, account, cache, {
-        kind: "memory",
-        plans: previous.plans,
-        loaded: previous.loaded,
-      }),
-      rememberedPlan: previous.loaded === null ? null : previous.loaded.plan,
-      cacheFailed: true,
-    };
-  }
-}
-
-export function disposeSession(session: Session): Promise<void> {
-  if (!session.cacheOwned) return Promise.resolve();
+export async function disposeSession(session: Session): Promise<void> {
+  session.disposed = true;
+  if (!session.cacheOwned) return;
   session.cacheOwned = false;
-  return session.cache.clear().catch(() => undefined);
+  const pointer = readIncarnationPointer(
+    session.config.serverName,
+    session.account.username,
+  );
+  if (pointer === session.cache.incarnationId)
+    clearIncarnationPointer(
+      session.config.serverName,
+      session.account.username,
+    );
+  await session.cache.clear();
 }
 
 export async function hydrateSession(
   session: Session,
   sink: SessionSink,
-  rememberedPlan: string | null,
-): Promise<string | null> {
-  await persistAccount(session, sink, rememberedPlan);
+): Promise<void> {
+  if (session.disposed) return;
+  const initial = session.loaded;
+  await persistAccount(session, sink, initial === null ? null : initial.plan);
+  if (session.disposed) return;
   const listed = await pullPlans(session, sink, session.plans.version);
-  if (!listed || rememberedPlan === null) return rememberedPlan;
-  await loadPlan(session, sink, rememberedPlan);
-  return rememberedPlan;
+  if (session.disposed || !listed) return;
+  const loaded = session.loaded;
+  if (loaded === null) return;
+  await pullBacklog(session, sink, loaded, loaded.backlog.version, false);
 }
 
-/** Enqueues a create; returns the new plan id. Caller selects that plan. */
-export function createPlan(
+export function enqueuePlanCreation(
   session: Session,
   sink: SessionSink,
   name: string,
@@ -268,11 +232,13 @@ export async function loadPlan(
   sink: SessionSink,
   plan: string,
 ): Promise<void> {
-  session.loaded = {
+  if (session.disposed) return;
+  const loaded: LoadedBacklog = {
     plan,
     backlog: emptyBacklog(),
     goalsEditable: false,
   };
+  session.loaded = loaded;
   sink.changed();
   let stored: Awaited<ReturnType<CacheStore["loadBacklog"]>> = null;
   try {
@@ -281,11 +247,11 @@ export async function loadPlan(
     console.error(error);
     stored = null;
   }
-  if (!loadedIs(session, plan)) return;
-  if (stored === null) session.loaded.backlog = emptyBacklog();
+  if (session.disposed || session.loaded !== loaded) return;
+  if (stored === null) loaded.backlog = emptyBacklog();
   else {
     const state = decodeBacklog(stored);
-    session.loaded.backlog = {
+    loaded.backlog = {
       version: state.version,
       goals: state.goals,
       blocks: state.blocks,
@@ -293,8 +259,9 @@ export async function loadPlan(
     };
   }
   await persistAccount(session, sink, plan);
+  if (session.disposed || session.loaded !== loaded) return;
   sink.changed();
-  await pullBacklog(session, sink, plan, session.loaded.backlog.version, false);
+  await pullBacklog(session, sink, loaded, loaded.backlog.version, false);
 }
 
 export function addGoal(
@@ -397,8 +364,8 @@ export function paintedPlans(session: Session) {
 }
 
 export function paintedGoals(session: Session, plan: string) {
-  const loaded = session.loaded;
-  if (loaded === null || loaded.plan !== plan)
+  const loaded = loadedFor(session, plan);
+  if (loaded === null)
     return {
       goals: new Map<string, never>(),
       blocks: visibleBlocks(emptyBacklog()),
@@ -411,6 +378,10 @@ export function paintedGoals(session: Session, plan: string) {
     ),
     blocks: visibleBlocks(loaded.backlog),
   };
+}
+
+export function selectedPlan(session: Session): string | null {
+  return session.loaded === null ? null : session.loaded.plan;
 }
 
 function buildSession(
@@ -428,15 +399,12 @@ function buildSession(
     planRunning: false,
     backlogRunning: false,
     cacheOwned: true,
+    disposed: false,
   };
   match(seed)
     .with({ kind: "empty" }, () => undefined)
     .with({ kind: "snapshot" }, ({ snapshot }) => {
       adoptSnapshot(session, snapshot);
-    })
-    .with({ kind: "memory" }, (memory) => {
-      session.plans = memory.plans;
-      session.loaded = memory.loaded;
     })
     .exhaustive();
   return session;
@@ -474,8 +442,10 @@ function adoptSnapshot(session: Session, snapshot: CacheSnapshot): void {
   };
 }
 
-function loadedIs(session: Session, plan: string): boolean {
-  return session.loaded !== null && session.loaded.plan === plan;
+function loadedFor(session: Session, plan: string): LoadedBacklog | null {
+  const loaded = session.loaded;
+  if (loaded === null || loaded.plan !== plan) return null;
+  return loaded;
 }
 
 function enqueueBacklog(
@@ -484,8 +454,9 @@ function enqueueBacklog(
   plan: string,
   command: BacklogCommand,
 ): void {
-  const loaded = session.loaded;
-  if (loaded === null || loaded.plan !== plan) return;
+  if (session.disposed) return;
+  const loaded = loadedFor(session, plan);
+  if (loaded === null) return;
   if (!hasConfirmedPlan(session.plans, plan) || !loaded.goalsEditable) return;
   loaded.backlog = {
     version: loaded.backlog.version,
@@ -498,29 +469,33 @@ function enqueueBacklog(
 }
 
 function kickPlans(session: Session, sink: SessionSink): void {
-  if (session.planRunning) return;
+  if (session.disposed || session.planRunning) return;
   session.planRunning = true;
   void runPlans(session, sink)
     .catch(() => {
-      sink.notice("Something went wrong in this tab.", "error");
+      if (!session.disposed)
+        sink.notice("Something went wrong in this tab.", "error");
     })
     .finally(() => {
       session.planRunning = false;
-      if (session.plans.pending.length > 0) kickPlans(session, sink);
+      if (!session.disposed && session.plans.pending.length > 0)
+        kickPlans(session, sink);
     });
 }
 
 function kickBacklog(session: Session, sink: SessionSink): void {
-  if (session.backlogRunning) return;
+  if (session.disposed || session.backlogRunning) return;
   session.backlogRunning = true;
   void runBacklog(session, sink)
     .catch(() => {
-      sink.notice("Something went wrong in this tab.", "error");
+      if (!session.disposed)
+        sink.notice("Something went wrong in this tab.", "error");
     })
     .finally(() => {
       session.backlogRunning = false;
       const loaded = session.loaded;
       if (
+        !session.disposed &&
         loaded !== null &&
         loaded.backlog.pending.length > 0 &&
         hasConfirmedPlan(session.plans, loaded.plan)
@@ -531,7 +506,7 @@ function kickBacklog(session: Session, sink: SessionSink): void {
 
 async function runPlans(session: Session, sink: SessionSink): Promise<void> {
   let mismatches = 0;
-  while (session.plans.pending.length > 0) {
+  while (!session.disposed && session.plans.pending.length > 0) {
     const command = session.plans.pending[0];
     if (command === undefined) return;
     const hit = await createPlanRpc(session.config.apiOrigin, {
@@ -540,9 +515,10 @@ async function runPlans(session: Session, sink: SessionSink): Promise<void> {
       idempotencyKey: command.idempotencyKey,
       version: session.plans.version,
     });
-    if (session.plans.pending[0] !== command) return;
+    if (session.disposed || session.plans.pending[0] !== command) return;
     const stop = await match(hit)
       .with({ kind: "ok" }, async ({ value }) => {
+        if (session.disposed) return true;
         const move = receipt(session.plans.version, value.version);
         if (move === "gap") {
           mismatches += 1;
@@ -561,17 +537,15 @@ async function runPlans(session: Session, sink: SessionSink): Promise<void> {
             ? dropPlanHead(session.plans)
             : takePlan(session.plans, value.version);
         await persistPlans(session, sink);
+        if (session.disposed) return true;
         sink.changed();
-        if (
-          loadedIs(session, command.plan) &&
-          hasConfirmedPlan(session.plans, command.plan) &&
-          session.loaded !== null
-        ) {
+        const loaded = loadedFor(session, command.plan);
+        if (loaded !== null && hasConfirmedPlan(session.plans, command.plan)) {
           await pullBacklog(
             session,
             sink,
-            command.plan,
-            session.loaded.backlog.version,
+            loaded,
+            loaded.backlog.version,
             false,
           );
         }
@@ -580,6 +554,7 @@ async function runPlans(session: Session, sink: SessionSink): Promise<void> {
       .with(
         { kind: "failure", failure: { kind: "versionMismatch" } },
         async () => {
+          if (session.disposed) return true;
           mismatches += 1;
           if (mismatches > mismatchLimit) {
             sink.notice(
@@ -594,21 +569,24 @@ async function runPlans(session: Session, sink: SessionSink): Promise<void> {
       .with(
         { kind: "failure", failure: { kind: "refused" } },
         async ({ failure }) => {
+          if (session.disposed) return true;
           mismatches = 0;
           session.plans = dropPlanHead(session.plans);
           if (
-            loadedIs(session, command.plan) &&
+            loadedFor(session, command.plan) !== null &&
             !hasConfirmedPlan(session.plans, command.plan)
           ) {
             session.loaded = null;
             await persistAccount(session, sink, null);
           }
+          if (session.disposed) return true;
           sink.changed();
           sink.notice(messageFor(failure), "error");
           return false;
         },
       )
       .with({ kind: "failure" }, async ({ failure }) => {
+        if (session.disposed) return true;
         if (ended(failure)) sink.ended(failure);
         else sink.notice(messageFor(failure), "error");
         return true;
@@ -620,7 +598,11 @@ async function runPlans(session: Session, sink: SessionSink): Promise<void> {
 
 async function runBacklog(session: Session, sink: SessionSink): Promise<void> {
   let mismatches = 0;
-  while (session.loaded !== null && session.loaded.backlog.pending.length > 0) {
+  while (
+    !session.disposed &&
+    session.loaded !== null &&
+    session.loaded.backlog.pending.length > 0
+  ) {
     const loaded = session.loaded;
     const plan = loaded.plan;
     const command = loaded.backlog.pending[0];
@@ -632,11 +614,12 @@ async function runBacklog(session: Session, sink: SessionSink): Promise<void> {
       command,
       version,
     );
-    if (!loadedIs(session, plan) || session.loaded === null) return;
-    if (session.loaded.backlog.pending[0] !== command) return;
-    const backlog = session.loaded.backlog;
+    if (session.disposed || session.loaded !== loaded) return;
+    if (loaded.backlog.pending[0] !== command) return;
+    const backlog = loaded.backlog;
     const stop = await match(hit)
       .with({ kind: "ok" }, async ({ value }) => {
+        if (session.disposed || session.loaded !== loaded) return true;
         const move = receipt(backlog.version, value.version);
         if (move === "gap") {
           mismatches += 1;
@@ -647,21 +630,23 @@ async function runBacklog(session: Session, sink: SessionSink): Promise<void> {
             );
             return true;
           }
-          return !(await pullBacklog(session, sink, plan, null, false));
+          return !(await pullBacklog(session, sink, loaded, null, false));
         }
         mismatches = 0;
-        if (!loadedIs(session, plan) || session.loaded === null) return true;
-        session.loaded.backlog =
+        if (session.disposed || session.loaded !== loaded) return true;
+        loaded.backlog =
           move === "past"
             ? dropPendingHead(backlog)
             : takeBacklog(backlog, value.version);
-        await persistBacklog(session, sink, plan);
+        await persistBacklog(session, sink, loaded);
+        if (session.disposed || session.loaded !== loaded) return true;
         sink.changed();
         return false;
       })
       .with(
         { kind: "failure", failure: { kind: "versionMismatch" } },
         async () => {
+          if (session.disposed || session.loaded !== loaded) return true;
           mismatches += 1;
           if (mismatches > mismatchLimit) {
             sink.notice(
@@ -670,21 +655,22 @@ async function runBacklog(session: Session, sink: SessionSink): Promise<void> {
             );
             return true;
           }
-          return !(await pullBacklog(session, sink, plan, null, false));
+          return !(await pullBacklog(session, sink, loaded, null, false));
         },
       )
       .with(
         { kind: "failure", failure: { kind: "refused" } },
         ({ failure }) => {
+          if (session.disposed || session.loaded !== loaded) return true;
           mismatches = 0;
-          if (!loadedIs(session, plan) || session.loaded === null) return true;
-          session.loaded.backlog = dropPendingHead(backlog);
+          loaded.backlog = dropPendingHead(backlog);
           sink.changed();
           sink.notice(messageFor(failure), "error");
           return false;
         },
       )
       .with({ kind: "failure" }, async ({ failure }) => {
+        if (session.disposed) return true;
         if (ended(failure)) sink.ended(failure);
         else sink.notice(messageFor(failure), "error");
         return true;
@@ -699,7 +685,9 @@ async function pullPlans(
   sink: SessionSink,
   version: number | null,
 ): Promise<boolean> {
+  if (session.disposed) return false;
   const result = await queryPlans(session.config.apiOrigin, version);
+  if (session.disposed) return false;
   return match(result)
     .with({ kind: "failure" }, async ({ failure }) => {
       if (ended(failure)) sink.ended(failure);
@@ -725,6 +713,7 @@ async function pullPlans(
         .exhaustive();
       if (!ok) return false;
       await persistPlans(session, sink);
+      if (session.disposed) return false;
       sink.changed();
       return true;
     })
@@ -734,18 +723,21 @@ async function pullPlans(
 async function pullBacklog(
   session: Session,
   sink: SessionSink,
-  plan: string,
+  loaded: LoadedBacklog,
   version: number | null,
   retried: boolean,
 ): Promise<boolean> {
+  if (session.disposed || session.loaded !== loaded) return false;
+  const plan = loaded.plan;
   const result = await queryGoals(session.config.apiOrigin, plan, version);
-  if (!loadedIs(session, plan)) return false;
+  if (session.disposed || session.loaded !== loaded) return false;
   return match(result)
     .with(
       { kind: "failure", failure: { kind: "planNotFound" } },
       async ({ failure }) => {
-        session.loaded = null;
+        if (session.loaded === loaded) session.loaded = null;
         await persistAccount(session, sink, null);
+        if (session.disposed) return false;
         sink.changed();
         sink.notice(messageFor(failure), "error");
         return false;
@@ -757,10 +749,10 @@ async function pullBacklog(
       return false;
     })
     .with({ kind: "ok" }, async ({ value: goals }) => {
-      if (!loadedIs(session, plan) || session.loaded === null) return false;
-      const backlog = session.loaded.backlog;
+      if (session.disposed || session.loaded !== loaded) return false;
+      const backlog = loaded.backlog;
       const blocks = await queryBlocks(session.config.apiOrigin, plan, version);
-      if (!loadedIs(session, plan) || session.loaded === null) return false;
+      if (session.disposed || session.loaded !== loaded) return false;
       if (blocks.kind === "failure") {
         if (ended(blocks.failure)) sink.ended(blocks.failure);
         else sink.notice(messageFor(blocks.failure), "error");
@@ -773,23 +765,23 @@ async function pullBacklog(
       });
       return match(decision)
         .with({ kind: "keep" }, async () => {
-          await persistBacklog(session, sink, plan);
-          if (!loadedIs(session, plan) || session.loaded === null) return false;
-          session.loaded.goalsEditable = true;
+          await persistBacklog(session, sink, loaded);
+          if (session.disposed || session.loaded !== loaded) return false;
+          loaded.goalsEditable = true;
           sink.changed();
           return true;
         })
         .with({ kind: "replace" }, async (snapshot) => {
-          if (!loadedIs(session, plan) || session.loaded === null) return false;
-          session.loaded.backlog = replaceBacklog(
+          if (session.disposed || session.loaded !== loaded) return false;
+          loaded.backlog = replaceBacklog(
             backlog,
             snapshot.version,
             recordsFromWire(snapshot.goals),
             snapshot.blocks,
           );
-          await persistBacklog(session, sink, plan);
-          if (!loadedIs(session, plan) || session.loaded === null) return false;
-          session.loaded.goalsEditable = true;
+          await persistBacklog(session, sink, loaded);
+          if (session.disposed || session.loaded !== loaded) return false;
+          loaded.goalsEditable = true;
           sink.changed();
           return true;
         })
@@ -801,7 +793,7 @@ async function pullBacklog(
             );
             return false;
           }
-          return pullBacklog(session, sink, plan, null, true);
+          return pullBacklog(session, sink, loaded, null, true);
         })
         .with({ kind: "fail" }, async ({ notice }) => {
           sink.notice(notice, "error");
@@ -817,13 +809,15 @@ async function persistAccount(
   sink: SessionSink,
   openPlan: string | null,
 ): Promise<void> {
+  if (session.disposed) return;
   try {
     await session.cache.saveAccount({
       timeZone: session.account.timeZone,
       openPlan,
     });
   } catch {
-    sink.notice("This browser could not store the session locally.", "error");
+    if (!session.disposed)
+      sink.notice("This browser could not store the session locally.", "error");
   }
 }
 
@@ -831,32 +825,38 @@ async function persistPlans(
   session: Session,
   sink: SessionSink,
 ): Promise<void> {
+  if (session.disposed) return;
   try {
     await session.cache.savePlans(plansState(session.plans));
   } catch {
-    sink.notice("This browser could not store the plan list locally.", "error");
+    if (!session.disposed)
+      sink.notice(
+        "This browser could not store the plan list locally.",
+        "error",
+      );
   }
 }
 
 async function persistBacklog(
   session: Session,
   sink: SessionSink,
-  plan: string,
+  loaded: LoadedBacklog,
 ): Promise<void> {
-  if (!loadedIs(session, plan) || session.loaded === null) return;
+  if (session.disposed || session.loaded !== loaded) return;
   try {
     await session.cache.saveBacklog(
-      plan,
-      encodeBacklog(backlogState(session.loaded.backlog)),
+      loaded.plan,
+      encodeBacklog(backlogState(loaded.backlog)),
     );
   } catch {
-    sink.notice("This browser could not store the plan locally.", "error");
+    if (!session.disposed)
+      sink.notice("This browser could not store the plan locally.", "error");
   }
 }
 
 function visibleGoal(session: Session, plan: string, goal: string) {
-  const loaded = session.loaded;
-  if (loaded === null || loaded.plan !== plan) return undefined;
+  const loaded = loadedFor(session, plan);
+  if (loaded === null) return undefined;
   return overlayGoals(
     loaded.backlog.goals,
     loaded.backlog.blocks,
@@ -866,4 +866,42 @@ function visibleGoal(session: Session, plan: string, goal: string) {
 
 function ended(failure: Failure): boolean {
   return failure.kind === "sessionExpired" || failure.kind === "unauthorized";
+}
+
+function incarnationPointerKey(serverName: string, username: string): string {
+  return `whorlytail:incarnation:${serverName}:${username}`;
+}
+
+function readIncarnationPointer(
+  serverName: string,
+  username: string,
+): string | null {
+  try {
+    return localStorage.getItem(incarnationPointerKey(serverName, username));
+  } catch {
+    return null;
+  }
+}
+
+function writeIncarnationPointer(
+  serverName: string,
+  username: string,
+  incarnationId: string,
+): void {
+  try {
+    localStorage.setItem(
+      incarnationPointerKey(serverName, username),
+      incarnationId,
+    );
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+function clearIncarnationPointer(serverName: string, username: string): void {
+  try {
+    localStorage.removeItem(incarnationPointerKey(serverName, username));
+  } catch (error) {
+    console.error(error);
+  }
 }

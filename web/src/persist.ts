@@ -51,16 +51,15 @@ export function incarnationIdFromDatabaseName(
   return incarnationId;
 }
 
-/** Deletes every cache DB for this server except the name keep() returns. */
 export async function sweepServerCaches(
   serverName: string,
-  keep: () => string | null,
+  liveDatabaseName: () => string | null,
 ): Promise<void> {
   const prefix = cacheDatabasePrefix(serverName);
   const databases = await indexedDB.databases();
   for (const info of databases) {
     if (info.name === undefined || !info.name.startsWith(prefix)) continue;
-    const alive = keep();
+    const alive = liveDatabaseName();
     if (alive !== null && info.name === alive) continue;
     await deleteDatabaseNamed(info.name);
   }

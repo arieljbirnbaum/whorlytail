@@ -18,20 +18,20 @@ import {
   type Account,
   addGoal,
   addRequirement,
-  createPlan,
   disposeSession,
   editGoal,
+  enqueuePlanCreation,
   hydrateSession,
   loadPlan,
   openNewSession,
   openRestoredSession,
-  openReusingSession,
   paintedGoals,
   paintedPlans,
   removeGoal,
   removeRequirement,
   type Session,
   type SessionSink,
+  selectedPlan,
   setGoalState,
 } from "./session.ts";
 
@@ -72,7 +72,6 @@ const idleWorkspace: Workspace = {
 
 export class ClientApp {
   private session: Session | null = null;
-  private selectedPlan: string | null = null;
   private workspace: Workspace = idleWorkspace;
   private authBusy = false;
 
@@ -144,7 +143,7 @@ export class ClientApp {
         .with({ kind: "ok" }, () => true)
         .exhaustive();
       if (!ok) return;
-      await this.enter(username, true);
+      await this.enter(username);
     } finally {
       this.authBusy = false;
     }
@@ -171,13 +170,13 @@ export class ClientApp {
         .with({ kind: "ok" }, () => true)
         .exhaustive();
       if (!ok) return;
-      await this.enter(input.username, false);
+      await this.enter(input.username);
     } finally {
       this.authBusy = false;
     }
   }
 
-  private async enter(username: string, keepSameUser: boolean): Promise<void> {
+  private async enter(username: string): Promise<void> {
     const profile = await this.readProfile(false);
     if (profile === null) return;
     if (profile.username !== username) {
@@ -189,41 +188,21 @@ export class ClientApp {
       timeZone: profile.timeZone,
     };
     const previous = this.session;
-    const reuse =
-      keepSameUser &&
-      previous !== null &&
-      previous.account.username === username;
-    let next: Session;
-    let rememberedPlan: string | null = null;
-    let cacheFailed = false;
-    if (reuse && previous !== null) {
-      const opened = await openReusingSession(this.config, account, previous);
-      next = opened.session;
-      rememberedPlan = opened.rememberedPlan;
-      cacheFailed = opened.cacheFailed;
-    } else {
-      next = openNewSession(this.config, account);
+    const next = openNewSession(this.config, account);
+    this.installSession(next);
+    if (previous !== null) {
+      try {
+        await disposeSession(previous);
+      } catch (error) {
+        console.error(error);
+      }
     }
-    this.installSession(next, rememberedPlan);
-    if (previous !== null && previous !== next) void disposeSession(previous);
     this.view.clearAuthFields();
     this.view.setMode("workspace");
-    if (cacheFailed)
-      this.view.setNotice(
-        "This browser could not read the local copy.",
-        "error",
-      );
-    else this.view.setNotice("", "clear");
+    this.view.setNotice("", "clear");
     this.render();
-    const selected = await hydrateSession(
-      next,
-      this.sinkFor(next),
-      rememberedPlan,
-    );
-    if (this.session === next) {
-      this.selectedPlan = selected;
-      this.render();
-    }
+    await hydrateSession(next, this.sinkFor(next));
+    if (this.session === next) this.render();
   }
 
   private async logOut(): Promise<void> {
@@ -247,7 +226,7 @@ export class ClientApp {
         .with({ kind: "ok" }, () => false)
         .exhaustive();
       if (blocked) return;
-      this.clearSession();
+      await this.clearSession();
       this.view.setMode("auth");
       this.view.setNotice("", "clear");
       this.render();
@@ -260,14 +239,15 @@ export class ClientApp {
     currentPassword: string,
     newPassword: string,
   ): Promise<void> {
-    if (this.session === null) return;
+    const session = this.session;
+    if (session === null) return;
     const result = await postSessionRpc(
       this.config.apiOrigin,
       changePasswordBody(currentPassword, newPassword),
     );
     const ok = match(result)
       .with({ kind: "failure" }, ({ failure }) => {
-        if (ended(failure)) this.dropCurrentSession(failure, true);
+        if (ended(failure)) this.dropSession(session, failure, true);
         else this.view.setNotice(messageFor(failure), "error");
         return false;
       })
@@ -282,11 +262,13 @@ export class ClientApp {
   private async readProfile(
     quietUnauthorized: boolean,
   ): Promise<Account | null> {
+    const sessionAtStart = this.session;
     const result = await queryProfile(this.config.apiOrigin);
     return match(result)
       .with({ kind: "failure" }, ({ failure }) => {
         if (ended(failure))
-          this.dropCurrentSession(
+          this.dropSession(
+            sessionAtStart,
             failure,
             !(quietUnauthorized && failure.kind === "unauthorized"),
           );
@@ -311,26 +293,24 @@ export class ClientApp {
       .exhaustive();
   }
 
-  private dropCurrentSession(failure: Failure, announce: boolean): void {
-    this.clearSession();
-    this.view.setMode("auth");
-    if (announce) this.view.setNotice(messageFor(failure), "error");
-    else this.view.setNotice("", "clear");
-    this.render();
-  }
-
   private dropSession(
-    session: Session,
+    session: Session | null,
     failure: Failure,
     announce: boolean,
   ): void {
     if (this.session !== session) return;
-    this.dropCurrentSession(failure, announce);
+    void this.clearSession().then(() => {
+      if (this.session !== null) return;
+      this.view.setMode("auth");
+      if (announce) this.view.setNotice(messageFor(failure), "error");
+      else this.view.setNotice("", "clear");
+      this.render();
+    });
   }
 
   private async restoreAfterSession(profile: Account): Promise<void> {
     const opened = await openRestoredSession(this.config, profile);
-    this.installSession(opened.session, opened.rememberedPlan);
+    this.installSession(opened.session);
     this.view.setMode("workspace");
     if (opened.cacheFailed)
       this.view.setNotice(
@@ -339,32 +319,20 @@ export class ClientApp {
       );
     else this.view.setNotice("", "clear");
     this.render();
-    const selected = await hydrateSession(
-      opened.session,
-      this.sinkFor(opened.session),
-      opened.rememberedPlan,
-    );
-    if (this.session === opened.session) {
-      this.selectedPlan = selected;
-      this.render();
-    }
+    await hydrateSession(opened.session, this.sinkFor(opened.session));
+    if (this.session === opened.session) this.render();
   }
 
-  private installSession(session: Session, selectedPlan: string | null): void {
+  private installSession(session: Session): void {
     this.session = session;
-    this.selectedPlan = selectedPlan;
     const sink = this.sinkFor(session);
     this.workspace = {
       createPlan: (name) => {
-        this.selectedPlan = createPlan(session, sink, name);
+        enqueuePlanCreation(session, sink, name);
         this.render();
       },
       openPlan: (plan) => {
-        this.selectedPlan = plan;
-        this.render();
-        void loadPlan(session, sink, plan).then(() => {
-          if (this.session === session) this.render();
-        });
+        void loadPlan(session, sink, plan);
       },
       addGoal: (plan, title, description) => {
         addGoal(session, sink, plan, title, description);
@@ -387,28 +355,37 @@ export class ClientApp {
     };
   }
 
-  private clearSession(): void {
+  private async clearSession(): Promise<void> {
     const previous = this.session;
     this.session = null;
-    this.selectedPlan = null;
     this.workspace = idleWorkspace;
     if (previous !== null) {
-      void disposeSession(previous);
+      try {
+        await disposeSession(previous);
+      } catch (error) {
+        console.error(error);
+        this.view.setNotice(
+          "This browser could not clear the local copy.",
+          "error",
+        );
+      }
       return;
     }
-    void sweepServerCaches(this.config.serverName, () => {
-      const session = this.session;
-      if (session === null) return null;
-      return session.cache.databaseName;
-    }).catch(() => undefined);
+    try {
+      await sweepServerCaches(this.config.serverName, () => {
+        const session = this.session;
+        if (session === null) return null;
+        return session.cache.databaseName;
+      });
+    } catch (error) {
+      console.error(error);
+    }
   }
 
   private sinkFor(session: Session): SessionSink {
     return {
       changed: () => {
-        if (this.session !== session) return;
-        if (session.loaded === null) this.selectedPlan = null;
-        this.render();
+        if (this.session === session) this.render();
       },
       notice: (text, tone) => {
         if (this.session === session) this.view.setNotice(text, tone);
@@ -430,12 +407,10 @@ export class ClientApp {
       this.view.paintGoals(new Map(), []);
       return;
     }
-    const selected = this.selectedPlan;
+    const selected = selectedPlan(session);
     this.view.setPlansVersion(session.plans.version);
     this.view.setBacklogVersion(
-      session.loaded === null || session.loaded.plan !== selected
-        ? null
-        : session.loaded.backlog.version,
+      session.loaded === null ? null : session.loaded.backlog.version,
     );
     const plans = paintedPlans(session);
     this.view.paintPlans(plans, selected);
@@ -445,12 +420,7 @@ export class ClientApp {
         : (plans.find((plan) => plan.plan === selected) ?? null);
     const confirmed =
       open !== null && hasConfirmedPlan(session.plans, open.plan);
-    const loaded =
-      selected !== null &&
-      session.loaded !== null &&
-      session.loaded.plan === selected
-        ? session.loaded
-        : null;
+    const loaded = session.loaded;
     const phase =
       open === null
         ? "ready"

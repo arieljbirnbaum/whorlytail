@@ -290,6 +290,30 @@ test("keeps the workspace after a fast sign-up during boot session cleanup", asy
   expect(await storedUsername(page, "ada")).toBe("ada");
 });
 
+test("keeps the workspace when a delayed boot unauthorized arrives after sign-up", async ({
+  page,
+  request,
+}) => {
+  const delayed = await request.post("/__test/settings", {
+    data: { writeDelayMs: 0, queryDelayMs: 2500 },
+  });
+  expect(delayed.ok()).toBe(true);
+  await page.goto("/app/");
+  await expect(page.getByText("Checking the session…")).toBeVisible();
+  const form = page.getByRole("form", { name: "Sign up" });
+  await form.getByLabel("Invite code").fill(invite);
+  await form.getByLabel("Username").fill("ada");
+  await form.getByLabel("Password").fill(password);
+  await form.getByLabel("Time zone").fill(zone);
+  await form.getByRole("button", { name: "Sign up" }).click();
+  await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
+  await page.waitForTimeout(2800);
+  await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Log in" })).toBeHidden();
+});
+
 async function waitForSignedOutShell(page: Page): Promise<void> {
   await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
   const bootNotice = page
