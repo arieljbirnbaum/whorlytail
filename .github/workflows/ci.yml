@@ -82,7 +82,8 @@ jobs:
 
       # hlint 3.10 is the newest release and parses with ghc-lib-parser 9.12.
       # Only the restrictions in .hlint.yaml are enforced; style hints are not.
-      - uses: haskell-actions/hlint-setup@v2
+      # Pin past v2: that tag still declares Node 20; main already runs on Node 24.
+      - uses: haskell-actions/hlint-setup@ea4c356b82c8b787b2274f194b4886c4534bb320
         with:
           version: "3.10"
 
