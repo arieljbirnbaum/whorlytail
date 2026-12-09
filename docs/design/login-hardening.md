@@ -36,16 +36,20 @@ Three commands are limited, each by the **client** and, where it makes sense, by
 | `changePassword` | `changePassword.perClient` | `changePassword.perAccount` |
 
 Each limit is a **token bucket**: `attempts` tries at once, refilled evenly over `per` (a limit
-of 10 per 15 minutes gives a try back every 90 seconds). It is kept as the generic cell rate
-algorithm, which needs one stored time per key instead of a count and a timestamp. A refused try
-spends nothing. Every try counts, successful or not, so there is no state that a success resets
-and no way to learn anything from the limiter. The limit is in memory and starts empty when the
-server restarts; there is one server process.
+of 30 failed log-ins per 15 minutes gives a try back every 30 seconds). It is kept as the generic
+cell rate algorithm, which needs one stored time per key instead of a count and a timestamp. A
+refused try spends nothing. For **log-in**, only failed attempts keep their tokens: the limit is
+checked before the password is verified, a success puts the client's token back, and a success
+also **clears the username's bucket** (so earlier wrong guesses against that name are forgotten).
+The per-client bucket is never cleared wholesale — that would let one valid account wipe failed
+guesses at other names from the same network. Sign-up and `changePassword` still count every try.
+The limit is in memory and starts empty when the server restarts; there is one server process.
 
 A limited request is answered **429** with `Retry-After: <seconds>` and the typed error
-`{"error": {"rateLimited": {"retryAfterSeconds": n}}}`. The seconds are the time until the key
-holds a whole token again, rounded up. The site can read `Retry-After` because the CORS response
-exposes it (`Access-Control-Expose-Headers`).
+`{"error": {"rateLimited": {"retryAfterSeconds": n, "scope": "client"|"username"|"account"}}}`.
+`scope` says which limit fired. The seconds are the time until the key holds a whole token again,
+rounded up. The site can read `Retry-After` because the CORS response exposes it
+(`Access-Control-Expose-Headers`).
 
 ### Order, and why a name cannot be locked out by one client
 
@@ -177,10 +181,11 @@ Things to know before turning it on:
   for the Haskell heap; see the comment in the file.
 - Refusals are logged as **counts only** (`Api.Refusals`): one line on stderr (journald) at most every
   60 seconds, such as `whorlytail-server: requests refused since 2026-12-02T10:00:00Z: logIn.perClient=12
-  logIn.perUsername=3 passwordHashing=1`. The counts are per limit, using the config file's names; no
-  address, name or anything else about the caller is kept or written. Nothing runs in the background,
-  so the counts are written by the first refusal after the interval, and the last few refusals of a
-  burst wait for the next one.
+  logIn.perUsername=3 passwordHashing=1 cfConnectingIp.believed=40`. The counts are per limit, using
+  the config file's names, plus how often `CF-Connecting-IP` was believed, missing on loopback, or
+  ignored; no address, name or anything else about the caller is kept or written. Nothing runs in
+  the background, so the counts are written by the first refusal after the interval, and the last
+  few refusals of a burst wait for the next one.
 
 ## What this does not cover
 

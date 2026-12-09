@@ -917,7 +917,9 @@ function faultBody(fault) {
   if (fault === "sessionExpired") return { error: { sessionExpired: {} } };
   if (fault === "originNotAllowed") return { error: { originNotAllowed: {} } };
   if (fault === "rateLimited")
-    return { error: { rateLimited: { retryAfterSeconds: 12 } } };
+    return {
+      error: { rateLimited: { retryAfterSeconds: 12, scope: "client" } },
+    };
   return { error: { serverBusy: { retryAfterSeconds: 1 } } };
 }
 

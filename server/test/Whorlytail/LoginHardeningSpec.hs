@@ -19,7 +19,7 @@ import Whorlytail.Accounts.Db (lookupCredentials)
 import Whorlytail.Accounts.Password (PasswordHashingError (..), currentCost)
 import Whorlytail.Accounts.PasswordHasher (PasswordHasher (..))
 import Whorlytail.Accounts.Types (PasswordHash (..), Username (..))
-import Whorlytail.Api.Errors (ApiError (..), responseBody)
+import Whorlytail.Api.Errors (ApiError (..), RateLimitScope (..), responseBody)
 import Whorlytail.Api.Handlers (Env (..), application)
 import Whorlytail.Api.RateLimit (RateLimits (..), newRateLimits, trackedKeys)
 import Whorlytail.Config (AllowedOrigin (..), RateLimit (..))
@@ -34,6 +34,7 @@ tests =
       testCase "the made-up hash costs what a new password costs" dummyHasCurrentCost,
       testCase "when hashing is saturated the answer is 503 with Retry-After" hashingSaturated,
       testCase "log-ins are limited per client and per name, client first" logInLimits,
+      testCase "a successful log-in refunds the client and clears the username" successfulLoginSettlesLimits,
       testCase "the CF-Connecting-IP header is believed from the tunnel only" headerTrust,
       testCase "names that cannot exist are not remembered" invalidNamesAreNotTracked,
       testCase "sign-up is limited per client" signUpLimits,
@@ -154,14 +155,14 @@ logInLimits = withTestServer $ \testServer -> do
   -- A name allows two tries; the third is 429 and says when the next token is back (3600 s / 2)
   first <- tries a ["ada", "ada", "ada"]
   map statusOf first @?= [401, 401, 429]
-  bodyOf (last first) @?= Just (responseBody (RateLimited 1800))
+  bodyOf (last first) @?= Just (responseBody (RateLimited RateLimitUsername 1800))
   lookup "Retry-After" (simpleHeaders (last first)) @?= Just "1800"
   -- That was the client's third try (3600 s / 3 per token), so any name now waits for the client
   limited <- logIn app a "bob" "wrong"
-  (statusOf limited, bodyOf limited) @?= (429, Just (responseBody (RateLimited 1200)))
+  (statusOf limited, bodyOf limited) @?= (429, Just (responseBody (RateLimited RateLimitClient 1200)))
   -- Another client is not limited by that, but the name still is
   other <- logIn app b "ada" "wrong"
-  (statusOf other, bodyOf other) @?= (429, Just (responseBody (RateLimited 1800)))
+  (statusOf other, bodyOf other) @?= (429, Just (responseBody (RateLimited RateLimitUsername 1800)))
   -- A client with no tries left spends nothing of a name's, so b still has both tries at carol
   _ <- tries a (replicate 5 "carol")
   carol <- tries b ["carol", "carol", "carol"]
@@ -171,6 +172,33 @@ logInLimits = withTestServer $ \testServer -> do
   later <- logIn app b "ada" "wrong"
   statusOf later @?= 401
   trackedKeys (logInPerUsername limits) >>= (@?= 2)
+
+successfulLoginSettlesLimits :: IO ()
+successfulLoginSettlesLimits = withTestServer $ \testServer -> do
+  _ <- signUp testServer "ada"
+  (app, limits) <- limitedApp testServer tightLimits
+  let a = "203.0.113.1"
+      b = "203.0.113.2"
+  -- One failure, then a correct log-in: the name's bucket is cleared and the client's token is refunded
+  wrong <- logIn app a "ada" "wrong"
+  statusOf wrong @?= 401
+  right <- logIn app a "ada" "pw"
+  statusOf right @?= 200
+  trackedKeys (logInPerUsername limits) >>= (@?= 0)
+  -- Failures against ada are allowed again immediately (a full username burst). Without the
+  -- client refund those two would have hit the client limit (1 kept success spend + 2 = 3).
+  again <- mapM (const (logIn app a "ada" "wrong")) [1 .. 2 :: Int]
+  map statusOf again @?= [401, 401]
+  -- The success refunded one token, not the whole bucket: after 1 - 1 + 2 spends the client is full
+  limited <- logIn app a "carol" "wrong"
+  (statusOf limited, bodyOf limited) @?= (429, Just (responseBody (RateLimited RateLimitClient 1200)))
+  -- Succeeding as ada must not clear failures recorded against another username
+  advanceClock testServer 3600
+  mapM_ (const (logIn app b "bob" "wrong")) [1 .. 2 :: Int]
+  adaOk <- logIn app b "ada" "pw"
+  statusOf adaOk @?= 200
+  still <- logIn app b "bob" "wrong"
+  (statusOf still, bodyOf still) @?= (429, Just (responseBody (RateLimited RateLimitUsername 1800)))
 
 headerTrust :: IO ()
 headerTrust = withTestServer $ \testServer -> do
@@ -202,7 +230,7 @@ signUpLimits = withTestServer $ \testServer -> do
           object ["account" .= object ["command" .= ("signUp" :: Text), "invite" .= ("nope" :: Text), "username" .= ("cara" :: Text), "password" .= ("a long enough password" :: Text), "timeZone" .= ("Europe/Berlin" :: Text), "deliverSessionAs" .= ("token" :: Text)]]
   first <- mapM (const (signUpAs "203.0.113.1")) [1 .. 3 :: Int]
   map statusOf first @?= [422, 422, 429]
-  bodyOf (last first) @?= Just (responseBody (RateLimited 1800))
+  bodyOf (last first) @?= Just (responseBody (RateLimited RateLimitClient 1800))
   other <- signUpAs "203.0.113.2"
   statusOf other @?= 422
 
@@ -215,9 +243,11 @@ changePasswordLimits = withTestServer $ \testServer -> do
           object ["profile" .= object ["command" .= ("changePassword" :: Text), "currentPassword" .= ("wrong" :: Text), "newPassword" .= ("a long enough password" :: Text)]]
   first <- mapM (const (change "203.0.113.1")) [1 .. 3 :: Int]
   map statusOf first @?= [422, 422, 429]
+  -- The client's own limit fires first on that third try
+  bodyOf (last first) @?= Just (responseBody (RateLimited RateLimitClient 1800))
   -- The account has had its two tries, whoever made them
   other <- change "203.0.113.2"
-  (statusOf other, bodyOf other) @?= (429, Just (responseBody (RateLimited 1800)))
+  (statusOf other, bodyOf other) @?= (429, Just (responseBody (RateLimited RateLimitAccount 1800)))
   advanceClock testServer 1800
   later <- change "203.0.113.2"
   statusOf later @?= 422
@@ -244,4 +274,4 @@ refusalsAreLoggedAsCounts = withTestServer $ \testServer -> do
   advanceClock testServer refusalReportInterval
   _ <- tryAda
   readIORef (testRefusalLines testServer)
-    >>= (@?= ["whorlytail-server: requests refused since 2026-12-02T00:00:00Z: logIn.perClient=2 logIn.perUsername=1"])
+    >>= (@?= ["whorlytail-server: requests refused since 2026-12-02T00:00:00Z: logIn.perClient=2 logIn.perUsername=1 cfConnectingIp.believed=5"])

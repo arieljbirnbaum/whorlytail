@@ -9,7 +9,7 @@ import Data.Word (Word16, Word32)
 import Network.Socket (SockAddr (..), tupleToHostAddress, tupleToHostAddress6)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
-import Whorlytail.Api.ClientAddress (ClientKey (..), clientKey)
+import Whorlytail.Api.ClientAddress (ClaimDisposition (..), Client (..), ClientKey (..), clientKey, clientOf)
 
 tests :: TestTree
 tests =
@@ -19,7 +19,8 @@ tests =
       testCase "from anywhere but the loopback interface the header is ignored" spoofedHeader,
       testCase "a header that is missing or is not exactly one address is not believed" untrustedHeaderValues,
       testCase "an IPv6 client is its /64" ipv6Prefix,
-      testCase "a connection that is not IP is one client" otherConnections
+      testCase "a connection that is not IP is one client" otherConnections,
+      testCase "claim disposition says whether CF-Connecting-IP was believed, without the address" dispositionsAreReported
     ]
 
 v4Peer :: (Int, Int, Int, Int) -> SockAddr
@@ -71,3 +72,11 @@ ipv6Prefix = do
 
 otherConnections :: IO ()
 otherConnections = clientKey (SockAddrUnix "/run/whorlytail.sock") (Just "203.0.113.7") @?= ClientOther
+
+dispositionsAreReported :: IO ()
+dispositionsAreReported = do
+  claimDisposition (clientOf loopback (Just "203.0.113.7")) @?= ClaimBelieved
+  claimDisposition (clientOf loopback Nothing) @?= ClaimMissing
+  claimDisposition (clientOf loopback (Just "not an address")) @?= ClaimMissing
+  claimDisposition (clientOf (v4Peer (198, 51, 100, 5)) (Just "203.0.113.7")) @?= ClaimIgnored
+  clientKeyOf (clientOf loopback (Just "203.0.113.7")) @?= v4 203 0 113 7

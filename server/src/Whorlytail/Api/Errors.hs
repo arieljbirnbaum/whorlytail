@@ -3,6 +3,7 @@
 
 module Whorlytail.Api.Errors
   ( ApiError (..),
+    RateLimitScope (..),
     maxRequestBodyBytes,
     httpStatus,
     extraHeaders,
@@ -73,6 +74,14 @@ import System.IO (hPutStrLn, stderr)
 import Whorlytail.Accounts.Types
 import Whorlytail.Api.Uri (UriRejection, encodeUriRejection)
 
+-- Which rate limit turned the request away. Matches the target of the limiter that fired
+-- (client address, username tried, or signed-in account), so a 429 can be diagnosed.
+data RateLimitScope
+  = RateLimitClient
+  | RateLimitUsername
+  | RateLimitAccount
+  deriving (Eq, Show)
+
 -- Semantic errors of the HTTP API. httpStatus is total over this type (and over
 -- the rejection types it wraps), so a new case has to pick a status.
 data ApiError
@@ -87,8 +96,8 @@ data ApiError
   | MissingOrInvalidSession
   | -- A request that relies on the browser's cookies came from somewhere else than the site
     OriginNotAllowed
-  | -- Whole seconds until the caller may try again
-    RateLimited Int
+  | -- Which limit fired, and whole seconds until that key may try again
+    RateLimited RateLimitScope Int
   | ServerBusy
   | SessionExpired
   | Internal
@@ -131,7 +140,7 @@ httpStatus err = case err of
   NotAcceptable -> notAcceptable406
   MissingOrInvalidSession -> unauthorized401
   OriginNotAllowed -> forbidden403
-  RateLimited _ -> tooManyRequests429
+  RateLimited _ _ -> tooManyRequests429
   ServerBusy -> serviceUnavailable503
   SessionExpired -> unauthorized401
   ChangePasswordRefused CurrentPasswordWrong -> unprocessableEntity422
@@ -157,7 +166,8 @@ responseBody err = case err of
   NotAcceptable -> wrapped ("notAcceptable" .= object [])
   MissingOrInvalidSession -> wrapped ("unauthorized" .= object [])
   OriginNotAllowed -> wrapped ("originNotAllowed" .= object [])
-  RateLimited seconds -> wrapped ("rateLimited" .= object ["retryAfterSeconds" .= seconds])
+  RateLimited scope seconds ->
+    wrapped ("rateLimited" .= object ["retryAfterSeconds" .= seconds, "scope" .= rateLimitScopeName scope])
   ServerBusy -> wrapped ("serverBusy" .= object ["retryAfterSeconds" .= busyRetryAfterSeconds])
   SessionExpired -> wrapped ("sessionExpired" .= object [])
   ChangePasswordRefused CurrentPasswordWrong -> rejected "currentPasswordWrong"
@@ -186,10 +196,15 @@ addVersion :: Int64 -> Value -> Value
 addVersion version (Object fields) = Object (KeyMap.insert (Key.fromString "version") (toJSON version) fields)
 addVersion version value = object ["version" .= version, "result" .= value]
 
+rateLimitScopeName :: RateLimitScope -> Text
+rateLimitScopeName RateLimitClient = "client"
+rateLimitScopeName RateLimitUsername = "username"
+rateLimitScopeName RateLimitAccount = "account"
+
 -- A refused request that can be repeated later says when
 extraHeaders :: ApiError -> [Header]
 extraHeaders err = case err of
-  RateLimited seconds -> [retryAfter seconds]
+  RateLimited _ seconds -> [retryAfter seconds]
   ServerBusy -> [retryAfter busyRetryAfterSeconds]
   RefusedAt _ inner -> extraHeaders inner
   _ -> []

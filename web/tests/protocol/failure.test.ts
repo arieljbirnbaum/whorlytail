@@ -150,12 +150,13 @@ test("typed errors keep session expiry, rate limits, and origin apart from a bad
   assert.deepEqual(
     classifyFailure(
       429,
-      { error: { rateLimited: { retryAfterSeconds: 3 } } },
+      { error: { rateLimited: { retryAfterSeconds: 3, scope: "client" } } },
       12,
     ),
     {
       kind: "rateLimited",
       retryAfterSeconds: 12,
+      scope: "client",
     },
   );
   assert.equal(
@@ -179,7 +180,11 @@ test("typed errors keep session expiry, rate limits, and origin apart from a bad
     "Your session has ended. Sign in again.",
   );
   assert.equal(
-    messageFor({ kind: "rateLimited", retryAfterSeconds: 12 }),
+    messageFor({
+      kind: "rateLimited",
+      retryAfterSeconds: 12,
+      scope: "username",
+    }),
     "Too many attempts. Try again in 12 seconds.",
   );
   assert.equal(

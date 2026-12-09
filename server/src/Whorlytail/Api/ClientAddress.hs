@@ -11,6 +11,9 @@
 -- address, and its CF-Connecting-IP is ignored. X-Forwarded-For is never used: a client can add to it.
 module Whorlytail.Api.ClientAddress
   ( ClientKey (..),
+    ClaimDisposition (..),
+    Client (..),
+    clientOf,
     clientKey,
   )
 where
@@ -33,11 +36,35 @@ data ClientKey
     ClientOther
   deriving (Eq, Ord, Show)
 
+-- Whether CF-Connecting-IP was present and used. Logged as counts only; never the address itself.
+data ClaimDisposition
+  = -- The peer was loopback and the header was exactly one address, so the client is that address
+    ClaimBelieved
+  | -- The peer was loopback but the header was missing or not an address, so everyone shares loopback
+    ClaimMissing
+  | -- The peer was not loopback, so the header was ignored and the peer itself is the client
+    ClaimIgnored
+  deriving (Eq, Ord, Show, Enum, Bounded)
+
+data Client = Client
+  { clientKeyOf :: ClientKey,
+    claimDisposition :: ClaimDisposition
+  }
+  deriving (Eq, Show)
+
 -- The peer is the other end of the connection; the claim is the CF-Connecting-IP header, if any
+clientOf :: SockAddr -> Maybe ByteString -> Client
+clientOf peer claim = case IP.fromSockAddr peer of
+  Nothing -> Client ClientOther ClaimIgnored
+  Just (peerIp, _)
+    | isLoopback peerIp ->
+        case claim >>= parseAddress of
+          Just address -> Client (keyOf address) ClaimBelieved
+          Nothing -> Client (keyOf peerIp) ClaimMissing
+    | otherwise -> Client (keyOf peerIp) ClaimIgnored
+
 clientKey :: SockAddr -> Maybe ByteString -> ClientKey
-clientKey peer claim = case IP.fromSockAddr peer of
-  Nothing -> ClientOther
-  Just (peerIp, _) -> keyOf (if isLoopback peerIp then maybe peerIp id (claim >>= parseAddress) else peerIp)
+clientKey peer claim = clientKeyOf (clientOf peer claim)
 
 -- Exactly one address and nothing else. Reading is lenient about spaces around a value, so the
 -- characters of an address are checked first.
