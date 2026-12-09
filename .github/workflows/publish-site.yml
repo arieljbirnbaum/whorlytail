@@ -39,7 +39,7 @@ jobs:
           fi
           deploy/green-checks-run.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "nothing was published"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
