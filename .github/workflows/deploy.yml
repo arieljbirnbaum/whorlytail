@@ -2,8 +2,13 @@ name: Deploy server
 
 # A push does not deploy. Dispatch deploys only the default branch.
 # The binary is the artifact CI built for this exact commit.
-# Checks must be green on a pull request or manual CI run whose head
-# commit has the same tree. A push run skips those checks.
+# Checks are the newest pull request or manual CI run of the head of the
+# merged pull request into master that introduced this commit. That run
+# must have succeeded, and that head's tree must equal this commit's tree.
+# When no such pull request is associated, the newest manual CI run of
+# this exact commit must have succeeded.
+# After deploy.sh succeeds, the lightweight tag production moves here.
+# A tag push does not start CI: the CI push trigger is the master branch.
 on:
   workflow_dispatch:
 
@@ -35,8 +40,7 @@ jobs:
             echo "refusing to deploy $GITHUB_REF" >&2
             exit 1
           fi
-          recent_ci_runs=100
-          deploy/green-checks-run.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$recent_ci_runs" "nothing was installed"
+          deploy/green-checks-run.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "nothing was installed"
 
       - name: Download the server built for this commit
         env:
@@ -122,3 +126,47 @@ jobs:
           export SSH_IDENTITY_FILE=$key
           export SSH_KNOWN_HOSTS_FILE=$known
           deploy/server/deploy.sh artifact/whorlytail-server "$hash"
+
+  production-tag:
+    name: production tag
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Move the production tag to the deployed commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/${DEFAULT_BRANCH}" ]; then
+            echo "refusing to move production from $GITHUB_REF" >&2
+            exit 1
+          fi
+          production_ref=refs/tags/production
+          lookup_error=$(mktemp)
+          trap 'rm -f "$lookup_error"' EXIT
+          current_json=
+          if current_json=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/production" 2>"$lookup_error"); then
+            current_sha=$(printf '%s\n' "$current_json" | jq -r .object.sha)
+            current_type=$(printf '%s\n' "$current_json" | jq -r .object.type)
+            echo "production is $current_type $current_sha"
+            move_json=$(gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/production" -f sha="$GITHUB_SHA" -F force=true)
+          else
+            if ! grep -q 'HTTP 404' "$lookup_error"; then
+              printf '%s\n' "$current_json" >&2
+              cat "$lookup_error" >&2
+              exit 1
+            fi
+            echo "production does not exist"
+            move_json=$(gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="$production_ref" -f sha="$GITHUB_SHA")
+          fi
+          moved_sha=$(printf '%s\n' "$move_json" | jq -r .object.sha)
+          moved_type=$(printf '%s\n' "$move_json" | jq -r .object.type)
+          if [ "$moved_sha" != "$GITHUB_SHA" ] || [ "$moved_type" != "commit" ]; then
+            echo "production is $moved_type $moved_sha, not a lightweight tag at $GITHUB_SHA" >&2
+            exit 1
+          fi
+          echo "lightweight tag production points at $GITHUB_SHA"

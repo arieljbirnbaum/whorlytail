@@ -1,8 +1,11 @@
 name: Publish site
 
 # A push does not publish. Dispatch publishes only the default branch.
-# Checks must be green on a pull request or manual CI run whose head
-# commit has the same tree. A push run skips those checks.
+# Checks are the newest pull request or manual CI run of the head of the
+# merged pull request into master that introduced this commit. That run
+# must have succeeded, and that head's tree must equal this commit's tree.
+# When no such pull request is associated, the newest manual CI run of
+# this exact commit must have succeeded.
 on:
   workflow_dispatch:
 
@@ -34,8 +37,7 @@ jobs:
             echo "refusing to publish $GITHUB_REF" >&2
             exit 1
           fi
-          recent_ci_runs=100
-          deploy/green-checks-run.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$recent_ci_runs" "nothing was published"
+          deploy/green-checks-run.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "nothing was published"
 
       - uses: actions/setup-node@v4
         with:

@@ -3,6 +3,8 @@ name: CI
 # A push to master builds, fills the caches, and uploads the arm64 server.
 # Tests, lints, browser runs, and the differential suite run on
 # pull_request and workflow_dispatch. A push skips those checks.
+# The push trigger is the master branch, so a tag push does not start CI.
+# The production tag that deploy moves is one of those tags.
 on:
   push:
     branches:
