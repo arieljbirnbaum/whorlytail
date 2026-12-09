@@ -21,12 +21,17 @@ export interface ViewActions {
   changePassword(currentPassword: string, newPassword: string): void;
   createPlan(name: string): void;
   openPlan(plan: string): void;
-  addGoal(title: string, description: string): void;
-  editGoal(goal: string, title: string, description: string): void;
-  setGoalState(goal: string, state: GoalState): void;
-  removeGoal(goal: string): void;
-  addRequirement(blocker: string, blocked: string): void;
-  removeRequirement(blocker: string, blocked: string): void;
+  addGoal(plan: string, title: string, description: string): void;
+  editGoal(
+    plan: string,
+    goal: string,
+    title: string,
+    description: string,
+  ): void;
+  setGoalState(plan: string, goal: string, state: GoalState): void;
+  removeGoal(plan: string, goal: string): void;
+  addRequirement(plan: string, blocker: string, blocked: string): void;
+  removeRequirement(plan: string, blocker: string, blocked: string): void;
 }
 
 export interface View {
@@ -134,10 +139,12 @@ export function createView(document: Document): View {
       });
       goalForm.addEventListener("submit", (event) => {
         event.preventDefault();
+        const plan = planDetail.dataset.plan;
+        if (plan === undefined) return;
         const title = fieldValue(goalForm, "title");
         const description = fieldValue(goalForm, "description");
         goalForm.reset();
-        actions.addGoal(title, description);
+        actions.addGoal(plan, title, description);
       });
       plans.bind(actions);
       goals.bind(actions);
@@ -181,10 +188,12 @@ export function createView(document: Document): View {
       if (plan === null) {
         planDetail.setAttribute("hidden", "");
         delete planDetail.dataset.plan;
+        goals.setPlan(null);
         return;
       }
       planDetail.removeAttribute("hidden");
       planDetail.dataset.plan = plan.plan;
+      goals.setPlan(plan.plan);
       planHeading.textContent = plan.name;
       setHidden(planSaving, phase !== "saving");
       setHidden(planLoading, phase !== "loading");
@@ -272,6 +281,7 @@ class GoalListView {
   private readonly rows = new Map<string, HTMLElement>();
   private readonly records = new Map<string, GoalRecord>();
   private actions: ViewActions | null = null;
+  private plan: string | null = null;
 
   constructor(
     private readonly list: HTMLElement,
@@ -280,6 +290,10 @@ class GoalListView {
 
   bind(actions: ViewActions): void {
     this.actions = actions;
+  }
+
+  setPlan(plan: string | null): void {
+    this.plan = plan;
   }
 
   paint(
@@ -303,7 +317,7 @@ class GoalListView {
         writeGoal(row, record);
         this.records.set(id, record);
       }
-      writeRequirements(row, id, goals, blocks, this.actions);
+      writeRequirements(row, id, goals, blocks, this.plan, this.actions);
       if (goalIsBlocked(id, blocks, states)) row.dataset.blocked = "true";
       else delete row.dataset.blocked;
       const next: Element | null =
@@ -367,7 +381,10 @@ class GoalListView {
     const goalId = record.id;
     const publishText = () => {
       if (!article.isConnected) return;
+      const plan = this.plan;
+      if (plan === null) return;
       this.actions?.editGoal(
+        plan,
         goalId,
         title.control.value,
         description.control.value,
@@ -377,17 +394,23 @@ class GoalListView {
     description.control.addEventListener("blur", publishText);
     state.addEventListener("change", () => {
       if (!article.isConnected) return;
+      const plan = this.plan;
+      if (plan === null) return;
       if (!isGoalState(state.value)) return;
-      this.actions?.setGoalState(goalId, state.value);
+      this.actions?.setGoalState(plan, goalId, state.value);
     });
     addRequirement.addEventListener("click", () => {
       if (!article.isConnected) return;
+      const plan = this.plan;
+      if (plan === null) return;
       const blocker = required.control.value;
       if (blocker.length === 0) return;
-      this.actions?.addRequirement(blocker, goalId);
+      this.actions?.addRequirement(plan, blocker, goalId);
     });
     remove.addEventListener("click", () => {
-      this.actions?.removeGoal(goalId);
+      const plan = this.plan;
+      if (plan === null) return;
+      this.actions?.removeGoal(plan, goalId);
     });
     return article;
   }
@@ -458,6 +481,7 @@ function writeRequirements(
   goalId: string,
   goals: ReadonlyMap<string, GoalRecord>,
   blocks: readonly DependencyEdge[],
+  plan: string | null,
   actions: ViewActions | null,
 ): void {
   const list = row.querySelector(".goal-requirements");
@@ -478,7 +502,8 @@ function writeRequirements(
     remove.type = "button";
     remove.textContent = "Remove requirement";
     remove.addEventListener("click", () => {
-      actions?.removeRequirement(edge.blocker, goalId);
+      if (plan === null) return;
+      actions?.removeRequirement(plan, edge.blocker, goalId);
     });
     item.append(title, remove);
     list.append(item);

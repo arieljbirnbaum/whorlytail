@@ -1,4 +1,5 @@
 import { match } from "ts-pattern";
+import type { GoalState } from "../domain/goals.ts";
 import { sweepServerCaches } from "../persist.ts";
 import {
   type ClientConfig,
@@ -13,10 +14,66 @@ import {
 } from "../protocol/index.ts";
 import type { View } from "../view.ts";
 import { messageFor } from "./messages.ts";
-import { type Account, ClientSession, type SessionSink } from "./session.ts";
+import {
+  type Account,
+  addGoal,
+  addRequirement,
+  createPlan,
+  disposeSession,
+  editGoal,
+  hydrateSession,
+  loadPlan,
+  openNewSession,
+  openRestoredSession,
+  openReusingSession,
+  paintedGoals,
+  paintedPlans,
+  removeGoal,
+  removeRequirement,
+  type Session,
+  type SessionSink,
+  setGoalState,
+} from "./session.ts";
+
+type Workspace = {
+  readonly createPlan: (name: string) => void;
+  readonly openPlan: (plan: string) => void;
+  readonly addGoal: (plan: string, title: string, description: string) => void;
+  readonly editGoal: (
+    plan: string,
+    goal: string,
+    title: string,
+    description: string,
+  ) => void;
+  readonly setGoalState: (plan: string, goal: string, state: GoalState) => void;
+  readonly removeGoal: (plan: string, goal: string) => void;
+  readonly addRequirement: (
+    plan: string,
+    blocker: string,
+    blocked: string,
+  ) => void;
+  readonly removeRequirement: (
+    plan: string,
+    blocker: string,
+    blocked: string,
+  ) => void;
+};
+
+const idleWorkspace: Workspace = {
+  createPlan: () => undefined,
+  openPlan: () => undefined,
+  addGoal: () => undefined,
+  editGoal: () => undefined,
+  setGoalState: () => undefined,
+  removeGoal: () => undefined,
+  addRequirement: () => undefined,
+  removeRequirement: () => undefined,
+};
 
 export class ClientApp {
-  private session: ClientSession | null = null;
+  private session: Session | null = null;
+  private selectedPlan: string | null = null;
+  private workspace: Workspace = idleWorkspace;
   private authBusy = false;
 
   constructor(
@@ -37,28 +94,28 @@ export class ClientApp {
         void this.changePassword(currentPassword, newPassword);
       },
       createPlan: (name) => {
-        this.session?.createPlan(name);
+        this.workspace.createPlan(name);
       },
       openPlan: (plan) => {
-        void this.session?.open(plan);
+        this.workspace.openPlan(plan);
       },
-      addGoal: (title, description) => {
-        this.session?.addGoal(title, description);
+      addGoal: (plan, title, description) => {
+        this.workspace.addGoal(plan, title, description);
       },
-      editGoal: (goal, title, description) => {
-        this.session?.editGoal(goal, title, description);
+      editGoal: (plan, goal, title, description) => {
+        this.workspace.editGoal(plan, goal, title, description);
       },
-      setGoalState: (goal, state) => {
-        this.session?.setGoalState(goal, state);
+      setGoalState: (plan, goal, state) => {
+        this.workspace.setGoalState(plan, goal, state);
       },
-      removeGoal: (goal) => {
-        this.session?.removeGoal(goal);
+      removeGoal: (plan, goal) => {
+        this.workspace.removeGoal(plan, goal);
       },
-      addRequirement: (blocker, blocked) => {
-        this.session?.addRequirement(blocker, blocked);
+      addRequirement: (plan, blocker, blocked) => {
+        this.workspace.addRequirement(plan, blocker, blocked);
       },
-      removeRequirement: (blocker, blocked) => {
-        this.session?.removeRequirement(blocker, blocked);
+      removeRequirement: (plan, blocker, blocked) => {
+        this.workspace.removeRequirement(plan, blocker, blocked);
       },
     });
   }
@@ -136,26 +193,19 @@ export class ClientApp {
       keepSameUser &&
       previous !== null &&
       previous.account.username === username;
-    let next: ClientSession;
+    let next: Session;
+    let rememberedPlan: string | null = null;
     let cacheFailed = false;
     if (reuse && previous !== null) {
-      const opened = await ClientSession.openReusing(
-        this.config,
-        (self) => this.sinkFor(self),
-        account,
-        previous,
-      );
+      const opened = await openReusingSession(this.config, account, previous);
       next = opened.session;
+      rememberedPlan = opened.rememberedPlan;
       cacheFailed = opened.cacheFailed;
     } else {
-      next = ClientSession.openNew(
-        this.config,
-        (self) => this.sinkFor(self),
-        account,
-      );
+      next = openNewSession(this.config, account);
     }
-    this.session = next;
-    if (previous !== null && previous !== next) void previous.dispose();
+    this.installSession(next, rememberedPlan);
+    if (previous !== null && previous !== next) void disposeSession(previous);
     this.view.clearAuthFields();
     this.view.setMode("workspace");
     if (cacheFailed)
@@ -165,7 +215,15 @@ export class ClientApp {
       );
     else this.view.setNotice("", "clear");
     this.render();
-    await next.hydrate();
+    const selected = await hydrateSession(
+      next,
+      this.sinkFor(next),
+      rememberedPlan,
+    );
+    if (this.session === next) {
+      this.selectedPlan = selected;
+      this.render();
+    }
   }
 
   private async logOut(): Promise<void> {
@@ -262,7 +320,7 @@ export class ClientApp {
   }
 
   private dropSession(
-    session: ClientSession,
+    session: Session,
     failure: Failure,
     announce: boolean,
   ): void {
@@ -271,12 +329,8 @@ export class ClientApp {
   }
 
   private async restoreAfterSession(profile: Account): Promise<void> {
-    const opened = await ClientSession.openRestored(
-      this.config,
-      (self) => this.sinkFor(self),
-      profile,
-    );
-    this.session = opened.session;
+    const opened = await openRestoredSession(this.config, profile);
+    this.installSession(opened.session, opened.rememberedPlan);
     this.view.setMode("workspace");
     if (opened.cacheFailed)
       this.view.setNotice(
@@ -285,14 +339,61 @@ export class ClientApp {
       );
     else this.view.setNotice("", "clear");
     this.render();
-    await opened.session.hydrate();
+    const selected = await hydrateSession(
+      opened.session,
+      this.sinkFor(opened.session),
+      opened.rememberedPlan,
+    );
+    if (this.session === opened.session) {
+      this.selectedPlan = selected;
+      this.render();
+    }
+  }
+
+  private installSession(session: Session, selectedPlan: string | null): void {
+    this.session = session;
+    this.selectedPlan = selectedPlan;
+    const sink = this.sinkFor(session);
+    this.workspace = {
+      createPlan: (name) => {
+        this.selectedPlan = createPlan(session, sink, name);
+        this.render();
+      },
+      openPlan: (plan) => {
+        this.selectedPlan = plan;
+        this.render();
+        void loadPlan(session, sink, plan).then(() => {
+          if (this.session === session) this.render();
+        });
+      },
+      addGoal: (plan, title, description) => {
+        addGoal(session, sink, plan, title, description);
+      },
+      editGoal: (plan, goal, title, description) => {
+        editGoal(session, sink, plan, goal, title, description);
+      },
+      setGoalState: (plan, goal, state) => {
+        setGoalState(session, sink, plan, goal, state);
+      },
+      removeGoal: (plan, goal) => {
+        removeGoal(session, sink, plan, goal);
+      },
+      addRequirement: (plan, blocker, blocked) => {
+        addRequirement(session, sink, plan, blocker, blocked);
+      },
+      removeRequirement: (plan, blocker, blocked) => {
+        removeRequirement(session, sink, plan, blocker, blocked);
+      },
+    };
   }
 
   private clearSession(): void {
     const previous = this.session;
     this.session = null;
+    this.selectedPlan = null;
+    this.workspace = idleWorkspace;
     if (previous !== null) {
-      void previous.dispose();
+      void disposeSession(previous);
       return;
     }
     void sweepServerCaches(this.config.serverName, () => {
@@ -302,10 +403,12 @@ export class ClientApp {
     }).catch(() => undefined);
   }
 
-  private sinkFor(session: ClientSession): SessionSink {
+  private sinkFor(session: Session): SessionSink {
     return {
       changed: () => {
-        if (this.session === session) this.render();
+        if (this.session !== session) return;
+        if (session.loaded === null) this.selectedPlan = null;
+        this.render();
       },
       notice: (text, tone) => {
         if (this.session === session) this.view.setNotice(text, tone);
@@ -327,31 +430,40 @@ export class ClientApp {
       this.view.paintGoals(new Map(), []);
       return;
     }
+    const selected = this.selectedPlan;
     this.view.setPlansVersion(session.plans.version);
     this.view.setBacklogVersion(
-      session.backlog === null ? null : session.backlog.version,
-    );
-    const plans = session.paintedPlans();
-    this.view.paintPlans(plans, session.openPlan);
-    const open =
-      session.openPlan === null
+      session.loaded === null || session.loaded.plan !== selected
         ? null
-        : (plans.find((plan) => plan.plan === session.openPlan) ?? null);
+        : session.loaded.backlog.version,
+    );
+    const plans = paintedPlans(session);
+    this.view.paintPlans(plans, selected);
+    const open =
+      selected === null
+        ? null
+        : (plans.find((plan) => plan.plan === selected) ?? null);
     const confirmed =
       open !== null && hasConfirmedPlan(session.plans, open.plan);
+    const loaded =
+      selected !== null &&
+      session.loaded !== null &&
+      session.loaded.plan === selected
+        ? session.loaded
+        : null;
     const phase =
       open === null
         ? "ready"
         : !confirmed
           ? "saving"
-          : session.goalsEditable
+          : loaded?.goalsEditable
             ? "ready"
             : "loading";
     this.view.showPlan(open, phase);
-    if (session.backlog === null || !confirmed)
+    if (selected === null || loaded === null || !confirmed)
       this.view.paintGoals(new Map(), []);
     else {
-      const painted = session.paintedGoals();
+      const painted = paintedGoals(session, selected);
       this.view.paintGoals(painted.goals, painted.blocks);
     }
   }
