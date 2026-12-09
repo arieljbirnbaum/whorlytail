@@ -228,13 +228,15 @@ export class ClientApp {
       .exhaustive();
     if (blocked) return;
     this.generation += 1;
+    const generation = this.generation;
     this.account = null;
     this.cachedUsername = null;
     this.plans = emptyPlans();
     this.openPlan = null;
     this.backlog = null;
     this.goalsEditable = false;
-    await this.replaceCache();
+    await this.replaceCache(generation);
+    if (this.generation !== generation) return;
     this.view.setMode("auth");
     this.view.setNotice("", "clear");
     this.render();
@@ -761,13 +763,15 @@ export class ClientApp {
     announce: boolean,
   ): Promise<void> {
     this.generation += 1;
+    const generation = this.generation;
     this.account = null;
     this.cachedUsername = null;
     this.plans = emptyPlans();
     this.openPlan = null;
     this.backlog = null;
     this.goalsEditable = false;
-    await this.replaceCache();
+    await this.replaceCache(generation);
+    if (this.generation !== generation) return;
     this.view.setMode("auth");
     if (announce) this.view.setNotice(messageFor(failure), "error");
     else this.view.setNotice("", "clear");
@@ -901,16 +905,21 @@ export class ClientApp {
     }
   }
 
-  private async replaceCache(): Promise<void> {
+  private async replaceCache(ownedGeneration?: number): Promise<void> {
+    const owned = () =>
+      ownedGeneration === undefined || this.generation === ownedGeneration;
+    const cache = this.cache;
     try {
-      if (this.cache !== null) await this.cache.clear();
-      else await clearCachesForServer(this.config.serverName);
+      if (cache !== null) await cache.clear();
+      else await clearCachesForServer(this.config.serverName, owned);
     } catch {
-      this.view.setNotice(
-        "This browser could not clear the local copy.",
-        "error",
-      );
+      if (owned())
+        this.view.setNotice(
+          "This browser could not clear the local copy.",
+          "error",
+        );
     }
+    if (!owned()) return;
     this.cache = null;
   }
 

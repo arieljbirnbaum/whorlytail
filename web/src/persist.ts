@@ -20,10 +20,15 @@ export function cacheDatabasePrefix(serverName: string): string {
   return `whorlytail:${serverName}:`;
 }
 
-export async function clearCachesForServer(serverName: string): Promise<void> {
+export async function clearCachesForServer(
+  serverName: string,
+  stillWanted: () => boolean = () => true,
+): Promise<void> {
   const prefix = cacheDatabasePrefix(serverName);
   const databases = await indexedDB.databases();
+  if (!stillWanted()) return;
   for (const info of databases) {
+    if (!stillWanted()) return;
     if (info.name === undefined || !info.name.startsWith(prefix)) continue;
     await deleteDatabaseNamed(info.name);
   }

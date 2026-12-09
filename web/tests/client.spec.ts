@@ -246,6 +246,40 @@ test("signs up on a narrow screen", async ({ page }) => {
   await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
 });
 
+test("keeps the workspace after a fast sign-up during boot session cleanup", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const original = indexedDB.databases.bind(indexedDB);
+    Reflect.set(window, "__whorlytailDatabasesDelayDone", false);
+    indexedDB.databases = () =>
+      new Promise((resolve, reject) => {
+        window.setTimeout(() => {
+          original().then((databases) => {
+            Reflect.set(window, "__whorlytailDatabasesDelayDone", true);
+            resolve(databases);
+          }, reject);
+        }, 2500);
+      });
+  });
+  await page.goto("/app/");
+  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  await expect(page.getByText("Checking the session…")).toBeVisible();
+  const form = page.getByRole("form", { name: "Sign up" });
+  await form.getByLabel("Invite code").fill(invite);
+  await form.getByLabel("Username").fill("ada");
+  await form.getByLabel("Password").fill(password);
+  await form.getByLabel("Time zone").fill(zone);
+  await form.getByRole("button", { name: "Sign up" }).click();
+  await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
+  await page.waitForFunction(
+    () => Reflect.get(window, "__whorlytailDatabasesDelayDone") === true,
+  );
+  await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
+});
+
 async function waitForSignedOutShell(page: Page): Promise<void> {
   await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
   const bootNotice = page
