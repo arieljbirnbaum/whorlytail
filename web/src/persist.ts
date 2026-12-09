@@ -22,7 +22,7 @@ export function cacheDatabasePrefix(serverName: string): string {
 
 export async function clearCachesForServer(
   serverName: string,
-  stillWanted: () => boolean = () => true,
+  stillWanted: () => boolean,
 ): Promise<void> {
   const prefix = cacheDatabasePrefix(serverName);
   const databases = await indexedDB.databases();

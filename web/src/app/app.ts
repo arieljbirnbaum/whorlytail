@@ -176,9 +176,10 @@ export class ClientApp {
       return;
     }
     this.generation += 1;
+    const generation = this.generation;
     const reuse = keepSameUser && this.cachedUsername === username;
     if (!reuse) {
-      if (this.cachedUsername === username) await this.replaceCache();
+      if (this.cachedUsername === username) await this.replaceCache(generation);
       else this.cache = null;
       this.plans = emptyPlans();
       this.openPlan = null;
@@ -204,7 +205,6 @@ export class ClientApp {
     this.view.setMode("workspace");
     this.view.setNotice("", "clear");
     this.render();
-    const generation = this.generation;
     const listed = await this.pullPlans(this.plans.version, generation);
     if (listed && this.openPlan !== null && this.generation === generation) {
       const version = this.backlog === null ? 0 : this.backlog.version;
@@ -787,7 +787,7 @@ export class ClientApp {
     } catch (error) {
       console.error(error);
       cacheFailed = true;
-      await this.replaceCache();
+      await this.replaceCache(this.generation);
       cache = this.bindCache(profile.username);
     }
     if (snapshot !== null) this.adopt(profile.username, snapshot);
@@ -905,21 +905,20 @@ export class ClientApp {
     }
   }
 
-  private async replaceCache(ownedGeneration?: number): Promise<void> {
-    const owned = () =>
-      ownedGeneration === undefined || this.generation === ownedGeneration;
+  private async replaceCache(ownedGeneration: number): Promise<void> {
+    const stillOwned = () => this.generation === ownedGeneration;
     const cache = this.cache;
     try {
       if (cache !== null) await cache.clear();
-      else await clearCachesForServer(this.config.serverName, owned);
+      else await clearCachesForServer(this.config.serverName, stillOwned);
     } catch {
-      if (owned())
+      if (stillOwned())
         this.view.setNotice(
           "This browser could not clear the local copy.",
           "error",
         );
     }
-    if (!owned()) return;
+    if (!stillOwned()) return;
     this.cache = null;
   }
 
