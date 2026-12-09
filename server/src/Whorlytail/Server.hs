@@ -100,7 +100,6 @@ issueInvite config = do
   insertInvite db (inviteCodeHash code)
   pure code
 
--- Reads the new password from stdin (never argv), hashes it, stores it, and ends every session.
 resetPasswordCommand :: Config -> String -> IO ()
 resetPasswordCommand config name = do
   db <- openAccountsOrDie config
@@ -118,15 +117,14 @@ resetPasswordCommand config name = do
           resetPassword db accountId hashed
           putStrLn ("reset password for " <> show name <> "; all sessions ended")
 
--- Password on stdin only: never argv. A terminal is prompted on stderr with echo off.
 readPasswordFromStdin :: IO Text.Text
 readPasswordFromStdin = do
-  tty <- hIsTerminalDevice stdin
-  when tty $ do
+  stdinIsTerminal <- hIsTerminalDevice stdin
+  when stdinIsTerminal $ do
     hPutStr stderr "new password: "
     hFlush stderr
     hSetEcho stdin False
-  TextIO.getLine `finally` when tty (hSetEcho stdin True >> hPutStrLn stderr "")
+  TextIO.getLine `finally` when stdinIsTerminal (hSetEcho stdin True >> hPutStrLn stderr "")
 
 deleteAccountCommand :: Config -> String -> IO ()
 deleteAccountCommand config name = do

@@ -215,8 +215,6 @@ deleteExpiredSessions db policy now =
   where
     cutoffs = expiryCutoffs policy now
 
--- The new password takes effect and every session of the account ends, with no new session started.
--- Used by the admin reset-password command, which has no caller to hand a token to.
 setPasswordEndingSessions :: AccountsDb -> AccountId -> PasswordHash -> IO ()
 setPasswordEndingSessions db (AccountId owner) passwordHash =
   withAccounts db $ \conn -> withImmediateTransaction conn $ do

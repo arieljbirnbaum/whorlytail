@@ -77,7 +77,6 @@ rotateSessions db now accountId passwordHash = do
   replacePassword db accountId passwordHash (hashSessionToken token) now
   pure token
 
--- Admin password reset: store the new hash and end every session, with no new session started
 resetPassword :: AccountsDb -> AccountId -> PasswordHash -> IO ()
 resetPassword = setPasswordEndingSessions
 
