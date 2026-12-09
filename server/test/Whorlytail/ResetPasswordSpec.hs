@@ -2,6 +2,7 @@
 
 module Whorlytail.ResetPasswordSpec (tests) where
 
+import Data.Maybe (isNothing)
 import Data.Text (Text)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
@@ -59,4 +60,4 @@ otherAccountsAreUntouched = withTestServer $ \server -> do
 unknownNameHasNoCredentials :: IO ()
 unknownNameHasNoCredentials = withTestServer $ \server -> do
   found <- lookupCredentials (testAccounts server) (Username "nobody")
-  found @?= Nothing
+  assertBool "an unknown name has no credentials" (isNothing found)
