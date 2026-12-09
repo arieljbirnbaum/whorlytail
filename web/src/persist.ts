@@ -12,24 +12,56 @@ import type { Plans } from "./model/plans.ts";
 export function cacheDatabaseName(
   serverName: string,
   username: string,
+  incarnationId: string,
 ): string {
-  return `whorlytail:${serverName}:${username}`;
+  return `whorlytail:${serverName}:${username}:${incarnationId}`;
 }
 
 export function cacheDatabasePrefix(serverName: string): string {
   return `whorlytail:${serverName}:`;
 }
 
-export async function clearCachesForServer(
+export function cacheUserPrefix(serverName: string, username: string): string {
+  return `whorlytail:${serverName}:${username}:`;
+}
+
+export async function listCacheDatabaseNames(
   serverName: string,
-  stillWanted: () => boolean,
+  username: string,
+): Promise<readonly string[]> {
+  const prefix = cacheUserPrefix(serverName, username);
+  const databases = await indexedDB.databases();
+  const names: string[] = [];
+  for (const info of databases) {
+    if (info.name === undefined || !info.name.startsWith(prefix)) continue;
+    names.push(info.name);
+  }
+  return names;
+}
+
+export function incarnationIdFromDatabaseName(
+  serverName: string,
+  username: string,
+  databaseName: string,
+): string | null {
+  const prefix = cacheUserPrefix(serverName, username);
+  if (!databaseName.startsWith(prefix)) return null;
+  const incarnationId = databaseName.slice(prefix.length);
+  if (incarnationId.length === 0 || incarnationId.includes(":")) return null;
+  return incarnationId;
+}
+
+/** Deletes every cache DB for this server except the name keep() returns. */
+export async function sweepServerCaches(
+  serverName: string,
+  keep: () => string | null,
 ): Promise<void> {
   const prefix = cacheDatabasePrefix(serverName);
   const databases = await indexedDB.databases();
-  if (!stillWanted()) return;
   for (const info of databases) {
-    if (!stillWanted()) return;
     if (info.name === undefined || !info.name.startsWith(prefix)) continue;
+    const alive = keep();
+    if (alive !== null && info.name === alive) continue;
     await deleteDatabaseNamed(info.name);
   }
 }
@@ -88,14 +120,16 @@ export function decodeBacklog(stored: StoredBacklog): Backlog {
 
 export class CacheStore {
   readonly username: string;
-  private readonly databaseName: string;
+  readonly incarnationId: string;
+  readonly databaseName: string;
   private readonly openDatabases = new Set<IDBDatabase>();
   private tail: Promise<void> = Promise.resolve();
   private closed = false;
 
-  constructor(serverName: string, username: string) {
+  constructor(serverName: string, username: string, incarnationId: string) {
     this.username = username;
-    this.databaseName = cacheDatabaseName(serverName, username);
+    this.incarnationId = incarnationId;
+    this.databaseName = cacheDatabaseName(serverName, username, incarnationId);
   }
 
   load(): Promise<CacheSnapshot | null> {
@@ -252,6 +286,10 @@ export class CacheStore {
     this.openDatabases.clear();
     return deleteDatabaseNamed(this.databaseName);
   }
+}
+
+export function deleteCacheDatabase(databaseName: string): Promise<void> {
+  return deleteDatabaseNamed(databaseName);
 }
 
 function deleteDatabaseNamed(databaseName: string): Promise<void> {
