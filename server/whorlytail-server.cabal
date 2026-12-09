@@ -129,6 +129,7 @@ test-suite whorlytail-server-test
     Whorlytail.PlansSpec
     Whorlytail.RateLimitSpec
     Whorlytail.RefusalsSpec
+    Whorlytail.ResetPasswordSpec
     Whorlytail.SessionPolicySpec
     Whorlytail.SessionsSpec
     Whorlytail.Tenant.BacklogStoreSpec

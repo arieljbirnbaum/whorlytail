@@ -7,6 +7,7 @@ module Whorlytail.Server
   )
 where
 
+import Control.Exception (finally)
 import Control.Monad (when)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as TextIO
@@ -21,12 +22,22 @@ import Network.Wai.Handler.Warp
     setPort,
   )
 import System.Exit (die)
-import System.IO (stderr)
-import Whorlytail.Accounts.Db (AccountsDb, insertInvite, openAccountsDb)
+import System.IO (hFlush, hIsTerminalDevice, hPutStr, hPutStrLn, hSetEcho, stderr, stdin)
+import Whorlytail.Accounts.Db (AccountsDb, insertInvite, lookupCredentials, openAccountsDb)
 import Whorlytail.Accounts.Invite (inviteCodeHash, newInviteCode)
+import Whorlytail.Accounts.Password (hashPassword)
 import Whorlytail.Accounts.PasswordHasher (HashingLimits (..), newPasswordHasher)
+import Whorlytail.Accounts.Session (resetPassword)
 import Whorlytail.Accounts.SessionPolicy (SessionPolicy (..))
-import Whorlytail.Accounts.Types (DeleteAccountRejection (..), InviteCode (..), RowsDeleted (..), Username (..))
+import Whorlytail.Accounts.Types
+  ( DeleteAccountRejection (..),
+    InviteCode (..),
+    Password (..),
+    RowsDeleted (..),
+    Username (..),
+    checkPassword,
+    renderPasswordRejection,
+  )
 import Whorlytail.Api.Errors (ApiError (Internal), apiErrorResponse, logInternal)
 import Whorlytail.Api.Handlers (Env (..), application)
 import Whorlytail.Api.RateLimit (newRateLimits)
@@ -43,9 +54,10 @@ runCommandLine args = do
     (Left err, _) -> die ("whorlytail-server: " <> show err)
     (Right config, ["serve"]) -> runServer config
     (Right config, ["issue-invite"]) -> issueInvite config >>= \(InviteCode code) -> TextIO.putStrLn code
+    (Right config, ["reset-password", name]) -> resetPasswordCommand config name
     (Right config, ["delete-account", name, "--confirm"]) -> deleteAccountCommand config name
     (Right _, ["delete-account", _]) -> die "whorlytail-server: delete-account deletes the account and its data for good; add --confirm to do it"
-    (Right _, _) -> die "usage: whorlytail-server (serve | issue-invite | delete-account USERNAME --confirm)"
+    (Right _, _) -> die "usage: whorlytail-server (serve | issue-invite | reset-password USERNAME | delete-account USERNAME --confirm)"
 
 runServer :: Config -> IO ()
 runServer config = do
@@ -87,6 +99,34 @@ issueInvite config = do
   code <- newInviteCode
   insertInvite db (inviteCodeHash code)
   pure code
+
+-- Reads the new password from stdin (never argv), hashes it, stores it, and ends every session.
+resetPasswordCommand :: Config -> String -> IO ()
+resetPasswordCommand config name = do
+  db <- openAccountsOrDie config
+  let username = Username (Text.pack name)
+  found <- lookupCredentials db username
+  case found of
+    Nothing -> die ("whorlytail-server: there is no account named " <> show name)
+    Just (accountId, _) -> do
+      plain <- readPasswordFromStdin
+      let password = Password plain
+      case checkPassword password of
+        Left rejection -> die ("whorlytail-server: " <> Text.unpack (renderPasswordRejection rejection))
+        Right () -> do
+          hashed <- hashPassword password >>= either (die . ("whorlytail-server: " <>) . show) pure
+          resetPassword db accountId hashed
+          putStrLn ("reset password for " <> show name <> "; all sessions ended")
+
+-- Password on stdin only: never argv. A terminal is prompted on stderr with echo off.
+readPasswordFromStdin :: IO Text.Text
+readPasswordFromStdin = do
+  tty <- hIsTerminalDevice stdin
+  when tty $ do
+    hPutStr stderr "new password: "
+    hFlush stderr
+    hSetEcho stdin False
+  TextIO.getLine `finally` when tty (hSetEcho stdin True >> hPutStrLn stderr "")
 
 deleteAccountCommand :: Config -> String -> IO ()
 deleteAccountCommand config name = do

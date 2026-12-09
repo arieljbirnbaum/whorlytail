@@ -85,6 +85,19 @@ A plan database is migrated when that plan is opened (`Whorlytail.Tenant.Db.with
 3. The snapshot column `plan` is renamed to `backlog`.
 4. `command_log` gains an optional `idempotency_key` with a unique index.
 
+## Resetting a password
+
+`whorlytail-server reset-password USERNAME` sets a new password for an account that cannot log in. The service may keep running. The new password is read from stdin so it never appears in arguments, shell history, or process listings. Root reads the env file, then `runuser` runs the binary as the service user:
+
+```sh
+ssh -p "$SSH_PORT" -i "$SSH_IDENTITY_FILE" \
+  -o "UserKnownHostsFile=$SSH_KNOWN_HOSTS_FILE" -o StrictHostKeyChecking=yes \
+  "$SSH_USER@$SSH_HOST" \
+  "sudo -n bash -c 'set -a; . \"$ENV_FILE\"; set +a; printf \"%s\\n\" \"THE-NEW-PASSWORD\" | exec runuser -u \"$SERVICE_USER\" -- \"$BINARY_PATH\" reset-password USERNAME'"
+```
+
+The variables are the ones in the table, set in the shell that runs this. It stores the hashed password and ends every session of that account. An unknown name, or a password outside the 8–255 code-point rule, is refused with a non-zero exit. The password is not written to the log.
+
 ## Deleting an account
 
 `whorlytail-server delete-account USERNAME --confirm` deletes an account for good. The service may keep running. Root reads the env file, then `runuser` runs the binary as the service user:

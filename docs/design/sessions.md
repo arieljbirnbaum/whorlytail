@@ -46,10 +46,18 @@ change of credentials). The response is `{"session": <new token>}`, as for a log
 longer works. A wrong current password is refused as `currentPasswordWrong` (422, not 401, so a client
 does not mistake it for a lost session) and changes nothing.
 
-A new password, at sign-up and in `changePassword`, has at least 8 and at most 255 characters, counted
-as Unicode code points (so eight emoji are enough and 255 accented letters are allowed, whatever their
-bytes). There are no composition rules (OWASP and NIST 800-63B advise against them). Too short and
-too long are `passwordTooShort` and `passwordTooLong` (422). The upper bound limits what hashing one
+An operator who can run the server binary as the service user can reset a locked-out account with
+`whorlytail-server reset-password USERNAME`. The new password is read from stdin (never from
+arguments), checked with the same length rule, hashed with `hashPassword`, and stored with
+`Accounts.Db.setPasswordEndingSessions`, which ends every session of the account and starts none
+(there is no caller to receive a token). A self-serve reset for users is not built yet; accounts have
+no email today, so that path needs a separate design.
+
+A new password, at sign-up, in `changePassword`, and in `reset-password`, has at least 8 and at most
+255 characters, counted as Unicode code points (so eight emoji are enough and 255 accented letters
+are allowed, whatever their bytes). There are no composition rules (OWASP and NIST 800-63B advise
+against them). Too short and too long are `passwordTooShort` and `passwordTooLong` (422 for the
+profile command; the CLI exits non-zero with the same names). The upper bound limits what hashing one
 password can cost. The check runs before any hashing, and in `changePassword` before the current
 password is checked. The characters are not normalised: the same text typed in two Unicode forms is two
 passwords. Log-in applies no length rule, so passwords from before the rule keep working.
@@ -87,12 +95,12 @@ the server environment file the deploy installs.
 | New token on login, no token before | Every log-in and sign-up makes a new one |
 | Invalidate server side on logout | `logOut` deletes the row |
 | Idle and absolute timeouts | Above |
-| End sessions when the credential changes | `changePassword` ends all of them |
+| End sessions when the credential changes | `changePassword` and `reset-password` end all of them |
 | Token in a header or a cookie, never in a URL | `Authorization: Bearer`, or for browsers the `__Host-session` cookie with `Secure; HttpOnly; SameSite=Strict; Path=/`; see [cookie-sessions.md](cookie-sessions.md) |
 | No caching of responses with tokens | `Cache-Control: no-store` on every response |
-| Re-authenticate to change the password | The current password is required |
+| Re-authenticate to change the password | The current password is required for `changePassword`; admin `reset-password` needs host access instead |
 | Password length, no composition rules | 8 to 255 code points |
-| Renew the session on a credential change | `changePassword` gives the caller a new token |
+| Renew the session on a credential change | `changePassword` gives the caller a new token; admin reset starts none |
 
 `no-store` is set on every response, including resource reads. The version a client keeps for those
 reads is in [conditional-requests.md](conditional-requests.md).
