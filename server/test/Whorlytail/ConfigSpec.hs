@@ -44,7 +44,8 @@ committedConfig = do
   loaded <- loadConfigFile "../deploy/server/config.yaml"
   fmap sessions loaded @?= Right SessionConfig {inactivityTimeout = 7 * 86400, absoluteLifetime = 30 * 86400, touchInterval = 3600}
   fmap passwordHashing loaded @?= Right HashingConfig {maxConcurrent = 2, maxQueued = 8}
-  fmap (logInPerClient . rateLimits) loaded @?= Right RateLimit {allowedAttempts = 10, window = 900}
+  fmap (logInPerClient . rateLimits) loaded @?= Right RateLimit {allowedAttempts = 30, window = 900}
+  fmap (logInPerUsername . rateLimits) loaded @?= Right RateLimit {allowedAttempts = 60, window = 900}
 
 -- A whole file is a list of sections, each with its own lines
 type Section = (ByteString, [ByteString])
@@ -57,8 +58,8 @@ validSections =
   [ ("sessions", ["inactivityTimeout: 7d", "absoluteLifetime: 30d", "touchInterval: 1h"]),
     ( "rateLimits",
       [ "logIn:",
-        "  perClient: {attempts: 10, per: 15m}",
-        "  perUsername: {attempts: 20, per: 15m}",
+        "  perClient: {attempts: 30, per: 15m}",
+        "  perUsername: {attempts: 60, per: 15m}",
         "signUp:",
         "  perClient: {attempts: 5, per: 1h}",
         "changePassword:",

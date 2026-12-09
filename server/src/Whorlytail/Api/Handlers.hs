@@ -37,14 +37,14 @@ import Whorlytail.Api.Account (AccountCommand (..), SessionDelivery (..), SomeAc
 import Whorlytail.Api.Auth (AuthFailure (..), Channel (..), Presented (..), presented, sessionFor)
 import Whorlytail.Api.BacklogCommandResult (backlogCommandOutcome)
 import Whorlytail.Api.BacklogQuery (SomeBacklogQuery (..), encodeQueryResult, parseBacklogQuery, runQuery)
-import Whorlytail.Api.ClientAddress (ClientKey, clientKey)
+import Whorlytail.Api.ClientAddress (Client (..), clientOf)
 import Whorlytail.Api.Conditional (acceptedAt, keyText, parseRequestedVersion, parseWrite, readResponse, workingDataFields)
 import Whorlytail.Api.Cors (cors, isAllowedOrigin)
 import Whorlytail.Api.Errors
 import Whorlytail.Api.Plans
 import Whorlytail.Api.Profile
-import Whorlytail.Api.RateLimit (Limiter, RateLimits (..), Verdict (..), attempt)
-import Whorlytail.Api.Refusals (Refusal (..), RefusalLog, refused)
+import Whorlytail.Api.RateLimit (Limiter, RateLimits (..), Verdict (..), attempt, refund, reset)
+import Whorlytail.Api.Refusals (Refusal (..), RefusalLog, notedClaim, refused)
 import Whorlytail.Api.Routes (Api, PostedBody (..), Replied, api)
 import Whorlytail.Api.SessionCookie (clearedSessionCookie, newSessionCookie)
 import Whorlytail.Api.Uri (UriContext (..), UriRejection, goalUris, parsePlanUri, renderPlanUri)
@@ -96,10 +96,13 @@ rpc env authorization cookie posted =
       -- Before anything is spent or checked: a session set as a cookie is only for the site's own pages
       when (deliveryOf command == AsCookie) (requireAllowedOrigin env posted)
       now <- liftIO (clock env)
-      limitAccountCommand env now (callerOf posted) command
+      let caller = callerOf posted
+      limitAccountCommand env now caller command
       liftIO (runAccountCommand (accountsDb env) (passwordHasher env) (sessionPolicy env) now command) >>= \case
         Left err -> hashingFailed env now err
-        Right result -> accountResult env command result
+        Right result -> do
+          liftIO (settleLoginLimits env now caller command result)
+          accountResult env command result
     Nothing -> do
       (session, channel) <- authenticated env posted authorization cookie
       body <- decodePostedJson posted
@@ -172,33 +175,53 @@ query env authorization cookie posted = do
         )
     _ -> throwApiError (MalformedRequest ("unknown query kind " <> Text.pack (show kind)))
 
-callerOf :: PostedBody -> ClientKey
-callerOf posted = clientKey (postedPeer posted) (postedClaimedAddress posted)
+callerOf :: PostedBody -> Client
+callerOf posted = clientOf (postedPeer posted) (postedClaimedAddress posted)
 
 -- Guessing passwords and invite codes is what the limits are for. The client's limit comes
--- first, so a client that is over it spends nothing of the name's.
-limitAccountCommand :: Env -> UTCTime -> ClientKey -> AccountCommand r -> Handler ()
-limitAccountCommand env now client command = case command of
-  SignUp {} -> limitWith env now SignUpPerClientLimit (signUpPerClient (rateLimits env)) client
+-- first, so a client that is over it spends nothing of the name's. Only failed log-ins keep
+-- their tokens; a success refunds the client and clears the username (see settleLoginLimits).
+limitAccountCommand :: Env -> UTCTime -> Client -> AccountCommand r -> Handler ()
+limitAccountCommand env now caller command = case command of
+  SignUp {} -> do
+    noteCallerClaim env now caller
+    limitWith env now SignUpPerClientLimit RateLimitClient (signUpPerClient (rateLimits env)) (clientKeyOf caller)
   LogIn name@(Username spelled) _ _ -> do
-    limitWith env now LogInPerClientLimit (logInPerClient (rateLimits env)) client
+    noteCallerClaim env now caller
+    limitWith env now LogInPerClientLimit RateLimitClient (logInPerClient (rateLimits env)) (clientKeyOf caller)
     -- Only names that can exist are counted, so the limiter cannot be filled with arbitrary text
-    when (usernameIsValid spelled) (limitWith env now LogInPerUsernameLimit (logInPerUsername (rateLimits env)) name)
+    when (usernameIsValid spelled) (limitWith env now LogInPerUsernameLimit RateLimitUsername (logInPerUsername (rateLimits env)) name)
 
-limitProfileCommand :: Env -> UTCTime -> ClientKey -> Session -> ProfileCommand r -> Handler ()
-limitProfileCommand env now client session command = case command of
+limitProfileCommand :: Env -> UTCTime -> Client -> Session -> ProfileCommand r -> Handler ()
+limitProfileCommand env now caller session command = case command of
   ChangePassword {} -> do
-    limitWith env now ChangePasswordPerClientLimit (changePasswordPerClient (rateLimits env)) client
-    limitWith env now ChangePasswordPerAccountLimit (changePasswordPerAccount (rateLimits env)) (sessionUsername session)
+    noteCallerClaim env now caller
+    limitWith env now ChangePasswordPerClientLimit RateLimitClient (changePasswordPerClient (rateLimits env)) (clientKeyOf caller)
+    limitWith env now ChangePasswordPerAccountLimit RateLimitAccount (changePasswordPerAccount (rateLimits env)) (sessionUsername session)
   SetTimeZone {} -> pure ()
 
-limitWith :: (Ord key) => Env -> UTCTime -> Refusal -> Limiter key -> key -> Handler ()
-limitWith env now refusal limiter key =
+limitWith :: (Ord key) => Env -> UTCTime -> Refusal -> RateLimitScope -> Limiter key -> key -> Handler ()
+limitWith env now refusal scope limiter key =
   liftIO (attempt limiter now key) >>= \case
     Allowed -> pure ()
     TryAgainIn seconds -> do
       liftIO (refused (refusals env) now refusal)
-      throwApiError (RateLimited seconds)
+      throwApiError (RateLimited scope seconds)
+
+noteCallerClaim :: Env -> UTCTime -> Client -> Handler ()
+noteCallerClaim env now caller = liftIO (notedClaim (refusals env) now (claimDisposition caller))
+
+-- A successful log-in does not count as a guess: put the client's token back, and clear every
+-- prior failure against that username. The per-client bucket is never reset wholesale — that
+-- would let one valid account wipe failed guesses at other names from the same network.
+settleLoginLimits :: Env -> UTCTime -> Client -> AccountCommand r -> r -> IO ()
+settleLoginLimits env now caller command result = case command of
+  LogIn name@(Username spelled) _ _ -> case result of
+    Right _ -> do
+      refund (logInPerClient (rateLimits env)) now (clientKeyOf caller)
+      when (usernameIsValid spelled) (reset (logInPerUsername (rateLimits env)) name)
+    Left _ -> pure ()
+  SignUp {} -> pure ()
 
 hashingFailed :: Env -> UTCTime -> PasswordHashingError -> Handler a
 hashingFailed env now HashingBusy = do

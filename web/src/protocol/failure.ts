@@ -11,7 +11,11 @@ export type Failure =
   | { readonly kind: "sessionExpired" }
   | { readonly kind: "unauthorized" }
   | { readonly kind: "originNotAllowed" }
-  | { readonly kind: "rateLimited"; readonly retryAfterSeconds: number | null }
+  | {
+      readonly kind: "rateLimited";
+      readonly retryAfterSeconds: number | null;
+      readonly scope: RateLimitScope | null;
+    }
   | { readonly kind: "serverBusy"; readonly retryAfterSeconds: number | null }
   | { readonly kind: "versionMismatch"; readonly version: number }
   | { readonly kind: "planNotFound" }
@@ -21,6 +25,8 @@ export type Failure =
       readonly version: number | null;
     }
   | { readonly kind: "http"; readonly status: number };
+
+export type RateLimitScope = "client" | "username" | "account";
 
 export type Rejection =
   | { readonly kind: "code"; readonly code: string }
@@ -33,6 +39,10 @@ export type Rejection =
 
 const emptyErrorSchema = z.strictObject({});
 const retryAfterSchema = z.strictObject({ retryAfterSeconds: versionSchema });
+const rateLimitedSchema = z.strictObject({
+  retryAfterSeconds: versionSchema,
+  scope: z.enum(["client", "username", "account"]),
+});
 const versionMismatchSchema = z.strictObject({ version: versionSchema });
 
 const errorBodySchema = z.strictObject({
@@ -42,7 +52,7 @@ const errorBodySchema = z.strictObject({
     z.strictObject({ originNotAllowed: emptyErrorSchema }),
     z.strictObject({ planNotFound: z.string() }),
     z.strictObject({ versionMismatch: versionMismatchSchema }),
-    z.strictObject({ rateLimited: retryAfterSchema }),
+    z.strictObject({ rateLimited: rateLimitedSchema }),
     z.strictObject({ serverBusy: retryAfterSchema }),
   ]),
 });
@@ -67,7 +77,7 @@ export function classifyFailure(
   if (status === 401) return { kind: "unauthorized" };
   if (status === 403) return { kind: "originNotAllowed" };
   if (status === 429)
-    return { kind: "rateLimited", retryAfterSeconds: retryAfter };
+    return { kind: "rateLimited", retryAfterSeconds: retryAfter, scope: null };
   if (status === 503)
     return { kind: "serverBusy", retryAfterSeconds: retryAfter };
   return { kind: "http", status };
@@ -89,6 +99,7 @@ function classifyErrorBody(
     return {
       kind: "rateLimited",
       retryAfterSeconds: retryAfter ?? error.rateLimited.retryAfterSeconds,
+      scope: error.rateLimited.scope,
     };
   }
   return {

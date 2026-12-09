@@ -8,7 +8,7 @@ import Hedgehog.Range qualified as Range
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 import Test.Tasty.Hedgehog (testProperty)
-import Whorlytail.Api.RateLimit (Limiter, Verdict (..), attempt, newLimiter, trackedKeys)
+import Whorlytail.Api.RateLimit (Limiter, Verdict (..), attempt, newLimiter, refund, reset, trackedKeys)
 import Whorlytail.Config (RateLimit (..))
 
 tests :: TestTree
@@ -18,6 +18,8 @@ tests =
     [ testCase "a key may try as often as allowed at once, then is told how long to wait" burstThenWait,
       testCase "a refused attempt spends nothing" refusalIsFree,
       testCase "keys are limited separately" keysAreSeparate,
+      testCase "refunding puts one token back" refundRestoresToken,
+      testCase "reset forgets the key's bucket" resetClearsBucket,
       testCase "a limiter remembers at most its maximum number of keys" memoryIsBounded,
       testCase "a key that has filled up again is forgotten" idleKeysAreForgotten,
       testProperty "the verdicts are those of a token bucket" matchesTokenBucket
@@ -64,6 +66,26 @@ keysAreSeparate = do
   forM_ [1 .. 2 :: Int] (const (attempt limiter (at 0) 1))
   attempt limiter (at 0) 1 >>= (@?= TryAgainIn 300)
   attempt limiter (at 0) 2 >>= (@?= Allowed)
+
+refundRestoresToken :: IO ()
+refundRestoresToken = do
+  limiter <- twoPerTenMinutes
+  attempt limiter (at 0) 1 >>= (@?= Allowed)
+  attempt limiter (at 0) 1 >>= (@?= Allowed)
+  attempt limiter (at 0) 1 >>= (@?= TryAgainIn 300)
+  refund limiter (at 0) 1
+  attempt limiter (at 0) 1 >>= (@?= Allowed)
+  attempt limiter (at 0) 1 >>= (@?= TryAgainIn 300)
+
+resetClearsBucket :: IO ()
+resetClearsBucket = do
+  limiter <- twoPerTenMinutes
+  attempt limiter (at 0) 1 >>= (@?= Allowed)
+  attempt limiter (at 0) 1 >>= (@?= Allowed)
+  reset limiter 1
+  trackedKeys limiter >>= (@?= 0)
+  attempt limiter (at 0) 1 >>= (@?= Allowed)
+  attempt limiter (at 0) 1 >>= (@?= Allowed)
 
 memoryIsBounded :: IO ()
 memoryIsBounded = do

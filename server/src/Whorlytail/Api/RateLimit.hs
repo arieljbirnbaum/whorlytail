@@ -4,6 +4,8 @@ module Whorlytail.Api.RateLimit
     trackedKeys,
     Verdict (..),
     attempt,
+    refund,
+    reset,
     RateLimits (..),
     newRateLimits,
   )
@@ -14,7 +16,7 @@ import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Ord (Down (..))
-import Data.Time (UTCTime, addUTCTime, diffUTCTime)
+import Data.Time (NominalDiffTime, UTCTime, addUTCTime, diffUTCTime)
 import Whorlytail.Accounts.Types (Username)
 import Whorlytail.Api.ClientAddress (ClientKey)
 import Whorlytail.Config (RateLimit (..), RateLimitConfig (maxTrackedKeys))
@@ -42,16 +44,36 @@ data Verdict
     TryAgainIn Int
   deriving (Eq, Show)
 
+-- One token's worth of refill time for this limiter
+refillOf :: Limiter key -> NominalDiffTime
+refillOf limiter = window (limit limiter) / fromIntegral (allowedAttempts (limit limiter))
+
 -- Spends a token of the key's bucket, if it has one. A refused attempt spends nothing.
 attempt :: (Ord key) => Limiter key -> UTCTime -> key -> IO Verdict
 attempt limiter now key = atomicModifyIORef' (emptyAt limiter) $ \buckets ->
-  let spentAt = addUTCTime refill (max now (Map.findWithDefault now key buckets))
+  let spentAt = addUTCTime (refillOf limiter) (max now (Map.findWithDefault now key buckets))
       overdrawn = diffUTCTime spentAt now - window (limit limiter)
    in if overdrawn > 0
         then (buckets, TryAgainIn (ceiling overdrawn))
         else (forget limiter now (Map.insert key spentAt buckets), Allowed)
-  where
-    refill = window (limit limiter) / fromIntegral (allowedAttempts (limit limiter))
+
+-- Puts one token back for the key. Used when a log-in that spent a token then succeeded, so only
+-- failures count. A key with a full bucket already is left alone.
+refund :: (Ord key) => Limiter key -> UTCTime -> key -> IO ()
+refund limiter now key = atomicModifyIORef' (emptyAt limiter) $ \buckets ->
+  case Map.lookup key buckets of
+    Nothing -> (buckets, ())
+    Just empty ->
+      let restored = addUTCTime (negate (refillOf limiter)) empty
+       in if restored <= now
+            then (Map.delete key buckets, ())
+            else (Map.insert key restored buckets, ())
+
+-- Forgets the key's bucket entirely, as if it had never spent anything. A successful log-in does
+-- this for the username (not the client), so earlier wrong guesses against that name are cleared.
+reset :: (Ord key) => Limiter key -> key -> IO ()
+reset limiter key = atomicModifyIORef' (emptyAt limiter) $ \buckets ->
+  (Map.delete key buckets, ())
 
 -- A bucket that has filled up again is the same as no bucket. If there are still too many keys,
 -- the ones closest to filling up are forgotten first, down to half the maximum so that

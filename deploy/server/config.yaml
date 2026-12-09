@@ -18,17 +18,21 @@ sessions:
 
 # Limits on the requests that guess passwords or invite codes. Each is a token bucket: a client or a
 # name may make `attempts` tries at once, and gets them back evenly over `per`. Past that the answer is
-# 429 with Retry-After. A client is an IP address (an IPv6 client is its /64). The client's limit is
-# applied first, and a name's tries are only spent by clients that were let through, so one client
-# cannot drain another account's allowance faster than its own. Every value here is a proposal.
+# 429 with Retry-After and a scope saying which limit fired. A client is an IP address (an IPv6 client
+# is its /64). The client's limit is applied first, and a name's tries are only spent by clients that
+# were let through, so one client cannot drain another account's allowance faster than its own.
+# Log-in counts failed attempts only: a success refunds the client token and clears the username
+# bucket. Sign-up and changePassword still count every try. Values are tuned for failures-only log-in.
 rateLimits:
   logIn:
+    # Failed guesses from one network. Successful log-ins do not spend this.
     perClient:
-      attempts: 10
+      attempts: 30
       per: "15m"
-    # More than perClient, so that one client alone cannot lock a name out for everyone else
+    # More than perClient, so that one client alone cannot lock a name out for everyone else.
+    # Cleared entirely when that username logs in successfully.
     perUsername:
-      attempts: 20
+      attempts: 60
       per: "15m"
   signUp:
     perClient:

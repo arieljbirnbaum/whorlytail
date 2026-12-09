@@ -8,7 +8,7 @@ import Network.HTTP.Types (statusCode)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 import Whorlytail.Accounts.Types
-import Whorlytail.Api.Errors (ApiError (..), httpStatus)
+import Whorlytail.Api.Errors (ApiError (..), RateLimitScope (..), httpStatus)
 import Whorlytail.Api.Uri (UriRejection (..))
 
 tests :: TestTree
@@ -40,7 +40,7 @@ everyError =
     MissingOrInvalidSession,
     OriginNotAllowed,
     SessionExpired,
-    RateLimited 30,
+    RateLimited RateLimitClient 30,
     ServerBusy,
     ChangePasswordRefused CurrentPasswordWrong,
     ChangePasswordRefused (NewPasswordRejected PasswordTooShort),
@@ -76,7 +76,7 @@ expectedStatus = \case
   MissingOrInvalidSession -> 401
   OriginNotAllowed -> 403
   SessionExpired -> 401
-  RateLimited _ -> 429
+  RateLimited _ _ -> 429
   ServerBusy -> 503
   ChangePasswordRefused CurrentPasswordWrong -> 422
   ChangePasswordRefused (NewPasswordRejected _) -> 422
