@@ -15,6 +15,7 @@ module Whorlytail.Accounts.Db
     touchSession,
     deleteSession,
     deleteExpiredSessions,
+    setPasswordEndingSessions,
     replacePassword,
     createPlan,
     createPlanOn,
@@ -214,20 +215,30 @@ deleteExpiredSessions db policy now =
   where
     cutoffs = expiryCutoffs policy now
 
+setPasswordEndingSessions :: AccountsDb -> AccountId -> PasswordHash -> IO ()
+setPasswordEndingSessions db (AccountId owner) passwordHash =
+  withAccounts db $ \conn -> withImmediateTransaction conn $ do
+    writePasswordHash conn owner passwordHash
+    execute conn "DELETE FROM sessions WHERE account_id = ?" (Only owner)
+
 -- The new password takes effect, every session of the account ends and one new session starts, in one step
 replacePassword :: AccountsDb -> AccountId -> PasswordHash -> TokenHash -> UTCTime -> IO ()
 replacePassword db (AccountId owner) passwordHash (TokenHash newTokenHash) now =
   withAccounts db $ \conn -> withImmediateTransaction conn $ do
-    let Argon2Cost {iterations, memoryKiB, parallelism} = cost passwordHash
-    execute
-      conn
-      "UPDATE accounts SET argon2_iterations = ?, argon2_memory_kib = ?, argon2_parallelism = ?, salt = ?, digest = ? WHERE id = ?"
-      (fromIntegral iterations :: Int64, fromIntegral memoryKiB :: Int64, fromIntegral parallelism :: Int64, salt passwordHash, digest passwordHash, owner)
+    writePasswordHash conn owner passwordHash
     execute conn "DELETE FROM sessions WHERE account_id = ?" (Only owner)
     execute
       conn
       "INSERT INTO sessions (token_hash, account_id, created_at, last_seen) VALUES (?, ?, ?, ?)"
       (newTokenHash, owner, InstantColumn now, InstantColumn now)
+
+writePasswordHash :: Connection -> Int64 -> PasswordHash -> IO ()
+writePasswordHash conn owner passwordHash =
+  let Argon2Cost {iterations, memoryKiB, parallelism} = cost passwordHash
+   in execute
+        conn
+        "UPDATE accounts SET argon2_iterations = ?, argon2_memory_kib = ?, argon2_parallelism = ?, salt = ?, digest = ? WHERE id = ?"
+        (fromIntegral iterations :: Int64, fromIntegral memoryKiB :: Int64, fromIntegral parallelism :: Int64, salt passwordHash, digest passwordHash, owner)
 
 -- Whether an accepted write changed the account revision. An unchanged write is the
 -- repeated creation of a plan the account already has, with the same name.
