@@ -1,7 +1,11 @@
 name: Publish site
 
-# A push does not publish. Dispatch publishes only the default branch, and only a
-# commit whose CI run has already succeeded.
+# A push does not publish. Dispatch publishes only the default branch.
+# Checks are the newest pull request or manual CI run of the head of the
+# merged pull request into master that introduced this commit. That run
+# must have succeeded, and that head's tree must equal this commit's tree.
+# When no such pull request is associated, the newest manual CI run of
+# this exact commit must have succeeded.
 on:
   workflow_dispatch:
 
@@ -23,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Require a successful CI run
+      - name: Require green checks for this tree
         env:
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -33,18 +37,7 @@ jobs:
             echo "refusing to publish $GITHUB_REF" >&2
             exit 1
           fi
-          run_id=$(gh run list \
-            --repo "$GITHUB_REPOSITORY" \
-            --workflow ci.yml \
-            --commit "$GITHUB_SHA" \
-            --status success \
-            --json databaseId \
-            --jq '.[0].databaseId' \
-            --limit 20)
-          if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
-            echo "no successful CI run for $GITHUB_SHA; nothing was published" >&2
-            exit 1
-          fi
+          deploy/green-checks-run.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "nothing was published"
 
       - uses: actions/setup-node@v4
         with:

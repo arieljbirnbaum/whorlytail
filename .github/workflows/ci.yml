@@ -1,5 +1,10 @@
 name: CI
 
+# A push to master builds, fills the caches, and uploads the arm64 server.
+# Tests, lints, browser runs, and the differential suite run on
+# pull_request and workflow_dispatch. A push skips those checks.
+# The push trigger is the master branch, so a tag push does not start CI.
+# The production tag that deploy moves is one of those tags.
 on:
   push:
     branches:
@@ -65,10 +70,12 @@ jobs:
         run: cabal build all --ghc-options=-Werror
 
       - name: Test
+        if: success() && github.event_name != 'push'
         run: cabal test all --test-show-details=direct --ghc-options=-Werror
 
   architecture:
     name: architecture
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -125,10 +132,11 @@ jobs:
       # use-mathlib-cache still runs `lake exe cache get` before
       # `lake build`. With a restored package tree that is a cheap
       # fallback, not a full Mathlib download.
+      # A push fetches Lean packages and does not build the spec.
       - uses: leanprover/lean-action@v1
         with:
           lake-package-directory: spec
-          build: "true"
+          build: "${{ github.event_name != 'push' && 'true' || 'false' }}"
           test: "false"
           lint: "false"
           use-mathlib-cache: "true"
@@ -145,22 +153,30 @@ jobs:
           echo "rev=$rev" >> "$GITHUB_OUTPUT"
 
       - name: Cache lean-fmt
+        id: lean-fmt-cache
         uses: actions/cache@v6
         with:
           path: spec/.lake/packages/lean-fmt/.lake/build
           key: lean-fmt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-${{ steps.lean-fmt.outputs.rev }}
+
+      - name: Build lean-fmt
+        if: success() && github.event_name == 'push' && steps.lean-fmt-cache.outputs.cache-hit != 'true'
+        working-directory: spec/.lake/packages/lean-fmt
+        run: lake build
 
       # lean-fmt v4.36.0-fmt.2: `check` lints the project in the working
       # directory. Exit 0 is clean, 1 is findings (or unbuilt/broken
       # sources), 2 is an infrastructure failure. `--check` belongs to
       # `format`, not to this subcommand.
       - name: lean-fmt check
+        if: success() && github.event_name != 'push'
         working-directory: spec
         run: lake exe lean-fmt check
 
       # `lake build` above also builds the default whorlytail-ref target, the spec's backlog
       # run as a JSON-lines process. The differential job replays the core against it.
       - uses: actions/upload-artifact@v7
+        if: success() && github.event_name != 'push'
         with:
           name: whorlytail-ref
           path: spec/.lake/build/bin/whorlytail-ref
@@ -172,6 +188,7 @@ jobs:
   differential:
     name: differential
     needs: spec
+    if: github.event_name != 'push' && needs.spec.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -312,6 +329,7 @@ jobs:
   # A stand-in server speaks the cookie contract on generic host names, made to resolve to the runner through /etc/hosts.
   browsers:
     name: cookie sessions in browsers
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -340,6 +358,10 @@ jobs:
     name: web client
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # actions: write is the npm cache scope. contents stays read-only.
+    permissions:
+      contents: read
+      actions: write
     defaults:
       run:
         working-directory: web
@@ -358,15 +380,19 @@ jobs:
         run: npm ci
 
       - name: Format and lint
+        if: success() && github.event_name != 'push'
         run: npm run check
 
       - name: Typecheck
+        if: success() && github.event_name != 'push'
         run: npm run typecheck
 
       - name: Unit tests
+        if: success() && github.event_name != 'push'
         run: npm test
 
       - name: Config writer
+        if: success() && github.event_name != 'push'
         run: |
           set -euo pipefail
           tmp=$(mktemp)
@@ -386,13 +412,16 @@ jobs:
           python3 -c 'import json,sys; written=json.load(open(sys.argv[1],encoding="utf-8")); assert list(written)==["apiOrigin","serverName"]; assert written["apiOrigin"]=="https://api.example"; assert written["serverName"]=="whorlytail.test"' "$tmp"
 
       - name: Install browsers
+        if: success() && github.event_name != 'push'
         run: npx playwright install --with-deps chromium firefox webkit
 
       - name: Browser tests
+        if: success() && github.event_name != 'push'
         run: npm run e2e
 
   site:
     name: site publisher
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
