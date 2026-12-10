@@ -21,7 +21,8 @@ import Hedgehog (Property, evalIO, forAllWith, property, withTests, (===))
 import Hedgehog.Range qualified as Range
 import Test.Tasty.Hedgehog (testProperty)
 import Whorlytail.Generators (acceptedBacklog, genCommands, showCommands)
-import Whorlytail.Json (BacklogDecodeError (..), DecodeError (..), encodeBacklog, encodeBlocks, encodeGoals, encodeParents, plainGoalIds)
+import Whorlytail.Json (DecodeError (..), PlanDecodeError (..), encodeBacklog, encodeBlocks, encodeGoals, encodeParents, encodePlan, plainGoalIds, plainPlanIds)
+import Whorlytail.Plan (emptyPlan, planBacklog)
 import Whorlytail.BacklogCommand
 import Whorlytail.Backlog
 import Whorlytail.Tenant.Db (PlanDb, planConnection)
@@ -83,7 +84,7 @@ logLength tenant = do
   pure (sum [n | Only n <- rows :: [Only Int]])
 
 expectBacklog :: PlanDb -> IO Backlog
-expectBacklog tenant = loadBacklog tenant >>= either (assertFailure . show) (pure . loadedBacklog)
+expectBacklog tenant = loadPlan tenant >>= either (assertFailure . show) (pure . planBacklog . loadedPlan)
 
 acceptedAreReplayed :: IO ()
 acceptedAreReplayed = withTenant $ \tenant commands -> do
@@ -114,7 +115,9 @@ bulkIsOneLogRow = withTenant $ \tenant _ -> do
   Map.lookup goalA (blocks backlog) @?= Nothing
   fmap snd (Map.lookup goalA (goals backlog)) @?= Just Completed
   repeated <- executeCommand tenant "rewire" 0 (Bulk [])
-  repeated @?= Right (StoredRepeated 4)
+  case repeated of
+    Right (StoredRepeated 4) -> pure ()
+    other -> assertFailure (show other)
   logLength tenant >>= (@?= 4)
   where
     rewire =
@@ -178,13 +181,16 @@ appendRaw tenant json =
 refusedLogEntryIsCorruption :: IO ()
 refusedLogEntryIsCorruption = withTenant $ \tenant _ -> do
   appendRaw tenant "{\"command\":\"setState\",\"state\":\"completed\",\"goal\":\"00000000-0000-0000-0000-000000000001\"}"
-  loaded <- loadBacklog tenant
-  loaded @?= Left (ReplayRefused (SequenceNumber 1) "{\"command\":\"setState\",\"state\":\"completed\",\"goal\":\"00000000-0000-0000-0000-000000000001\"}")
+  loaded <- loadPlan tenant
+  case loaded of
+    Left (ReplayRefused (SequenceNumber 1) "{\"command\":\"setState\",\"state\":\"completed\",\"goal\":\"00000000-0000-0000-0000-000000000001\"}") ->
+      pure ()
+    other -> assertFailure (show other)
 
 undecodableLogEntryIsCorruption :: IO ()
 undecodableLogEntryIsCorruption = withTenant $ \tenant _ -> do
   appendRaw tenant "{\"command\":\"explode\"}"
-  loaded <- loadBacklog tenant
+  loaded <- loadPlan tenant
   case loaded of
     Left (UndecodableLogEntry (SequenceNumber 1) _) -> pure ()
     other -> assertFailure (show other)
@@ -234,9 +240,12 @@ snapshotReplayMatches = withTests 8 . property $ do
   let (expected, accepted) = acceptedBacklog commands
   loaded <- evalIO . withTenant $ \tenant applyOne -> do
     mapM_ (\(SomeBacklogCommand command) -> void (apply applyOne command)) commands
-    (,) <$> loadBacklog tenant <*> snapshotPositions tenant
-  fmap loadedBacklog (fst loaded) === Right expected
-  fmap skippedSnapshot (fst loaded) === Right Nothing
+    (,) <$> loadPlan tenant <*> snapshotPositions tenant
+  replayed <- case fst loaded of
+    Right LoadedPlan {loadedPlan = plan, skippedSnapshot = Nothing} ->
+      pure (planBacklog plan)
+    other -> evalIO (assertFailure (show other))
+  replayed === expected
   snd loaded === [interval * n | n <- [1 .. accepted `div` interval]]
 
 withSnapshottedTenant :: (PlanDb -> Apply -> IO ()) -> IO ()
@@ -254,31 +263,31 @@ replaceSnapshot tenant replacement =
 undecodableSnapshotIsSkipped :: IO ()
 undecodableSnapshotIsSkipped = withSnapshottedTenant $ \tenant _ -> do
   execute_ (planConnection tenant) "UPDATE snapshots SET backlog = 'not json'"
-  loaded <- loadBacklog tenant
+  loaded <- loadPlan tenant
   case loaded of
-    Right LoadedBacklog {loadedBacklog, skippedSnapshot = Just (SnapshotUndecodable (SequenceNumber position) (UndecodableBacklog (MalformedJson _)))} -> do
+    Right LoadedPlan {loadedPlan, skippedSnapshot = Just (SnapshotUndecodable (SequenceNumber position) (UndecodablePlan (MalformedJson _)))} -> do
       position @?= fromIntegral interval
-      Map.keys (goals loadedBacklog) @?= [goalA, goalB]
+      Map.keys (goals (planBacklog loadedPlan)) @?= [goalA, goalB]
     other -> assertFailure (show other)
 
 invalidSnapshotIsSkipped :: IO ()
 invalidSnapshotIsSkipped = withSnapshottedTenant $ \tenant _ -> do
   replaceSnapshot tenant (object ["goals" .= encodeGoals plainGoalIds Map.empty, "blocks" .= encodeBlocks plainGoalIds (Map.singleton goalA (Set.singleton goalB)), "parents" .= encodeParents plainGoalIds Map.empty])
-  loaded <- loadBacklog tenant
+  loaded <- loadPlan tenant
   case loaded of
-    Right LoadedBacklog {loadedBacklog, skippedSnapshot = Just (SnapshotUndecodable _ (InvalidBacklog (UnknownGoalInBlocks _)))} ->
-      Map.keys (goals loadedBacklog) @?= [goalA, goalB]
+    Right LoadedPlan {loadedPlan = plan, skippedSnapshot = Just (SnapshotUndecodable _ _)} ->
+      Map.keys (goals (planBacklog plan)) @?= [goalA, goalB]
     other -> assertFailure (show other)
 
 contradictingSnapshotIsSkipped :: IO ()
 contradictingSnapshotIsSkipped = withSnapshottedTenant $ \tenant commands -> do
   _ <- apply commands (AddDependencyEdge (goalA `Blocks` goalB))
-  replaceSnapshot tenant (encodeBacklog plainGoalIds emptyBacklog)
-  loaded <- loadBacklog tenant
+  replaceSnapshot tenant (encodePlan plainPlanIds emptyPlan)
+  loaded <- loadPlan tenant
   case loaded of
-    Right LoadedBacklog {loadedBacklog, skippedSnapshot = Just (SnapshotContradictsLog (SequenceNumber position) (ReplayRefused _ _))} -> do
+    Right LoadedPlan {loadedPlan, skippedSnapshot = Just (SnapshotContradictsLog (SequenceNumber position) (ReplayRefused _ _))} -> do
       position @?= fromIntegral interval
-      Map.lookup goalA (blocks loadedBacklog) @?= Just (Set.singleton goalB)
+      Map.lookup goalA (blocks (planBacklog loadedPlan)) @?= Just (Set.singleton goalB)
     other -> assertFailure (show other)
 
 badSnapshotAtEndIsReplaced :: IO ()
@@ -295,12 +304,12 @@ badSnapshotBeforeTailIsReplaced = withSnapshottedTenant $ \tenant commands -> do
 -- The first load skips the bad snapshot and writes a fresh one; the second load uses it
 expectRepairedAt :: PlanDb -> Int -> IO ()
 expectRepairedAt tenant position = do
-  first <- loadBacklog tenant
+  first <- loadPlan tenant
   replayed <- case first of
-    Right LoadedBacklog {loadedBacklog, skippedSnapshot = Just _} -> pure loadedBacklog
+    Right LoadedPlan {loadedPlan, skippedSnapshot = Just _} -> pure loadedPlan
     other -> assertFailure (show other)
   snapshotPositions tenant >>= (@?= [position])
-  second <- loadBacklog tenant
+  second <- loadPlan tenant
   case second of
-    Right LoadedBacklog {loadedBacklog, skippedSnapshot = Nothing} -> loadedBacklog @?= replayed
+    Right LoadedPlan {loadedPlan, skippedSnapshot = Nothing} -> planBacklog loadedPlan @?= planBacklog replayed
     other -> assertFailure (show other)

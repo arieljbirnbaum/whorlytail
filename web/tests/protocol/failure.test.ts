@@ -28,7 +28,7 @@ test("a replay after 412 keeps the idempotency key and uses the server version",
       version: 5,
     }),
     {
-      backlog: {
+      plan: {
         plan,
         command: "removeDependencyEdge",
         edge: { blocker: "goal-b", blocked: "goal-a" },

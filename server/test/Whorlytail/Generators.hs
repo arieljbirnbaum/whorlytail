@@ -10,7 +10,8 @@ import Hedgehog (Gen)
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Whorlytail.BacklogCommand
-import Whorlytail.Json (plainGoalIds)
+import Whorlytail.Json (plainPlanIds)
+import Whorlytail.Plan (emptyPlan, planBacklog)
 import Whorlytail.Backlog
 
 genGoalId :: Gen GoalId
@@ -40,12 +41,14 @@ genCommands :: Range.Range Int -> Gen [SomeBacklogCommand]
 genCommands range = Gen.list range genCommand
 
 showCommands :: [SomeBacklogCommand] -> String
-showCommands = unlines . map (\(SomeBacklogCommand command) -> show (encodeBacklogCommand plainGoalIds command))
+showCommands = unlines . map (\(SomeBacklogCommand command) -> show (encodeBacklogCommand plainPlanIds command))
 
 -- The backlog and the number of commands accepted along the way, folded purely
 acceptedBacklog :: [SomeBacklogCommand] -> (Backlog, Int)
-acceptedBacklog = foldl step (emptyBacklog, 0)
+acceptedBacklog commands =
+  let (plan, count) = foldl step (emptyPlan, 0) commands
+   in (planBacklog plan, count)
   where
-    step (backlog, count) (SomeBacklogCommand command) = case snd (applyBacklogCommand command backlog) of
-      Just backlog' -> (backlog', count + 1)
-      Nothing -> (backlog, count)
+    step (plan, count) (SomeBacklogCommand command) = case snd (applyBacklogCommand command plan) of
+      Just plan' -> (plan', count + 1)
+      Nothing -> (plan, count)

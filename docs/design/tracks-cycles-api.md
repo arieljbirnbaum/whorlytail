@@ -7,8 +7,8 @@ UX that needs this surface: [doing-screen.md](doing-screen.md).
 Dates and zones: [time-zones.md](time-zones.md).
 Gap inventory today: [spec-conformance.md](spec-conformance.md).
 
-Core `Whorlytail.Plan` and day-0 differential against the Lean reference are implemented.
-This document also proposes the HTTP shape (AIL-122); that wire slice is not yet shipped.
+Core `Whorlytail.Plan`, day-0 differential against the Lean reference, and the HTTP
+plan-kind wire/RPC/persistence slice are implemented.
 
 ## Locked decisions (Ariel, 2026-12-10)
 

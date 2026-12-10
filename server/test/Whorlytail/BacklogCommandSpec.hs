@@ -7,12 +7,13 @@ import Data.Aeson (Value (..), object, (.=))
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text qualified as Text
-import Whorlytail.Json (DecodeError (..), decodeWith, plainGoalIds, renderGoalId)
+import Whorlytail.Json (DecodeError (..), PlanIds (..), decodeWith, plainPlanIds, renderGoalId)
 import Data.UUID.Types qualified as UUID
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import Whorlytail.BacklogCommand
 import Whorlytail.Backlog
+import Whorlytail.Plan (emptyPlan, planBacklog, withBacklog, withBacklogE)
 
 tests :: TestTree
 tests =
@@ -47,15 +48,15 @@ commands =
   ]
 
 roundTrips :: SomeBacklogCommand -> IO ()
-roundTrips (SomeBacklogCommand command) = case encodeBacklogCommand plainGoalIds command of
-  Object fields -> case decodeWith (parseBacklogCommand plainGoalIds []) fields of
+roundTrips (SomeBacklogCommand command) = case encodeBacklogCommand plainPlanIds command of
+  Object fields -> case decodeWith (parseBacklogCommand plainPlanIds []) fields of
     Left err -> assertFailure (show err)
-    Right (SomeBacklogCommand decoded) -> encodeBacklogCommand plainGoalIds decoded @?= encodeBacklogCommand plainGoalIds command
+    Right (SomeBacklogCommand decoded) -> encodeBacklogCommand plainPlanIds decoded @?= encodeBacklogCommand plainPlanIds command
   other -> assertFailure ("not an object: " <> show other)
 
 unexpectedEntryField :: IO ()
 unexpectedEntryField = case object body of
-  Object fields -> case decodeWith (parseBacklogCommand plainGoalIds []) fields of
+  Object fields -> case decodeWith (parseBacklogCommand plainPlanIds []) fields of
     Left (MalformedJson message) -> assertBool message ("idempotencyKey" `Text.isInfixOf` Text.pack message)
     Left err -> assertFailure (show err)
     Right _ -> assertFailure "unexpected field was accepted"
@@ -67,7 +68,7 @@ unexpectedEntryField = case object body of
           .= [ object
                  [ "command" .= ("setState" :: Text.Text),
                    "state" .= ("completed" :: Text.Text),
-                   "goal" .= renderGoalId plainGoalIds goalA,
+                   "goal" .= renderGoalId (planGoalIds plainPlanIds) goalA,
                    "version" .= (1 :: Int),
                    "idempotencyKey" .= ("inner" :: Text.Text)
                  ]
@@ -75,8 +76,8 @@ unexpectedEntryField = case object body of
       ]
 
 nestedBulkDoesNotParse :: IO ()
-nestedBulkDoesNotParse = case encodeBacklogCommand plainGoalIds (Bulk [SomeBacklogCommand (Bulk [])]) of
-  Object fields -> case decodeWith (parseBacklogCommand plainGoalIds []) fields of
+nestedBulkDoesNotParse = case encodeBacklogCommand plainPlanIds (Bulk [SomeBacklogCommand (Bulk [])]) of
+  Object fields -> case decodeWith (parseBacklogCommand plainPlanIds []) fields of
     Left (MalformedJson message) -> assertBool message ("nested" `Text.isInfixOf` Text.pack message)
     Left err -> assertFailure (show err)
     Right _ -> assertFailure "nested bulk parsed"
@@ -84,11 +85,17 @@ nestedBulkDoesNotParse = case encodeBacklogCommand plainGoalIds (Bulk [SomeBackl
 
 bulkChecksTheFinalBacklog :: IO ()
 bulkChecksTheFinalBacklog = do
-  let start = setGoal goalB (named "B") (setGoal goalA (named "A") emptyBacklog)
-  linked <- expectRight (addDependencyEdge (goalA `Blocks` goalB) start)
-  assertBool "the reverse edge alone is refused" (isLeft (addDependencyEdge (goalB `Blocks` goalA) linked))
+  let start =
+        withBacklog
+          (setGoal goalB (named "B") . setGoal goalA (named "A"))
+          emptyPlan
+  linked <- expectRight (withBacklogE (addDependencyEdge (goalA `Blocks` goalB)) start)
+  assertBool
+    "the reverse edge alone is refused"
+    (isLeft (withBacklogE (addDependencyEdge (goalB `Blocks` goalA)) linked))
   case applyBacklogCommand rewire linked of
-    (Right (), Just backlog) -> do
+    (Right (), Just plan) -> do
+      let backlog = planBacklog plan
       blocks backlog @?= Map.singleton goalB (Set.singleton goalA)
       fmap snd (Map.lookup goalA (goals backlog)) @?= Just Completed
     other -> assertFailure (show other)
@@ -102,7 +109,7 @@ bulkChecksTheFinalBacklog = do
 
 failedBulkAppliesNothing :: IO ()
 failedBulkAppliesNothing = do
-  let start = setGoal goalA (named "A") emptyBacklog
+  let start = withBacklog (setGoal goalA (named "A")) emptyPlan
       missing = Uid (UUID.fromWords64 0 9)
       batch =
         Bulk

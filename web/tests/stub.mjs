@@ -350,9 +350,9 @@ async function rpc(req, username, kind, finish) {
     createPlan(username, kind.fields, finish);
     return;
   }
-  if (kind.name === "backlog" && typeof kind.fields.command === "string") {
+  if (kind.name === "plan" && typeof kind.fields.command === "string") {
     await delay(state.writeDelayMs);
-    backlogWrite(username, kind.fields, finish);
+    planWrite(username, kind.fields, finish);
     return;
   }
   finish(400, { error: { malformedRequest: "unknown request kind" } });
@@ -444,10 +444,10 @@ function createPlan(username, fields, finish) {
   finish(200, { accepted: null, version: account.revision });
 }
 
-function backlogWrite(username, fields, finish) {
+function planWrite(username, fields, finish) {
   const located = locatePlan(username, fields.plan);
   if (located.kind === "malformed") {
-    finish(400, { error: { malformedRequest: "backlog" } });
+    finish(400, { error: { malformedRequest: "plan" } });
     return;
   }
   if (located.kind === "missing") {
@@ -457,7 +457,7 @@ function backlogWrite(username, fields, finish) {
   const key = checkedKey(fields.idempotencyKey);
   const version = versionOf(fields.version);
   if (key === null || version === null) {
-    finish(400, { error: { malformedRequest: "backlog" } });
+    finish(400, { error: { malformedRequest: "plan" } });
     return;
   }
   const plan = located.plan;
@@ -486,7 +486,7 @@ function backlogWrite(username, fields, finish) {
 
 async function query(username, kind, finish) {
   if (
-    kind.name === "backlog" &&
+    kind.name === "plan" &&
     (kind.fields.query === "goals" || kind.fields.query === "blocks")
   ) {
     await delay(state.queryDelayMs);
@@ -535,7 +535,7 @@ async function query(username, kind, finish) {
     finish(200, readBody(requested.version, account.revision, plans));
     return;
   }
-  if (kind.name === "backlog" && kind.fields.query === "goals") {
+  if (kind.name === "plan" && kind.fields.query === "goals") {
     const located = locatePlan(username, kind.fields.plan);
     if (located.kind === "malformed") {
       finish(400, { error: { malformedRequest: "goals" } });
@@ -563,7 +563,7 @@ async function query(username, kind, finish) {
     finish(200, readBody(requested.version, located.plan.version, goals));
     return;
   }
-  if (kind.name === "backlog" && kind.fields.query === "blocks") {
+  if (kind.name === "plan" && kind.fields.query === "blocks") {
     const located = locatePlan(username, kind.fields.plan);
     if (located.kind === "malformed") {
       finish(400, { error: { malformedRequest: "blocks" } });

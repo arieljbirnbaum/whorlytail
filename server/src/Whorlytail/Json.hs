@@ -3,8 +3,10 @@
 
 module Whorlytail.Json
   ( GoalIds (..),
+    PlanIds (..),
     NotACanonicalUuid (..),
     plainGoalIds,
+    plainPlanIds,
     canonicalUuid,
     IdParser,
     DecodeError (..),
@@ -21,9 +23,15 @@ module Whorlytail.Json
     encodeGoals,
     encodeBlocks,
     encodeParents,
+    encodeTracks,
+    encodeSchedule,
+    encodeDues,
     BacklogDecodeError (..),
+    PlanDecodeError (..),
     encodeBacklog,
     decodeBacklog,
+    encodePlan,
+    decodePlan,
     encodeGoalNotFound,
     encodeDependencyCycle,
     encodeInvalidBacklog,
@@ -40,14 +48,32 @@ import Control.Monad.Trans.Except (ExceptT, except, runExceptT)
 import Data.Aeson (FromJSON (parseJSON), Key, KeyValue, Object, Value (..), object, (.:), (.=))
 import Data.Aeson.Types (Parser, parseEither)
 import Data.Bifunctor (first)
+import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Time (UTCTime)
 import Data.UUID.Types (UUID)
 import Data.UUID.Types qualified as UUID
 import Whorlytail.Backlog
+import Whorlytail.Plan
+  ( CycleId,
+    CycleInterval (..),
+    Plan (..),
+    TrackId,
+    cycleMap,
+    cyclesOnTrack,
+    dueMap,
+    emptyPlan,
+    planBacklog,
+    scheduleMap,
+    trackOrder,
+    tracks,
+  )
+import Whorlytail.Time (Zoned (..), resolve)
+import Whorlytail.Time.Zone (UnknownZone (..))
 import Whorlytail.Wire (parseJSONClosedViaCodec, unexpectedFields)
 import Whorlytail.Wire.Backlog
   ( WireBacklog (..),
@@ -58,10 +84,27 @@ import Whorlytail.Wire.Backlog
     goalStatusCodec,
     parentEdgeKeys,
   )
+import Whorlytail.Wire.Plan
+  ( WireCycleRow (..),
+    WireDueRow (..),
+    WireInterval (..),
+    WirePlacement (..),
+    WirePlanSnapshot (..),
+    WireTrackRow (..),
+  )
+import Whorlytail.Wire.Time (encodeDateTime, resolveWireDateTime)
 
 data GoalIds e = GoalIds
   { renderGoalId :: GoalId -> Text,
     resolveGoalId :: Text -> Either e GoalId
+  }
+
+data PlanIds e = PlanIds
+  { planGoalIds :: GoalIds e,
+    renderTrackId :: TrackId -> Text,
+    resolveTrackId :: Text -> Either e TrackId,
+    renderCycleId :: CycleId -> Text,
+    resolveCycleId :: Text -> Either e CycleId
   }
 
 newtype NotACanonicalUuid = NotACanonicalUuid Text
@@ -72,6 +115,16 @@ plainGoalIds =
   GoalIds
     { renderGoalId = \(Uid uuid) -> UUID.toText uuid,
       resolveGoalId = fmap Uid . canonicalUuid
+    }
+
+plainPlanIds :: PlanIds NotACanonicalUuid
+plainPlanIds =
+  PlanIds
+    { planGoalIds = plainGoalIds,
+      renderTrackId = \(Uid uuid) -> UUID.toText uuid,
+      resolveTrackId = fmap Uid . canonicalUuid,
+      renderCycleId = \(Uid uuid) -> UUID.toText uuid,
+      resolveCycleId = fmap Uid . canonicalUuid
     }
 
 -- Only the lowercase hyphenated form, so each id has exactly one spelling
@@ -265,3 +318,186 @@ encodeAccepted () = object ["accepted" .= Null]
 encodeOutcome :: (rejection -> Value) -> (a -> Value) -> Either rejection a -> Value
 encodeOutcome encodeRejection _ (Left rejection) = object ["rejected" .= encodeRejection rejection]
 encodeOutcome _ encodeResult (Right result) = encodeResult result
+
+encodeTracks :: PlanIds e -> Plan -> Value
+encodeTracks ids plan =
+  toJSONViaCodec
+    [ WireTrackRow
+        { wireTrackId = renderTrackId ids trackId,
+          wireTrackCycles =
+            [ WireCycleRow
+                { wireCycleId = renderCycleId ids cycleId,
+                  wireCycleInterval = encodeInterval interval
+                }
+            | (cycleId, interval) <- orderedCycles plan trackId
+            ]
+        }
+    | trackId <- tracks plan
+    ]
+
+orderedCycles :: Plan -> TrackId -> [(CycleId, CycleInterval)]
+orderedCycles plan trackId =
+  sortOn (resolvedStart . snd) (cyclesOnTrack plan trackId)
+
+resolvedStart :: CycleInterval -> UTCTime
+resolvedStart interval = zonedInstant (resolve (startTime interval))
+
+encodeInterval :: CycleInterval -> WireInterval
+encodeInterval (CycleInterval start end) =
+  WireInterval (encodeDateTime start) (encodeDateTime end)
+
+encodeSchedule :: PlanIds e -> Plan -> Value
+encodeSchedule ids plan =
+  toJSONViaCodec
+    [ WirePlacement
+        { wirePlacementGoal = renderGoalId (planGoalIds ids) goalId,
+          wirePlacementCycle = renderCycleId ids cycleId
+        }
+    | (goalId, cycleId) <- Map.toList (scheduleMap plan)
+    ]
+
+encodeDues :: PlanIds e -> Plan -> Value
+encodeDues ids plan =
+  toJSONViaCodec
+    [ WireDueRow
+        { wireDueGoal = renderGoalId (planGoalIds ids) goalId,
+          wireDueAt = encodeDateTime due
+        }
+    | (goalId, due) <- Map.toList (dueMap plan)
+    ]
+
+data PlanDecodeError e
+  = UndecodablePlan (DecodeError e)
+  | InvalidPlanBacklog InvalidBacklogError
+  | InvalidPlanZone UnknownZone
+  | DuplicateTrack TrackId
+  | DuplicateCycle CycleId
+  | UnknownTrackInCycle TrackId
+  deriving (Eq, Show)
+
+encodePlan :: PlanIds e -> Plan -> Value
+encodePlan ids plan =
+  toJSONViaCodec
+    WirePlanSnapshot
+      { wireSnapshotGoals =
+          [ WireGoal
+              { wireGoal = renderGoalId (planGoalIds ids) goalId,
+                wireGoalPayload = payload,
+                wireGoalState = status
+              }
+          | (goalId, (payload, status)) <- Map.toList (goals (planBacklog plan))
+          ],
+        wireSnapshotBlocks =
+          [ WireDependencyEdge
+              { wireBlocker = renderGoalId (planGoalIds ids) blocker,
+                wireBlocked = renderGoalId (planGoalIds ids) blocked
+              }
+          | (blocker, blockedSet) <- Map.toList (blocks (planBacklog plan)),
+            blocked <- Set.toList blockedSet
+          ],
+        wireSnapshotParents =
+          [ WireParentEdge
+              { wireChild = renderGoalId (planGoalIds ids) child,
+                wireParent = renderGoalId (planGoalIds ids) parent
+              }
+          | (child, parent) <- Map.toList (parents (planBacklog plan))
+          ],
+        wireSnapshotTracks =
+          [ WireTrackRow
+              { wireTrackId = renderTrackId ids trackId,
+                wireTrackCycles =
+                  [ WireCycleRow
+                      { wireCycleId = renderCycleId ids cycleId,
+                        wireCycleInterval = encodeInterval interval
+                      }
+                  | (cycleId, interval) <- orderedCycles plan trackId
+                  ]
+              }
+          | trackId <- tracks plan
+          ],
+        wireSnapshotSchedule =
+          [ WirePlacement
+              { wirePlacementGoal = renderGoalId (planGoalIds ids) goalId,
+                wirePlacementCycle = renderCycleId ids cycleId
+              }
+          | (goalId, cycleId) <- Map.toList (scheduleMap plan)
+          ],
+        wireSnapshotDues =
+          [ WireDueRow
+              { wireDueGoal = renderGoalId (planGoalIds ids) goalId,
+                wireDueAt = encodeDateTime due
+              }
+          | (goalId, due) <- Map.toList (dueMap plan)
+          ]
+      }
+
+decodePlan :: PlanIds e -> Value -> Either (PlanDecodeError e) Plan
+decodePlan ids value = do
+  wire <- first UndecodablePlan (decodeWith (lift . parseJSON) value)
+  backlog <-
+    first mapBacklogError $
+      decodeBacklog (planGoalIds ids) $
+        toJSONViaCodec
+          WireBacklog
+            { wireGoals = wireSnapshotGoals wire,
+              wireBlocks = wireSnapshotBlocks wire,
+              wireParents = wireSnapshotParents wire
+            }
+  withTracks <-
+    foldM (addTrackRow ids) (emptyPlan {planBacklog = backlog}) (wireSnapshotTracks wire)
+  withSchedule <- foldM (addScheduleRow ids) withTracks (wireSnapshotSchedule wire)
+  foldM (addDueRow ids) withSchedule (wireSnapshotDues wire)
+  where
+    mapBacklogError (UndecodableBacklog err) = UndecodablePlan err
+    mapBacklogError (InvalidBacklog err) = InvalidPlanBacklog err
+
+addTrackRow :: PlanIds e -> Plan -> WireTrackRow -> Either (PlanDecodeError e) Plan
+addTrackRow ids plan row = do
+  trackId <- first UndecodablePlan (decodeWith (except . resolveTrackId ids) (wireTrackId row))
+  if trackId `elem` trackOrder plan
+    then Left (DuplicateTrack trackId)
+    else do
+      withTrack <-
+        pure
+          plan
+            { trackOrder = trackOrder plan ++ [trackId]
+            }
+      foldM (addCycleRow ids trackId) withTrack (wireTrackCycles row)
+
+addCycleRow ::
+  PlanIds e ->
+  TrackId ->
+  Plan ->
+  WireCycleRow ->
+  Either (PlanDecodeError e) Plan
+addCycleRow ids trackId plan row = do
+  cycleId <- first UndecodablePlan (decodeWith (except . resolveCycleId ids) (wireCycleId row))
+  if Map.member cycleId (cycleMap plan)
+    then Left (DuplicateCycle cycleId)
+    else do
+      interval <- decodeInterval (wireCycleInterval row)
+      pure
+        plan
+          { cycleMap = Map.insert cycleId (trackId, interval) (cycleMap plan)
+          }
+
+addScheduleRow :: PlanIds e -> Plan -> WirePlacement -> Either (PlanDecodeError e) Plan
+addScheduleRow ids plan placement = do
+  goalId <-
+    first UndecodablePlan (decodeWith (except . resolveGoalId (planGoalIds ids)) (wirePlacementGoal placement))
+  cycleId <-
+    first UndecodablePlan (decodeWith (except . resolveCycleId ids) (wirePlacementCycle placement))
+  pure plan {scheduleMap = Map.insert goalId cycleId (scheduleMap plan)}
+
+addDueRow :: PlanIds e -> Plan -> WireDueRow -> Either (PlanDecodeError e) Plan
+addDueRow ids plan row = do
+  goalId <-
+    first UndecodablePlan (decodeWith (except . resolveGoalId (planGoalIds ids)) (wireDueGoal row))
+  due <- first InvalidPlanZone (resolveWireDateTime (wireDueAt row))
+  pure plan {dueMap = Map.insert goalId due (dueMap plan)}
+
+decodeInterval :: WireInterval -> Either (PlanDecodeError e) CycleInterval
+decodeInterval (WireInterval start end) = do
+  startTime <- first InvalidPlanZone (resolveWireDateTime start)
+  endTime <- first InvalidPlanZone (resolveWireDateTime end)
+  pure (CycleInterval startTime endTime)

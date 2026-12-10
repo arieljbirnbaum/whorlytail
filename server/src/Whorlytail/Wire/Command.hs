@@ -3,7 +3,6 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TypeApplications #-}
 
--- | Backlog command wire shapes owned by autodocodec.
 module Whorlytail.Wire.Command
   ( WireBacklogCommand (..),
     commandKeys,
@@ -44,6 +43,12 @@ import Whorlytail.Wire.Backlog
     goalPayloadObjectCodec,
     goalStatusCodec,
   )
+import Whorlytail.Wire.Plan
+  ( WireInterval,
+    WirePlacement (..),
+    wireIntervalCodec,
+  )
+import Whorlytail.Wire.Time (WireDateTime, wireDateTimeCodec)
 
 data WireBacklogCommand
   = WireSetGoal Text GoalPayload
@@ -53,11 +58,21 @@ data WireBacklogCommand
   | WireSetParent WireParentEdge
   | WireUnsetParent Text
   | WireSetState GoalStatus Text
+  | WireAddTrack Text Int
+  | WireRemoveTrack Text
+  | WireMoveTrack Text Int
+  | WireAddCycle Text Text WireInterval
+  | WireRemoveCycle Text
+  | WireSetCycleInterval Text WireInterval
+  | WireMoveCycle Text Text
+  | WireSetSchedule WirePlacement
+  | WireUnsetSchedule Text
+  | WireSetDue Text WireDateTime
+  | WireUnsetDue Text
   | WireBulk [WireBacklogCommand]
   deriving stock (Eq, Show)
   deriving (ToJSON) via Autodocodec WireBacklogCommand
 
--- | Live wire key whitelist. Dependency commands carry a nested @edge@.
 commandKeys :: Text -> Maybe [Key]
 commandKeys = \case
   "setGoal" -> Just ["command", "goal", "title", "description"]
@@ -67,10 +82,20 @@ commandKeys = \case
   "setParent" -> Just ["command", "child", "parent"]
   "unsetParent" -> Just ["command", "goal"]
   "setState" -> Just ["command", "state", "goal"]
+  "addTrack" -> Just ["command", "track", "index"]
+  "removeTrack" -> Just ["command", "track"]
+  "moveTrack" -> Just ["command", "track", "index"]
+  "addCycle" -> Just ["command", "track", "cycle", "interval"]
+  "removeCycle" -> Just ["command", "cycle"]
+  "setCycleInterval" -> Just ["command", "cycle", "interval"]
+  "moveCycle" -> Just ["command", "cycle", "track"]
+  "setSchedule" -> Just ["command", "placement"]
+  "unsetSchedule" -> Just ["command", "goal"]
+  "setDue" -> Just ["command", "goal", "due"]
+  "unsetDue" -> Just ["command", "goal"]
   "bulk" -> Just ["command", "commands"]
   _ -> Nothing
 
--- | Pre-nesting command_log shape: endpoints sat beside @command@.
 legacyFlatDependencyKeys :: [Key]
 legacyFlatDependencyKeys = ["command", "blocker", "blocked"]
 
@@ -84,6 +109,12 @@ instance HasObjectCodec WireBacklogCommand where
   objectCodec = discriminatedUnionCodec "command" enc dec
     where
       goalField = requiredField "goal" "Goal id"
+      trackField = requiredField "track" "Track id"
+      cycleField = requiredField "cycle" "Cycle id"
+      indexField = requiredField "index" "Track index"
+      intervalField = requiredFieldWith "interval" wireIntervalCodec "Cycle interval"
+      placementField = requiredField "placement" "Schedule placement"
+      dueField = requiredFieldWith "due" wireDateTimeCodec "Due point"
       parentFields = objectCodec :: JSONObjectCodec WireParentEdge
       setGoalFields =
         (,)
@@ -94,16 +125,51 @@ instance HasObjectCodec WireBacklogCommand where
         (,)
           <$> requiredFieldWith "state" goalStatusCodec "New status" .= fst
           <*> goalField .= snd
+      addTrackFields =
+        (,)
+          <$> trackField .= fst
+          <*> indexField .= snd
+      moveTrackFields = addTrackFields
+      addCycleFields =
+        (,,)
+          <$> trackField .= (\(trackId, _, _) -> trackId)
+          <*> cycleField .= (\(_, cycleId, _) -> cycleId)
+          <*> intervalField .= (\(_, _, bounds) -> bounds)
+      setCycleIntervalFields =
+        (,)
+          <$> cycleField .= fst
+          <*> intervalField .= snd
+      moveCycleFields =
+        (,)
+          <$> cycleField .= fst
+          <*> trackField .= snd
+      setDueFields =
+        (,)
+          <$> goalField .= fst
+          <*> dueField .= snd
       commandsField =
         requiredFieldWith "commands" closedCommandListCodec "Bulk entries"
       enc = \case
-        WireSetGoal goal payload -> ("setGoal", mapToEncoder (goal, payload) setGoalFields)
-        WireRemoveGoal goal -> ("removeGoal", mapToEncoder goal goalField)
+        WireSetGoal goalId payload -> ("setGoal", mapToEncoder (goalId, payload) setGoalFields)
+        WireRemoveGoal goalId -> ("removeGoal", mapToEncoder goalId goalField)
         WireAddDependencyEdge edge -> ("addDependencyEdge", mapToEncoder edge edgeField)
         WireRemoveDependencyEdge edge -> ("removeDependencyEdge", mapToEncoder edge edgeField)
         WireSetParent edge -> ("setParent", mapToEncoder edge parentFields)
-        WireUnsetParent goal -> ("unsetParent", mapToEncoder goal goalField)
-        WireSetState status goal -> ("setState", mapToEncoder (status, goal) setStateFields)
+        WireUnsetParent goalId -> ("unsetParent", mapToEncoder goalId goalField)
+        WireSetState status goalId -> ("setState", mapToEncoder (status, goalId) setStateFields)
+        WireAddTrack trackId index -> ("addTrack", mapToEncoder (trackId, index) addTrackFields)
+        WireRemoveTrack trackId -> ("removeTrack", mapToEncoder trackId trackField)
+        WireMoveTrack trackId index -> ("moveTrack", mapToEncoder (trackId, index) moveTrackFields)
+        WireAddCycle trackId cycleId bounds ->
+          ("addCycle", mapToEncoder (trackId, cycleId, bounds) addCycleFields)
+        WireRemoveCycle cycleId -> ("removeCycle", mapToEncoder cycleId cycleField)
+        WireSetCycleInterval cycleId bounds ->
+          ("setCycleInterval", mapToEncoder (cycleId, bounds) setCycleIntervalFields)
+        WireMoveCycle cycleId trackId -> ("moveCycle", mapToEncoder (cycleId, trackId) moveCycleFields)
+        WireSetSchedule placement -> ("setSchedule", mapToEncoder placement placementField)
+        WireUnsetSchedule goalId -> ("unsetSchedule", mapToEncoder goalId goalField)
+        WireSetDue goalId due -> ("setDue", mapToEncoder (goalId, due) setDueFields)
+        WireUnsetDue goalId -> ("unsetDue", mapToEncoder goalId goalField)
         WireBulk commands -> ("bulk", mapToEncoder commands commandsField)
       dec =
         HashMap.fromList
@@ -118,6 +184,19 @@ instance HasObjectCodec WireBacklogCommand where
             ("setParent", ("setParent", mapToDecoder WireSetParent parentFields)),
             ("unsetParent", ("unsetParent", mapToDecoder WireUnsetParent goalField)),
             ("setState", ("setState", mapToDecoder (uncurry WireSetState) setStateFields)),
+            ("addTrack", ("addTrack", mapToDecoder (uncurry WireAddTrack) addTrackFields)),
+            ("removeTrack", ("removeTrack", mapToDecoder WireRemoveTrack trackField)),
+            ("moveTrack", ("moveTrack", mapToDecoder (uncurry WireMoveTrack) moveTrackFields)),
+            ("addCycle", ("addCycle", mapToDecoder (\(t, c, i) -> WireAddCycle t c i) addCycleFields)),
+            ("removeCycle", ("removeCycle", mapToDecoder WireRemoveCycle cycleField)),
+            ( "setCycleInterval",
+              ("setCycleInterval", mapToDecoder (uncurry WireSetCycleInterval) setCycleIntervalFields)
+            ),
+            ("moveCycle", ("moveCycle", mapToDecoder (uncurry WireMoveCycle) moveCycleFields)),
+            ("setSchedule", ("setSchedule", mapToDecoder WireSetSchedule placementField)),
+            ("unsetSchedule", ("unsetSchedule", mapToDecoder WireUnsetSchedule goalField)),
+            ("setDue", ("setDue", mapToDecoder (uncurry WireSetDue) setDueFields)),
+            ("unsetDue", ("unsetDue", mapToDecoder WireUnsetDue goalField)),
             ("bulk", ("bulk", mapToDecoder WireBulk commandsField))
           ]
 
@@ -128,11 +207,9 @@ closedCommandListCodec =
     decode values = traverse (parseEither (parseWireBacklogCommand [])) values
     encode = map (toJSONVia codec)
 
--- | Closed live decode: dependency commands require nested @edge@.
 parseWireBacklogCommand :: [Key] -> Value -> Parser WireBacklogCommand
 parseWireBacklogCommand = parseCommand LiveWire
 
--- | Log decode: also accepts the old flat @blocker@/@blocked@ dependency shape.
 parseWireBacklogCommandFromLog :: Value -> Parser WireBacklogCommand
 parseWireBacklogCommandFromLog = parseCommand LegacyLog []
 
@@ -162,9 +239,26 @@ parseCommand source extra = withObject "BacklogCommand" $ \o -> do
           WireSetState
             <$> ((o .: "state") >>= parseJSONVia goalStatusCodec)
             <*> o .: "goal"
+        "addTrack" -> WireAddTrack <$> o .: "track" <*> o .: "index"
+        "removeTrack" -> WireRemoveTrack <$> o .: "track"
+        "moveTrack" -> WireMoveTrack <$> o .: "track" <*> o .: "index"
+        "addCycle" ->
+          WireAddCycle
+            <$> o .: "track"
+            <*> o .: "cycle"
+            <*> o .: "interval"
+        "removeCycle" -> WireRemoveCycle <$> o .: "cycle"
+        "setCycleInterval" ->
+          WireSetCycleInterval
+            <$> o .: "cycle"
+            <*> o .: "interval"
+        "moveCycle" -> WireMoveCycle <$> o .: "cycle" <*> o .: "track"
+        "setSchedule" -> WireSetSchedule <$> o .: "placement"
+        "unsetSchedule" -> WireUnsetSchedule <$> o .: "goal"
+        "setDue" -> WireSetDue <$> o .: "goal" <*> o .: "due"
+        "unsetDue" -> WireUnsetDue <$> o .: "goal"
         "bulk" -> do
           entries <- o .: "commands"
-          -- Bulk entries are wire-shaped; nested bulk is rejected later.
           WireBulk <$> traverse (parseWireBacklogCommand []) entries
         _ -> fail ("unknown command " <> show tag)
 
