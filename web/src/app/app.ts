@@ -1,5 +1,4 @@
 import { match } from "ts-pattern";
-import type { GoalState } from "../domain/goals.ts";
 import { sweepServerCaches } from "../persist.ts";
 import {
   type ClientConfig,
@@ -16,63 +15,21 @@ import type { View } from "../view.ts";
 import { messageFor } from "./messages.ts";
 import {
   type Account,
-  addGoal,
-  addRequirement,
   disposeSession,
-  editGoal,
-  enqueuePlanCreation,
   hydrateSession,
-  loadPlan,
   openNewSession,
   openRestoredSession,
   paintedGoals,
   paintedPlans,
-  removeGoal,
-  removeRequirement,
   type Session,
   type SessionSink,
   selectedPlan,
-  setGoalState,
 } from "./session.ts";
-
-type Workspace = {
-  readonly createPlan: (name: string) => void;
-  readonly openPlan: (plan: string) => void;
-  readonly addGoal: (plan: string, title: string, description: string) => void;
-  readonly editGoal: (
-    plan: string,
-    goal: string,
-    title: string,
-    description: string,
-  ) => void;
-  readonly setGoalState: (plan: string, goal: string, state: GoalState) => void;
-  readonly removeGoal: (plan: string, goal: string) => void;
-  readonly addRequirement: (
-    plan: string,
-    blocker: string,
-    blocked: string,
-  ) => void;
-  readonly removeRequirement: (
-    plan: string,
-    blocker: string,
-    blocked: string,
-  ) => void;
-};
-
-const idleWorkspace: Workspace = {
-  createPlan: () => undefined,
-  openPlan: () => undefined,
-  addGoal: () => undefined,
-  editGoal: () => undefined,
-  setGoalState: () => undefined,
-  removeGoal: () => undefined,
-  addRequirement: () => undefined,
-  removeRequirement: () => undefined,
-};
+import { IdleWorkspace, Workspace, type WorkspaceHandle } from "./workspace.ts";
 
 export class ClientApp {
   private session: Session | null = null;
-  private workspace: Workspace = idleWorkspace;
+  private workspace: WorkspaceHandle = new IdleWorkspace();
   private authBusy = false;
 
   constructor(
@@ -325,40 +282,13 @@ export class ClientApp {
 
   private installSession(session: Session): void {
     this.session = session;
-    const sink = this.sinkFor(session);
-    this.workspace = {
-      createPlan: (name) => {
-        enqueuePlanCreation(session, sink, name);
-        this.render();
-      },
-      openPlan: (plan) => {
-        void loadPlan(session, sink, plan);
-      },
-      addGoal: (plan, title, description) => {
-        addGoal(session, sink, plan, title, description);
-      },
-      editGoal: (plan, goal, title, description) => {
-        editGoal(session, sink, plan, goal, title, description);
-      },
-      setGoalState: (plan, goal, state) => {
-        setGoalState(session, sink, plan, goal, state);
-      },
-      removeGoal: (plan, goal) => {
-        removeGoal(session, sink, plan, goal);
-      },
-      addRequirement: (plan, blocker, blocked) => {
-        addRequirement(session, sink, plan, blocker, blocked);
-      },
-      removeRequirement: (plan, blocker, blocked) => {
-        removeRequirement(session, sink, plan, blocker, blocked);
-      },
-    };
+    this.workspace = new Workspace(session, this.sinkFor(session));
   }
 
   private async clearSession(): Promise<void> {
     const previous = this.session;
     this.session = null;
-    this.workspace = idleWorkspace;
+    this.workspace = new IdleWorkspace();
     if (previous !== null) {
       try {
         await disposeSession(previous);
