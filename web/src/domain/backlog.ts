@@ -12,10 +12,18 @@ import {
   type GoalRecord,
   type GoalState,
 } from "./goals.ts";
+import {
+  type ParentLink,
+  parentsWithoutEdge,
+  parentsWithoutGoal,
+  setParentLink,
+  unsetParentLink,
+} from "./parents.ts";
 
 export interface BacklogData {
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly blocks: readonly DependencyEdge[];
+  readonly parents: readonly ParentLink[];
 }
 
 export type BacklogMutation =
@@ -38,7 +46,12 @@ export type BacklogMutation =
   | {
       readonly kind: "removeDependencyEdge";
       readonly edge: DependencyEdge;
-    };
+    }
+  | {
+      readonly kind: "setParent";
+      readonly link: ParentLink;
+    }
+  | { readonly kind: "unsetParent"; readonly goal: string };
 
 export function applyBacklogMutation(
   data: BacklogData,
@@ -48,22 +61,43 @@ export function applyBacklogMutation(
     .with({ kind: "setGoal" }, (setGoal) => ({
       goals: applySetGoal(data.goals, setGoal),
       blocks: data.blocks,
+      parents: data.parents,
     }))
     .with({ kind: "setState" }, (setState) => ({
       goals: applySetState(data.goals, setState),
       blocks: data.blocks,
+      parents: data.parents,
     }))
     .with({ kind: "removeGoal" }, (remove) => ({
       goals: applyRemoveGoal(data.goals, remove.goal),
       blocks: edgesWithoutGoal(data.blocks, remove.goal),
+      parents: parentsWithoutGoal(data.parents, remove.goal),
     }))
     .with({ kind: "addDependencyEdge" }, (add) => ({
       goals: data.goals,
       blocks: addDependencyEdge(data.blocks, add.edge),
+      parents: data.parents,
     }))
     .with({ kind: "removeDependencyEdge" }, (remove) => ({
       goals: data.goals,
       blocks: removeDependencyEdge(data.blocks, remove.edge),
+      parents: parentsWithoutEdge(data.parents, remove.edge),
+    }))
+    .with({ kind: "setParent" }, (setParent) => {
+      const edge = {
+        blocker: setParent.link.child,
+        blocked: setParent.link.parent,
+      };
+      return {
+        goals: data.goals,
+        blocks: addDependencyEdge(data.blocks, edge),
+        parents: setParentLink(data.parents, setParent.link),
+      };
+    })
+    .with({ kind: "unsetParent" }, (unset) => ({
+      goals: data.goals,
+      blocks: data.blocks,
+      parents: unsetParentLink(data.parents, unset.goal),
     }))
     .exhaustive();
 }

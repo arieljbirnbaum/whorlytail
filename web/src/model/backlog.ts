@@ -1,14 +1,16 @@
 import { type DependencyEdge, sameEdge } from "../domain/dependencies.ts";
 import { type GoalRecord, sameGoal } from "../domain/goals.ts";
+import { type ParentLink, sameParentLink } from "../domain/parents.ts";
 
 export interface Backlog {
   readonly version: number;
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly blocks: readonly DependencyEdge[];
+  readonly parents: readonly ParentLink[];
 }
 
 export function emptyBacklogState(): Backlog {
-  return { version: 0, goals: new Map(), blocks: [] };
+  return { version: 0, goals: new Map(), blocks: [], parents: [] };
 }
 
 export function mergeGoalRecords(
@@ -39,16 +41,32 @@ export function mergeEdges(
   return [...merged].sort(compareEdges);
 }
 
+export function mergeParents(
+  previous: readonly ParentLink[],
+  incoming: readonly ParentLink[],
+): readonly ParentLink[] {
+  const prior = previous.filter((link) =>
+    incoming.some((item) => sameParentLink(item, link)),
+  );
+  const merged = incoming.map((link) => {
+    const existing = prior.find((item) => sameParentLink(item, link));
+    return existing ?? link;
+  });
+  return [...merged].sort(compareParentLinks);
+}
+
 export function replaceBacklogState(
   state: Backlog,
   version: number,
   goals: ReadonlyMap<string, GoalRecord>,
   blocks: readonly DependencyEdge[],
+  parents: readonly ParentLink[],
 ): Backlog {
   return {
     version,
     goals: mergeGoalRecords(state.goals, goals),
     blocks: mergeEdges(state.blocks, blocks),
+    parents: mergeParents(state.parents, parents),
   };
 }
 
@@ -56,5 +74,12 @@ function compareEdges(left: DependencyEdge, right: DependencyEdge): number {
   return (
     left.blocker.localeCompare(right.blocker) ||
     left.blocked.localeCompare(right.blocked)
+  );
+}
+
+function compareParentLinks(left: ParentLink, right: ParentLink): number {
+  return (
+    left.child.localeCompare(right.child) ||
+    left.parent.localeCompare(right.parent)
   );
 }

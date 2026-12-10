@@ -153,6 +153,8 @@ async function api(req, res, path, arrivedMs) {
     idempotencyKey: null,
     blocker: null,
     blocked: null,
+    child: null,
+    parent: null,
   };
   state.log.push(entry);
   const finish = (status, body, headers) => {
@@ -213,6 +215,10 @@ async function api(req, res, path, arrivedMs) {
     edge !== null && typeof edge.blocker === "string" ? edge.blocker : null;
   entry.blocked =
     edge !== null && typeof edge.blocked === "string" ? edge.blocked : null;
+  entry.child =
+    typeof kind.fields.child === "string" ? kind.fields.child : null;
+  entry.parent =
+    typeof kind.fields.parent === "string" ? kind.fields.parent : null;
   if (state.arm !== null) {
     const fault = state.arm;
     state.arm = null;
@@ -436,6 +442,7 @@ function createPlan(username, fields, finish) {
       version: 0,
       goals: new Map(),
       blocks: new Map(),
+      parents: new Map(),
       receipts: new Map(),
     });
     account.revision += 1;
@@ -487,7 +494,9 @@ function planWrite(username, fields, finish) {
 async function query(username, kind, finish) {
   if (
     kind.name === "plan" &&
-    (kind.fields.query === "goals" || kind.fields.query === "blocks")
+    (kind.fields.query === "goals" ||
+      kind.fields.query === "blocks" ||
+      kind.fields.query === "parents")
   ) {
     await delay(state.queryDelayMs);
   }
@@ -588,6 +597,31 @@ async function query(username, kind, finish) {
     );
     return;
   }
+  if (kind.name === "plan" && kind.fields.query === "parents") {
+    const located = locatePlan(username, kind.fields.plan);
+    if (located.kind === "malformed") {
+      finish(400, { error: { malformedRequest: "parents" } });
+      return;
+    }
+    if (located.kind === "missing") {
+      finish(404, { error: { planNotFound: kind.fields.plan } });
+      return;
+    }
+    const requested = requestedVersion(kind.fields);
+    if (!requested.ok) {
+      finish(400, { error: { malformedRequest: "version" } });
+      return;
+    }
+    finish(
+      200,
+      readBody(
+        requested.version,
+        located.plan.version,
+        encodeParentList(located.plan.parents),
+      ),
+    );
+    return;
+  }
   finish(400, { error: { malformedRequest: "unknown query kind" } });
 }
 
@@ -625,6 +659,9 @@ function applyGoalCommand(planUri, plan, fields) {
   ) {
     return applyDependencyCommand(planUri, plan, fields);
   }
+  if (fields.command === "setParent" || fields.command === "unsetParent") {
+    return applyParentCommand(planUri, plan, fields);
+  }
   const goal = fields.goal;
   if (
     typeof planUri !== "string" ||
@@ -654,6 +691,7 @@ function applyGoalCommand(planUri, plan, fields) {
       return { kind: "malformed", message: "removeGoal" };
     plan.goals.delete(goal);
     deleteEdgesTouching(plan, goal);
+    deleteParentsTouching(plan, goal);
     return { kind: "applied" };
   }
   if (fields.command === "setState") {
@@ -705,6 +743,38 @@ function applyDependencyCommand(planUri, plan, fields) {
   return { kind: "applied" };
 }
 
+function applyParentCommand(planUri, plan, fields) {
+  if (fields.command === "unsetParent") {
+    const goal = fields.goal;
+    if (typeof goal !== "string" || !goalOnPlan(planUri, goal))
+      return { kind: "malformed", message: "unsetParent" };
+    plan.parents.delete(goal);
+    return { kind: "applied" };
+  }
+  const child = fields.child;
+  const parent = fields.parent;
+  if (
+    typeof child !== "string" ||
+    typeof parent !== "string" ||
+    !goalOnPlan(planUri, child) ||
+    !goalOnPlan(planUri, parent)
+  ) {
+    return { kind: "malformed", message: "setParent" };
+  }
+  if (!plan.goals.has(child))
+    return { kind: "refused", rejected: { goalNotFound: child } };
+  if (!plan.goals.has(parent))
+    return { kind: "refused", rejected: { goalNotFound: parent } };
+  const witness = cycleWitness(child, parent, plan.blocks);
+  if (witness !== null)
+    return { kind: "refused", rejected: { dependencyCycle: witness } };
+  const blockedSet = plan.blocks.get(child) ?? new Set();
+  blockedSet.add(parent);
+  plan.blocks.set(child, blockedSet);
+  plan.parents.set(child, parent);
+  return { kind: "applied" };
+}
+
 function goalOnPlan(planUri, goal) {
   return typeof goal === "string" && goal.startsWith(`${planUri}/goal/`);
 }
@@ -714,6 +784,7 @@ function deleteEdge(plan, blocker, blocked) {
   if (blockedSet === undefined) return;
   blockedSet.delete(blocked);
   if (blockedSet.size === 0) plan.blocks.delete(blocker);
+  if (plan.parents.get(blocker) === blocked) plan.parents.delete(blocker);
 }
 
 function deleteEdgesTouching(plan, goal) {
@@ -722,6 +793,24 @@ function deleteEdgesTouching(plan, goal) {
     deleteEdge(plan, blocker, goal);
   }
   plan.blocks.delete(goal);
+}
+
+function deleteParentsTouching(plan, goal) {
+  plan.parents.delete(goal);
+  for (const [child, parent] of [...plan.parents.entries()]) {
+    if (parent === goal) plan.parents.delete(child);
+  }
+}
+
+function encodeParentList(parents) {
+  const links = [];
+  const children = [...parents.keys()].sort();
+  for (const child of children) {
+    const parent = parents.get(child);
+    if (typeof parent !== "string") continue;
+    links.push({ child, parent });
+  }
+  return links;
 }
 
 function encodeBlockList(blocks) {

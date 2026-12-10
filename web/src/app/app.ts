@@ -73,6 +73,12 @@ export class ClientApp {
       removeRequirement: (plan, blocker, blocked) => {
         this.workspace.removeRequirement(plan, blocker, blocked);
       },
+      setParent: (plan, child, parent) => {
+        this.workspace.setParent(plan, child, parent);
+      },
+      unsetParent: (plan, goal) => {
+        this.workspace.unsetParent(plan, goal);
+      },
     });
   }
 
@@ -334,7 +340,7 @@ export class ClientApp {
       this.view.setBacklogVersion(null);
       this.view.paintPlans([], null);
       this.view.showPlan(null, "ready");
-      this.view.paintGoals(new Map(), []);
+      this.view.paintGoals(new Map(), [], []);
       return;
     }
     const selected = selectedPlan(session);
@@ -361,10 +367,10 @@ export class ClientApp {
             : "loading";
     this.view.showPlan(open, phase);
     if (selected === null || loaded === null || !confirmed)
-      this.view.paintGoals(new Map(), []);
+      this.view.paintGoals(new Map(), [], []);
     else {
       const painted = paintedGoals(session, selected);
-      this.view.paintGoals(painted.goals, painted.blocks);
+      this.view.paintGoals(painted.goals, painted.blocks, painted.parents);
     }
   }
 }

@@ -5,6 +5,7 @@ import {
   type GoalStateMap,
   isGoalState,
 } from "./domain/goals.ts";
+import type { ParentLink } from "./domain/parents.ts";
 import type { PlanRecord } from "./domain/plans.ts";
 
 export interface SignUpInput {
@@ -32,6 +33,8 @@ export interface ViewActions {
   removeGoal(plan: string, goal: string): void;
   addRequirement(plan: string, blocker: string, blocked: string): void;
   removeRequirement(plan: string, blocker: string, blocked: string): void;
+  setParent(plan: string, child: string, parent: string): void;
+  unsetParent(plan: string, goal: string): void;
 }
 
 export interface View {
@@ -50,6 +53,7 @@ export interface View {
   paintGoals(
     goals: ReadonlyMap<string, GoalRecord>,
     blocks: readonly DependencyEdge[],
+    parents: readonly ParentLink[],
   ): void;
 }
 
@@ -203,8 +207,8 @@ export function createView(document: Document): View {
         phase === "saving" || goalList.childElementCount > 0,
       );
     },
-    paintGoals(listed, blocks) {
-      goals.paint(listed, blocks);
+    paintGoals(listed, blocks, parents) {
+      goals.paint(listed, blocks, parents);
       const blocking =
         !planSaving.hasAttribute("hidden") ||
         !planLoading.hasAttribute("hidden");
@@ -299,6 +303,7 @@ class GoalListView {
   paint(
     goals: ReadonlyMap<string, GoalRecord>,
     blocks: readonly DependencyEdge[],
+    parents: readonly ParentLink[],
   ): void {
     const ordered = [...goals.keys()].sort();
     const states = goalStateMap(goals);
@@ -318,6 +323,7 @@ class GoalListView {
         this.records.set(id, record);
       }
       writeRequirements(row, id, goals, blocks, this.plan, this.actions);
+      writeParent(row, id, goals, parents);
       if (goalIsBlocked(id, blocks, states)) row.dataset.blocked = "true";
       else delete row.dataset.blocked;
       const next: Element | null =
@@ -365,6 +371,21 @@ class GoalListView {
     const addRequirement = document.createElement("button");
     addRequirement.type = "button";
     addRequirement.textContent = "Add requirement";
+    const parent = document.createElement("p");
+    parent.className = "goal-parent";
+    parent.setAttribute("hidden", "");
+    const parentPick = labeledControl(
+      "Parent goal",
+      "select",
+      "goal-parent-pick",
+    );
+    const setParent = document.createElement("button");
+    setParent.type = "button";
+    setParent.textContent = "Set parent";
+    const unsetParent = document.createElement("button");
+    unsetParent.type = "button";
+    unsetParent.textContent = "Unset parent";
+    unsetParent.setAttribute("hidden", "");
     const remove = document.createElement("button");
     remove.type = "button";
     remove.textContent = "Remove";
@@ -375,6 +396,10 @@ class GoalListView {
       requirements,
       required.label,
       addRequirement,
+      parent,
+      parentPick.label,
+      setParent,
+      unsetParent,
       remove,
     );
     writeGoal(article, record);
@@ -406,6 +431,20 @@ class GoalListView {
       const blocker = required.control.value;
       if (blocker.length === 0) return;
       this.actions?.addRequirement(plan, blocker, goalId);
+    });
+    setParent.addEventListener("click", () => {
+      if (!article.isConnected) return;
+      const plan = this.plan;
+      if (plan === null) return;
+      const parentId = parentPick.control.value;
+      if (parentId.length === 0) return;
+      this.actions?.setParent(plan, goalId, parentId);
+    });
+    unsetParent.addEventListener("click", () => {
+      if (!article.isConnected) return;
+      const plan = this.plan;
+      if (plan === null) return;
+      this.actions?.unsetParent(plan, goalId);
     });
     remove.addEventListener("click", () => {
       const plan = this.plan;
@@ -522,6 +561,53 @@ function writeRequirements(
     pick.append(option);
   }
   if (candidates.some((goal) => goal.id === previous)) pick.value = previous;
+}
+
+function writeParent(
+  row: HTMLElement,
+  goalId: string,
+  goals: ReadonlyMap<string, GoalRecord>,
+  parents: readonly ParentLink[],
+): void {
+  const summary = row.querySelector(".goal-parent");
+  const pick = row.querySelector(".goal-parent-pick");
+  const unset = [...row.querySelectorAll("button")].find(
+    (button) => button.textContent === "Unset parent",
+  );
+  if (!(summary instanceof HTMLParagraphElement)) return;
+  if (!(pick instanceof HTMLSelectElement)) return;
+  if (!(unset instanceof HTMLButtonElement)) return;
+
+  const link = parents.find((item) => item.child === goalId);
+  if (link === undefined) {
+    summary.textContent = "";
+    summary.removeAttribute("data-parent");
+    setHidden(summary, true);
+    setHidden(unset, true);
+  } else {
+    const parentGoal = goals.get(link.parent);
+    summary.textContent =
+      parentGoal === undefined ? link.parent : `Parent: ${parentGoal.title}`;
+    summary.dataset.parent = link.parent;
+    setHidden(summary, false);
+    setHidden(unset, false);
+  }
+
+  const previous = pick.value;
+  pick.replaceChildren();
+  const candidates = [...goals.values()]
+    .filter((goal) => goal.id !== goalId)
+    .sort((left, right) => left.title.localeCompare(right.title));
+  for (const goal of candidates) {
+    const option = document.createElement("option");
+    option.value = goal.id;
+    option.textContent = goal.title;
+    pick.append(option);
+  }
+  if (link !== undefined && candidates.some((goal) => goal.id === link.parent))
+    pick.value = link.parent;
+  else if (candidates.some((goal) => goal.id === previous))
+    pick.value = previous;
 }
 
 function goalStateMap(goals: ReadonlyMap<string, GoalRecord>): GoalStateMap {

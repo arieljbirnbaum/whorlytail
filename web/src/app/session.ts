@@ -17,7 +17,7 @@ import {
   type ClientConfig,
   type CreatePlanCommand,
   createPlanRpc,
-  decideBacklogPair,
+  decideBacklogTriple,
   dropPendingHead,
   dropPlanHead,
   emptyBacklog,
@@ -29,6 +29,7 @@ import {
   plansState,
   queryBlocks,
   queryGoals,
+  queryParents,
   queryPlans,
   recordsFromWire,
   replaceBacklog,
@@ -36,6 +37,7 @@ import {
   takeBacklog,
   takePlan,
   visibleBlocks,
+  visibleParents,
   visiblePlans,
 } from "../protocol/index.ts";
 import { receipt } from "../receipt.ts";
@@ -255,6 +257,7 @@ export async function loadPlan(
       version: state.version,
       goals: state.goals,
       blocks: state.blocks,
+      parents: state.parents,
       pending: [],
     };
   }
@@ -359,24 +362,56 @@ export function removeRequirement(
   });
 }
 
+export function setParent(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  child: string,
+  parent: string,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "setParent",
+    idempotencyKey: newId(),
+    link: { child, parent },
+  });
+}
+
+export function unsetParent(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  goal: string,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "unsetParent",
+    idempotencyKey: newId(),
+    goal,
+  });
+}
+
 export function paintedPlans(session: Session) {
   return visiblePlans(session.plans);
 }
 
 export function paintedGoals(session: Session, plan: string) {
   const loaded = loadedFor(session, plan);
-  if (loaded === null)
+  if (loaded === null) {
+    const empty = emptyBacklog();
     return {
       goals: new Map<string, never>(),
-      blocks: visibleBlocks(emptyBacklog()),
+      blocks: visibleBlocks(empty),
+      parents: visibleParents(empty),
     };
+  }
   return {
     goals: overlayGoals(
       loaded.backlog.goals,
       loaded.backlog.blocks,
+      loaded.backlog.parents,
       loaded.backlog.pending,
     ),
     blocks: visibleBlocks(loaded.backlog),
+    parents: visibleParents(loaded.backlog),
   };
 }
 
@@ -436,6 +471,7 @@ function adoptSnapshot(session: Session, snapshot: CacheSnapshot): void {
       version: state.version,
       goals: state.goals,
       blocks: state.blocks,
+      parents: state.parents,
       pending: [],
     },
     goalsEditable: false,
@@ -462,6 +498,7 @@ function enqueueBacklog(
     version: loaded.backlog.version,
     goals: loaded.backlog.goals,
     blocks: loaded.backlog.blocks,
+    parents: loaded.backlog.parents,
     pending: [...loaded.backlog.pending, command],
   };
   sink.changed();
@@ -758,10 +795,22 @@ async function pullBacklog(
         else sink.notice(messageFor(blocks.failure), "error");
         return false;
       }
-      const decision = decideBacklogPair({
+      const parents = await queryParents(
+        session.config.apiOrigin,
+        plan,
+        version,
+      );
+      if (session.disposed || session.loaded !== loaded) return false;
+      if (parents.kind === "failure") {
+        if (ended(parents.failure)) sink.ended(parents.failure);
+        else sink.notice(messageFor(parents.failure), "error");
+        return false;
+      }
+      const decision = decideBacklogTriple({
         localVersion: backlog.version,
         goals,
         blocks: blocks.value,
+        parents: parents.value,
       });
       return match(decision)
         .with({ kind: "keep" }, async () => {
@@ -778,6 +827,7 @@ async function pullBacklog(
             snapshot.version,
             recordsFromWire(snapshot.goals),
             snapshot.blocks,
+            snapshot.parents,
           );
           await persistBacklog(session, sink, loaded);
           if (session.disposed || session.loaded !== loaded) return false;
@@ -788,7 +838,7 @@ async function pullBacklog(
         .with({ kind: "retry" }, async () => {
           if (retried) {
             sink.notice(
-              "The server confirmed a block list this tab does not have.",
+              "The server confirmed a parent list this tab does not have.",
               "error",
             );
             return false;
@@ -860,6 +910,7 @@ function visibleGoal(session: Session, plan: string, goal: string) {
   return overlayGoals(
     loaded.backlog.goals,
     loaded.backlog.blocks,
+    loaded.backlog.parents,
     loaded.backlog.pending,
   ).get(goal);
 }

@@ -10,6 +10,8 @@ import {
   type Session,
   type SessionSink,
   setGoalState,
+  setParent,
+  unsetParent,
 } from "./session.ts";
 
 export type WorkspaceHandle = {
@@ -26,6 +28,8 @@ export type WorkspaceHandle = {
   removeGoal(plan: string, goal: string): void;
   addRequirement(plan: string, blocker: string, blocked: string): void;
   removeRequirement(plan: string, blocker: string, blocked: string): void;
+  setParent(plan: string, child: string, parent: string): void;
+  unsetParent(plan: string, goal: string): void;
 };
 
 export class Workspace implements WorkspaceHandle {
@@ -70,6 +74,14 @@ export class Workspace implements WorkspaceHandle {
   removeRequirement(plan: string, blocker: string, blocked: string): void {
     removeRequirement(this.session, this.sink, plan, blocker, blocked);
   }
+
+  setParent(plan: string, child: string, parent: string): void {
+    setParent(this.session, this.sink, plan, child, parent);
+  }
+
+  unsetParent(plan: string, goal: string): void {
+    unsetParent(this.session, this.sink, plan, goal);
+  }
 }
 
 export class IdleWorkspace implements WorkspaceHandle {
@@ -93,4 +105,8 @@ export class IdleWorkspace implements WorkspaceHandle {
   addRequirement(_plan: string, _blocker: string, _blocked: string): void {}
 
   removeRequirement(_plan: string, _blocker: string, _blocked: string): void {}
+
+  setParent(_plan: string, _child: string, _parent: string): void {}
+
+  unsetParent(_plan: string, _goal: string): void {}
 }

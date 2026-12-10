@@ -23,20 +23,24 @@ is the variable the server deploy already uses. `WHORLYTAIL_API_ORIGIN` is only 
   with the browser's zone so it can be confirmed or replaced. There is no separate app-settings
   zone above the account zone.
 - The plan list and `createPlan`. Reads and writes for that list use `accounts.revision`.
-- The backlog `goals` query for one open plan, and `setGoal`, `setState`, and `removeGoal`.
+- The plan `goals`, `blocks`, and `parents` queries for one open plan, and `setGoal`, `setState`,
+  `removeGoal`, `addDependencyEdge`, `removeDependencyEdge`, `setParent`, and `unsetParent`.
+  Removing a dependency that carried a parent also drops that parent link locally.
 - Goal records live in a map keyed by goal id. The screen reads that map, not the wire array.
-  Wire goals are `{goal, state, title, description}`.
+  Wire goals are `{goal, state, title, description}`. Dependency edges are `{blocker, blocked}`.
+  Parent links are `{child, parent}`.
 - Two copies for one plan: the confirmed snapshot and its `version`, and the visible copy, which
-  is the confirmed goals plus commands this tab has sent and not had confirmed. The screen binds
-  to the visible copy.
+  is the confirmed goals, blocks, and parents plus commands this tab has sent and not had
+  confirmed. The screen binds to the visible copy.
 - An accepted write is `{"accepted": null, "version": ...}`. The client applies the command
   itself. Commands for one plan go out one at a time, each with its own `idempotencyKey` and the
-  confirmed version. A refusal drops that command. HTTP 412 refetches the full `goals` result
-  (the request omits `version`) and replays the commands still waiting.
+  confirmed version. A refusal drops that command. HTTP 412 refetches the full `goals`, `blocks`,
+  and `parents` results (the request omits `version`) and replays the commands still waiting.
 - A fresh snapshot merges by goal id and keeps the same object when the fields did not change.
-- The confirmed plan list and the confirmed goals of the open plan, with their versions, are
-  stored in IndexedDB (`whorlytail`), not `localStorage`. A reload checks the session before it
-  paints that copy, then sends a conditional read. A matching version answers
+  Unchanged edges and parent links keep object identity the same way.
+- The confirmed plan list and the confirmed goals, blocks, and parents of the open plan, with
+  their versions, are stored in IndexedDB (`whorlytail`), not `localStorage`. A reload checks the
+  session before it paints that copy, then sends a conditional read. A matching version answers
   `{"unmodified": null, "version": …}` and the painted data stays. Log-out deletes the database.
   A session that has ended, and a request the server answers as not signed in, delete it too, so
   the stored copy is not shown first.
@@ -62,18 +66,18 @@ the stub.
 
 ## Designed and not in this client
 
-- Dependency indexes in both directions, and the rule that removing an edge also drops a parent
-  link when that edge was the parent.
-- The parent forest: child to parent, and parent to children.
+- Dependency indexes in both directions beyond the flat `blocks` list the screen already paints.
+- The parent forest as a Doing layout: parent to children bands, not only the child→parent
+  control on each goal row.
 - Per-track cycles sorted by start, cycle to scheduled goals, and goal to placement. The server
-  does not serve tracks or cycles.
+  exposes tracks, cycles, schedule, and dues; this client does not query or edit them yet.
 - Packed copies for a timeline, a hierarchy, or a goal detail. Those wait until the views exist.
   The web UX and UI tickets are still empty, so which fields each screen reads together is open.
 - Interning UUID goal ids to dense integers.
 - One removal updating the canonical goal, its edges, its parent link, its schedule, and every
-  derived copy before render. `removeGoal` here only deletes the goal record.
-- Profile `setTimeZone`, plan rename, plan zone, `blocks`, `parents`, and the dependency and
-  parent commands.
+  derived copy before render. `removeGoal` here deletes the goal and the edges and parent links
+  that touch it; schedule and tracks are still out of this client.
+- Profile `setTimeZone`, plan rename, and plan zone.
 - `Clear-Site-Data` on log-out.
 - A version per goal, and returning the operations after a sequence. A stale write refetches the
   whole query.

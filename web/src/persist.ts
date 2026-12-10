@@ -4,6 +4,7 @@ import {
   dependencyEdgeListSchema,
 } from "./domain/dependencies.ts";
 import { type GoalRecord, goalRecordSchema } from "./domain/goals.ts";
+import { type ParentLink, parentLinkListSchema } from "./domain/parents.ts";
 import { planListSchema } from "./domain/plans.ts";
 import { uniqueOn, versionSchema } from "./json.ts";
 import type { Backlog } from "./model/backlog.ts";
@@ -87,12 +88,14 @@ export const storedBacklogSchema = z.strictObject({
   version: versionSchema,
   goals: storedGoalListSchema,
   blocks: dependencyEdgeListSchema,
+  parents: parentLinkListSchema,
 });
 
 export type StoredBacklog = {
   readonly version: number;
   readonly goals: readonly GoalRecord[];
   readonly blocks: readonly DependencyEdge[];
+  readonly parents: readonly ParentLink[];
 };
 
 export interface CacheSnapshot {
@@ -106,6 +109,7 @@ export function encodeBacklog(state: Backlog): StoredBacklog {
     version: state.version,
     goals: [...state.goals.values()],
     blocks: state.blocks,
+    parents: state.parents,
   };
 }
 
@@ -114,6 +118,7 @@ export function decodeBacklog(stored: StoredBacklog): Backlog {
     version: stored.version,
     goals: new Map(stored.goals.map((goal) => [goal.id, goal])),
     blocks: stored.blocks,
+    parents: stored.parents,
   };
 }
 
