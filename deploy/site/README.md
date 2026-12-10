@@ -13,7 +13,7 @@ deploy/site/publish.sh /path/to/wrangler /path/to/output BRANCH COMMIT MESSAGE
 
 ## What CI runs
 
-Pushing the default branch runs the build side of [CI](../../.github/workflows/ci.yml) and skips the checks, including this assembly check. That push does not publish.
+Pushing the default branch runs the build side of [CI](../../.github/workflows/ci.yml) and skips the checks, including this assembly check. That push does not publish. A pull request that only changes non-code paths skips the heavy CI jobs, including this assembly check.
 
 [Web client files](../../.github/workflows/web-client.yml) is `workflow_dispatch` only. It builds the client, writes `config.json`, and uploads the `whorlytail-web-dist` artifact. It does not check that CI succeeded, and it does not copy the files to a host.
 
