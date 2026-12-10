@@ -8,6 +8,7 @@ module Whorlytail.Accounts.Session
     authenticate,
     endSession,
     rotateSessions,
+    resetPassword,
   )
 where
 
@@ -19,6 +20,7 @@ import Whorlytail.Accounts.Db
     insertSession,
     lookupSession,
     replacePassword,
+    setPasswordEndingSessions,
     touchSession,
   )
 import Whorlytail.Accounts.SessionPolicy (SessionPolicy, Standing (..), standing)
@@ -74,6 +76,9 @@ rotateSessions db now accountId passwordHash = do
   token <- SessionToken <$> randomToken sessionTokenBytes
   replacePassword db accountId passwordHash (hashSessionToken token) now
   pure token
+
+resetPassword :: AccountsDb -> AccountId -> PasswordHash -> IO ()
+resetPassword = setPasswordEndingSessions
 
 endSession :: AccountsDb -> Session -> IO ()
 endSession db = deleteSession db . sessionTokenHash

@@ -16,6 +16,7 @@ import Whorlytail.LoginHardeningSpec qualified as LoginHardeningSpec
 import Whorlytail.PlansSpec qualified as PlansSpec
 import Whorlytail.RateLimitSpec qualified as RateLimitSpec
 import Whorlytail.RefusalsSpec qualified as RefusalsSpec
+import Whorlytail.ResetPasswordSpec qualified as ResetPasswordSpec
 import Whorlytail.SessionPolicySpec qualified as SessionPolicySpec
 import Whorlytail.SessionsSpec qualified as SessionsSpec
 import Whorlytail.Tenant.BacklogStoreSpec qualified as BacklogStoreSpec
@@ -38,6 +39,7 @@ main =
         RefusalsSpec.tests,
         CorsSpec.tests,
         DeleteAccountSpec.tests,
+        ResetPasswordSpec.tests,
         ErrorsSpec.tests,
         JsonSpec.tests,
         BacklogStoreSpec.tests,

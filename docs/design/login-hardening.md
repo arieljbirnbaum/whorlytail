@@ -192,5 +192,10 @@ Things to know before turning it on:
 - Credential stuffing from many addresses, each under its limit, against many names: the
   per-name limit caps each name, and nothing else slows a distributed guesser. Mitigations
   would be breached-password checks at sign-up, or a challenge, and are separate work.
-- Account recovery, which does not exist.
+- Self-serve account recovery. An operator can set a new password with
+  `whorlytail-server reset-password USERNAME` (password on stdin; every session ends). That
+  command runs outside the HTTP process, so it does not touch the in-memory rate-limit buckets;
+  a successful log-in afterwards still clears the username bucket as above. A user-facing reset
+  (invite-like codes, recovery codes, or verified email) is not built yet and, when it is, must
+  be limited the same way as log-in failures.
 - Which log-ins to tell the user about (new device, many failures).
