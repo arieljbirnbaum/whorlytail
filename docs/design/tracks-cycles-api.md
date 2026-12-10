@@ -1,6 +1,6 @@
 # Tracks, cycles, and schedule (API sketch)
 
-Sketch for First Alpha. Decisions of 2026-12-10 (Ariel) unless marked open.
+Sketch for First Alpha. Decisions of 2026-12-10 (Ariel). Decision-complete.
 Structural source of truth: Lean `Plan` / `Track` / `Cycle` in `spec/WhorlytailSpec/`.
 Wire ownership and nesting rules: [interface-shape.md](interface-shape.md).
 UX that needs this surface: [doing-screen.md](doing-screen.md).
@@ -12,18 +12,19 @@ This document proposes the HTTP shape. It is not yet implemented.
 ## Locked decisions (Ariel, 2026-12-10)
 
 1. **Ids:** Abstract id type in server logic. Production path uses stable UUIDs for every
-   entity, including tracks. The differential path uses indices for Lean-derived test vectors.
-   Tracks still carry **positional order** in the product (scale hierarchy).
+   entity, including tracks and cycles. The differential path uses indices for Lean-derived
+   test vectors. Tracks still carry **positional order** in the product (scale hierarchy).
 2. **Track title:** none. A track is its id, its order, and its cycles.
 3. **Default track:** `createPlan` creates **zero** tracks. The player adds tracks explicitly.
 4. **Cycle / due bounds:** full core `DateTime` (`Fixed` / `Wall` with zone), not UTC-only.
    Alpha testers are not on UTC.
-5. **Schedule:** goal → cycle only. The cycle already belongs to a track; do not repeat `track`
-   on schedule rows or `setSchedule`.
+5. **Schedule:** goal → cycle only. Which track a cycle sits on is membership of that cycle,
+   not part of the schedule row.
 6. **Track order:** not append-only. Support insert position and reorder as needed for scale
    hierarchy.
 7. **`bulk`:** include the new commands in the first server slice.
-8. **Cycle URI vs `track` field mismatch:** still open — see [Open decision](#open-decision-cycle-uri-vs-track-field).
+8. **Cycle identity:** flat and stable. Cycle URIs are **not** nested under a track. Moving a
+   cycle to another track does **not** change its id or URI.
 9. **Punting:** a client UX action that expands to a **sequence of backend calls** (create goal,
    link + schedule, cancel current). Not a display-only displacement.
 10. **Due points:** in this alpha server gate (with tracks/cycles/schedule).
@@ -35,18 +36,20 @@ A plan holds:
 | Part | Meaning |
 | --- | --- |
 | Backlog | Goals, acyclic `blocks`, parent links (already shipped) |
-| Tracks | Ordered list of tracks; each track holds cycles |
+| Tracks | Ordered list of tracks; each track holds a set of cycles |
 | Schedule | Partial map from goal → one cycle that exists |
 | Dues | Partial map from goal → a due `DateTime` |
 
-A **cycle** is a half-open interval `[startTime, endTime)` whose bounds are `DateTime` values.
-Comparison for overlap and membership uses the resolved instant order (`resolve` in
-[time-zones.md](time-zones.md)). Cycles on one track do not overlap. At most one cycle on a
-track contains a given instant (`cycleAt?` in the spec).
+A **cycle** is a half-open interval `[startTime, endTime)` whose bounds are `DateTime` values,
+plus membership in exactly one track at a time. Comparison for overlap and membership uses the
+resolved instant order (`resolve` in [time-zones.md](time-zones.md)). Cycles on one track do
+not overlap. At most one cycle on a track contains a given instant (`cycleAt?` in the spec).
 
 A goal is scheduled into **at most one** cycle, and only into a cycle that exists. Removing a
-cycle clears schedules that pointed at it. Removing a track clears schedules into that track's
-cycles. Removing a goal clears its schedule and its due.
+cycle clears schedules that pointed at it. Removing a track refuses while it still has cycles,
+or clears those cycles first — **proposal:** `removeTrack` refuses with `trackNotEmpty` if the
+track still has cycles; the client moves or removes cycles first (keeps cycle ids stable and
+avoids surprising mass clears). Removing a goal clears its schedule and its due.
 
 Display readings (current cycle, bands, strain) stay client-side. The server keeps structure
 well-formed; it does not invent “current cycle” as stored state. Punting is a client composition
@@ -60,19 +63,21 @@ Goals already use plan-scoped UUIDs on the production wire:
 whorlytail://{user}@{server}/plan/{planId}/goal/{goalId}
 ```
 
-Tracks and cycles use the same production pattern (client-supplied UUIDs on create):
+Tracks and cycles are siblings under the plan (client-supplied UUIDs on create):
 
 ```text
 whorlytail://{user}@{server}/plan/{planId}/track/{trackId}
-whorlytail://{user}@{server}/plan/{planId}/track/{trackId}/cycle/{cycleId}
+whorlytail://{user}@{server}/plan/{planId}/cycle/{cycleId}
 ```
 
-Cycle URIs nest under their track so a cycle id is not global across tracks on the plan.
+A cycle’s URI does **not** embed its track. Track membership is state: which track currently
+holds the cycle. `moveCycle` changes that membership and leaves the cycle id/URI unchanged, so
+schedule rows that point at the cycle stay valid.
 
 Core and wire logic stay generic over an abstract id type. The differential / Lean reference
 path may instantiate ids as indices; production HTTP always uses UUID URIs above. Track
 **order** is independent of id: the `tracks` query array is ordered, and commands can insert or
-move tracks in that order.
+move tracks in that order. Cycle ids are unique per plan (not only per track).
 
 ## DateTime on the wire
 
@@ -141,8 +146,8 @@ Extend `parseBacklogQuery` with tags beside `goals` / `blocks` / `parents`:
 
 ### `tracks`
 
-Result: array of tracks in **display order**. Each track nests its cycles ordered by resolved
-`startTime` ascending.
+Result: array of tracks in **display order**. Each track nests its current cycles ordered by
+resolved `startTime` ascending. Cycle URIs are flat plan-scoped ids.
 
 ```json
 {
@@ -152,7 +157,7 @@ Result: array of tracks in **display order**. Each track nests its cycles ordere
       "track": "whorlytail://…/track/…",
       "cycles": [
         {
-          "cycle": "whorlytail://…/track/…/cycle/…",
+          "cycle": "whorlytail://…/cycle/…",
           "interval": {
             "startTime": {
               "wall": { "local": "2026-12-08T00:00:00", "timeZone": "Europe/Berlin" }
@@ -181,14 +186,14 @@ Result: array of placements (goals with no schedule omitted). Goal → cycle onl
   "result": [
     {
       "goal": "whorlytail://…/goal/…",
-      "cycle": "whorlytail://…/track/…/cycle/…"
+      "cycle": "whorlytail://…/cycle/…"
     }
   ]
 }
 ```
 
-Closed keys per row: `{ goal, cycle }`. The track is recovered from the cycle URI (or from the
-`tracks` query).
+Closed keys per row: `{ goal, cycle }`. The track is recovered from the `tracks` query
+(which track currently lists that cycle).
 
 ### `dues`
 
@@ -222,7 +227,7 @@ decode with closed parsers; publish sealed schema.
 | Command | Fields | Behaviour |
 | --- | --- | --- |
 | `addTrack` | `track`, `index` | Fresh track id; empty cycles; insert at `index` in `[0, length]` |
-| `removeTrack` | `track` | Idempotent if missing; clears schedules into its cycles |
+| `removeTrack` | `track` | Idempotent if missing; refuses `trackNotEmpty` if it still has cycles |
 | `moveTrack` | `track`, `index` | Reorder; refuse if track missing; `index` in `[0, length-1]` after removal from old slot |
 
 There is no track title and no `renameTrack`.
@@ -231,15 +236,19 @@ There is no track title and no `renameTrack`.
 
 | Command | Fields | Behaviour |
 | --- | --- | --- |
-| `addCycle` | `track`, `cycle`, `interval` | Fresh cycle on that track; refuse overlap or bad interval |
-| `removeCycle` | `track`, `cycle` | Idempotent if missing; clears schedules into it |
-| `setCycleInterval` | `track`, `cycle`, `interval` | Replace bounds; refuse overlap / bad interval / missing |
+| `addCycle` | `track`, `cycle`, `interval` | Fresh plan-scoped cycle id; place on that track; refuse overlap or bad interval |
+| `removeCycle` | `cycle` | Idempotent if missing; clears schedules into it |
+| `setCycleInterval` | `cycle`, `interval` | Replace bounds on the cycle’s current track; refuse overlap / bad interval / missing |
+| `moveCycle` | `cycle`, `track` | Move to another track **without** changing cycle id; refuse overlap on the destination / missing |
+
+`track` appears only when membership is being set (`addCycle`, `moveCycle`). It is never
+encoded into the cycle URI, so there is no URI-vs-field contradiction.
 
 ```json
 {
   "command": "addCycle",
   "track": "whorlytail://…/track/…",
-  "cycle": "whorlytail://…/track/…/cycle/…",
+  "cycle": "whorlytail://…/cycle/…",
   "interval": {
     "startTime": {
       "wall": { "local": "2026-12-15T00:00:00", "timeZone": "Europe/Berlin" }
@@ -251,8 +260,28 @@ There is no track title and no `renameTrack`.
 }
 ```
 
-Whether a separate `track` field is required beside a nested cycle URI, and what happens on
-mismatch, is still open — see below.
+```json
+{
+  "command": "moveCycle",
+  "cycle": "whorlytail://…/cycle/…",
+  "track": "whorlytail://…/track/…"
+}
+```
+
+```json
+{
+  "command": "setCycleInterval",
+  "cycle": "whorlytail://…/cycle/…",
+  "interval": {
+    "startTime": {
+      "wall": { "local": "2026-12-15T00:00:00", "timeZone": "Europe/Berlin" }
+    },
+    "endTime": {
+      "wall": { "local": "2026-12-29T00:00:00", "timeZone": "Europe/Berlin" }
+    }
+  }
+}
+```
 
 ### Schedule
 
@@ -266,7 +295,7 @@ mismatch, is still open — see below.
   "command": "setSchedule",
   "placement": {
     "goal": "whorlytail://…/goal/…",
-    "cycle": "whorlytail://…/track/…/cycle/…"
+    "cycle": "whorlytail://…/cycle/…"
   }
 }
 ```
@@ -291,14 +320,14 @@ mismatch, is still open — see below.
 ### Bulk
 
 The first server slice allows the new commands inside existing `bulk` (track, cycle, schedule,
-due). Nested `bulk` stays forbidden. Clients that punt or restructure several goals can send one
-atomic batch.
+due), including `moveCycle`. Nested `bulk` stays forbidden. Clients that punt or restructure
+several goals can send one atomic batch.
 
 ### Interaction with backlog commands
 
 `removeGoal` clears that goal's schedule and due (Lean `withBacklog` plus the due map). Other
 backlog commands leave schedules and dues keyed by uid. No change to dependency / parent
-semantics.
+semantics. `moveCycle` does not touch schedule rows: they still name the same cycle id.
 
 ## Punting
 
@@ -323,11 +352,12 @@ that leave the log unmoved; malformed bodies stay 400.
 | --- | --- |
 | `goalNotFound` | Schedule or due references a missing goal (reuse existing shape) |
 | `trackNotFound` | Track id unknown |
-| `cycleNotFound` | Cycle unknown on that track (or unknown cycle URI) |
+| `cycleNotFound` | Cycle id unknown on the plan |
 | `cycleIntervalInvalid` | Resolved `startTime < endTime` fails |
-| `cycleOverlap` | New/updated interval overlaps another cycle on the same track |
+| `cycleOverlap` | New/updated interval (or moved cycle) overlaps another cycle on the target track |
 | `timeZoneInvalid` | `DateTime` carries an unknown zone name |
 | `trackIndexInvalid` | `index` out of range for `addTrack` / `moveTrack` |
+| `trackNotEmpty` | `removeTrack` while the track still has cycles |
 
 **Proposal for `cycleOverlap` witness:**
 
@@ -356,6 +386,9 @@ Same plan SQLite DB and append-only `command_log`. Replay builds backlog, tracks
 dues. Schema migration (`PRAGMA user_version`) adds whatever materialization tables (or pure log
 replay) implementors choose; version semantics for clients stay the single log sequence.
 
+Cycle rows store a stable cycle id and a foreign track id (membership). Moving a cycle updates
+membership only.
+
 Empty plan: zero tracks, empty schedule, empty dues.
 
 ## Client sync (follow-on)
@@ -364,9 +397,10 @@ Mirror goals/blocks/parents:
 
 1. Conditional `tracks`, `schedule`, and `dues` queries.
 2. IndexedDB (or incarnation-scoped cache) beside the backlog snapshot.
-3. Pending overlay for track/cycle/schedule/due commands.
+3. Pending overlay for track/cycle/schedule/due commands (including `moveCycle`).
 4. Stub protocol fixtures matching this sketch.
-5. When a cycle or track disappears underfoot, drop local placements that pointed at it.
+5. When a cycle disappears, drop local placements that pointed at it. Track membership changes
+   do not invalidate schedule rows keyed by cycle id.
 6. Punting UI composes the command sequence (ideally via `bulk`).
 
 Doing eng consumes this sync; it is not this sketch.
@@ -380,52 +414,15 @@ Doing eng consumes this sync; it is not this sketch.
 - Full differential suite parity on day one (tracked as a child issue) — but the core must keep
   an abstract id so that path can use indices.
 
-## Open decision: cycle URI vs `track` field
-
-Cycle URIs are nested under a track:
-
-```text
-…/plan/{plan}/track/{trackId}/cycle/{cycleId}
-```
-
-Several cycle commands in this sketch also take an explicit `track` field (same pattern as
-passing `plan` beside goal URIs on backlog commands). That creates a possible inconsistency:
-
-```json
-{
-  "command": "addCycle",
-  "track": "whorlytail://…/track/AAAAAAAA-…",
-  "cycle": "whorlytail://…/track/BBBBBBBB-…/cycle/CCCCCCCC-…",
-  "interval": { "…": "…" }
-}
-```
-
-Here the `track` field names track A, but the cycle URI claims track B.
-
-**Options (not locked):**
-
-| Option | Meaning | Upside | Downside |
-| --- | --- | --- | --- |
-| **A. Malformed (HTTP 400)** | Treat the body as an ill-formed request: the fields contradict each other at the wire level | Matches “exact match / consistent URIs” instincts; no new refusal tag; client bug, not rebase fodder | Client must fix the payload; no typed `rejected` for UI copy |
-| **B. Typed refusal (HTTP 200 `rejected`)** | Accept the shape as parseable, then refuse with e.g. `cycleTrackMismatch` and current `version` | Fits other domain refusals; client can surface a message and rebase | Invents a domain error for what is really a contradictory request |
-| **C. Drop the separate `track` field** | Derive the track only from the cycle URI (and for `addCycle`, require the cycle URI’s track path to name an existing track) | Mismatch cannot occur; fewer fields | Every cycle command must carry a full cycle URI even when the track is the only thing that matters for lookup; slightly different from today’s `plan` + `goal` pairing |
-
-**Ask for Ariel:** A, B, or C? Recommendation from structure alone leans **C** (one source of truth in
-the URI) or **A** (contradiction is malformed). Prefer not to mint a refusal tag for a
-self-contradictory body unless there is a client scenario that needs it.
-
-Until this is answered, implementors should not assume either behaviour; the sketch still shows
-`track` + `cycle` on cycle commands as the working draft that created the question.
-
 ## Mapping to Lean
 
 | Spec | Sketch |
 | --- | --- |
 | `Plan.tracks : List (Track D)` | Ordered `tracks` query; production UUIDs; abstract ids in core |
-| `Track.cycles` + `no_overlaps` | Nested `cycles` + `cycleOverlap` refusal |
-| `Cycle` bounds + membership | `interval` with full `DateTime` bounds |
+| `Track.cycles` + `no_overlaps` | Nested `cycles` under each track + `cycleOverlap` refusal; cycle ids plan-scoped |
+| `Cycle` bounds + membership | `interval` with full `DateTime` bounds; membership via track / `moveCycle` |
 | `addTrack` / `removeTrack` / `updateTrack` | `addTrack` (with index), `removeTrack`, `moveTrack` |
-| `addCycle` / `removeCycle` / `updateCycle` | `addCycle`, `removeCycle`, `setCycleInterval` |
+| `addCycle` / `removeCycle` / `updateCycle` | `addCycle`, `removeCycle`, `setCycleInterval`, `moveCycle` |
 | `setSchedule` / `unsetSchedule` | same names; `placement: { goal, cycle }` |
 | Goal due (Doing UX) | `dues` query; `setDue` / `unsetDue` |
 | `cycleOf?` / `trackOf?` / `goalsInCycle` | Derived client-side from `schedule` + `tracks` |
