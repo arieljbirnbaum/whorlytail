@@ -27,7 +27,7 @@ profile uses the same object. `result` is the representation: the array, or for 
 object with `username` and `timeZone`.
 
 ```json
-{"backlog": {"plan": "whorlytail://ada@whorlytail.test/plan/…", "query": "goals", "version": 7}}
+{"plan": {"plan": "whorlytail://ada@whorlytail.test/plan/…", "query": "goals", "version": 7}}
 ```
 
 ```json
@@ -117,7 +117,7 @@ A `bulk` entry is a malformed request.
 
 ```json
 {
-  "backlog": {
+  "plan": {
     "plan": "whorlytail://ada@whorlytail.test/plan/…",
     "command": "bulk",
     "commands": [

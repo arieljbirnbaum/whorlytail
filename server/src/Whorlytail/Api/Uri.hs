@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Whorlytail.Api.Uri
@@ -5,9 +6,14 @@ module Whorlytail.Api.Uri
     UriRejection (..),
     renderPlanUri,
     renderGoalUri,
+    renderTrackUri,
+    renderCycleUri,
     parsePlanUri,
     parseGoalUri,
+    parseTrackUri,
+    parseCycleUri,
     goalUris,
+    planUris,
     encodeUriRejection,
   )
 where
@@ -20,10 +26,12 @@ import Data.UUID.Types qualified as UUID
 import Whorlytail.Accounts.Types (PlanId (..), Username (..), usernameIsValid)
 import Whorlytail.Backlog (GoalId, Uid (..))
 import Whorlytail.Config (ServerName (..), serverNameIsValid)
-import Whorlytail.Json (GoalIds (..), canonicalUuid)
+import Whorlytail.Json (GoalIds (..), PlanIds (..), canonicalUuid)
+import Whorlytail.Plan (CycleId, TrackId)
 
--- plan-uri = "whorlytail://" user "@" server "/plan/" uuid
--- goal-uri = plan-uri "/goal/" uuid
+scheme :: Text
+scheme = "whorlytail://"
+
 data UriContext = UriContext
   { uriUser :: Username,
     uriServer :: ServerName
@@ -36,15 +44,17 @@ data UriRejection
   | OtherPlan Text
   deriving (Eq, Show)
 
+data EntityKind
+  = GoalEntity GoalId
+  | TrackEntity TrackId
+  | CycleEntity CycleId
+
 data ParsedUri = ParsedUri
   { parsedUser :: Text,
     parsedServer :: Text,
     parsedPlan :: PlanId,
-    parsedGoal :: Maybe GoalId
+    parsedEntity :: Maybe EntityKind
   }
-
-scheme :: Text
-scheme = "whorlytail://"
 
 renderPlanUri :: UriContext -> PlanId -> Text
 renderPlanUri (UriContext (Username user) (ServerName server)) (PlanId plan) =
@@ -53,27 +63,65 @@ renderPlanUri (UriContext (Username user) (ServerName server)) (PlanId plan) =
 renderGoalUri :: UriContext -> PlanId -> GoalId -> Text
 renderGoalUri context plan (Uid goal) = renderPlanUri context plan <> "/goal/" <> UUID.toText goal
 
+renderTrackUri :: UriContext -> PlanId -> TrackId -> Text
+renderTrackUri context plan (Uid track) = renderPlanUri context plan <> "/track/" <> UUID.toText track
+
+renderCycleUri :: UriContext -> PlanId -> CycleId -> Text
+renderCycleUri context plan (Uid cycleUuid) = renderPlanUri context plan <> "/cycle/" <> UUID.toText cycleUuid
+
 parsePlanUri :: UriContext -> Text -> Either UriRejection PlanId
 parsePlanUri context uri = do
   parsed <- parseUri uri
   checkAuthority context uri parsed
-  case parsedGoal parsed of
+  case parsedEntity parsed of
     Nothing -> Right (parsedPlan parsed)
     Just _ -> Left (MalformedUri uri)
 
 parseGoalUri :: UriContext -> PlanId -> Text -> Either UriRejection GoalId
-parseGoalUri context plan uri = do
+parseGoalUri context plan uri = parseEntityUri context plan uri $ \case
+  GoalEntity goalId -> Just goalId
+  _ -> Nothing
+
+parseTrackUri :: UriContext -> PlanId -> Text -> Either UriRejection TrackId
+parseTrackUri context plan uri = parseEntityUri context plan uri $ \case
+  TrackEntity trackId -> Just trackId
+  _ -> Nothing
+
+parseCycleUri :: UriContext -> PlanId -> Text -> Either UriRejection CycleId
+parseCycleUri context plan uri = parseEntityUri context plan uri $ \case
+  CycleEntity cycleId -> Just cycleId
+  _ -> Nothing
+
+parseEntityUri ::
+  UriContext ->
+  PlanId ->
+  Text ->
+  (EntityKind -> Maybe a) ->
+  Either UriRejection a
+parseEntityUri context plan uri pick = do
   parsed <- parseUri uri
   checkAuthority context uri parsed
   if parsedPlan parsed /= plan
     then Left (OtherPlan uri)
-    else maybe (Left (MalformedUri uri)) Right (parsedGoal parsed)
+    else case parsedEntity parsed >>= pick of
+      Just value -> Right value
+      Nothing -> Left (MalformedUri uri)
 
 goalUris :: UriContext -> PlanId -> GoalIds UriRejection
-goalUris context plan =
-  GoalIds
-    { renderGoalId = renderGoalUri context plan,
-      resolveGoalId = parseGoalUri context plan
+goalUris context plan = planGoalIds (planUris context plan)
+
+planUris :: UriContext -> PlanId -> PlanIds UriRejection
+planUris context plan =
+  PlanIds
+    { planGoalIds =
+        GoalIds
+          { renderGoalId = renderGoalUri context plan,
+            resolveGoalId = parseGoalUri context plan
+          },
+      renderTrackId = renderTrackUri context plan,
+      resolveTrackId = parseTrackUri context plan,
+      renderCycleId = renderCycleUri context plan,
+      resolveCycleId = parseCycleUri context plan
     }
 
 checkAuthority :: UriContext -> Text -> ParsedUri -> Either UriRejection ()
@@ -90,12 +138,18 @@ parseUri uri = maybe (Left (MalformedUri uri)) Right $ do
   let (server, path) = Text.breakOn "/" authorityAndPath
   guard (usernameIsValid user && serverNameIsValid server)
   case Text.splitOn "/" path of
-    ["", "plan", plan] -> ParsedUri user server <$> planId plan <*> pure Nothing
-    ["", "plan", plan, "goal", goal] -> ParsedUri user server <$> planId plan <*> (Just <$> goalId goal)
+    ["", "plan", plan] ->
+      ParsedUri user server <$> planId plan <*> pure Nothing
+    ["", "plan", plan, "goal", goal] ->
+      ParsedUri user server <$> planId plan <*> (Just . GoalEntity <$> entityId goal)
+    ["", "plan", plan, "track", track] ->
+      ParsedUri user server <$> planId plan <*> (Just . TrackEntity <$> entityId track)
+    ["", "plan", plan, "cycle", cycleText] ->
+      ParsedUri user server <$> planId plan <*> (Just . CycleEntity <$> entityId cycleText)
     _ -> Nothing
   where
     planId = either (const Nothing) (Just . PlanId) . canonicalUuid
-    goalId = either (const Nothing) (Just . Uid) . canonicalUuid
+    entityId = either (const Nothing) (Just . Uid) . canonicalUuid
 
 encodeUriRejection :: UriRejection -> Value
 encodeUriRejection rejection = case rejection of

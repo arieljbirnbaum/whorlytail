@@ -43,10 +43,10 @@ const goalB: GoalRecord = {
 
 test("decodes a blocks query in wire order, and a version match is unmodified", () => {
   assert.deepEqual(blocksQuery(plan, null), {
-    backlog: { plan, query: "blocks" },
+    plan: { plan, query: "blocks" },
   });
   assert.deepEqual(blocksQuery(plan, 7), {
-    backlog: { plan, query: "blocks", version: 7 },
+    plan: { plan, query: "blocks", version: 7 },
   });
   assert.deepEqual(parseBlocksRead({ unmodified: null, version: 7 }), {
     kind: "unmodified",
@@ -115,7 +115,7 @@ test("keeps dependency fields off a goal record", () => {
 
 test("sends add and remove dependency with an idempotency key and the planned version", () => {
   assert.deepEqual(addDependencyEdgeBody(edgeBody("edge-1", 4)), {
-    backlog: {
+    plan: {
       plan,
       command: "addDependencyEdge",
       edge: { blocker: "goal-b", blocked: "goal-a" },
@@ -124,7 +124,7 @@ test("sends add and remove dependency with an idempotency key and the planned ve
     },
   });
   assert.deepEqual(removeDependencyEdgeBody(edgeBody("edge-2", 5)), {
-    backlog: {
+    plan: {
       plan,
       command: "removeDependencyEdge",
       edge: { blocker: "goal-b", blocked: "goal-a" },
@@ -254,7 +254,7 @@ test("a stale replacement keeps the pending dependency and its idempotency key",
       version: replaced.version,
     }),
     {
-      backlog: {
+      plan: {
         plan,
         command: "addDependencyEdge",
         edge: { blocker: "goal-c", blocked: "goal-a" },

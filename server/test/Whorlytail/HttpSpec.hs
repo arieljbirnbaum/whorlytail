@@ -30,10 +30,10 @@ import Whorlytail.Accounts.Types
 import Whorlytail.Api.BacklogCommandResult (encodeBatchRejection)
 import Whorlytail.Api.Errors (ApiError (..), maxRequestBodyBytes, responseBody)
 import Whorlytail.Api.Handlers (application)
-import Whorlytail.Api.Uri (UriContext (..), goalUris, renderGoalUri, renderPlanUri)
+import Whorlytail.Api.Uri (UriContext (..), planUris, renderCycleUri, renderGoalUri, renderPlanUri, renderTrackUri)
 import Whorlytail.Backlog (DependencyCycleError (..), DependencyEdge (..), GoalNotFoundError (..), InvalidBacklogError (..), Uid (..))
 import Whorlytail.BacklogCommand (BatchRejection (..), CommandFailure (..))
-import Whorlytail.Json (encodeBlocks)
+import Whorlytail.Json (PlanIds (..), encodeBlocks)
 import Whorlytail.Config (AllowedOrigin (..), ServerName (..))
 import Whorlytail.Tenant.Db (planConnection)
 import Whorlytail.TestAccounts
@@ -54,6 +54,7 @@ tests =
       testCase "every response says no-store" responsesAreNotCached,
       testCase "working-data writes repeat by key and reject a stale version" conditionalWrites,
       testCase "a bulk command is one versioned write, and a failure writes nothing" bulkCommand,
+      testCase "tracks, cycles, schedule, and dues share the plan log" tracksCyclesScheduleAndDues,
       testCase "an unexpected field is a malformed request" unexpectedFieldIsRejected,
       testCase "an expired session is 401 sessionExpired, distinct from an unknown token" expiredSessionIsTyped,
       testCase "use over HTTP slides the expiry, and idleness ends it" useSlidesExpiryOverHttp,
@@ -115,7 +116,7 @@ domainStatuses = withAppAndServer $ \app testServer -> do
   _ <- expectJson app methodPost "/rpc" adaAuth (setGoal planUri goalB "b" "g2" 1) 200 (has "accepted")
   _ <- expectJson app methodPost "/rpc" adaAuth (addEdge planUri goalA goalB "e1" 2) 200 (has "accepted")
   expectJson app methodPost "/rpc" adaAuth (addEdge planUri goalB goalA "e2" 3) 422 (has "rejected")
-  expectJson app methodPost "/query" bobAuth (encode (object ["backlog" .= object ["plan" .= bobPlanUri, "query" .= ("goals" :: Text)]])) 404 (errorField "planNotFound")
+  expectJson app methodPost "/query" bobAuth (encode (object ["plan" .= object ["plan" .= bobPlanUri, "query" .= ("goals" :: Text)]])) 404 (errorField "planNotFound")
   expectJson app methodPost "/rpc" bobAuth (encode (object ["plans" .= object ["command" .= ("createPlan" :: Text), "plan" .= bobPlanUri, "name" .= ("mine" :: Text), "idempotencyKey" .= ("bob-create" :: Text), "version" .= (0 :: Int)]])) 409 (has "rejected")
   expectJson app methodPost "/rpc" bobAuth (encode (object ["plans" .= object ["command" .= ("renamePlan" :: Text), "plan" .= bobPlanUri, "name" .= ("mine" :: Text), "idempotencyKey" .= ("bob-rename" :: Text), "version" .= (0 :: Int)]])) 404 (has "rejected")
   invite <- issueInvite testServer
@@ -215,7 +216,7 @@ internalErrorsAreOpaque = withAppAndServer $ \app testServer -> do
       "INSERT INTO command_log (recorded_at, command) VALUES ('1970-01-01T00:00:00.000Z', ?)"
       (Only ("{\"command\":\"explode\"}" :: String))
   let context = UriContext (Username "ada") (ServerName "whorlytail.test")
-      body = encode (object ["backlog" .= object ["plan" .= renderPlanUri context plan, "query" .= ("goals" :: Text)]])
+      body = encode (object ["plan" .= object ["plan" .= renderPlanUri context plan, "query" .= ("goals" :: Text)]])
   response <- expect app methodPost "/query" (jsonHeaders <> bearerHeader token) body
   statusCode (simpleStatus response) @?= 500
   jsonEq (responseBody Internal) response
@@ -254,12 +255,12 @@ conditionalWrites = withAppAndServer $ \app testServer -> do
   expectJson app methodPost "/rpc" auth (encode (object ["profile" .= object ["command" .= ("setTimeZone" :: Text), "timeZone" .= ("Asia/Tokyo" :: Text)]])) 400 (errorField "malformedRequest")
   _ <- expectJson app methodPost "/rpc" auth (setGoal planUri goal "first" "goal-1" 0) 200 (== object ["accepted" .= Null, "version" .= (1 :: Int)])
   expectJson app methodPost "/rpc" auth (setGoal planUri goal "second" "goal-1" 0) 200 (== object ["accepted" .= Null, "version" .= (1 :: Int)])
-  goals <- expect app methodPost "/query" auth (encode (object ["backlog" .= object ["plan" .= planUri, "query" .= ("goals" :: Text)]]))
+  goals <- expect app methodPost "/query" auth (encode (object ["plan" .= object ["plan" .= planUri, "query" .= ("goals" :: Text)]]))
   statusCode (simpleStatus goals) @?= 200
   assertBool "the repeated key must not apply the new title" $
     "first" `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody goals))
       && not ("second" `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody goals)))
-  mismatch <- expect app methodPost "/rpc" auth (encode (object ["backlog" .= object ["plan" .= planUri, "command" .= ("setGoal" :: Text), "goal" .= goal, "title" .= ("third" :: Text), "description" .= ("" :: Text), "idempotencyKey" .= ("goal-2" :: Text), "version" .= (0 :: Int)]]))
+  mismatch <- expect app methodPost "/rpc" auth (encode (object ["plan" .= object ["plan" .= planUri, "command" .= ("setGoal" :: Text), "goal" .= goal, "title" .= ("third" :: Text), "description" .= ("" :: Text), "idempotencyKey" .= ("goal-2" :: Text), "version" .= (0 :: Int)]]))
   statusCode (simpleStatus mismatch) @?= 412
   jsonEq (responseBody (VersionMismatch 1)) mismatch
 
@@ -270,7 +271,7 @@ bulkCommand = withAppAndServer $ \app testServer -> do
   let auth = jsonHeaders <> bearerHeader token
       context = UriContext (Username "ada") (ServerName "whorlytail.test")
       planUri = renderPlanUri context plan
-      ids = goalUris context plan
+      ids = planUris context plan
       goal goalId = renderGoalUri context plan goalId
       goalA = Uid (UUID.fromWords64 0 1)
       goalB = Uid (UUID.fromWords64 0 2)
@@ -292,7 +293,7 @@ bulkCommand = withAppAndServer $ \app testServer -> do
       bulk key version commands =
         encode
           ( object
-              [ "backlog"
+              [ "plan"
                   .= object
                     [ "plan" .= planUri,
                       "command" .= ("bulk" :: Text),
@@ -302,13 +303,13 @@ bulkCommand = withAppAndServer $ \app testServer -> do
                     ]
               ]
           )
-      blocksQuery = encode (object ["backlog" .= object ["plan" .= planUri, "query" .= ("blocks" :: Text)]])
-      goalsQuery = encode (object ["backlog" .= object ["plan" .= planUri, "query" .= ("goals" :: Text)]])
+      blocksQuery = encode (object ["plan" .= object ["plan" .= planUri, "query" .= ("blocks" :: Text)]])
+      goalsQuery = encode (object ["plan" .= object ["plan" .= planUri, "query" .= ("goals" :: Text)]])
       postRpc body = expect app methodPost "/rpc" auth body
       expectBlocks version blockMap = do
         response <- expect app methodPost "/query" auth blocksQuery
         statusCode (simpleStatus response) @?= 200
-        jsonEq (object ["version" .= (version :: Int), "result" .= encodeBlocks ids blockMap]) response
+        jsonEq (object ["version" .= (version :: Int), "result" .= encodeBlocks (planGoalIds ids) blockMap]) response
       refused version rejection response = do
         statusCode (simpleStatus response) @?= 422
         jsonEq (responseBody (RefusedAt version (BacklogRefused (encodeBatchRejection ids rejection)))) response
@@ -342,7 +343,7 @@ bulkCommand = withAppAndServer $ \app testServer -> do
     postRpc
       ( encode
           ( object
-              [ "backlog"
+              [ "plan"
                   .= object
                     [ "plan" .= planUri,
                       "command" .= ("setState" :: Text),
@@ -373,7 +374,7 @@ bulkCommand = withAppAndServer $ \app testServer -> do
     postRpc
       ( encode
           ( object
-              [ "backlog"
+              [ "plan"
                   .= object
                     [ "plan" .= planUri,
                       "command" .= ("bulk" :: Text),
@@ -408,6 +409,155 @@ bulkCommand = withAppAndServer $ \app testServer -> do
     "unexpected" `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody extra))
   expectBlocks 7 (Map.singleton goalB (Set.singleton goalA))
 
+tracksCyclesScheduleAndDues :: IO ()
+tracksCyclesScheduleAndDues = withAppAndServer $ \app testServer -> do
+  (token, session) <- signUpBearer testServer "ada"
+  plan <- newPlan testServer session 1
+  let auth = jsonHeaders <> bearerHeader token
+      context = UriContext (Username "ada") (ServerName "whorlytail.test")
+      planUri = renderPlanUri context plan
+      goal = renderGoalUri context plan (Uid (UUID.fromWords64 0 1))
+      track = renderTrackUri context plan (Uid (UUID.fromWords64 0 2))
+      cycleUri = renderCycleUri context plan (Uid (UUID.fromWords64 0 3))
+      wall local =
+        object
+          [ "wall"
+              .= object
+                [ "local" .= (local :: Text),
+                  "timeZone" .= ("Europe/Berlin" :: Text)
+                ]
+          ]
+      interval start end =
+        object
+          [ "startTime" .= wall start,
+            "endTime" .= wall end
+          ]
+      rpc body = expect app methodPost "/rpc" auth body
+      query tag = expect app methodPost "/query" auth (encode (object ["plan" .= object ["plan" .= planUri, "query" .= (tag :: Text)]]))
+  _ <- expectJson app methodPost "/rpc" auth (setGoal planUri goal "a" "g1" 0) 200 (has "accepted")
+  acceptedTrack <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("addTrack" :: Text),
+                    "track" .= track,
+                    "index" .= (0 :: Int),
+                    "idempotencyKey" .= ("track-1" :: Text),
+                    "version" .= (1 :: Int)
+                  ]
+            ]
+        )
+  jsonEq (object ["accepted" .= Null, "version" .= (2 :: Int)]) acceptedTrack
+  acceptedCycle <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("addCycle" :: Text),
+                    "track" .= track,
+                    "cycle" .= cycleUri,
+                    "interval" .= interval "2026-12-08T00:00:00" "2026-12-15T00:00:00",
+                    "idempotencyKey" .= ("cycle-1" :: Text),
+                    "version" .= (2 :: Int)
+                  ]
+            ]
+        )
+  jsonEq (object ["accepted" .= Null, "version" .= (3 :: Int)]) acceptedCycle
+  acceptedSchedule <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("setSchedule" :: Text),
+                    "placement" .= object ["goal" .= goal, "cycle" .= cycleUri],
+                    "idempotencyKey" .= ("schedule-1" :: Text),
+                    "version" .= (3 :: Int)
+                  ]
+            ]
+        )
+  jsonEq (object ["accepted" .= Null, "version" .= (4 :: Int)]) acceptedSchedule
+  acceptedDue <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("setDue" :: Text),
+                    "goal" .= goal,
+                    "due" .= wall "2026-12-12T17:00:00",
+                    "idempotencyKey" .= ("due-1" :: Text),
+                    "version" .= (4 :: Int)
+                  ]
+            ]
+        )
+  jsonEq (object ["accepted" .= Null, "version" .= (5 :: Int)]) acceptedDue
+  tracks <- query "tracks"
+  jsonEq
+    ( object
+        [ "version" .= (5 :: Int),
+          "result"
+            .= [ object
+                   [ "track" .= track,
+                     "cycles"
+                       .= [ object
+                              [ "cycle" .= cycleUri,
+                                "interval" .= interval "2026-12-08T00:00:00" "2026-12-15T00:00:00"
+                              ]
+                          ]
+                   ]
+               ]
+        ]
+    )
+    tracks
+  schedule <- query "schedule"
+  jsonEq
+    ( object
+        [ "version" .= (5 :: Int),
+          "result" .= [object ["goal" .= goal, "cycle" .= cycleUri]]
+        ]
+    )
+    schedule
+  dues <- query "dues"
+  jsonEq
+    ( object
+        [ "version" .= (5 :: Int),
+          "result" .= [object ["goal" .= goal, "due" .= wall "2026-12-12T17:00:00"]]
+        ]
+    )
+    dues
+  missingTrack <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("moveCycle" :: Text),
+                    "cycle" .= cycleUri,
+                    "track" .= renderTrackUri context plan (Uid (UUID.fromWords64 0 99)),
+                    "idempotencyKey" .= ("move-missing" :: Text),
+                    "version" .= (5 :: Int)
+                  ]
+            ]
+        )
+  jsonEq
+    ( object
+        [ "rejected"
+            .= object
+              ["trackNotFound" .= renderTrackUri context plan (Uid (UUID.fromWords64 0 99))],
+          "version" .= (5 :: Int)
+        ]
+    )
+    missingTrack
+
 unexpectedFieldIsRejected :: IO ()
 unexpectedFieldIsRejected = withAppAndServer $ \app testServer -> do
   (token, session) <- signUpBearer testServer "ada"
@@ -432,9 +582,9 @@ unexpectedFieldIsRejected = withAppAndServer $ \app testServer -> do
   rpc auth (encode (object ["profile" .= object (["command" .= ("setTimeZone" :: Text), "timeZone" .= ("Asia/Tokyo" :: Text), "idempotencyKey" .= ("zone-extra" :: Text), "version" .= (0 :: Int)] <> extra "zone")]))
   rpc auth (encode (object ["profile" .= object (["command" .= ("changePassword" :: Text), "currentPassword" .= ("pw" :: Text), "newPassword" .= ("long-enough" :: Text)] <> extra "password")]))
   query auth (encode (object ["profile" .= object (["query" .= ("account" :: Text)] <> extra "profile")]))
-  rpc auth (encode (object ["backlog" .= object (["plan" .= planUri, "command" .= ("setGoal" :: Text), "goal" .= goal, "title" .= ("nope" :: Text), "description" .= ("" :: Text), "idempotencyKey" .= ("goal-extra" :: Text), "version" .= (0 :: Int)] <> extra "goal")]))
-  query auth (encode (object ["backlog" .= object (["plan" .= planUri, "query" .= ("goals" :: Text)] <> extra "goals")]))
-  goals <- expect app methodPost "/query" auth (encode (object ["backlog" .= object ["plan" .= planUri, "query" .= ("goals" :: Text)]]))
+  rpc auth (encode (object ["plan" .= object (["plan" .= planUri, "command" .= ("setGoal" :: Text), "goal" .= goal, "title" .= ("nope" :: Text), "description" .= ("" :: Text), "idempotencyKey" .= ("goal-extra" :: Text), "version" .= (0 :: Int)] <> extra "goal")]))
+  query auth (encode (object ["plan" .= object (["plan" .= planUri, "query" .= ("goals" :: Text)] <> extra "goals")]))
+  goals <- expect app methodPost "/query" auth (encode (object ["plan" .= object ["plan" .= planUri, "query" .= ("goals" :: Text)]]))
   statusCode (simpleStatus goals) @?= 200
   assertBool "the refused setGoal must not be stored" $
     not ("nope" `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody goals)))
@@ -576,13 +726,13 @@ lazy = LazyByteString.fromStrict
 
 setGoal :: Text -> Text -> Text -> Text -> Int -> LazyByteString.ByteString
 setGoal plan goal title key version =
-  encode (object ["backlog" .= object ["plan" .= plan, "command" .= ("setGoal" :: Text), "goal" .= goal, "title" .= title, "description" .= ("" :: Text), "idempotencyKey" .= key, "version" .= version]])
+  encode (object ["plan" .= object ["plan" .= plan, "command" .= ("setGoal" :: Text), "goal" .= goal, "title" .= title, "description" .= ("" :: Text), "idempotencyKey" .= key, "version" .= version]])
 
 addEdge :: Text -> Text -> Text -> Text -> Int -> LazyByteString.ByteString
 addEdge plan blocker blocked key version =
   encode
     ( object
-        [ "backlog"
+        [ "plan"
             .= object
               [ "plan" .= plan,
                 "command" .= ("addDependencyEdge" :: Text),

@@ -47,11 +47,11 @@ import Whorlytail.Api.RateLimit (Limiter, RateLimits (..), Verdict (..), attempt
 import Whorlytail.Api.Refusals (Refusal (..), RefusalLog, notedClaim, refused)
 import Whorlytail.Api.Routes (Api, PostedBody (..), Replied, api)
 import Whorlytail.Api.SessionCookie (clearedSessionCookie, newSessionCookie)
-import Whorlytail.Api.Uri (UriContext (..), UriRejection, goalUris, parsePlanUri, renderPlanUri)
+import Whorlytail.Api.Uri (UriContext (..), UriRejection, parsePlanUri, planUris, renderPlanUri)
 import Whorlytail.BacklogCommand (BacklogCommand, SomeBacklogCommand (..), parseBacklogCommand)
 import Whorlytail.Config (AllowedOrigin, ServerName)
 import Whorlytail.Json (DecodeError (..), IdParser, decodeWith, encodeAccepted, unexpectedFields)
-import Whorlytail.Tenant.BacklogStore (LoadError, LoadedBacklog (..), StoredCommand (..), executeCommand, loadBacklog)
+import Whorlytail.Tenant.BacklogStore (LoadError, LoadedPlan (..), StoredCommand (..), executeCommand, loadPlan)
 import Whorlytail.Tenant.Db qualified as Tenant
 import Whorlytail.Tenant.Db (PlanDb)
 
@@ -133,16 +133,16 @@ rpc env authorization cookie posted =
               liftIO (runProfileCommand (accountsDb env) (passwordHasher env) now session command) >>= \case
                 Left err -> hashingFailed env now err
                 Right result -> either throwApiError (reply env channel) (profileResult command result)
-        "backlog" -> fmap noHeader $ do
+        "plan" -> fmap noHeader $ do
           let context = uriContext env session
           (plan, (SomeBacklogCommand command, (key, expected))) <-
-            decodeRequest (addressed context (\plan fields -> (,) <$> parseBacklogCommand (goalUris context plan) (["plan"] <> workingDataFields) fields <*> lift (parseWrite fields))) payload
+            decodeRequest (addressed context (\plan fields -> (,) <$> parseBacklogCommand (planUris context plan) (["plan"] <> workingDataFields) fields <*> lift (parseWrite fields))) payload
           stored <- withPlan env session plan (\planDb -> executeCommand planDb (keyText key) expected command)
           case stored of
             StoredRepeated version -> pure (acceptedAt version)
             StoredStale version -> throwApiError (VersionMismatch version)
-            StoredApplied result version -> finishBacklog context plan command version result
-            StoredRefused result version -> finishBacklog context plan command version result
+            StoredApplied result version -> finishPlan context plan command version result
+            StoredRefused result version -> finishPlan context plan command version result
         "account" -> throwApiError (MalformedRequest "expected exactly one request kind")
         _ -> throwApiError (MalformedRequest ("unknown request kind " <> Text.pack (show kind)))
 
@@ -165,13 +165,13 @@ query env authorization cookie posted = do
         Nothing -> respondInternal ("missing account" :: Text)
         Just (name, zone, revision) ->
           pure (readResponse requested revision (encodeProfileQueryResult profileQuery (profileFacts profileQuery name zone)))
-    "backlog" -> do
+    "plan" -> do
       (plan, (SomeBacklogQuery backlogQuery, requested)) <-
         decodeRequest (addressed context (\_ fields -> (,) <$> lift (parseBacklogQuery fields) <*> lift (parseRequestedVersion fields))) payload
-      loaded <- withPlan env session plan loadBacklog
+      loaded <- withPlan env session plan loadPlan
       pure
         ( readResponse requested (loadedVersion loaded) $
-            encodeQueryResult (goalUris context plan) backlogQuery (runQuery backlogQuery (loadedBacklog loaded))
+            encodeQueryResult (planUris context plan) backlogQuery (runQuery backlogQuery (loadedPlan loaded))
         )
     _ -> throwApiError (MalformedRequest ("unknown query kind " <> Text.pack (show kind)))
 
@@ -330,9 +330,9 @@ finishWorking result = case result of
   WorkingStale version -> throwApiError (VersionMismatch version)
   WorkingRejected err version -> throwApiError (RefusedAt version err)
 
-finishBacklog :: UriContext -> PlanId -> BacklogCommand r -> Int64 -> r -> Handler Value
-finishBacklog context plan command version result =
-  case backlogCommandOutcome (goalUris context plan) command result of
+finishPlan :: UriContext -> PlanId -> BacklogCommand r -> Int64 -> r -> Handler Value
+finishPlan context plan command version result =
+  case backlogCommandOutcome (planUris context plan) command result of
     Left rejection -> throwApiError (RefusedAt version (BacklogRefused rejection))
     Right _ -> pure (acceptedAt version)
 

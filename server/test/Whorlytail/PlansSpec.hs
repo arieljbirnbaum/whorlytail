@@ -11,7 +11,8 @@ import Whorlytail.Accounts.Session (sessionAccount)
 import Whorlytail.Accounts.Types
 import Whorlytail.Backlog
 import Whorlytail.BacklogCommand (BacklogCommand (..))
-import Whorlytail.Tenant.BacklogStore (LoadedBacklog (..), executeCommand, loadBacklog)
+import Whorlytail.Plan (planBacklog)
+import Whorlytail.Tenant.BacklogStore (LoadedPlan (..), executeCommand, loadPlan)
 import Whorlytail.Tenant.Db (PlanDb, PlanOpenError (..), withPlanDb)
 import Whorlytail.TestAccounts
 
@@ -31,7 +32,7 @@ goalA = Uid (UUID.fromWords64 0 1)
 goalB = Uid (UUID.fromWords64 0 2)
 
 goalIds :: PlanDb -> IO [GoalId]
-goalIds planDb = loadBacklog planDb >>= either (assertFailure . show) (pure . Map.keys . goals . loadedBacklog)
+goalIds planDb = loadPlan planDb >>= either (assertFailure . show) (pure . Map.keys . goals . planBacklog . loadedPlan)
 
 plansAreIsolated :: IO ()
 plansAreIsolated = withTestServer $ \testServer -> do

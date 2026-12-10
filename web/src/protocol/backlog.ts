@@ -393,15 +393,15 @@ export async function queryBlocks(
 }
 
 export function goalsQuery(plan: string, version: number | null): unknown {
-  const backlog: Record<string, unknown> = { plan, query: "goals" };
-  if (version !== null) backlog.version = version;
-  return { backlog };
+  const body: Record<string, unknown> = { plan, query: "goals" };
+  if (version !== null) body.version = version;
+  return { plan: body };
 }
 
 export function blocksQuery(plan: string, version: number | null): unknown {
-  const backlog: Record<string, unknown> = { plan, query: "blocks" };
-  if (version !== null) backlog.version = version;
-  return { backlog };
+  const body: Record<string, unknown> = { plan, query: "blocks" };
+  if (version !== null) body.version = version;
+  return { plan: body };
 }
 
 export function setGoalBody(input: {
@@ -413,7 +413,7 @@ export function setGoalBody(input: {
   readonly version: number;
 }): unknown {
   return {
-    backlog: {
+    plan: {
       plan: input.plan,
       command: "setGoal",
       goal: input.goal,
@@ -433,7 +433,7 @@ export function setStateBody(input: {
   readonly version: number;
 }): unknown {
   return {
-    backlog: {
+    plan: {
       plan: input.plan,
       command: "setState",
       goal: input.goal,
@@ -451,7 +451,7 @@ export function removeGoalBody(input: {
   readonly version: number;
 }): unknown {
   return {
-    backlog: {
+    plan: {
       plan: input.plan,
       command: "removeGoal",
       goal: input.goal,
@@ -468,7 +468,7 @@ export function addDependencyEdgeBody(input: {
   readonly version: number;
 }): unknown {
   return {
-    backlog: {
+    plan: {
       plan: input.plan,
       command: "addDependencyEdge",
       edge: dependencyEdgeSchema.parse(input.edge),
@@ -485,7 +485,7 @@ export function removeDependencyEdgeBody(input: {
   readonly version: number;
 }): unknown {
   return {
-    backlog: {
+    plan: {
       plan: input.plan,
       command: "removeDependencyEdge",
       edge: dependencyEdgeSchema.parse(input.edge),
