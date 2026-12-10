@@ -436,6 +436,10 @@ function createPlan(username, fields, finish) {
       version: 0,
       goals: new Map(),
       blocks: new Map(),
+      trackOrder: [],
+      cycles: new Map(),
+      schedule: new Map(),
+      dues: new Map(),
       receipts: new Map(),
     });
     account.revision += 1;
@@ -487,7 +491,11 @@ function planWrite(username, fields, finish) {
 async function query(username, kind, finish) {
   if (
     kind.name === "plan" &&
-    (kind.fields.query === "goals" || kind.fields.query === "blocks")
+    (kind.fields.query === "goals" ||
+      kind.fields.query === "blocks" ||
+      kind.fields.query === "tracks" ||
+      kind.fields.query === "schedule" ||
+      kind.fields.query === "dues")
   ) {
     await delay(state.queryDelayMs);
   }
@@ -588,6 +596,81 @@ async function query(username, kind, finish) {
     );
     return;
   }
+  if (kind.name === "plan" && kind.fields.query === "tracks") {
+    const located = locatePlan(username, kind.fields.plan);
+    if (located.kind === "malformed") {
+      finish(400, { error: { malformedRequest: "tracks" } });
+      return;
+    }
+    if (located.kind === "missing") {
+      finish(404, { error: { planNotFound: kind.fields.plan } });
+      return;
+    }
+    const requested = requestedVersion(kind.fields);
+    if (!requested.ok) {
+      finish(400, { error: { malformedRequest: "version" } });
+      return;
+    }
+    finish(
+      200,
+      readBody(
+        requested.version,
+        located.plan.version,
+        encodeTrackList(located.plan),
+      ),
+    );
+    return;
+  }
+  if (kind.name === "plan" && kind.fields.query === "schedule") {
+    const located = locatePlan(username, kind.fields.plan);
+    if (located.kind === "malformed") {
+      finish(400, { error: { malformedRequest: "schedule" } });
+      return;
+    }
+    if (located.kind === "missing") {
+      finish(404, { error: { planNotFound: kind.fields.plan } });
+      return;
+    }
+    const requested = requestedVersion(kind.fields);
+    if (!requested.ok) {
+      finish(400, { error: { malformedRequest: "version" } });
+      return;
+    }
+    finish(
+      200,
+      readBody(
+        requested.version,
+        located.plan.version,
+        encodeScheduleList(located.plan.schedule),
+      ),
+    );
+    return;
+  }
+  if (kind.name === "plan" && kind.fields.query === "dues") {
+    const located = locatePlan(username, kind.fields.plan);
+    if (located.kind === "malformed") {
+      finish(400, { error: { malformedRequest: "dues" } });
+      return;
+    }
+    if (located.kind === "missing") {
+      finish(404, { error: { planNotFound: kind.fields.plan } });
+      return;
+    }
+    const requested = requestedVersion(kind.fields);
+    if (!requested.ok) {
+      finish(400, { error: { malformedRequest: "version" } });
+      return;
+    }
+    finish(
+      200,
+      readBody(
+        requested.version,
+        located.plan.version,
+        encodeDueList(located.plan.dues),
+      ),
+    );
+    return;
+  }
   finish(400, { error: { malformedRequest: "unknown query kind" } });
 }
 
@@ -619,11 +702,29 @@ function mutate(body) {
 }
 
 function applyGoalCommand(planUri, plan, fields) {
+  if (fields.command === "bulk") {
+    return applyBulkCommand(planUri, plan, fields);
+  }
   if (
     fields.command === "addDependencyEdge" ||
     fields.command === "removeDependencyEdge"
   ) {
     return applyDependencyCommand(planUri, plan, fields);
+  }
+  if (
+    fields.command === "addTrack" ||
+    fields.command === "removeTrack" ||
+    fields.command === "moveTrack" ||
+    fields.command === "addCycle" ||
+    fields.command === "removeCycle" ||
+    fields.command === "setCycleInterval" ||
+    fields.command === "moveCycle" ||
+    fields.command === "setSchedule" ||
+    fields.command === "unsetSchedule" ||
+    fields.command === "setDue" ||
+    fields.command === "unsetDue"
+  ) {
+    return applyPlanStructureCommand(planUri, plan, fields);
   }
   const goal = fields.goal;
   if (
@@ -654,6 +755,8 @@ function applyGoalCommand(planUri, plan, fields) {
       return { kind: "malformed", message: "removeGoal" };
     plan.goals.delete(goal);
     deleteEdgesTouching(plan, goal);
+    plan.schedule.delete(goal);
+    plan.dues.delete(goal);
     return { kind: "applied" };
   }
   if (fields.command === "setState") {
@@ -670,6 +773,370 @@ function applyGoalCommand(planUri, plan, fields) {
     return { kind: "applied" };
   }
   return { kind: "malformed", message: "command" };
+}
+
+function applyBulkCommand(planUri, plan, fields) {
+  if (!Array.isArray(fields.commands)) {
+    return { kind: "malformed", message: "bulk" };
+  }
+  const snapshot = snapshotPlan(plan);
+  for (const [index, entry] of fields.commands.entries()) {
+    if (
+      entry === null ||
+      typeof entry !== "object" ||
+      Array.isArray(entry) ||
+      typeof entry.command !== "string"
+    ) {
+      restorePlan(plan, snapshot);
+      return { kind: "malformed", message: "bulk" };
+    }
+    if (entry.command === "bulk") {
+      restorePlan(plan, snapshot);
+      return {
+        kind: "refused",
+        rejected: {
+          commandFailed: { index, nestedBulk: {} },
+        },
+      };
+    }
+    const applied = applyGoalCommand(planUri, plan, entry);
+    if (applied.kind === "malformed") {
+      restorePlan(plan, snapshot);
+      return applied;
+    }
+    if (applied.kind === "refused") {
+      restorePlan(plan, snapshot);
+      const detail =
+        typeof applied.rejected === "object" &&
+        applied.rejected !== null &&
+        !Array.isArray(applied.rejected)
+          ? applied.rejected
+          : { rejected: applied.rejected };
+      return {
+        kind: "refused",
+        rejected: { commandFailed: { index, ...detail } },
+      };
+    }
+  }
+  return { kind: "applied" };
+}
+
+function snapshotPlan(plan) {
+  return {
+    goals: new Map(
+      [...plan.goals.entries()].map(([goal, record]) => [
+        goal,
+        {
+          title: record.title,
+          description: record.description,
+          state: record.state,
+        },
+      ]),
+    ),
+    blocks: new Map(
+      [...plan.blocks.entries()].map(([blocker, blocked]) => [
+        blocker,
+        new Set(blocked),
+      ]),
+    ),
+    trackOrder: [...plan.trackOrder],
+    cycles: new Map(
+      [...plan.cycles.entries()].map(([cycle, record]) => [
+        cycle,
+        { track: record.track, interval: record.interval },
+      ]),
+    ),
+    schedule: new Map(plan.schedule),
+    dues: new Map(plan.dues),
+  };
+}
+
+function restorePlan(plan, snapshot) {
+  plan.goals = snapshot.goals;
+  plan.blocks = snapshot.blocks;
+  plan.trackOrder = snapshot.trackOrder;
+  plan.cycles = snapshot.cycles;
+  plan.schedule = snapshot.schedule;
+  plan.dues = snapshot.dues;
+}
+
+function applyPlanStructureCommand(planUri, plan, fields) {
+  if (fields.command === "addTrack") {
+    if (
+      typeof fields.track !== "string" ||
+      !fields.track.startsWith(`${planUri}/track/`) ||
+      !Number.isInteger(fields.index)
+    ) {
+      return { kind: "malformed", message: "addTrack" };
+    }
+    if (
+      plan.trackOrder.includes(fields.track) ||
+      fields.index < 0 ||
+      fields.index > plan.trackOrder.length
+    ) {
+      return { kind: "refused", rejected: { trackIndexInvalid: fields.index } };
+    }
+    plan.trackOrder.splice(fields.index, 0, fields.track);
+    return { kind: "applied" };
+  }
+  if (fields.command === "removeTrack") {
+    if (
+      typeof fields.track !== "string" ||
+      !fields.track.startsWith(`${planUri}/track/`)
+    ) {
+      return { kind: "malformed", message: "removeTrack" };
+    }
+    if (!plan.trackOrder.includes(fields.track)) return { kind: "applied" };
+    for (const record of plan.cycles.values()) {
+      if (record.track === fields.track) {
+        return {
+          kind: "refused",
+          rejected: { trackNotEmpty: fields.track },
+        };
+      }
+    }
+    plan.trackOrder = plan.trackOrder.filter((track) => track !== fields.track);
+    return { kind: "applied" };
+  }
+  if (fields.command === "moveTrack") {
+    if (
+      typeof fields.track !== "string" ||
+      !fields.track.startsWith(`${planUri}/track/`) ||
+      !Number.isInteger(fields.index)
+    ) {
+      return { kind: "malformed", message: "moveTrack" };
+    }
+    if (!plan.trackOrder.includes(fields.track)) {
+      return { kind: "refused", rejected: { trackNotFound: fields.track } };
+    }
+    const without = plan.trackOrder.filter((track) => track !== fields.track);
+    if (fields.index < 0 || fields.index > without.length) {
+      return { kind: "refused", rejected: { trackIndexInvalid: fields.index } };
+    }
+    without.splice(fields.index, 0, fields.track);
+    plan.trackOrder = without;
+    return { kind: "applied" };
+  }
+  if (fields.command === "addCycle") {
+    if (
+      typeof fields.track !== "string" ||
+      !fields.track.startsWith(`${planUri}/track/`) ||
+      typeof fields.cycle !== "string" ||
+      !fields.cycle.startsWith(`${planUri}/cycle/`) ||
+      !isInterval(fields.interval)
+    ) {
+      return { kind: "malformed", message: "addCycle" };
+    }
+    if (!plan.trackOrder.includes(fields.track)) {
+      return { kind: "refused", rejected: { trackNotFound: fields.track } };
+    }
+    if (plan.cycles.has(fields.cycle)) {
+      return {
+        kind: "refused",
+        rejected: { cycleAlreadyExists: fields.cycle },
+      };
+    }
+    plan.cycles.set(fields.cycle, {
+      track: fields.track,
+      interval: fields.interval,
+    });
+    return { kind: "applied" };
+  }
+  if (fields.command === "removeCycle") {
+    if (
+      typeof fields.cycle !== "string" ||
+      !fields.cycle.startsWith(`${planUri}/cycle/`)
+    ) {
+      return { kind: "malformed", message: "removeCycle" };
+    }
+    plan.cycles.delete(fields.cycle);
+    for (const [goal, cycle] of [...plan.schedule.entries()]) {
+      if (cycle === fields.cycle) plan.schedule.delete(goal);
+    }
+    return { kind: "applied" };
+  }
+  if (fields.command === "setCycleInterval") {
+    if (
+      typeof fields.cycle !== "string" ||
+      !fields.cycle.startsWith(`${planUri}/cycle/`) ||
+      !isInterval(fields.interval)
+    ) {
+      return { kind: "malformed", message: "setCycleInterval" };
+    }
+    const existing = plan.cycles.get(fields.cycle);
+    if (existing === undefined) {
+      return { kind: "refused", rejected: { cycleNotFound: fields.cycle } };
+    }
+    plan.cycles.set(fields.cycle, {
+      track: existing.track,
+      interval: fields.interval,
+    });
+    return { kind: "applied" };
+  }
+  if (fields.command === "moveCycle") {
+    if (
+      typeof fields.cycle !== "string" ||
+      !fields.cycle.startsWith(`${planUri}/cycle/`) ||
+      typeof fields.track !== "string" ||
+      !fields.track.startsWith(`${planUri}/track/`)
+    ) {
+      return { kind: "malformed", message: "moveCycle" };
+    }
+    const existing = plan.cycles.get(fields.cycle);
+    if (existing === undefined) {
+      return { kind: "refused", rejected: { cycleNotFound: fields.cycle } };
+    }
+    if (!plan.trackOrder.includes(fields.track)) {
+      return { kind: "refused", rejected: { trackNotFound: fields.track } };
+    }
+    plan.cycles.set(fields.cycle, {
+      track: fields.track,
+      interval: existing.interval,
+    });
+    return { kind: "applied" };
+  }
+  if (fields.command === "setSchedule") {
+    const placement = fields.placement;
+    if (
+      placement === null ||
+      typeof placement !== "object" ||
+      Array.isArray(placement) ||
+      typeof placement.goal !== "string" ||
+      typeof placement.cycle !== "string" ||
+      !placement.goal.startsWith(`${planUri}/goal/`) ||
+      !placement.cycle.startsWith(`${planUri}/cycle/`)
+    ) {
+      return { kind: "malformed", message: "setSchedule" };
+    }
+    if (!plan.goals.has(placement.goal)) {
+      return { kind: "refused", rejected: { goalNotFound: placement.goal } };
+    }
+    if (!plan.cycles.has(placement.cycle)) {
+      return { kind: "refused", rejected: { cycleNotFound: placement.cycle } };
+    }
+    plan.schedule.set(placement.goal, placement.cycle);
+    return { kind: "applied" };
+  }
+  if (fields.command === "unsetSchedule") {
+    if (
+      typeof fields.goal !== "string" ||
+      !fields.goal.startsWith(`${planUri}/goal/`)
+    ) {
+      return { kind: "malformed", message: "unsetSchedule" };
+    }
+    plan.schedule.delete(fields.goal);
+    return { kind: "applied" };
+  }
+  if (fields.command === "setDue") {
+    if (
+      typeof fields.goal !== "string" ||
+      !fields.goal.startsWith(`${planUri}/goal/`) ||
+      !isDateTime(fields.due)
+    ) {
+      return { kind: "malformed", message: "setDue" };
+    }
+    if (!plan.goals.has(fields.goal)) {
+      return { kind: "refused", rejected: { goalNotFound: fields.goal } };
+    }
+    plan.dues.set(fields.goal, fields.due);
+    return { kind: "applied" };
+  }
+  if (fields.command === "unsetDue") {
+    if (
+      typeof fields.goal !== "string" ||
+      !fields.goal.startsWith(`${planUri}/goal/`)
+    ) {
+      return { kind: "malformed", message: "unsetDue" };
+    }
+    plan.dues.delete(fields.goal);
+    return { kind: "applied" };
+  }
+  return { kind: "malformed", message: "command" };
+}
+
+function encodeTrackList(plan) {
+  return plan.trackOrder.map((track) => {
+    const cycles = [];
+    for (const [cycle, record] of plan.cycles.entries()) {
+      if (record.track === track)
+        cycles.push({ cycle, interval: record.interval });
+    }
+    cycles.sort((left, right) => {
+      const leftKey = dateTimeSortKey(left.interval.startTime);
+      const rightKey = dateTimeSortKey(right.interval.startTime);
+      if (leftKey < rightKey) return -1;
+      if (leftKey > rightKey) return 1;
+      if (left.cycle < right.cycle) return -1;
+      if (left.cycle > right.cycle) return 1;
+      return 0;
+    });
+    return { track, cycles };
+  });
+}
+
+function encodeScheduleList(schedule) {
+  return [...schedule.entries()]
+    .map(([goal, cycle]) => ({ goal, cycle }))
+    .sort((left, right) => {
+      if (left.goal < right.goal) return -1;
+      if (left.goal > right.goal) return 1;
+      return 0;
+    });
+}
+
+function encodeDueList(dues) {
+  return [...dues.entries()]
+    .map(([goal, due]) => ({ goal, due }))
+    .sort((left, right) => {
+      if (left.goal < right.goal) return -1;
+      if (left.goal > right.goal) return 1;
+      return 0;
+    });
+}
+
+function isInterval(value) {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    isDateTime(value.startTime) &&
+    isDateTime(value.endTime)
+  );
+}
+
+function isDateTime(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    return false;
+  const keys = Object.keys(value);
+  if (keys.length !== 1) return false;
+  if (Object.hasOwn(value, "fixed")) {
+    const fixed = value.fixed;
+    return (
+      fixed !== null &&
+      typeof fixed === "object" &&
+      !Array.isArray(fixed) &&
+      typeof fixed.instant === "string" &&
+      typeof fixed.timeZone === "string" &&
+      Object.keys(fixed).length === 2
+    );
+  }
+  if (Object.hasOwn(value, "wall")) {
+    const wall = value.wall;
+    return (
+      wall !== null &&
+      typeof wall === "object" &&
+      !Array.isArray(wall) &&
+      typeof wall.local === "string" &&
+      typeof wall.timeZone === "string" &&
+      Object.keys(wall).length === 2
+    );
+  }
+  return false;
+}
+
+function dateTimeSortKey(value) {
+  if (Object.hasOwn(value, "fixed")) return `fixed:${value.fixed.instant}`;
+  return `wall:${value.wall.local}`;
 }
 
 function applyDependencyCommand(planUri, plan, fields) {

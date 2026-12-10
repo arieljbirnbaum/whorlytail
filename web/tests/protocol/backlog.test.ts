@@ -181,6 +181,9 @@ test("accepting a dependency stores the edge and leaves the goal map in place", 
     version: 4,
     goals: new Map([[goalA.id, goalA]]),
     blocks: [],
+    tracks: [],
+    schedule: [],
+    dues: [],
     pending: [add],
   };
   const taken = takeBacklog(model, 5);
@@ -197,6 +200,9 @@ test("accepting a dependency stores the edge and leaves the goal map in place", 
       version: 5,
       goals: model.goals,
       blocks: [edge(goalB.id, goalA.id), kept],
+      tracks: [],
+      schedule: [],
+      dues: [],
       pending: [
         {
           kind: "removeDependencyEdge",
@@ -225,6 +231,9 @@ test("a stale replacement keeps the pending dependency and its idempotency key",
       version: 4,
       goals: new Map([[goalA.id, goalA]]),
       blocks: [kept],
+      tracks: [],
+      schedule: [],
+      dues: [],
       pending: [command],
     },
     7,
@@ -240,6 +249,9 @@ test("a stale replacement keeps the pending dependency and its idempotency key",
       ],
     ]),
     [added, edge("goal-b", "goal-a")],
+    [],
+    [],
+    [],
   );
   assert.equal(replaced.version, 7);
   assert.equal(replaced.pending[0], command);
@@ -276,6 +288,9 @@ test("a refused dependency leaves the version and the confirmed edges", () => {
     version: 4,
     goals: new Map([[goalA.id, goalA]]),
     blocks,
+    tracks: [],
+    schedule: [],
+    dues: [],
     pending: [
       {
         kind: "addDependencyEdge",
@@ -301,6 +316,9 @@ test("removing a goal drops edges that touch it, and changing state leaves those
         [goalB.id, goalB],
       ]),
       blocks,
+      tracks: [],
+      schedule: [],
+      dues: [],
       pending: [{ kind: "removeGoal", idempotencyKey: "r", goal: goalA.id }],
     },
     4,
@@ -314,6 +332,9 @@ test("removing a goal drops edges that touch it, and changing state leaves those
       version: 4,
       goals: new Map([[goalA.id, goalA]]),
       blocks,
+      tracks: [],
+      schedule: [],
+      dues: [],
       pending: [
         {
           kind: "setState",
@@ -335,6 +356,9 @@ test("pending dependency edits show on top of the confirmed edges", () => {
     version: 1,
     goals: new Map([[goalA.id, goalA]]),
     blocks: [kept],
+    tracks: [],
+    schedule: [],
+    dues: [],
     pending: [
       {
         kind: "setGoal",
@@ -361,6 +385,9 @@ test("pending dependency edits show on top of the confirmed edges", () => {
       [goalB.id, goalB],
     ]),
     blocks: [confirmedEdge],
+    tracks: [],
+    schedule: [],
+    dues: [],
     pending: [
       {
         kind: "removeDependencyEdge",
@@ -389,6 +416,9 @@ test("a stored backlog round-trips its blocks in wire order", () => {
       { blocker: "goal-b", blocked: "goal-a" },
       { blocker: "goal-a", blocked: "goal-c" },
     ],
+    tracks: [],
+    schedule: [],
+    dues: [],
   });
   assert.ok(stored);
   const first = stored.goals[0];
@@ -417,6 +447,9 @@ test("a stored backlog without blocks, or with a damaged edge, is rejected", () 
         { id: "goal-a", state: "needsAction", title: "Alpha", description: "" },
       ],
       blocks: [{ blocker: "goal-b", blocked: "goal-a", note: true }],
+      tracks: [],
+      schedule: [],
+      dues: [],
     }),
     null,
   );
@@ -433,6 +466,9 @@ test("a stored backlog without blocks, or with a damaged edge, is rejected", () 
         },
       ],
       blocks: [],
+      tracks: [],
+      schedule: [],
+      dues: [],
     }),
     null,
   );
@@ -444,6 +480,9 @@ test("a stored backlog without blocks, or with a damaged edge, is rejected", () 
         { blocker: "goal-b", blocked: "goal-a" },
         { blocker: "goal-b", blocked: "goal-a" },
       ],
+      tracks: [],
+      schedule: [],
+      dues: [],
     }),
     null,
   );
@@ -456,6 +495,9 @@ test("overlay changes only the goal a command touches", () => {
   ]);
   const visible = overlayGoals(
     goals,
+    [],
+    [],
+    [],
     [],
     [
       {
@@ -513,6 +555,9 @@ test("taking an acceptance applies the head command and a past receipt does not 
     version: 0,
     goals: new Map(),
     blocks: [],
+    tracks: [],
+    schedule: [],
+    dues: [],
     pending: [
       {
         kind: "setGoal",
@@ -528,9 +573,20 @@ test("taking an acceptance applies the head command and a past receipt does not 
   assert.equal(taken.pending.length, 0);
   assert.equal(taken.goals.get(goalA.id)?.title, "Alpha");
   const replaced = replaceBacklog(
-    { version: 4, goals: taken.goals, blocks: [], pending: model.pending },
+    {
+      version: 4,
+      goals: taken.goals,
+      blocks: [],
+      tracks: [],
+      schedule: [],
+      dues: [],
+      pending: model.pending,
+    },
     4,
     taken.goals,
+    [],
+    [],
+    [],
     [],
   );
   assert.equal(replaced.goals.get(goalA.id), taken.goals.get(goalA.id));
@@ -585,8 +641,19 @@ test("matching goals and blocks snapshots replace local state", () => {
       localVersion: 3,
       goals: { kind: "snapshot", version: 8, goals },
       blocks: { kind: "snapshot", version: 8, blocks },
+      tracks: { kind: "snapshot", version: 8, tracks: [] },
+      schedule: { kind: "snapshot", version: 8, schedule: [] },
+      dues: { kind: "snapshot", version: 8, dues: [] },
     }),
-    { kind: "replace", version: 8, goals, blocks },
+    {
+      kind: "replace",
+      version: 8,
+      goals,
+      blocks,
+      tracks: [],
+      schedule: [],
+      dues: [],
+    },
   );
 });
 
@@ -596,6 +663,9 @@ test("matching unmodified goals and blocks keep local state", () => {
       localVersion: 7,
       goals: { kind: "unmodified", version: 7 },
       blocks: { kind: "unmodified", version: 7 },
+      tracks: { kind: "unmodified", version: 7 },
+      schedule: { kind: "unmodified", version: 7 },
+      dues: { kind: "unmodified", version: 7 },
     }),
     { kind: "keep", version: 7 },
   );
@@ -607,6 +677,9 @@ test("disagreeing goals and blocks versions ask for a retry", () => {
       localVersion: 0,
       goals: { kind: "snapshot", version: 8, goals: [] },
       blocks: { kind: "snapshot", version: 9, blocks: [] },
+      tracks: { kind: "snapshot", version: 8, tracks: [] },
+      schedule: { kind: "snapshot", version: 8, schedule: [] },
+      dues: { kind: "snapshot", version: 8, dues: [] },
     }),
     { kind: "retry" },
   );
@@ -618,6 +691,9 @@ test("an unexpected blocks snapshot beside unmodified goals asks for a retry", (
       localVersion: 7,
       goals: { kind: "unmodified", version: 7 },
       blocks: { kind: "snapshot", version: 8, blocks: [] },
+      tracks: { kind: "unmodified", version: 7 },
+      schedule: { kind: "unmodified", version: 7 },
+      dues: { kind: "unmodified", version: 7 },
     }),
     { kind: "retry" },
   );
@@ -629,6 +705,9 @@ test("unmodified blocks beside a goals snapshot ask for a retry", () => {
       localVersion: 4,
       goals: { kind: "snapshot", version: 5, goals: [] },
       blocks: { kind: "unmodified", version: 4 },
+      tracks: { kind: "snapshot", version: 5, tracks: [] },
+      schedule: { kind: "snapshot", version: 5, schedule: [] },
+      dues: { kind: "snapshot", version: 5, dues: [] },
     }),
     { kind: "retry" },
   );
@@ -639,6 +718,9 @@ test("an unmodified goals confirmation for the wrong local version fails", () =>
     localVersion: 3,
     goals: { kind: "unmodified", version: 7 },
     blocks: { kind: "unmodified", version: 7 },
+    tracks: { kind: "unmodified", version: 7 },
+    schedule: { kind: "unmodified", version: 7 },
+    dues: { kind: "unmodified", version: 7 },
   });
   assert.equal(decision.kind, "fail");
 });

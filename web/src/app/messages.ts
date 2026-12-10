@@ -29,6 +29,24 @@ export function refusalMessage(rejection: Rejection): string {
     return `That dependency names a goal that is not in the plan: ${rejection.goal}. The change was dropped.`;
   if (rejection.kind === "dependencyCycle")
     return cycleMessage(rejection.edges);
+  if (rejection.kind === "trackNotFound")
+    return "That track is no longer in the plan. The change was dropped.";
+  if (rejection.kind === "cycleNotFound")
+    return "That cycle is no longer in the plan. The change was dropped.";
+  if (rejection.kind === "cycleAlreadyExists")
+    return "That cycle id is already in the plan. The change was dropped.";
+  if (rejection.kind === "trackNotEmpty")
+    return "Move or remove the cycles on that track first. The change was dropped.";
+  if (rejection.kind === "trackIndexInvalid")
+    return "That track position is out of range. The change was dropped.";
+  if (rejection.kind === "timeZoneInvalid")
+    return "That time zone is not in the time zone database.";
+  if (rejection.kind === "cycleIntervalInvalid")
+    return "That cycle interval is not valid. The change was dropped.";
+  if (rejection.kind === "cycleOverlap")
+    return "That cycle would overlap another cycle on the track. The change was dropped.";
+  if (rejection.kind === "commandFailed")
+    return `A bulk step failed (${String(rejection.index)}): ${refusalMessage(rejection.detail)}`;
   if (rejection.code === "invalidCredentials")
     return "That username and password did not match.";
   if (rejection.code === "inviteInvalid")

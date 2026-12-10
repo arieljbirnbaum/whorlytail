@@ -5,6 +5,13 @@ import {
 } from "./domain/dependencies.ts";
 import { type GoalRecord, goalRecordSchema } from "./domain/goals.ts";
 import { planListSchema } from "./domain/plans.ts";
+import {
+  type DueRow,
+  dueRowListSchema,
+  type SchedulePlacement,
+  schedulePlacementListSchema,
+} from "./domain/schedule.ts";
+import { type WireTrackRow, wireTrackListSchema } from "./domain/tracks.ts";
 import { uniqueOn, versionSchema } from "./json.ts";
 import type { Backlog } from "./model/backlog.ts";
 import type { Plans } from "./model/plans.ts";
@@ -87,12 +94,18 @@ export const storedBacklogSchema = z.strictObject({
   version: versionSchema,
   goals: storedGoalListSchema,
   blocks: dependencyEdgeListSchema,
+  tracks: wireTrackListSchema,
+  schedule: schedulePlacementListSchema,
+  dues: dueRowListSchema,
 });
 
 export type StoredBacklog = {
   readonly version: number;
   readonly goals: readonly GoalRecord[];
   readonly blocks: readonly DependencyEdge[];
+  readonly tracks: readonly WireTrackRow[];
+  readonly schedule: readonly SchedulePlacement[];
+  readonly dues: readonly DueRow[];
 };
 
 export interface CacheSnapshot {
@@ -106,6 +119,9 @@ export function encodeBacklog(state: Backlog): StoredBacklog {
     version: state.version,
     goals: [...state.goals.values()],
     blocks: state.blocks,
+    tracks: state.tracks,
+    schedule: state.schedule,
+    dues: state.dues,
   };
 }
 
@@ -114,9 +130,11 @@ export function decodeBacklog(stored: StoredBacklog): Backlog {
     version: stored.version,
     goals: new Map(stored.goals.map((goal) => [goal.id, goal])),
     blocks: stored.blocks,
+    tracks: stored.tracks,
+    schedule: stored.schedule,
+    dues: stored.dues,
   };
 }
-
 export class CacheStore {
   readonly username: string;
   readonly incarnationId: string;
