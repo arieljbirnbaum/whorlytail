@@ -57,7 +57,7 @@ test("signs up, edits a backlog, and signs back in", async ({ page }) => {
   await page.getByRole("button", { name: "Log out" }).click();
   await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Plans" })).toBeHidden();
-  expect(await storedUsername(page)).toBeNull();
+  expect(await storedUsername(page, "ada")).toBeNull();
   await logIn(page, "ada", password);
   await expect(page.getByText("Signed in as ada")).toBeVisible();
   await page.getByRole("button", { name: "Home" }).click();
@@ -100,6 +100,14 @@ test("shows session, rate-limit, busy, and origin errors", async ({
   request,
 }) => {
   await signUp(page, "ada");
+  await expect
+    .poll(async () => {
+      const entries = await readLog(request);
+      return entries.some(
+        (entry) => entry.query === "listPlans" && entry.finishedMs !== null,
+      );
+    })
+    .toBe(true);
   await request.post("/__test/arm", { data: { fault: "sessionExpired" } });
   await page.reload();
   await expect(page.getByRole("alert")).toHaveText(
@@ -107,7 +115,7 @@ test("shows session, rate-limit, busy, and origin errors", async ({
   );
   await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Plans" })).toBeHidden();
-  expect(await storedUsername(page)).toBeNull();
+  expect(await storedUsername(page, "ada")).toBeNull();
 
   await request.post("/__test/arm", { data: { fault: "rateLimited" } });
   await logIn(page, "ada", password);
@@ -165,11 +173,13 @@ test("paints the stored goal before a newer snapshot removes it", async ({
     data: { username: "ada", plan, op: "removeGoal", goal },
   });
   expect(removed.ok()).toBe(true);
-  await request.post("/__test/settings", {
-    data: { writeDelayMs: 0, queryDelayMs: 800 },
+  const delayed = await request.post("/__test/settings", {
+    data: { writeDelayMs: 0, queryDelayMs: 2500 },
   });
+  expect(delayed.ok()).toBe(true);
   await page.reload();
   await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await expect(page.getByText("Loading goals…")).toBeVisible();
   await expect(page.getByRole("article").getByLabel("Title")).toHaveValue(
     "Alpha",
   );
@@ -244,6 +254,64 @@ test("signs up on a narrow screen", async ({ page }) => {
   await signUp(page, "ada");
   await createPlan(page, "Home");
   await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
+});
+
+test("keeps the workspace after a fast sign-up during boot session cleanup", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const original = indexedDB.databases.bind(indexedDB);
+    Reflect.set(window, "__whorlytailDatabasesDelayDone", false);
+    indexedDB.databases = () =>
+      new Promise((resolve, reject) => {
+        window.setTimeout(() => {
+          original().then((databases) => {
+            Reflect.set(window, "__whorlytailDatabasesDelayDone", true);
+            resolve(databases);
+          }, reject);
+        }, 2500);
+      });
+  });
+  await page.goto("/app/");
+  await waitForSignedOutShell(page);
+  const form = page.getByRole("form", { name: "Sign up" });
+  await form.getByLabel("Invite code").fill(invite);
+  await form.getByLabel("Username").fill("ada");
+  await form.getByLabel("Password").fill(password);
+  await form.getByLabel("Time zone").fill(zone);
+  await form.getByRole("button", { name: "Sign up" }).click();
+  await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
+  await page.waitForFunction(
+    () => Reflect.get(window, "__whorlytailDatabasesDelayDone") === true,
+  );
+  await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
+  expect(await storedUsername(page, "ada")).toBe("ada");
+});
+
+test("keeps the workspace when a delayed boot unauthorized arrives after sign-up", async ({
+  page,
+  request,
+}) => {
+  const delayed = await request.post("/__test/settings", {
+    data: { writeDelayMs: 0, queryDelayMs: 2500 },
+  });
+  expect(delayed.ok()).toBe(true);
+  await page.goto("/app/");
+  await expect(page.getByText("Checking the session…")).toBeVisible();
+  const form = page.getByRole("form", { name: "Sign up" });
+  await form.getByLabel("Invite code").fill(invite);
+  await form.getByLabel("Username").fill("ada");
+  await form.getByLabel("Password").fill(password);
+  await form.getByLabel("Time zone").fill(zone);
+  await form.getByRole("button", { name: "Sign up" }).click();
+  await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
+  await page.waitForTimeout(2800);
+  await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Log in" })).toBeHidden();
 });
 
 async function waitForSignedOutShell(page: Page): Promise<void> {
@@ -326,13 +394,18 @@ async function deleteDatabase(page: Page): Promise<void> {
 
 async function storedUsername(
   page: Page,
-  username = "ada",
+  username: string,
 ): Promise<string | null> {
-  const name = `whorlytail:whorlytail.test:${username}`;
+  const prefix = `whorlytail:whorlytail.test:${username}:`;
   return page.evaluate(
-    async ({ databaseName, expected }) => {
+    async ({ databasePrefix, expected }) => {
+      const databases = await indexedDB.databases();
+      const name = databases
+        .map((info) => info.name)
+        .find((candidate) => candidate?.startsWith(databasePrefix));
+      if (name === undefined) return null;
       const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const opening = indexedDB.open(databaseName);
+        const opening = indexedDB.open(name);
         opening.onsuccess = () => resolve(opening.result);
         opening.onerror = () => {
           const error = opening.error;
@@ -358,7 +431,7 @@ async function storedUsername(
         db.close();
       }
     },
-    { databaseName: name, expected: username },
+    { databasePrefix: prefix, expected: username },
   );
 }
 

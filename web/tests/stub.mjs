@@ -229,6 +229,12 @@ async function api(req, res, path, arrivedMs) {
   }
   const username = sessionUser(req);
   if (kind.name !== "account" && username === null) {
+    if (
+      state.queryDelayMs > 0 &&
+      kind.name === "profile" &&
+      kind.fields.query === "account"
+    )
+      await delay(state.queryDelayMs);
     finish(401, { error: { unauthorized: {} } });
     return;
   }
