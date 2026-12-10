@@ -18,7 +18,7 @@ import Hedgehog (Gen, LabelName, Property, PropertyT, annotate, annotateShow, as
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Test.Tasty (TestTree, testGroup, withResource)
-import Test.Tasty.HUnit (testCase, (@?=))
+import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 import Test.Tasty.Hedgehog (testProperty)
 import Whorlytail.Backlog qualified as Backlog
 import Whorlytail.Plan qualified as Plan
@@ -89,16 +89,13 @@ cid pool index = Backlog.Uid (toUuid pool Map.! index)
 uidOf :: Pool -> Backlog.Uid a -> Int
 uidOf pool (Backlog.Uid uuid) = fromUuid pool Map.! uuid
 
--- | Fixed DateTime in UTC for a Lean Instant ℤ (unix seconds).
-utcZone :: ZoneName
-utcZone =
-  case parseZoneName "UTC" of
-    Right zone -> zone
-    Left _ -> error "UTC zone missing from pinned tzdata"
+-- | UTC from the pinned tz database (Lean Instant ℤ maps to Fixed DateTime here).
+requireUtc :: IO ZoneName
+requireUtc = either (assertFailure . show) pure (parseZoneName "UTC")
 
-instantDateTime :: Integer -> DateTime
-instantDateTime n =
-  Fixed (Zoned (posixSecondsToUTCTime (fromInteger n)) utcZone)
+instantDateTime :: ZoneName -> Integer -> DateTime
+instantDateTime zone n =
+  Fixed (Zoned (posixSecondsToUTCTime (fromInteger n)) zone)
 
 dateTimeInstant :: DateTime -> Integer
 dateTimeInstant =
@@ -156,8 +153,8 @@ finishedStatus Backlog.Cancelled = True
 finishedStatus Backlog.NeedsAction = False
 finishedStatus Backlog.InProgress = False
 
-runCore :: Pool -> Command -> Plan.Plan -> (Outcome, Plan.Plan, Maybe [Backlog.DependencyEdge])
-runCore pool command plan = case command of
+runCore :: ZoneName -> Pool -> Command -> Plan.Plan -> (Outcome, Plan.Plan, Maybe [Backlog.DependencyEdge])
+runCore zone pool command plan = case command of
   SetGoal i title description ->
     accepted (Plan.withBacklog (Backlog.setGoal (g i) (Backlog.GoalPayload title description)) plan)
   RemoveGoal i -> accepted (Plan.removeGoalFromPlan (g i) plan)
@@ -182,7 +179,7 @@ runCore pool command plan = case command of
     Left (Left (Plan.TrackNotFound track)) -> rejected (TrackNotFound (uidOf pool track))
     Left (Right (Plan.TrackIndexInvalid bad)) -> rejected (TrackIndexInvalid bad)
   AddCycle trackI cycleI start end ->
-    case Plan.addCycle (t trackI) (c cycleI) (Plan.CycleInterval (instantDateTime start) (instantDateTime end)) plan of
+    case Plan.addCycle (t trackI) (c cycleI) (Plan.CycleInterval (instantDateTime zone start) (instantDateTime zone end)) plan of
       Right plan' -> accepted plan'
       Left (Left (Plan.TrackNotFound track)) -> rejected (TrackNotFound (uidOf pool track))
       Left (Right (Left (Plan.CycleIntervalInvalid _))) -> rejected (CycleIntervalInvalid start end)
@@ -192,7 +189,7 @@ runCore pool command plan = case command of
         rejected (CycleOverlap (uidOf pool track) (uidOf pool existing) (uidOf pool attempted))
   RemoveCycle i -> accepted (Plan.removeCycle (c i) plan)
   SetCycleInterval i start end ->
-    case Plan.setCycleInterval (c i) (Plan.CycleInterval (instantDateTime start) (instantDateTime end)) plan of
+    case Plan.setCycleInterval (c i) (Plan.CycleInterval (instantDateTime zone start) (instantDateTime zone end)) plan of
       Right plan' -> accepted plan'
       Left (Left (Plan.CycleNotFound missingCycle)) -> rejected (CycleNotFound (uidOf pool missingCycle))
       Left (Right (Left (Plan.CycleIntervalInvalid _))) -> rejected (CycleIntervalInvalid start end)
@@ -209,7 +206,7 @@ runCore pool command plan = case command of
     Left (Left (Backlog.GoalNotFound missing)) -> rejected (GoalNotFound (uidOf pool missing))
     Left (Right (Plan.CycleNotFound missingCycle)) -> rejected (CycleNotFound (uidOf pool missingCycle))
   UnsetSchedule i -> accepted (Plan.unsetSchedule (g i) plan)
-  SetDue i due -> case Plan.setDue (g i) (instantDateTime due) plan of
+  SetDue i due -> case Plan.setDue (g i) (instantDateTime zone due) plan of
     Right plan' -> accepted plan'
     Left (Backlog.GoalNotFound missing) -> rejected (GoalNotFound (uidOf pool missing))
   UnsetDue i -> accepted (Plan.unsetDue (g i) plan)
@@ -303,15 +300,16 @@ attemptedEdge pool = \case
 agreesWithSpec :: IO Reference -> Property
 agreesWithSpec getReference = property $ do
   reference <- liftIO getReference
+  zone <- liftIO requireUtc
   pool <- forAll genPool
   commands <- forAll (Gen.list (Range.linear 10 60) (genCommand (Map.size (toUuid pool))))
   liftIO (resetReference reference)
-  replay reference pool Plan.emptyPlan (zip [0 :: Int ..] commands)
+  replay reference zone pool Plan.emptyPlan (zip [0 :: Int ..] commands)
 
-replay :: Reference -> Pool -> Plan.Plan -> [(Int, Command)] -> PropertyT IO ()
-replay _ _ _ [] = pure ()
-replay reference pool plan ((step, command) : rest) = do
-  let (coreOutcome, plan', witness) = runCore pool command plan
+replay :: Reference -> ZoneName -> Pool -> Plan.Plan -> [(Int, Command)] -> PropertyT IO ()
+replay _ _ _ _ [] = pure ()
+replay reference zone pool plan ((step, command) : rest) = do
+  let (coreOutcome, plan', witness) = runCore zone pool command plan
   referenceOutcome <- liftIO (runReference reference (toRefCommand command))
   referenceAfter <- liftIO (referenceState reference)
   annotate ("step " <> show step <> ": " <> show command)
@@ -341,7 +339,7 @@ replay reference pool plan ((step, command) : rest) = do
     _ -> pure ()
   coreOutcome === referenceOutcome
   coreAfter === referenceAfter
-  replay reference pool plan' rest
+  replay reference zone pool plan' rest
 
 outcomeLabel :: Outcome -> LabelName
 outcomeLabel = \case
@@ -488,10 +486,11 @@ planCases =
 agreement :: Agreement -> IO Reference -> TestTree
 agreement a getReference = testCase (agreementName a) $ do
   reference <- getReference
+  zone <- requireUtc
   let pool = mkPool [UUID.fromWords64 0 i | i <- [1 .. 6]]
       (coreOutcomes, coreFinal) = foldl step ([], Plan.emptyPlan) (agreementCommands a)
       step (outcomes, plan) command =
-        let (outcome, plan', _) = runCore pool command plan in (outcomes <> [outcome], plan')
+        let (outcome, plan', _) = runCore zone pool command plan in (outcomes <> [outcome], plan')
   resetReference reference
   specOutcomes <- mapM (runReference reference . toRefCommand) (agreementCommands a)
   specFinal <- referenceState reference
