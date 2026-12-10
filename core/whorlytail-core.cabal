@@ -58,6 +58,7 @@ library
   import: ghc-options
   exposed-modules:
     Whorlytail.Backlog
+    Whorlytail.Plan
     Whorlytail.Time
     Whorlytail.Time.Zone
 
@@ -83,6 +84,7 @@ test-suite whorlytail-core-test
   main-is: Main.hs
   other-modules:
     Whorlytail.BacklogSpec
+    Whorlytail.PlanSpec
     Whorlytail.TimeSpec
 
   build-depends:
@@ -123,5 +125,6 @@ test-suite whorlytail-core-differential
     tasty-hedgehog,
     tasty-hunit,
     text,
+    time,
     uuid-types,
     whorlytail-core,
