@@ -1,9 +1,9 @@
 # Spec conformance: the Haskell core against the Lean spec
 
 The Lean spec in `spec/WhorlytailSpec/` is the reference for the Haskell core in
-`core/src/Whorlytail/Backlog.hs`. This document lists every assumption the spec makes about its
-carrier types and every operation it defines, what the Haskell core has for each, how that is
-tested, and where the two disagree.
+`core/src/Whorlytail/`. This document lists every assumption the spec makes about its carrier
+types and every operation it defines, what the Haskell core has for each, how that is tested, and
+where the two disagree.
 
 The spec requires structure: goals in a backlog, an acyclic dependency relation, parent links that
 carry a dependency edge, placement of goals into cycles that exist, and cycles with `startTime <
@@ -21,34 +21,42 @@ instantiates it concretely:
 | `ι` (uids) | `ℕ` | Decidable equality and a total order, so states print canonically. |
 | `τ` (instants) | `ℤ` | A linear order, unbounded both ways. |
 
-**Reference interpreter.** `spec/WhorlytailReference/Backlog.lean` runs the Haskell API's commands
+**Reference interpreter.** `spec/WhorlytailReference/Backlog.lean` runs the Haskell backlog API
 through the spec's own mutations. Spec mutations take their preconditions as proofs; the
 interpreter decides each one with the spec's decidability instances and reports the failed
 precondition (`goalNotFound` or `dependencyCycle`). Theorems in the same file pin each command
 and the state lists to the spec definition they stand for (see [Equivalences](#equivalences)).
 
+`spec/WhorlytailReference/Plan.lean` runs the product-shaped plan API from
+[tracks-cycles-api.md](tracks-cycles-api.md): ordered track ids, plan-scoped cycle ids, goal→cycle
+schedule, and dues. Cycle overlap uses the spec's `Cycle.Overlaps` on Instant `ℤ`. The formal
+`WhorlytailSpec.Plan` still indexes schedules by track position; the reference matches the
+Haskell `Whorlytail.Plan` surface (flat cycle ids, `moveCycle`, dues) rather than replaying that
+formal schedule shape.
+
 `setGoal` takes `title` and `description`. The interpreter checks the strings and does not store
 them. A new uid is `addGoal` with status `needsAction`. An existing uid leaves the spec backlog
 unchanged. The core replaces the stored text and keeps the status.
 
-The differential suite compares uid, status, dependency edges and parent links with the reference.
-It checks the core's stored title and description against the `setGoal` command that wrote them,
-including the non-ASCII, quote and newline strings the generator draws.
+The differential suite compares goals, blocks, parents, tracks, cycles, schedule and dues with the
+reference. It checks the core's stored title and description against the `setGoal` command that
+wrote them, including the non-ASCII, quote and newline strings the generator draws. Instant `ℤ`
+bounds map to core `Fixed` `DateTime` values in UTC for the comparison.
 
 **Executable.** `lake build whorlytail-ref` (in `spec/`) builds a process that reads one JSON request
-per line on stdin and answers one JSON line on stdout. Requests are `reset`, the seven commands,
-and `state` (goals as uid and status, dependency edges, and parent links). The header of
+per line on stdin and answers one JSON line on stdout. Requests are `reset`, backlog and plan
+commands, and `state` (goals, blocks, parents, tracks, cycles, schedule, dues). The header of
 `spec/RefMain.lean` documents the protocol.
 
 **Differential suite.** `core/test-differential/` (`cabal test whorlytail-core-differential`)
 generates random command sequences with Hedgehog and runs each through both the core and the
-reference. After every step it compares the outcome and the canonical state, and, for an accepted
-`setGoal`, the title and description the core stored. The property `agrees with the spec on every
-step` runs 1000 sequences over all four statuses. Haskell goal ids are UUIDs and reference ids
-are naturals, so each test draws a pool of distinct UUIDs and maps pool index `i` to reference uid
-`i`. When the core reports a cycle, the suite also checks that the reported witness is a closed
-cycle of existing edges plus the attempted one; the spec does not specify witnesses, so that check
-is core-only.
+reference. After every step it compares the outcome and the canonical plan state, and, for an
+accepted `setGoal`, the title and description the core stored. The property `agrees with the spec
+on every step` runs 1000 sequences. Haskell entity ids are UUIDs and reference ids are naturals,
+so each test draws a pool of distinct UUIDs and maps pool index `i` to reference uid `i`. When the
+core reports a dependency cycle, the suite also checks that the reported witness is a closed cycle
+of existing edges plus the attempted one; the spec does not specify witnesses, so that check is
+core-only.
 
 The suite looks for the executable at `$WHORLYTAIL_REF`, then at
 `spec/.lake/build/bin/whorlytail-ref`. Without it, the suite prints that it skipped and passes,
@@ -96,7 +104,7 @@ reference to compare.
 | --- | --- | --- | --- | --- | --- |
 | `Domain` (`Domain.lean`) | Bundles `ι τ` with `DecidableEq ι` and `Instant τ`. | yes | none; the core fixes its carriers | Reference domain instantiates it | gap |
 | `Uid ι` (`Id.lean`) | `DecidableEq ι` | yes | `Uid a = Uid UUID` with `Eq`, `Ord` | Pool bijection UUID ↔ ℕ | tested |
-| `Instant τ` (`Instant.lean`) | Linear order (`PartialOrder` and totality) with decidable `≤` | yes | none; cycle boundaries are not in the core yet | Reference domain uses `ℤ` | gap |
+| `Instant τ` (`Instant.lean`) | Linear order (`PartialOrder` and totality) with decidable `≤` | yes | cycle/due bounds via `DateTime` + `resolve` | Reference `ℤ` ↔ core `Fixed` UTC | tested |
 
 Zones are not an `Instant` concern. How the core stores a zone beside an instant is in
 `time-zones.md`.
@@ -148,26 +156,29 @@ contains them.
 
 | Spec item | Meaning | Computable | Haskell counterpart | Test strategy | Status |
 | --- | --- | --- | --- | --- | --- |
-| `Cycle` | `startTime < endTime` | yes | none | — | gap |
-| membership | half-open `[startTime, endTime)` | yes | none | — | gap |
-| `Cycle.Overlaps`, `overlaps_of_common_point` | Overlap of half-open intervals | yes | none | — | gap |
-| `Track` | cycles, pairwise non-overlapping | yes | none | — | gap |
-| `addCycle`, `removeCycle`, `updateCycle` | Freshness and disjointness preconditions | yes | none | — | gap |
-| `cycleAt?` | The unique cycle containing an instant, through `Fintype.choose` | yes, checked in `Examples.lean` | none | — | gap |
+| `Cycle` | `startTime < endTime` | yes | `CycleInterval` with `DateTime` bounds | Differential + core units | tested |
+| membership | half-open `[startTime, endTime)` | yes | resolved-instant membership in `Plan` | Differential overlap cases | tested |
+| `Cycle.Overlaps`, `overlaps_of_common_point` | Overlap of half-open intervals | yes | `intervalsOverlap` | Differential | tested |
+| `Track` | cycles, pairwise non-overlapping | yes | cycles keyed by plan-scoped id, grouped by track | Differential | tested |
+| `addCycle`, `removeCycle`, `updateCycle` | Freshness and disjointness preconditions | yes | `addCycle`, `removeCycle`, `setCycleInterval`, `moveCycle` | Differential + core units | tested |
+| `cycleAt?` | The unique cycle containing an instant, through `Fintype.choose` | yes, checked in `Examples.lean` | none exported (client-side in alpha) | — | gap |
 
 ### Plans (`Plan.lean`)
 
-The spec's `Plan` is tracks, a backlog, and a partial schedule of goals into cycles that exist on
-those tracks. The server's per-plan database holds only the backlog, so everything here is a gap.
+The formal spec `Plan` indexes schedules by track position. The Haskell core and the reference
+interpreter follow the product shape in [tracks-cycles-api.md](tracks-cycles-api.md): flat
+plan-scoped cycle ids, schedule as goal→cycle, dues as goal→`DateTime` / Instant, and
+`removeTrack` refusing while cycles remain.
 
 | Spec item | Meaning | Status |
 | --- | --- | --- |
-| `Plan.tracks` | The tracks of the plan | gap |
-| `Plan.scheduled?` | Each goal in at most one cycle, and only a cycle that exists | gap |
-| `addTrack`, `removeTrack`, `updateTrack` | Reindex schedules; clear those into removed cycles | gap |
-| `setSchedule`, `unsetSchedule` | Place a goal into a cycle, or clear that placement | gap |
-| `withBacklog` and the lifted backlog mutations | Keep each goal's schedule by uid | gap |
-| `cycleOf?`, `trackOf?`, `goalsInCycle` | Where a goal is placed, and which goals share a cycle | gap |
+| `Plan.tracks` | Ordered tracks of the plan | tested (`addTrack` / `moveTrack` / `removeTrack`) |
+| `Plan.scheduled?` | Each goal in at most one cycle that exists | tested (`setSchedule` / `unsetSchedule`; product goal→cycle) |
+| `addTrack`, `removeTrack`, `updateTrack` | Track order and membership | tested (`moveTrack` instead of formal `updateTrack`) |
+| `setSchedule`, `unsetSchedule` | Place a goal into a cycle, or clear that placement | tested |
+| `withBacklog` and the lifted backlog mutations | Keep each goal's schedule by uid; dues clear with the goal | tested |
+| dues (product; not in formal `Plan.lean`) | Goal → due Instant / `DateTime` | tested |
+| `cycleOf?`, `trackOf?`, `goalsInCycle` | Where a goal is placed, and which goals share a cycle | gap (derived client-side) |
 
 ### Proof infrastructure
 
@@ -178,9 +189,9 @@ Haskell counterpart.
 
 ### Counts
 
-- Carrier assumptions: 3 rows. 1 is tested (`Uid`) and 2 are gaps.
+- Carrier assumptions: 3 rows. 2 are tested (`Uid`, `Instant` via cycle/due bounds) and 1 is a gap (`Domain` bundle).
 - Goals and statuses: 2 rows, both tested. Payload text is core state, checked against the command.
 - Backlog structure: 9 rows. 6 are tested, 1 is a gap (`IsDescendantOf`) and 2 are n/a.
 - Backlog mutations: 10 rows. 7 are tested and 3 are n/a. Every mutation the spec defines runs as written in Lean.
-- Cycles and tracks: 6 rows, all gaps. `cycleAt?` is evaluated in `Examples.lean`.
-- Plans: 6 rows, all gaps.
+- Cycles and tracks: 6 rows. 5 are tested; `cycleAt?` remains a gap (evaluated in `Examples.lean`).
+- Plans: 7 rows. 6 are tested (including dues); derived lookups stay a gap.

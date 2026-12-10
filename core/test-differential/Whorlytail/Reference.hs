@@ -1,7 +1,7 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
--- | Client for @whorlytail-ref@, the Lean spec's backlog run as a JSON-lines process.
+-- | Client for @whorlytail-ref@, the Lean spec's plan run as a JSON-lines process.
 module Whorlytail.Reference
   ( Reference,
     Locate (..),
@@ -11,6 +11,8 @@ module Whorlytail.Reference
     Outcome (..),
     CanonicalState (..),
     CanonicalGoal (..),
+    CanonicalCycle (..),
+    CanonicalDue (..),
     RefCommand (..),
     resetReference,
     runReference,
@@ -30,7 +32,7 @@ import System.Environment (lookupEnv)
 import System.IO (BufferMode (LineBuffering), Handle, hClose, hFlush, hSetBuffering)
 import System.Process (CreateProcess (..), ProcessHandle, StdStream (CreatePipe), createProcess, proc, terminateProcess, waitForProcess)
 
--- | A running reference process. It holds one backlog, so give each test its own.
+-- | A running reference process. It holds one plan, so give each test its own.
 data Reference = Reference
   { lock :: MVar (Handle, Handle),
     processHandle :: ProcessHandle
@@ -72,7 +74,7 @@ stopReference reference = do
   _ <- waitForProcess (processHandle reference)
   pure ()
 
--- | Commands over the reference's natural-number uids.
+-- | Commands over the reference's natural-number uids and integer instants.
 data RefCommand
   = RefSetGoal Int Text Text
   | RefRemoveGoal Int
@@ -81,12 +83,30 @@ data RefCommand
   | RefSetParent Int Int
   | RefUnsetParent Int
   | RefSetStatus Text Int
+  | RefAddTrack Int Int
+  | RefRemoveTrack Int
+  | RefMoveTrack Int Int
+  | RefAddCycle Int Int Integer Integer
+  | RefRemoveCycle Int
+  | RefSetCycleInterval Int Integer Integer
+  | RefMoveCycle Int Int
+  | RefSetSchedule Int Int
+  | RefUnsetSchedule Int
+  | RefSetDue Int Integer
+  | RefUnsetDue Int
   deriving (Eq, Show)
 
 data Outcome
   = Accepted
   | GoalNotFound Int
   | DependencyCycle
+  | TrackNotFound Int
+  | CycleNotFound Int
+  | CycleIntervalInvalid Integer Integer
+  | CycleOverlap Int Int Int
+  | CycleAlreadyExists Int
+  | TrackIndexInvalid Int
+  | TrackNotEmpty Int
   deriving (Eq, Show)
 
 data CanonicalGoal = CanonicalGoal
@@ -95,11 +115,29 @@ data CanonicalGoal = CanonicalGoal
   }
   deriving (Eq, Ord, Show)
 
--- | A backlog in reference uids, every list ascending.
+data CanonicalCycle = CanonicalCycle
+  { cycleUid :: Int,
+    cycleTrack :: Int,
+    cycleStart :: Integer,
+    cycleEnd :: Integer
+  }
+  deriving (Eq, Ord, Show)
+
+data CanonicalDue = CanonicalDue
+  { dueGoal :: Int,
+    dueInstant :: Integer
+  }
+  deriving (Eq, Ord, Show)
+
+-- | A plan in reference uids/instants; lists that the reference sorts are ascending.
 data CanonicalState = CanonicalState
   { canonicalGoals :: [CanonicalGoal],
     canonicalBlocks :: [(Int, Int)],
-    canonicalParents :: [(Int, Int)]
+    canonicalParents :: [(Int, Int)],
+    canonicalTracks :: [Int],
+    canonicalCycles :: [CanonicalCycle],
+    canonicalSchedule :: [(Int, Int)],
+    canonicalDues :: [CanonicalDue]
   }
   deriving (Eq, Show)
 
@@ -107,12 +145,24 @@ instance FromJSON CanonicalGoal where
   parseJSON = withObject "goal" $ \o ->
     CanonicalGoal <$> o .: "uid" <*> o .: "status"
 
+instance FromJSON CanonicalCycle where
+  parseJSON = withObject "cycle" $ \o ->
+    CanonicalCycle <$> o .: "cycle" <*> o .: "track" <*> o .: "startTime" <*> o .: "endTime"
+
+instance FromJSON CanonicalDue where
+  parseJSON = withObject "due" $ \o ->
+    CanonicalDue <$> o .: "goal" <*> o .: "due"
+
 instance FromJSON CanonicalState where
   parseJSON = withObject "state" $ \o ->
     CanonicalState
       <$> o .: "goals"
       <*> o .: "blocks"
       <*> o .: "parents"
+      <*> o .: "tracks"
+      <*> o .: "cycles"
+      <*> o .: "schedule"
+      <*> o .: "dues"
 
 parseOutcome :: Value -> Parser Outcome
 parseOutcome = withObject "outcome" $ \o -> do
@@ -121,6 +171,15 @@ parseOutcome = withObject "outcome" $ \o -> do
     "ok" -> pure Accepted
     "goalNotFound" -> GoalNotFound <$> o .: "uid"
     "dependencyCycle" -> pure DependencyCycle
+    "trackNotFound" -> TrackNotFound <$> o .: "track"
+    "cycleNotFound" -> CycleNotFound <$> o .: "cycle"
+    "cycleIntervalInvalid" ->
+      CycleIntervalInvalid <$> o .: "startTime" <*> o .: "endTime"
+    "cycleOverlap" ->
+      CycleOverlap <$> o .: "track" <*> o .: "existing" <*> o .: "attempted"
+    "cycleAlreadyExists" -> CycleAlreadyExists <$> o .: "cycle"
+    "trackIndexInvalid" -> TrackIndexInvalid <$> o .: "index"
+    "trackNotEmpty" -> TrackNotEmpty <$> o .: "track"
     other -> fail ("unknown result " <> show other)
 
 request :: Reference -> Value -> IO ByteString.ByteString
@@ -166,6 +225,35 @@ encodeCommand = \case
   RefSetParent child parent -> object ["op" .= op "setParent", "child" .= child, "parent" .= parent]
   RefUnsetParent child -> object ["op" .= op "unsetParent", "child" .= child]
   RefSetStatus status uid -> object ["op" .= op "setStatus", "status" .= status, "uid" .= uid]
+  RefAddTrack track index ->
+    object ["op" .= op "addTrack", "track" .= track, "index" .= index]
+  RefRemoveTrack track -> object ["op" .= op "removeTrack", "track" .= track]
+  RefMoveTrack track index ->
+    object ["op" .= op "moveTrack", "track" .= track, "index" .= index]
+  RefAddCycle track cycleId startTime endTime ->
+    object
+      [ "op" .= op "addCycle",
+        "track" .= track,
+        "cycle" .= cycleId,
+        "interval" .= object ["startTime" .= startTime, "endTime" .= endTime]
+      ]
+  RefRemoveCycle cycleId -> object ["op" .= op "removeCycle", "cycle" .= cycleId]
+  RefSetCycleInterval cycleId startTime endTime ->
+    object
+      [ "op" .= op "setCycleInterval",
+        "cycle" .= cycleId,
+        "interval" .= object ["startTime" .= startTime, "endTime" .= endTime]
+      ]
+  RefMoveCycle cycleId track ->
+    object ["op" .= op "moveCycle", "cycle" .= cycleId, "track" .= track]
+  RefSetSchedule goal cycleId ->
+    object
+      [ "op" .= op "setSchedule",
+        "placement" .= object ["goal" .= goal, "cycle" .= cycleId]
+      ]
+  RefUnsetSchedule goal -> object ["op" .= op "unsetSchedule", "goal" .= goal]
+  RefSetDue goal due -> object ["op" .= op "setDue", "goal" .= goal, "due" .= due]
+  RefUnsetDue goal -> object ["op" .= op "unsetDue", "goal" .= goal]
   where
     op :: Text -> Text
     op = id
