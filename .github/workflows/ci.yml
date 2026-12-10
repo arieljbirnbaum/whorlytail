@@ -5,11 +5,6 @@ name: CI
 # pull_request and workflow_dispatch. A push skips those checks.
 # The push trigger is the master branch, so a tag push does not start CI.
 # The production tag that deploy moves is one of those tags.
-#
-# Non-code paths (docs/, *.md, LICENSE, .cursor/, .vscode/) skip the heavy
-# jobs. Those jobs report skipped, which satisfies the required checks.
-# workflow_dispatch always runs the full suite so a manual run can still
-# produce the arm64 artifact and green-checks evidence for that commit.
 on:
   push:
     branches:
@@ -36,49 +31,26 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Check classify-changes
+        run: .github/scripts/check-classify-changes.sh
+
       - id: classify
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BEFORE_SHA: ${{ github.event.before }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PUSH_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           if [ "$EVENT_NAME" = "pull_request" ]; then
             base=$PR_BASE_SHA
             head=$PR_HEAD_SHA
-          elif [ "$EVENT_NAME" = "push" ]; then
-            base=$BEFORE_SHA
-            head=$PUSH_SHA
-            zeros=0000000000000000000000000000000000000000
-            if [ -z "$base" ] || [ "$base" = "$zeros" ]; then
-              echo "code=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
           else
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            exit 0
+            base=$PUSH_SHA
+            head=$PUSH_SHA
           fi
-          code=false
-          while IFS= read -r path; do
-            [ -z "$path" ] && continue
-            case "$path" in
-              docs/*|.cursor/*|.vscode/*|LICENSE|*.md)
-                ;;
-              *)
-                code=true
-                break
-                ;;
-            esac
-          done < <(git diff --name-only "$base"..."$head")
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+          .github/scripts/classify-changes.sh "$EVENT_NAME" "$base" "$head" >> "$GITHUB_OUTPUT"
 
-  # Reports on non-code-only runs so the workflow still has a green job.
   docs:
     name: docs
     needs: changes
