@@ -5,6 +5,11 @@ name: CI
 # pull_request and workflow_dispatch. A push skips those checks.
 # The push trigger is the master branch, so a tag push does not start CI.
 # The production tag that deploy moves is one of those tags.
+#
+# Non-code paths (docs/, *.md, LICENSE, .cursor/, .vscode/) skip the heavy
+# jobs. Those jobs report skipped, which satisfies the required checks.
+# workflow_dispatch always runs the full suite so a manual run can still
+# produce the arm64 artifact and green-checks evidence for that commit.
 on:
   push:
     branches:
@@ -21,8 +26,71 @@ concurrency:
   cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base=$PR_BASE_SHA
+            head=$PR_HEAD_SHA
+          elif [ "$EVENT_NAME" = "push" ]; then
+            base=$BEFORE_SHA
+            head=$PUSH_SHA
+            zeros=0000000000000000000000000000000000000000
+            if [ -z "$base" ] || [ "$base" = "$zeros" ]; then
+              echo "code=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          code=false
+          while IFS= read -r path; do
+            [ -z "$path" ] && continue
+            case "$path" in
+              docs/*|.cursor/*|.vscode/*|LICENSE|*.md)
+                ;;
+              *)
+                code=true
+                break
+                ;;
+            esac
+          done < <(git diff --name-only "$base"..."$head")
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  # Reports on non-code-only runs so the workflow still has a green job.
+  docs:
+    name: docs
+    needs: changes
+    if: needs.changes.outputs.code != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Non-code paths only; heavy CI jobs are skipped."
+
   core:
     name: core
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # actions: write is the cache scope. contents stays read-only.
     permissions:
@@ -75,7 +143,8 @@ jobs:
 
   architecture:
     name: architecture
-    if: github.event_name != 'push'
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -105,6 +174,8 @@ jobs:
 
   spec:
     name: spec
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # actions: write is the cache scope. contents stays read-only.
     permissions:
@@ -188,8 +259,10 @@ jobs:
   # suite without the reference, where it only reports that it skipped.
   differential:
     name: differential
-    needs: spec
-    if: github.event_name != 'push' && needs.spec.result == 'success'
+    needs:
+      - changes
+      - spec
+    if: needs.changes.outputs.code == 'true' && github.event_name != 'push' && needs.spec.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -246,6 +319,8 @@ jobs:
   # The job refuses the artifact when the binary needs a newer one.
   server-arm64:
     name: server-arm64
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04-arm
     permissions:
       contents: read
@@ -330,7 +405,8 @@ jobs:
   # A stand-in server speaks the cookie contract on generic host names, made to resolve to the runner through /etc/hosts.
   browsers:
     name: cookie sessions in browsers
-    if: github.event_name != 'push'
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -357,6 +433,8 @@ jobs:
 
   web:
     name: web client
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # actions: write is the npm cache scope. contents stays read-only.
@@ -422,7 +500,8 @@ jobs:
 
   site:
     name: site publisher
-    if: github.event_name != 'push'
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

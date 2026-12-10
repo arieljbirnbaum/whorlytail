@@ -18,7 +18,7 @@ The SSH user must be able to `sudo` without a password (`sudo -n`). The host key
 
 ## What CI runs
 
-Pushing the default branch runs the build side of [CI](../../.github/workflows/ci.yml): the Cabal store, GHCup, Lean packages, and the npm install, then the arm64 server build and the `whorlytail-server-linux-arm64` upload. That push skips tests, lints, browser runs, and the differential suite. It does not deploy.
+Pushing the default branch runs the build side of [CI](../../.github/workflows/ci.yml): the Cabal store, GHCup, Lean packages, and the npm install, then the arm64 server build and the `whorlytail-server-linux-arm64` upload. That push skips tests, lints, browser runs, and the differential suite. It does not deploy. A push or pull request that only changes non-code paths (`docs/`, `*.md`, `LICENSE`, `.cursor/`, `.vscode/`) skips those heavy jobs; dispatch CI on the commit when that tip needs a fresh arm64 artifact.
 
 A red run of that push is an infrastructure failure: GHCup, Hackage, the Lean cache, npm, the runner, or a `lean-fmt` rebuild when its cache misses. If `core`, `spec`, or `npm ci` fails, that job's cache save is lost. If `server-arm64` fails, it leaves no artifact, so deploy installs nothing until that job is rerun.
 
