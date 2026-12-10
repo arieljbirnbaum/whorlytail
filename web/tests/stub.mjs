@@ -19,7 +19,7 @@ let gate = Promise.resolve();
 const server = createServer({ cert, key }, (req, res) => {
   const arrivedMs = Date.now();
   const path = new URL(req.url ?? "/", "https://127.0.0.1").pathname;
-  const queued = path === "/rpc" || path === "/query";
+  const queued = path === "/rpc";
   const run = () =>
     handle(req, res, arrivedMs).catch((error) => {
       console.error(error);
