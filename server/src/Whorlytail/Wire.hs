@@ -8,7 +8,7 @@
 -- Autodocodec does not yet emit or enforce @additionalProperties: false@
 -- (NorfairKing\/autodocodec#64). Every closed object therefore:
 --
---   * declares its allow-list of keys,
+--   * declares its key whitelist,
 --   * checks that list on decode via 'parseJSONClosedVia',
 --   * seals generated JSON Schema with 'sealObjectSchemas'.
 module Whorlytail.Wire

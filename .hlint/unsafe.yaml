@@ -1,4 +1,4 @@
-# Allowed in no module. within: [] is an empty allow-list.
+# Allowed in no module. within: [] is an empty whitelist.
 - functions:
     - {name: unsafePerformIO, within: [], message: "unsafePerformIO is banned"}
     - {name: unsafeDupablePerformIO, within: [], message: "unsafeDupablePerformIO is banned"}

@@ -55,7 +55,7 @@ shared consumers.
 `additionalProperties: false` ([autodocodec#64](https://github.com/NorfairKing/autodocodec/issues/64)).
 Every closed wire object must therefore:
 
-1. declare an explicit key allow-list,
+1. declare an explicit key whitelist,
 2. decode with `parseJSONClosedVia` / `parseJSONClosedViaCodec` (rejects extras),
 3. publish schema through `jsonSchemaSealedViaCodec` (seals `additionalProperties: false`
    on generated object schemas).
