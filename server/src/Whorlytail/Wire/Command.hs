@@ -57,7 +57,7 @@ data WireBacklogCommand
   deriving stock (Eq, Show)
   deriving (ToJSON) via Autodocodec WireBacklogCommand
 
--- | Live wire allow-list. Dependency commands carry a nested @edge@.
+-- | Live wire key whitelist. Dependency commands carry a nested @edge@.
 commandKeys :: Text -> Maybe [Key]
 commandKeys = \case
   "setGoal" -> Just ["command", "goal", "title", "description"]

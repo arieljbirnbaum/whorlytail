@@ -67,7 +67,7 @@ instance HasCodec WireVersionedRead where
         WireUnmodified version -> Left version
         WireSnapshot version result -> Right (version, result)
 
--- | Closed decode: each variant has its own key allow-list.
+-- | Closed decode: each variant has its own key whitelist.
 parseWireVersionedRead :: Value -> Parser WireVersionedRead
 parseWireVersionedRead value =
   withObject

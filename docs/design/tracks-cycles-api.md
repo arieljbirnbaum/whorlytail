@@ -70,6 +70,15 @@ whorlytail://{user}@{server}/plan/{planId}/track/{trackId}
 whorlytail://{user}@{server}/plan/{planId}/cycle/{cycleId}
 ```
 
+**Why the plan is in the goal path today.** Each plan is its own SQLite tenant database and
+command log. Goal UUIDs are unique inside that database; the wire URI nests them under the plan
+so a goal URI names both the storage boundary and the id. Addressing a backlog request with a
+goal whose plan segment does not match the request’s `plan` is rejected as `otherPlan`. There is
+**no** move-goal-across-plans operation. Flat cycle ids solve a *within-plan* move (track
+membership). Crossing plans would be a different product decision (and would need a place to put
+the goal’s rows). Until that exists, plan-scoped goal URIs match the storage model; they are not
+the same stability problem as `moveCycle`.
+
 A cycle’s URI does **not** embed its track. Track membership is state: which track currently
 holds the cycle. `moveCycle` changes that membership and leaves the cycle id/URI unchanged, so
 schedule rows that point at the cycle stay valid.
@@ -103,21 +112,24 @@ Overlap and `startTime < endTime` are decided on resolved instants.
 
 ## Request envelope
 
-Keep the existing plan-addressed kind `"backlog"` for alpha. Renaming the kind to `"plan"` would
-match Lean naming but break every client; treat rename as post-alpha.
+**Kind name.** Today’s live wire uses the top-level key `"backlog"` for plan-scoped data
+(goals, blocks, parents), because that was all a plan database held. Lean’s container is `Plan`
+(tracks + backlog + schedule). With no external clients yet, this epic **renames** that kind to
+`"plan"` when tracks/schedule/dues land (same object shape: `plan` URI, `query` / `command`,
+`version`, `idempotencyKey`). The old key is not kept as an alias.
 
 Reads (`POST /query`) and writes (`POST /rpc`) keep `plan`, `version`, and for writes
-`idempotencyKey`, exactly as in [conditional-requests.md](conditional-requests.md). Track,
-schedule, and due mutations append to the **same** plan `command_log` and advance the same
-sequence that `goals` / `blocks` / `parents` already share.
+`idempotencyKey`, exactly as in [conditional-requests.md](conditional-requests.md) (update that
+doc’s examples when the rename ships). Track, schedule, and due mutations append to the **same**
+plan `command_log` and advance the same sequence that `goals` / `blocks` / `parents` already share.
 
 ```json
-{"backlog": {"plan": "whorlytail://ada@whorlytail.test/plan/…", "query": "tracks", "version": 7}}
+{"plan": {"plan": "whorlytail://ada@whorlytail.test/plan/…", "query": "tracks", "version": 7}}
 ```
 
 ```json
 {
-  "backlog": {
+  "plan": {
     "plan": "whorlytail://ada@whorlytail.test/plan/…",
     "command": "addTrack",
     "track": "whorlytail://ada@whorlytail.test/plan/…/track/…",
@@ -217,9 +229,17 @@ Closed keys per row: `{ goal, due }`.
 
 No `cycleAt` query in alpha: the client has resolved instants and the track list.
 
+## Closed objects and key whitelists
+
+A **closed** JSON object is exact-match: every required key present, no extra keys, recursively
+for nested objects ([interface-shape.md](interface-shape.md)). Stock autodocodec does not enforce
+that, so each wire object declares an explicit **key whitelist** and decodes through
+`parseJSONClosedVia` / sealed schema (`additionalProperties: false`). “Closed keys” in this
+sketch means those whitelisted key sets (for example a track row is only `{ track, cycles }`).
+
 ## Commands
 
-All live under `"backlog"` with closed key allow-lists. Haskell owns codecs via autodocodec;
+All live under `"plan"` with closed key whitelists. Haskell owns codecs via autodocodec;
 decode with closed parsers; publish sealed schema.
 
 ### Tracks
@@ -405,14 +425,19 @@ Mirror goals/blocks/parents:
 
 Doing eng consumes this sync; it is not this sketch.
 
+## Day-0 differential
+
+Reference interpreter + differential suite coverage for the alpha Plan subset (tracks, cycles,
+schedule, dues, refusals) is a **day-0 requirement** of this epic, not a trailing nice-to-have.
+Without it, the Lean `Plan` / `Track` / `Cycle` inventory in [spec-conformance.md](spec-conformance.md)
+stays a gap while the server invents behaviour. Core keeps an abstract id so the differential path
+can use indices. Tracked as AIL-123; it runs with AIL-121 / AIL-122, not after alpha.
+
 ## Out of scope for this sketch
 
 - Track-level or calendar-level zone overrides ([time-zones.md](time-zones.md) still says not
   modelled).
 - Server-side “current cycle” or band computation.
-- Renaming the HTTP kind from `backlog` to `plan`.
-- Full differential suite parity on day one (tracked as a child issue) — but the core must keep
-  an abstract id so that path can use indices.
 
 ## Mapping to Lean
 
