@@ -3,6 +3,7 @@ import {
   type DependencyEdge,
   dependencyEdgeListSchema,
 } from "../domain/dependencies.ts";
+import { type CycleInterval, cycleIntervalSchema } from "../domain/tracks.ts";
 import { versionSchema } from "../json.ts";
 
 export type Failure =
@@ -35,6 +36,33 @@ export type Rejection =
   | {
       readonly kind: "dependencyCycle";
       readonly edges: readonly DependencyEdge[];
+    }
+  | { readonly kind: "trackNotFound"; readonly track: string }
+  | { readonly kind: "cycleNotFound"; readonly cycle: string }
+  | { readonly kind: "cycleAlreadyExists"; readonly cycle: string }
+  | { readonly kind: "trackNotEmpty"; readonly track: string }
+  | { readonly kind: "trackIndexInvalid"; readonly index: number }
+  | { readonly kind: "timeZoneInvalid"; readonly timeZone: string }
+  | {
+      readonly kind: "cycleIntervalInvalid";
+      readonly interval: CycleInterval;
+    }
+  | {
+      readonly kind: "cycleOverlap";
+      readonly track: string;
+      readonly existing: {
+        readonly cycle: string;
+        readonly interval: CycleInterval;
+      };
+      readonly attempted: {
+        readonly cycle: string;
+        readonly interval: CycleInterval;
+      };
+    }
+  | {
+      readonly kind: "commandFailed";
+      readonly index: number;
+      readonly detail: Rejection;
     };
 
 const emptyErrorSchema = z.strictObject({});
@@ -61,6 +89,11 @@ const refusedBodySchema = z.union([
   z.strictObject({ rejected: z.unknown() }),
   z.strictObject({ rejected: z.unknown(), version: versionSchema }),
 ]);
+
+const cycleWitnessSchema = z.strictObject({
+  cycle: z.string(),
+  interval: cycleIntervalSchema,
+});
 
 export function classifyFailure(
   status: number,
@@ -128,6 +161,10 @@ function rejectionFrom(value: unknown): Rejection | "unreadable" {
     throw new Error("rejection is not an object");
   }
   const record = value as Record<string, unknown>;
+  if (Object.hasOwn(record, "nestedBulk")) {
+    if (Object.keys(record).length !== 1) return "unreadable";
+    return { kind: "code", code: "nestedBulk" };
+  }
   if (Object.hasOwn(record, "dependencyCycle")) {
     if (Object.keys(record).length !== 1) return "unreadable";
     const edges = dependencyEdgeListSchema.safeParse(record.dependencyCycle);
@@ -141,6 +178,87 @@ function rejectionFrom(value: unknown): Rejection | "unreadable" {
   if (Object.hasOwn(record, "unknownGoal")) {
     const parsed = z.strictObject({ unknownGoal: z.string() }).parse(record);
     return { kind: "unknownGoal", goal: parsed.unknownGoal };
+  }
+  if (Object.hasOwn(record, "trackNotFound")) {
+    const parsed = z.strictObject({ trackNotFound: z.string() }).parse(record);
+    return { kind: "trackNotFound", track: parsed.trackNotFound };
+  }
+  if (Object.hasOwn(record, "cycleNotFound")) {
+    const parsed = z.strictObject({ cycleNotFound: z.string() }).parse(record);
+    return { kind: "cycleNotFound", cycle: parsed.cycleNotFound };
+  }
+  if (Object.hasOwn(record, "cycleAlreadyExists")) {
+    const parsed = z
+      .strictObject({ cycleAlreadyExists: z.string() })
+      .parse(record);
+    return { kind: "cycleAlreadyExists", cycle: parsed.cycleAlreadyExists };
+  }
+  if (Object.hasOwn(record, "trackNotEmpty")) {
+    const parsed = z.strictObject({ trackNotEmpty: z.string() }).parse(record);
+    return { kind: "trackNotEmpty", track: parsed.trackNotEmpty };
+  }
+  if (Object.hasOwn(record, "trackIndexInvalid")) {
+    const parsed = z
+      .strictObject({ trackIndexInvalid: versionSchema })
+      .parse(record);
+    return { kind: "trackIndexInvalid", index: parsed.trackIndexInvalid };
+  }
+  if (Object.hasOwn(record, "timeZoneInvalid")) {
+    const parsed = z
+      .strictObject({ timeZoneInvalid: z.string() })
+      .parse(record);
+    return { kind: "timeZoneInvalid", timeZone: parsed.timeZoneInvalid };
+  }
+  if (Object.hasOwn(record, "cycleIntervalInvalid")) {
+    const parsed = z
+      .strictObject({ cycleIntervalInvalid: cycleIntervalSchema })
+      .parse(record);
+    return {
+      kind: "cycleIntervalInvalid",
+      interval: parsed.cycleIntervalInvalid,
+    };
+  }
+  if (Object.hasOwn(record, "cycleOverlap")) {
+    const parsed = z
+      .strictObject({
+        cycleOverlap: z.strictObject({
+          track: z.string(),
+          existing: cycleWitnessSchema,
+          attempted: cycleWitnessSchema,
+        }),
+      })
+      .parse(record);
+    return {
+      kind: "cycleOverlap",
+      track: parsed.cycleOverlap.track,
+      existing: parsed.cycleOverlap.existing,
+      attempted: parsed.cycleOverlap.attempted,
+    };
+  }
+  if (Object.hasOwn(record, "commandFailed")) {
+    const parsed = z
+      .strictObject({
+        commandFailed: z.record(z.string(), z.unknown()),
+      })
+      .safeParse(record);
+    if (!parsed.success) return "unreadable";
+    const failed = parsed.data.commandFailed;
+    if (!Object.hasOwn(failed, "index")) return "unreadable";
+    const indexValue = failed.index;
+    if (
+      typeof indexValue !== "number" ||
+      !Number.isInteger(indexValue) ||
+      indexValue < 0
+    )
+      return "unreadable";
+    const detailFields: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(failed)) {
+      if (key === "index") continue;
+      detailFields[key] = entry;
+    }
+    const detail = rejectionFrom(detailFields);
+    if (detail === "unreadable") return "unreadable";
+    return { kind: "commandFailed", index: indexValue, detail };
   }
   throw new Error("unsupported rejection");
 }

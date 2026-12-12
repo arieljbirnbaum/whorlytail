@@ -1,6 +1,10 @@
 import { match } from "ts-pattern";
+import type { BacklogMutation } from "../domain/backlog.ts";
+import type { WireDateTime } from "../domain/datetime.ts";
 import type { GoalState } from "../domain/goals.ts";
-import { goalUri, newId, planUri } from "../ids.ts";
+import type { SchedulePlacement } from "../domain/schedule.ts";
+import type { CycleInterval } from "../domain/tracks.ts";
+import { cycleUri, goalUri, newId, planUri, trackUri } from "../ids.ts";
 import {
   type CacheSnapshot,
   CacheStore,
@@ -27,16 +31,23 @@ import {
   overlayGoals,
   type PlanSync,
   plansState,
+  puntMutations,
   queryBlocks,
+  queryDues,
   queryGoals,
   queryPlans,
+  querySchedule,
+  queryTracks,
   recordsFromWire,
   replaceBacklog,
   replacePlans,
   takeBacklog,
   takePlan,
   visibleBlocks,
+  visibleDues,
   visiblePlans,
+  visibleSchedule,
+  visibleTracks,
 } from "../protocol/index.ts";
 import { receipt } from "../receipt.ts";
 import { messageFor } from "./messages.ts";
@@ -255,6 +266,9 @@ export async function loadPlan(
       version: state.version,
       goals: state.goals,
       blocks: state.blocks,
+      tracks: state.tracks,
+      schedule: state.schedule,
+      dues: state.dues,
       pending: [],
     };
   }
@@ -359,24 +373,245 @@ export function removeRequirement(
   });
 }
 
+export function addTrack(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  index: number,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "addTrack",
+    idempotencyKey: newId(),
+    track: trackUri(plan, newId()),
+    index,
+  });
+}
+
+export function removeTrack(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  track: string,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "removeTrack",
+    idempotencyKey: newId(),
+    track,
+  });
+}
+
+export function moveTrack(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  track: string,
+  index: number,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "moveTrack",
+    idempotencyKey: newId(),
+    track,
+    index,
+  });
+}
+
+export function addCycle(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  track: string,
+  interval: CycleInterval,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "addCycle",
+    idempotencyKey: newId(),
+    track,
+    cycle: cycleUri(plan, newId()),
+    interval,
+  });
+}
+
+export function removeCycle(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  cycle: string,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "removeCycle",
+    idempotencyKey: newId(),
+    cycle,
+  });
+}
+
+export function setCycleInterval(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  cycle: string,
+  interval: CycleInterval,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "setCycleInterval",
+    idempotencyKey: newId(),
+    cycle,
+    interval,
+  });
+}
+
+export function moveCycle(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  cycle: string,
+  track: string,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "moveCycle",
+    idempotencyKey: newId(),
+    cycle,
+    track,
+  });
+}
+
+export function setSchedule(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  placement: SchedulePlacement,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "setSchedule",
+    idempotencyKey: newId(),
+    placement,
+  });
+}
+
+export function unsetSchedule(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  goal: string,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "unsetSchedule",
+    idempotencyKey: newId(),
+    goal,
+  });
+}
+
+export function setDue(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  goal: string,
+  due: WireDateTime,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "setDue",
+    idempotencyKey: newId(),
+    goal,
+    due,
+  });
+}
+
+export function unsetDue(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  goal: string,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "unsetDue",
+    idempotencyKey: newId(),
+    goal,
+  });
+}
+
+export function enqueueBulk(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  commands: readonly BacklogMutation[],
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "bulk",
+    idempotencyKey: newId(),
+    commands,
+  });
+}
+
+export function puntGoal(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  input: {
+    readonly deferredTitle: string;
+    readonly deferredDescription: string;
+    readonly link: {
+      readonly kind: "dependency";
+      readonly blocker: string;
+    } | null;
+    readonly cycle: string | null;
+    readonly due: WireDateTime | null;
+    readonly cancelGoal: string;
+  },
+): void {
+  const deferredGoal = goalUri(plan, newId());
+  const placement =
+    input.cycle === null ? null : { goal: deferredGoal, cycle: input.cycle };
+  const link =
+    input.link === null
+      ? null
+      : {
+          kind: "dependency" as const,
+          edge: { blocker: input.link.blocker, blocked: deferredGoal },
+        };
+  enqueueBulk(
+    session,
+    sink,
+    plan,
+    puntMutations({
+      deferredGoal,
+      deferredTitle: input.deferredTitle,
+      deferredDescription: input.deferredDescription,
+      link,
+      placement,
+      due: input.due,
+      cancelGoal: input.cancelGoal,
+    }),
+  );
+}
+
 export function paintedPlans(session: Session) {
   return visiblePlans(session.plans);
 }
 
 export function paintedGoals(session: Session, plan: string) {
   const loaded = loadedFor(session, plan);
-  if (loaded === null)
+  if (loaded === null) {
+    const empty = emptyBacklog();
     return {
       goals: new Map<string, never>(),
-      blocks: visibleBlocks(emptyBacklog()),
+      blocks: visibleBlocks(empty),
+      tracks: visibleTracks(empty),
+      schedule: visibleSchedule(empty),
+      dues: visibleDues(empty),
     };
+  }
   return {
     goals: overlayGoals(
       loaded.backlog.goals,
       loaded.backlog.blocks,
+      loaded.backlog.tracks,
+      loaded.backlog.schedule,
+      loaded.backlog.dues,
       loaded.backlog.pending,
     ),
     blocks: visibleBlocks(loaded.backlog),
+    tracks: visibleTracks(loaded.backlog),
+    schedule: visibleSchedule(loaded.backlog),
+    dues: visibleDues(loaded.backlog),
   };
 }
 
@@ -436,6 +671,9 @@ function adoptSnapshot(session: Session, snapshot: CacheSnapshot): void {
       version: state.version,
       goals: state.goals,
       blocks: state.blocks,
+      tracks: state.tracks,
+      schedule: state.schedule,
+      dues: state.dues,
       pending: [],
     },
     goalsEditable: false,
@@ -462,6 +700,9 @@ function enqueueBacklog(
     version: loaded.backlog.version,
     goals: loaded.backlog.goals,
     blocks: loaded.backlog.blocks,
+    tracks: loaded.backlog.tracks,
+    schedule: loaded.backlog.schedule,
+    dues: loaded.backlog.dues,
     pending: [...loaded.backlog.pending, command],
   };
   sink.changed();
@@ -729,77 +970,89 @@ async function pullBacklog(
 ): Promise<boolean> {
   if (session.disposed || session.loaded !== loaded) return false;
   const plan = loaded.plan;
-  const result = await queryGoals(session.config.apiOrigin, plan, version);
+  const origin = session.config.apiOrigin;
+  const [goalsResult, blocksResult, tracksResult, scheduleResult, duesResult] =
+    await Promise.all([
+      queryGoals(origin, plan, version),
+      queryBlocks(origin, plan, version),
+      queryTracks(origin, plan, version),
+      querySchedule(origin, plan, version),
+      queryDues(origin, plan, version),
+    ]);
   if (session.disposed || session.loaded !== loaded) return false;
-  return match(result)
-    .with(
-      { kind: "failure", failure: { kind: "planNotFound" } },
-      async ({ failure }) => {
-        if (session.loaded === loaded) session.loaded = null;
-        await persistAccount(session, sink, null);
-        if (session.disposed) return false;
-        sink.changed();
-        sink.notice(messageFor(failure), "error");
-        return false;
-      },
-    )
-    .with({ kind: "failure" }, async ({ failure }) => {
-      if (ended(failure)) sink.ended(failure);
-      else sink.notice(messageFor(failure), "error");
+  const slices = [
+    goalsResult,
+    blocksResult,
+    tracksResult,
+    scheduleResult,
+    duesResult,
+  ];
+  for (const slice of slices) {
+    if (slice.kind !== "failure") continue;
+    if (slice.failure.kind === "planNotFound") {
+      if (session.loaded === loaded) session.loaded = null;
+      await persistAccount(session, sink, null);
+      if (session.disposed) return false;
+      sink.changed();
+      sink.notice(messageFor(slice.failure), "error");
       return false;
+    }
+    if (ended(slice.failure)) sink.ended(slice.failure);
+    else sink.notice(messageFor(slice.failure), "error");
+    return false;
+  }
+  if (goalsResult.kind !== "ok") return false;
+  if (blocksResult.kind !== "ok") return false;
+  if (tracksResult.kind !== "ok") return false;
+  if (scheduleResult.kind !== "ok") return false;
+  if (duesResult.kind !== "ok") return false;
+  const backlog = loaded.backlog;
+  const decision = decideBacklogPair({
+    localVersion: backlog.version,
+    goals: goalsResult.value,
+    blocks: blocksResult.value,
+    tracks: tracksResult.value,
+    schedule: scheduleResult.value,
+    dues: duesResult.value,
+  });
+  return match(decision)
+    .with({ kind: "keep" }, async () => {
+      await persistBacklog(session, sink, loaded);
+      if (session.disposed || session.loaded !== loaded) return false;
+      loaded.goalsEditable = true;
+      sink.changed();
+      return true;
     })
-    .with({ kind: "ok" }, async ({ value: goals }) => {
+    .with({ kind: "replace" }, async (snapshot) => {
       if (session.disposed || session.loaded !== loaded) return false;
-      const backlog = loaded.backlog;
-      const blocks = await queryBlocks(session.config.apiOrigin, plan, version);
+      loaded.backlog = replaceBacklog(
+        backlog,
+        snapshot.version,
+        recordsFromWire(snapshot.goals),
+        snapshot.blocks,
+        snapshot.tracks,
+        snapshot.schedule,
+        snapshot.dues,
+      );
+      await persistBacklog(session, sink, loaded);
       if (session.disposed || session.loaded !== loaded) return false;
-      if (blocks.kind === "failure") {
-        if (ended(blocks.failure)) sink.ended(blocks.failure);
-        else sink.notice(messageFor(blocks.failure), "error");
+      loaded.goalsEditable = true;
+      sink.changed();
+      return true;
+    })
+    .with({ kind: "retry" }, async () => {
+      if (retried) {
+        sink.notice(
+          "The server confirmed a plan slice this tab does not have.",
+          "error",
+        );
         return false;
       }
-      const decision = decideBacklogPair({
-        localVersion: backlog.version,
-        goals,
-        blocks: blocks.value,
-      });
-      return match(decision)
-        .with({ kind: "keep" }, async () => {
-          await persistBacklog(session, sink, loaded);
-          if (session.disposed || session.loaded !== loaded) return false;
-          loaded.goalsEditable = true;
-          sink.changed();
-          return true;
-        })
-        .with({ kind: "replace" }, async (snapshot) => {
-          if (session.disposed || session.loaded !== loaded) return false;
-          loaded.backlog = replaceBacklog(
-            backlog,
-            snapshot.version,
-            recordsFromWire(snapshot.goals),
-            snapshot.blocks,
-          );
-          await persistBacklog(session, sink, loaded);
-          if (session.disposed || session.loaded !== loaded) return false;
-          loaded.goalsEditable = true;
-          sink.changed();
-          return true;
-        })
-        .with({ kind: "retry" }, async () => {
-          if (retried) {
-            sink.notice(
-              "The server confirmed a block list this tab does not have.",
-              "error",
-            );
-            return false;
-          }
-          return pullBacklog(session, sink, loaded, null, true);
-        })
-        .with({ kind: "fail" }, async ({ notice }) => {
-          sink.notice(notice, "error");
-          return false;
-        })
-        .exhaustive();
+      return pullBacklog(session, sink, loaded, null, true);
+    })
+    .with({ kind: "fail" }, async ({ notice }) => {
+      sink.notice(notice, "error");
+      return false;
     })
     .exhaustive();
 }
@@ -860,6 +1113,9 @@ function visibleGoal(session: Session, plan: string, goal: string) {
   return overlayGoals(
     loaded.backlog.goals,
     loaded.backlog.blocks,
+    loaded.backlog.tracks,
+    loaded.backlog.schedule,
+    loaded.backlog.dues,
     loaded.backlog.pending,
   ).get(goal);
 }

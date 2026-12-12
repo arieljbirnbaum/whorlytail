@@ -23,12 +23,16 @@ is the variable the server deploy already uses. `WHORLYTAIL_API_ORIGIN` is only 
   with the browser's zone so it can be confirmed or replaced. There is no separate app-settings
   zone above the account zone.
 - The plan list and `createPlan`. Reads and writes for that list use `accounts.revision`.
-- The backlog `goals` query for one open plan, and `setGoal`, `setState`, and `removeGoal`.
+- The plan `goals` and `blocks` queries for one open plan, and `setGoal`, `setState`,
+  `removeGoal`, plus dependency edge commands.
+- Conditional `tracks`, `schedule`, and `dues` queries for the same plan log, with track, cycle,
+  schedule, and due commands (including `bulk` and a client-side punt composition).
 - Goal records live in a map keyed by goal id. The screen reads that map, not the wire array.
-  Wire goals are `{goal, state, title, description}`.
+  Wire goals are `{goal, state, title, description}`. Tracks nest cycles with `interval`
+  `DateTime` bounds; schedule rows are `{goal, cycle}`; dues are `{goal, due}`.
 - Two copies for one plan: the confirmed snapshot and its `version`, and the visible copy, which
-  is the confirmed goals plus commands this tab has sent and not had confirmed. The screen binds
-  to the visible copy.
+  is the confirmed goals, blocks, tracks, schedule, and dues plus commands this tab has sent and
+  not had confirmed. The screen binds to the visible copy.
 - An accepted write is `{"accepted": null, "version": ...}`. The client applies the command
   itself. Commands for one plan go out one at a time, each with its own `idempotencyKey` and the
   confirmed version. A refusal drops that command. HTTP 412 refetches the full `goals` result
@@ -65,15 +69,13 @@ the stub.
 - Dependency indexes in both directions, and the rule that removing an edge also drops a parent
   link when that edge was the parent.
 - The parent forest: child to parent, and parent to children.
-- Per-track cycles sorted by start, cycle to scheduled goals, and goal to placement. The server
-  does not serve tracks or cycles.
+- Doing-screen views that paint tracks, current cycle, and dues (sync is present; UI is not).
 - Packed copies for a timeline, a hierarchy, or a goal detail. Those wait until the views exist.
   The web UX and UI tickets are still empty, so which fields each screen reads together is open.
 - Interning UUID goal ids to dense integers.
-- One removal updating the canonical goal, its edges, its parent link, its schedule, and every
-  derived copy before render. `removeGoal` here only deletes the goal record.
-- Profile `setTimeZone`, plan rename, plan zone, `blocks`, `parents`, and the dependency and
-  parent commands.
+- One removal updating every derived index before render. Local overlay clears schedule and due
+  for a removed goal, and clears schedule rows for a removed cycle.
+- Profile `setTimeZone`, plan rename, plan zone, `parents`, and parent commands.
 - `Clear-Site-Data` on log-out.
 - A version per goal, and returning the operations after a sequence. A stale write refetches the
   whole query.

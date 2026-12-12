@@ -255,6 +255,9 @@ test("typed errors keep session expiry, rate limits, and origin apart from a bad
         },
       ],
       blocks: [],
+      tracks: [],
+      schedule: [],
+      dues: [],
     }),
     null,
   );
