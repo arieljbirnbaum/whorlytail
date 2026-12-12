@@ -221,6 +221,10 @@ label {
   justify-content: space-between;
 }
 
+.goal-parent {
+  margin: 0;
+}
+
 .password-panel {
   margin-bottom: 1rem;
   grid-column: 1 / -1;

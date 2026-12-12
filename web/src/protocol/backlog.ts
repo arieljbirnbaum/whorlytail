@@ -16,6 +16,11 @@ import {
   goalStateSchema,
 } from "../domain/goals.ts";
 import {
+  type ParentLink,
+  parentLinkListSchema,
+  parentLinkSchema,
+} from "../domain/parents.ts";
+import {
   type DueRow,
   dueRowListSchema,
   type SchedulePlacement,
@@ -72,6 +77,16 @@ export type BacklogCommand =
       readonly kind: "removeDependencyEdge";
       readonly idempotencyKey: string;
       readonly edge: DependencyEdge;
+    }
+  | {
+      readonly kind: "setParent";
+      readonly idempotencyKey: string;
+      readonly link: ParentLink;
+    }
+  | {
+      readonly kind: "unsetParent";
+      readonly idempotencyKey: string;
+      readonly goal: string;
     }
   | {
       readonly kind: "addTrack";
@@ -146,10 +161,16 @@ export type DependencyCommand = Extract<
   { kind: "addDependencyEdge" | "removeDependencyEdge" }
 >;
 
+export type ParentCommand = Extract<
+  BacklogCommand,
+  { kind: "setParent" | "unsetParent" }
+>;
+
 export interface BacklogSync {
   readonly version: number;
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly blocks: readonly DependencyEdge[];
+  readonly parents: readonly ParentLink[];
   readonly tracks: readonly WireTrackRow[];
   readonly schedule: readonly SchedulePlacement[];
   readonly dues: readonly DueRow[];
@@ -162,6 +183,7 @@ export function emptyBacklog(): BacklogSync {
     version: state.version,
     goals: state.goals,
     blocks: state.blocks,
+    parents: state.parents,
     tracks: state.tracks,
     schedule: state.schedule,
     dues: state.dues,
@@ -174,6 +196,7 @@ export function backlogState(sync: BacklogSync): Backlog {
     version: sync.version,
     goals: sync.goals,
     blocks: sync.blocks,
+    parents: sync.parents,
     tracks: sync.tracks,
     schedule: sync.schedule,
     dues: sync.dues,
@@ -204,6 +227,14 @@ function mutationOf(command: BacklogCommand): BacklogMutation {
     .with({ kind: "removeDependencyEdge" }, (remove) => ({
       kind: "removeDependencyEdge" as const,
       edge: remove.edge,
+    }))
+    .with({ kind: "setParent" }, (setParent) => ({
+      kind: "setParent" as const,
+      link: setParent.link,
+    }))
+    .with({ kind: "unsetParent" }, (unset) => ({
+      kind: "unsetParent" as const,
+      goal: unset.goal,
     }))
     .with({ kind: "addTrack" }, (add) => ({
       kind: "addTrack" as const,
@@ -267,6 +298,7 @@ export function applyBacklogCommand(
   data: {
     readonly goals: ReadonlyMap<string, GoalRecord>;
     readonly blocks: readonly DependencyEdge[];
+    readonly parents: readonly ParentLink[];
     readonly tracks: readonly WireTrackRow[];
     readonly schedule: readonly SchedulePlacement[];
     readonly dues: readonly DueRow[];
@@ -275,6 +307,7 @@ export function applyBacklogCommand(
 ): {
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly blocks: readonly DependencyEdge[];
+  readonly parents: readonly ParentLink[];
   readonly tracks: readonly WireTrackRow[];
   readonly schedule: readonly SchedulePlacement[];
   readonly dues: readonly DueRow[];
@@ -282,7 +315,7 @@ export function applyBacklogCommand(
   return applyBacklogMutation(data, mutationOf(command));
 }
 
-/** Goal-map-only apply for callers that ignore blocks. */
+/** Goal-map-only apply for callers that ignore blocks and parents. */
 export function applyGoalCommand(
   goals: ReadonlyMap<string, GoalRecord>,
   command: Extract<
@@ -291,7 +324,14 @@ export function applyGoalCommand(
   >,
 ): ReadonlyMap<string, GoalRecord> {
   return applyBacklogCommand(
-    { goals, blocks: [], tracks: [], schedule: [], dues: [] },
+    {
+      goals,
+      blocks: [],
+      parents: [],
+      tracks: [],
+      schedule: [],
+      dues: [],
+    },
     command,
   ).goals;
 }
@@ -304,6 +344,7 @@ export function applyDependencyCommand(
     {
       goals: new Map(),
       blocks: dependencies,
+      parents: [],
       tracks: [],
       schedule: [],
       dues: [],
@@ -312,15 +353,38 @@ export function applyDependencyCommand(
   ).blocks;
 }
 
+export function applyParentCommand(
+  parents: readonly ParentLink[],
+  blocks: readonly DependencyEdge[],
+  command: ParentCommand,
+): {
+  readonly parents: readonly ParentLink[];
+  readonly blocks: readonly DependencyEdge[];
+} {
+  const next = applyBacklogCommand(
+    {
+      goals: new Map(),
+      blocks,
+      parents,
+      tracks: [],
+      schedule: [],
+      dues: [],
+    },
+    command,
+  );
+  return { parents: next.parents, blocks: next.blocks };
+}
+
 export function overlayGoals(
   goals: ReadonlyMap<string, GoalRecord>,
   blocks: readonly DependencyEdge[],
+  parents: readonly ParentLink[],
   tracks: readonly WireTrackRow[],
   schedule: readonly SchedulePlacement[],
   dues: readonly DueRow[],
   pending: readonly BacklogCommand[],
 ): ReadonlyMap<string, GoalRecord> {
-  let data = { goals, blocks, tracks, schedule, dues };
+  let data = { goals, blocks, parents, tracks, schedule, dues };
   for (const command of pending) data = applyBacklogCommand(data, command);
   return data.goals;
 }
@@ -329,6 +393,7 @@ export function visibleBlocks(sync: BacklogSync): readonly DependencyEdge[] {
   let data = {
     goals: sync.goals,
     blocks: sync.blocks,
+    parents: sync.parents,
     tracks: sync.tracks,
     schedule: sync.schedule,
     dues: sync.dues,
@@ -337,10 +402,24 @@ export function visibleBlocks(sync: BacklogSync): readonly DependencyEdge[] {
   return data.blocks;
 }
 
+export function visibleParents(sync: BacklogSync): readonly ParentLink[] {
+  let data = {
+    goals: sync.goals,
+    blocks: sync.blocks,
+    parents: sync.parents,
+    tracks: sync.tracks,
+    schedule: sync.schedule,
+    dues: sync.dues,
+  };
+  for (const command of sync.pending) data = applyBacklogCommand(data, command);
+  return data.parents;
+}
+
 export function visibleTracks(sync: BacklogSync): readonly WireTrackRow[] {
   let data = {
     goals: sync.goals,
     blocks: sync.blocks,
+    parents: sync.parents,
     tracks: sync.tracks,
     schedule: sync.schedule,
     dues: sync.dues,
@@ -355,6 +434,7 @@ export function visibleSchedule(
   let data = {
     goals: sync.goals,
     blocks: sync.blocks,
+    parents: sync.parents,
     tracks: sync.tracks,
     schedule: sync.schedule,
     dues: sync.dues,
@@ -367,6 +447,7 @@ export function visibleDues(sync: BacklogSync): readonly DueRow[] {
   let data = {
     goals: sync.goals,
     blocks: sync.blocks,
+    parents: sync.parents,
     tracks: sync.tracks,
     schedule: sync.schedule,
     dues: sync.dues,
@@ -380,6 +461,7 @@ export function dropPendingHead(sync: BacklogSync): BacklogSync {
     version: sync.version,
     goals: sync.goals,
     blocks: sync.blocks,
+    parents: sync.parents,
     tracks: sync.tracks,
     schedule: sync.schedule,
     dues: sync.dues,
@@ -394,6 +476,7 @@ export function takeBacklog(sync: BacklogSync, version: number): BacklogSync {
       version,
       goals: sync.goals,
       blocks: sync.blocks,
+      parents: sync.parents,
       tracks: sync.tracks,
       schedule: sync.schedule,
       dues: sync.dues,
@@ -403,6 +486,7 @@ export function takeBacklog(sync: BacklogSync, version: number): BacklogSync {
     {
       goals: sync.goals,
       blocks: sync.blocks,
+      parents: sync.parents,
       tracks: sync.tracks,
       schedule: sync.schedule,
       dues: sync.dues,
@@ -413,6 +497,7 @@ export function takeBacklog(sync: BacklogSync, version: number): BacklogSync {
     version,
     goals: next.goals,
     blocks: next.blocks,
+    parents: next.parents,
     tracks: next.tracks,
     schedule: next.schedule,
     dues: next.dues,
@@ -425,6 +510,7 @@ export function replaceBacklog(
   version: number,
   goals: ReadonlyMap<string, GoalRecord>,
   blocks: readonly DependencyEdge[],
+  parents: readonly ParentLink[],
   tracks: readonly WireTrackRow[],
   schedule: readonly SchedulePlacement[],
   dues: readonly DueRow[],
@@ -434,6 +520,7 @@ export function replaceBacklog(
       version: sync.version,
       goals: sync.goals,
       blocks: sync.blocks,
+      parents: sync.parents,
       tracks: sync.tracks,
       schedule: sync.schedule,
       dues: sync.dues,
@@ -441,6 +528,7 @@ export function replaceBacklog(
     version,
     goals,
     blocks,
+    parents,
     tracks,
     schedule,
     dues,
@@ -449,6 +537,7 @@ export function replaceBacklog(
     version: next.version,
     goals: next.goals,
     blocks: next.blocks,
+    parents: next.parents,
     tracks: next.tracks,
     schedule: next.schedule,
     dues: next.dues,
@@ -552,6 +641,22 @@ export type BlocksRead =
 export type BlocksQueryFailure = Failure;
 export type BlocksQueryResult = CallResult<BlocksRead, BlocksQueryFailure>;
 
+export function parseParentList(value: unknown): readonly ParentLink[] | null {
+  const parsed = parentLinkListSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+export type ParentsRead =
+  | { readonly kind: "unmodified"; readonly version: number }
+  | {
+      readonly kind: "snapshot";
+      readonly version: number;
+      readonly parents: readonly ParentLink[];
+    };
+
+export type ParentsQueryFailure = Failure;
+export type ParentsQueryResult = CallResult<ParentsRead, ParentsQueryFailure>;
+
 export type TracksRead =
   | { readonly kind: "unmodified"; readonly version: number }
   | {
@@ -595,6 +700,7 @@ export type BacklogPairDecision =
       readonly version: number;
       readonly goals: readonly WireGoal[];
       readonly blocks: readonly DependencyEdge[];
+      readonly parents: readonly ParentLink[];
       readonly tracks: readonly WireTrackRow[];
       readonly schedule: readonly SchedulePlacement[];
       readonly dues: readonly DueRow[];
@@ -606,6 +712,8 @@ const backlogDesyncNotice =
   "The server confirmed a backlog this tab does not have.";
 const blocksDesyncNotice =
   "The server confirmed a block list this tab does not have.";
+const parentsDesyncNotice =
+  "The server confirmed a parent list this tab does not have.";
 const tracksDesyncNotice =
   "The server confirmed a track list this tab does not have.";
 const scheduleDesyncNotice =
@@ -618,7 +726,7 @@ type VersionedSlice =
   | { readonly kind: "snapshot"; readonly version: number };
 
 /**
- * Combine goals, blocks, tracks, schedule, and dues reads that share one plan log.
+ * Combine goals, blocks, parents, tracks, schedule, and dues reads that share one plan log.
  * Matching snapshots replace local state. Matching unmodified keeps it.
  * Mixed shapes or disagreeing versions ask the caller to refetch without a version.
  */
@@ -626,6 +734,7 @@ export function decideBacklogPair(input: {
   readonly localVersion: number;
   readonly goals: GoalsRead;
   readonly blocks: BlocksRead;
+  readonly parents: ParentsRead;
   readonly tracks: TracksRead;
   readonly schedule: ScheduleRead;
   readonly dues: DuesRead;
@@ -636,6 +745,7 @@ export function decideBacklogPair(input: {
   }[] = [
     { read: input.goals, notice: backlogDesyncNotice },
     { read: input.blocks, notice: blocksDesyncNotice },
+    { read: input.parents, notice: parentsDesyncNotice },
     { read: input.tracks, notice: tracksDesyncNotice },
     { read: input.schedule, notice: scheduleDesyncNotice },
     { read: input.dues, notice: duesDesyncNotice },
@@ -658,6 +768,7 @@ export function decideBacklogPair(input: {
   }
   if (input.goals.kind !== "snapshot") return { kind: "retry" };
   if (input.blocks.kind !== "snapshot") return { kind: "retry" };
+  if (input.parents.kind !== "snapshot") return { kind: "retry" };
   if (input.tracks.kind !== "snapshot") return { kind: "retry" };
   if (input.schedule.kind !== "snapshot") return { kind: "retry" };
   if (input.dues.kind !== "snapshot") return { kind: "retry" };
@@ -666,6 +777,7 @@ export function decideBacklogPair(input: {
     version,
     goals: input.goals.goals,
     blocks: input.blocks.blocks,
+    parents: input.parents.parents,
     tracks: input.tracks.tracks,
     schedule: input.schedule.schedule,
     dues: input.dues.dues,
@@ -691,6 +803,31 @@ export async function queryBlocks(
     (body) => {
       const read = parseBlocksRead(body);
       if (read === null) throw new Error("unreadable block list");
+      return read;
+    },
+    asFailure,
+  );
+}
+
+export function parseParentsRead(body: unknown): ParentsRead | null {
+  const envelope = versionedEnvelope(body);
+  if (envelope === null) return null;
+  if (envelope.kind === "unmodified") return envelope;
+  const parents = parseParentList(envelope.result);
+  if (parents === null) return null;
+  return { kind: "snapshot", version: envelope.version, parents };
+}
+
+export async function queryParents(
+  apiOrigin: string,
+  plan: string,
+  version: number | null,
+): Promise<ParentsQueryResult> {
+  return decodeTransport(
+    await postJson(apiOrigin, "/query", parentsQuery(plan, version)),
+    (body) => {
+      const read = parseParentsRead(body);
+      if (read === null) throw new Error("unreadable parent list");
       return read;
     },
     asFailure,
@@ -821,6 +958,10 @@ export function blocksQuery(plan: string, version: number | null): unknown {
   return planQuery(plan, "blocks", version);
 }
 
+export function parentsQuery(plan: string, version: number | null): unknown {
+  return planQuery(plan, "parents", version);
+}
+
 export function tracksQuery(plan: string, version: number | null): unknown {
   return planQuery(plan, "tracks", version);
 }
@@ -928,6 +1069,42 @@ export function removeDependencyEdgeBody(input: {
       plan: input.plan,
       command: "removeDependencyEdge",
       edge: dependencyEdgeSchema.parse(input.edge),
+      idempotencyKey: input.idempotencyKey,
+      version: input.version,
+    },
+  };
+}
+
+export function setParentBody(input: {
+  readonly plan: string;
+  readonly link: ParentLink;
+  readonly idempotencyKey: string;
+  readonly version: number;
+}): unknown {
+  const link = parentLinkSchema.parse(input.link);
+  return {
+    plan: {
+      plan: input.plan,
+      command: "setParent",
+      child: link.child,
+      parent: link.parent,
+      idempotencyKey: input.idempotencyKey,
+      version: input.version,
+    },
+  };
+}
+
+export function unsetParentBody(input: {
+  readonly plan: string;
+  readonly goal: string;
+  readonly idempotencyKey: string;
+  readonly version: number;
+}): unknown {
+  return {
+    plan: {
+      plan: input.plan,
+      command: "unsetParent",
+      goal: input.goal,
       idempotencyKey: input.idempotencyKey,
       version: input.version,
     },
@@ -1177,6 +1354,18 @@ function encodeMutation(command: BacklogMutation): unknown {
       command: "removeDependencyEdge",
       edge: dependencyEdgeSchema.parse(remove.edge),
     }))
+    .with({ kind: "setParent" }, (setParent) => {
+      const link = parentLinkSchema.parse(setParent.link);
+      return {
+        command: "setParent",
+        child: link.child,
+        parent: link.parent,
+      };
+    })
+    .with({ kind: "unsetParent" }, (unset) => ({
+      command: "unsetParent",
+      goal: unset.goal,
+    }))
     .with({ kind: "addTrack" }, (add) => ({
       command: "addTrack",
       track: add.track,
@@ -1280,6 +1469,22 @@ export function backlogBody(
         plan,
         edge: remove.edge,
         idempotencyKey: remove.idempotencyKey,
+        version,
+      }),
+    )
+    .with({ kind: "setParent" }, (setParent) =>
+      setParentBody({
+        plan,
+        link: setParent.link,
+        idempotencyKey: setParent.idempotencyKey,
+        version,
+      }),
+    )
+    .with({ kind: "unsetParent" }, (unset) =>
+      unsetParentBody({
+        plan,
+        goal: unset.goal,
+        idempotencyKey: unset.idempotencyKey,
         version,
       }),
     )

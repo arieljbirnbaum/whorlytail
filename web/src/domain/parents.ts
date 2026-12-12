@@ -1,0 +1,84 @@
+import { z } from "zod";
+import type { DependencyEdge } from "./dependencies.ts";
+
+export const parentLinkSchema = z.strictObject({
+  child: z.string(),
+  parent: z.string(),
+});
+
+export type ParentLink = z.infer<typeof parentLinkSchema>;
+
+export const parentLinkListSchema = z
+  .array(parentLinkSchema)
+  .superRefine((links, ctx) => {
+    const seen = new Set<string>();
+    for (const [index, link] of links.entries()) {
+      if (seen.has(link.child)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "duplicate parent child",
+          path: [index],
+        });
+        return;
+      }
+      seen.add(link.child);
+    }
+  });
+
+export function sameParentLink(left: ParentLink, right: ParentLink): boolean {
+  return left.child === right.child && left.parent === right.parent;
+}
+
+export function setParentLink(
+  links: readonly ParentLink[],
+  link: ParentLink,
+): readonly ParentLink[] {
+  const withoutChild = links.filter(
+    (existing) => existing.child !== link.child,
+  );
+  const next = [...withoutChild, link].sort(compareParentLinks);
+  if (
+    next.length === links.length &&
+    next.every((item, index) => {
+      const previous = links[index];
+      return previous !== undefined && sameParentLink(previous, item);
+    })
+  )
+    return links;
+  return next;
+}
+
+export function unsetParentLink(
+  links: readonly ParentLink[],
+  child: string,
+): readonly ParentLink[] {
+  const next = links.filter((link) => link.child !== child);
+  return next.length === links.length ? links : next;
+}
+
+export function parentsWithoutGoal(
+  links: readonly ParentLink[],
+  goal: string,
+): readonly ParentLink[] {
+  const filtered = links.filter(
+    (link) => link.child !== goal && link.parent !== goal,
+  );
+  return filtered.length === links.length ? links : filtered;
+}
+
+export function parentsWithoutEdge(
+  links: readonly ParentLink[],
+  edge: DependencyEdge,
+): readonly ParentLink[] {
+  const filtered = links.filter(
+    (link) => !(link.child === edge.blocker && link.parent === edge.blocked),
+  );
+  return filtered.length === links.length ? links : filtered;
+}
+
+function compareParentLinks(left: ParentLink, right: ParentLink): number {
+  return (
+    left.child.localeCompare(right.child) ||
+    left.parent.localeCompare(right.parent)
+  );
+}

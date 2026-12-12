@@ -14,6 +14,13 @@ import {
   type GoalState,
 } from "./goals.ts";
 import {
+  type ParentLink,
+  parentsWithoutEdge,
+  parentsWithoutGoal,
+  setParentLink,
+  unsetParentLink,
+} from "./parents.ts";
+import {
   clearDueForGoal,
   clearScheduleForCycle,
   clearScheduleForGoal,
@@ -39,6 +46,7 @@ import {
 export interface BacklogData {
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly blocks: readonly DependencyEdge[];
+  readonly parents: readonly ParentLink[];
   readonly tracks: readonly WireTrackRow[];
   readonly schedule: readonly SchedulePlacement[];
   readonly dues: readonly DueRow[];
@@ -65,6 +73,11 @@ export type BacklogMutation =
       readonly kind: "removeDependencyEdge";
       readonly edge: DependencyEdge;
     }
+  | {
+      readonly kind: "setParent";
+      readonly link: ParentLink;
+    }
+  | { readonly kind: "unsetParent"; readonly goal: string }
   | {
       readonly kind: "addTrack";
       readonly track: string;
@@ -114,6 +127,7 @@ export function applyBacklogMutation(
     .with({ kind: "setGoal" }, (setGoal) => ({
       goals: applySetGoal(data.goals, setGoal),
       blocks: data.blocks,
+      parents: data.parents,
       tracks: data.tracks,
       schedule: data.schedule,
       dues: data.dues,
@@ -121,6 +135,7 @@ export function applyBacklogMutation(
     .with({ kind: "setState" }, (setState) => ({
       goals: applySetState(data.goals, setState),
       blocks: data.blocks,
+      parents: data.parents,
       tracks: data.tracks,
       schedule: data.schedule,
       dues: data.dues,
@@ -128,6 +143,7 @@ export function applyBacklogMutation(
     .with({ kind: "removeGoal" }, (remove) => ({
       goals: applyRemoveGoal(data.goals, remove.goal),
       blocks: edgesWithoutGoal(data.blocks, remove.goal),
+      parents: parentsWithoutGoal(data.parents, remove.goal),
       tracks: data.tracks,
       schedule: clearScheduleForGoal(data.schedule, remove.goal),
       dues: clearDueForGoal(data.dues, remove.goal),
@@ -135,6 +151,7 @@ export function applyBacklogMutation(
     .with({ kind: "addDependencyEdge" }, (add) => ({
       goals: data.goals,
       blocks: addDependencyEdge(data.blocks, add.edge),
+      parents: data.parents,
       tracks: data.tracks,
       schedule: data.schedule,
       dues: data.dues,
@@ -142,6 +159,29 @@ export function applyBacklogMutation(
     .with({ kind: "removeDependencyEdge" }, (remove) => ({
       goals: data.goals,
       blocks: removeDependencyEdge(data.blocks, remove.edge),
+      parents: parentsWithoutEdge(data.parents, remove.edge),
+      tracks: data.tracks,
+      schedule: data.schedule,
+      dues: data.dues,
+    }))
+    .with({ kind: "setParent" }, (setParent) => {
+      const edge = {
+        blocker: setParent.link.child,
+        blocked: setParent.link.parent,
+      };
+      return {
+        goals: data.goals,
+        blocks: addDependencyEdge(data.blocks, edge),
+        parents: setParentLink(data.parents, setParent.link),
+        tracks: data.tracks,
+        schedule: data.schedule,
+        dues: data.dues,
+      };
+    })
+    .with({ kind: "unsetParent" }, (unset) => ({
+      goals: data.goals,
+      blocks: data.blocks,
+      parents: unsetParentLink(data.parents, unset.goal),
       tracks: data.tracks,
       schedule: data.schedule,
       dues: data.dues,
@@ -149,6 +189,7 @@ export function applyBacklogMutation(
     .with({ kind: "addTrack" }, (add) => ({
       goals: data.goals,
       blocks: data.blocks,
+      parents: data.parents,
       tracks: addTrackRow(data.tracks, add.track, add.index),
       schedule: data.schedule,
       dues: data.dues,
@@ -156,6 +197,7 @@ export function applyBacklogMutation(
     .with({ kind: "removeTrack" }, (remove) => ({
       goals: data.goals,
       blocks: data.blocks,
+      parents: data.parents,
       tracks: removeTrackRow(data.tracks, remove.track),
       schedule: data.schedule,
       dues: data.dues,
@@ -163,6 +205,7 @@ export function applyBacklogMutation(
     .with({ kind: "moveTrack" }, (move) => ({
       goals: data.goals,
       blocks: data.blocks,
+      parents: data.parents,
       tracks: moveTrackRow(data.tracks, move.track, move.index),
       schedule: data.schedule,
       dues: data.dues,
@@ -170,6 +213,7 @@ export function applyBacklogMutation(
     .with({ kind: "addCycle" }, (add) => ({
       goals: data.goals,
       blocks: data.blocks,
+      parents: data.parents,
       tracks: addCycleRow(data.tracks, add.track, add.cycle, add.interval),
       schedule: data.schedule,
       dues: data.dues,
@@ -177,6 +221,7 @@ export function applyBacklogMutation(
     .with({ kind: "removeCycle" }, (remove) => ({
       goals: data.goals,
       blocks: data.blocks,
+      parents: data.parents,
       tracks: removeCycleRow(data.tracks, remove.cycle),
       schedule: clearScheduleForCycle(data.schedule, remove.cycle),
       dues: data.dues,
@@ -184,6 +229,7 @@ export function applyBacklogMutation(
     .with({ kind: "setCycleInterval" }, (setInterval) => ({
       goals: data.goals,
       blocks: data.blocks,
+      parents: data.parents,
       tracks: setCycleIntervalRow(
         data.tracks,
         setInterval.cycle,
@@ -195,6 +241,7 @@ export function applyBacklogMutation(
     .with({ kind: "moveCycle" }, (move) => ({
       goals: data.goals,
       blocks: data.blocks,
+      parents: data.parents,
       tracks: moveCycleRow(data.tracks, move.cycle, move.track),
       schedule: data.schedule,
       dues: data.dues,
@@ -202,6 +249,7 @@ export function applyBacklogMutation(
     .with({ kind: "setSchedule" }, (set) => ({
       goals: data.goals,
       blocks: data.blocks,
+      parents: data.parents,
       tracks: data.tracks,
       schedule: setSchedulePlacement(data.schedule, set.placement),
       dues: data.dues,
@@ -209,6 +257,7 @@ export function applyBacklogMutation(
     .with({ kind: "unsetSchedule" }, (unset) => ({
       goals: data.goals,
       blocks: data.blocks,
+      parents: data.parents,
       tracks: data.tracks,
       schedule: unsetSchedulePlacement(data.schedule, unset.goal),
       dues: data.dues,
@@ -216,6 +265,7 @@ export function applyBacklogMutation(
     .with({ kind: "setDue" }, (set) => ({
       goals: data.goals,
       blocks: data.blocks,
+      parents: data.parents,
       tracks: data.tracks,
       schedule: data.schedule,
       dues: setDueRow(data.dues, set.goal, set.due),
@@ -223,6 +273,7 @@ export function applyBacklogMutation(
     .with({ kind: "unsetDue" }, (unset) => ({
       goals: data.goals,
       blocks: data.blocks,
+      parents: data.parents,
       tracks: data.tracks,
       schedule: data.schedule,
       dues: unsetDueRow(data.dues, unset.goal),

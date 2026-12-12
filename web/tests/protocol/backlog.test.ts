@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DependencyEdge } from "../../src/domain/dependencies.ts";
 import type { GoalRecord } from "../../src/domain/goals.ts";
+import type { ParentLink } from "../../src/domain/parents.ts";
 import { parseStoredBacklog } from "../../src/persist.ts";
 import {
   addDependencyEdgeBody,
@@ -15,15 +16,21 @@ import {
   emptyBacklog,
   endpoint,
   overlayGoals,
+  parentsQuery,
   parseAccepted,
   parseBlockList,
   parseBlocksRead,
   parseGoalList,
   parseGoalsRead,
+  parseParentList,
+  parseParentsRead,
   removeDependencyEdgeBody,
   replaceBacklog,
+  setParentBody,
   takeBacklog,
+  unsetParentBody,
   visibleBlocks,
+  visibleParents,
 } from "../../src/protocol/index.ts";
 
 const plan =
@@ -181,6 +188,7 @@ test("accepting a dependency stores the edge and leaves the goal map in place", 
     version: 4,
     goals: new Map([[goalA.id, goalA]]),
     blocks: [],
+    parents: [],
     tracks: [],
     schedule: [],
     dues: [],
@@ -200,6 +208,7 @@ test("accepting a dependency stores the edge and leaves the goal map in place", 
       version: 5,
       goals: model.goals,
       blocks: [edge(goalB.id, goalA.id), kept],
+      parents: [],
       tracks: [],
       schedule: [],
       dues: [],
@@ -231,6 +240,7 @@ test("a stale replacement keeps the pending dependency and its idempotency key",
       version: 4,
       goals: new Map([[goalA.id, goalA]]),
       blocks: [kept],
+      parents: [],
       tracks: [],
       schedule: [],
       dues: [],
@@ -249,6 +259,7 @@ test("a stale replacement keeps the pending dependency and its idempotency key",
       ],
     ]),
     [added, edge("goal-b", "goal-a")],
+    [],
     [],
     [],
     [],
@@ -288,6 +299,7 @@ test("a refused dependency leaves the version and the confirmed edges", () => {
     version: 4,
     goals: new Map([[goalA.id, goalA]]),
     blocks,
+    parents: [],
     tracks: [],
     schedule: [],
     dues: [],
@@ -316,6 +328,7 @@ test("removing a goal drops edges that touch it, and changing state leaves those
         [goalB.id, goalB],
       ]),
       blocks,
+      parents: [],
       tracks: [],
       schedule: [],
       dues: [],
@@ -332,6 +345,7 @@ test("removing a goal drops edges that touch it, and changing state leaves those
       version: 4,
       goals: new Map([[goalA.id, goalA]]),
       blocks,
+      parents: [],
       tracks: [],
       schedule: [],
       dues: [],
@@ -356,6 +370,7 @@ test("pending dependency edits show on top of the confirmed edges", () => {
     version: 1,
     goals: new Map([[goalA.id, goalA]]),
     blocks: [kept],
+    parents: [],
     tracks: [],
     schedule: [],
     dues: [],
@@ -385,6 +400,7 @@ test("pending dependency edits show on top of the confirmed edges", () => {
       [goalB.id, goalB],
     ]),
     blocks: [confirmedEdge],
+    parents: [],
     tracks: [],
     schedule: [],
     dues: [],
@@ -416,6 +432,7 @@ test("a stored backlog round-trips its blocks in wire order", () => {
       { blocker: "goal-b", blocked: "goal-a" },
       { blocker: "goal-a", blocked: "goal-c" },
     ],
+    parents: [],
     tracks: [],
     schedule: [],
     dues: [],
@@ -447,6 +464,7 @@ test("a stored backlog without blocks, or with a damaged edge, is rejected", () 
         { id: "goal-a", state: "needsAction", title: "Alpha", description: "" },
       ],
       blocks: [{ blocker: "goal-b", blocked: "goal-a", note: true }],
+      parents: [],
       tracks: [],
       schedule: [],
       dues: [],
@@ -466,6 +484,7 @@ test("a stored backlog without blocks, or with a damaged edge, is rejected", () 
         },
       ],
       blocks: [],
+      parents: [],
       tracks: [],
       schedule: [],
       dues: [],
@@ -480,6 +499,7 @@ test("a stored backlog without blocks, or with a damaged edge, is rejected", () 
         { blocker: "goal-b", blocked: "goal-a" },
         { blocker: "goal-b", blocked: "goal-a" },
       ],
+      parents: [],
       tracks: [],
       schedule: [],
       dues: [],
@@ -495,6 +515,7 @@ test("overlay changes only the goal a command touches", () => {
   ]);
   const visible = overlayGoals(
     goals,
+    [],
     [],
     [],
     [],
@@ -555,6 +576,7 @@ test("taking an acceptance applies the head command and a past receipt does not 
     version: 0,
     goals: new Map(),
     blocks: [],
+    parents: [],
     tracks: [],
     schedule: [],
     dues: [],
@@ -577,6 +599,7 @@ test("taking an acceptance applies the head command and a past receipt does not 
       version: 4,
       goals: taken.goals,
       blocks: [],
+      parents: [],
       tracks: [],
       schedule: [],
       dues: [],
@@ -584,6 +607,7 @@ test("taking an acceptance applies the head command and a past receipt does not 
     },
     4,
     taken.goals,
+    [],
     [],
     [],
     [],
@@ -626,7 +650,7 @@ test("a matching conditional read is unmodified and a miss keeps the snapshot", 
   );
 });
 
-test("matching goals and blocks snapshots replace local state", () => {
+test("matching goals, blocks, and parents snapshots replace local state", () => {
   const goals = [
     {
       goal: goalA.id,
@@ -641,6 +665,7 @@ test("matching goals and blocks snapshots replace local state", () => {
       localVersion: 3,
       goals: { kind: "snapshot", version: 8, goals },
       blocks: { kind: "snapshot", version: 8, blocks },
+      parents: { kind: "snapshot", version: 8, parents: [] },
       tracks: { kind: "snapshot", version: 8, tracks: [] },
       schedule: { kind: "snapshot", version: 8, schedule: [] },
       dues: { kind: "snapshot", version: 8, dues: [] },
@@ -650,6 +675,7 @@ test("matching goals and blocks snapshots replace local state", () => {
       version: 8,
       goals,
       blocks,
+      parents: [],
       tracks: [],
       schedule: [],
       dues: [],
@@ -657,12 +683,13 @@ test("matching goals and blocks snapshots replace local state", () => {
   );
 });
 
-test("matching unmodified goals and blocks keep local state", () => {
+test("matching unmodified goals, blocks, and parents keep local state", () => {
   assert.deepEqual(
     decideBacklogPair({
       localVersion: 7,
       goals: { kind: "unmodified", version: 7 },
       blocks: { kind: "unmodified", version: 7 },
+      parents: { kind: "unmodified", version: 7 },
       tracks: { kind: "unmodified", version: 7 },
       schedule: { kind: "unmodified", version: 7 },
       dues: { kind: "unmodified", version: 7 },
@@ -677,6 +704,7 @@ test("disagreeing goals and blocks versions ask for a retry", () => {
       localVersion: 0,
       goals: { kind: "snapshot", version: 8, goals: [] },
       blocks: { kind: "snapshot", version: 9, blocks: [] },
+      parents: { kind: "snapshot", version: 8, parents: [] },
       tracks: { kind: "snapshot", version: 8, tracks: [] },
       schedule: { kind: "snapshot", version: 8, schedule: [] },
       dues: { kind: "snapshot", version: 8, dues: [] },
@@ -691,6 +719,7 @@ test("an unexpected blocks snapshot beside unmodified goals asks for a retry", (
       localVersion: 7,
       goals: { kind: "unmodified", version: 7 },
       blocks: { kind: "snapshot", version: 8, blocks: [] },
+      parents: { kind: "unmodified", version: 7 },
       tracks: { kind: "unmodified", version: 7 },
       schedule: { kind: "unmodified", version: 7 },
       dues: { kind: "unmodified", version: 7 },
@@ -705,6 +734,7 @@ test("unmodified blocks beside a goals snapshot ask for a retry", () => {
       localVersion: 4,
       goals: { kind: "snapshot", version: 5, goals: [] },
       blocks: { kind: "unmodified", version: 4 },
+      parents: { kind: "snapshot", version: 5, parents: [] },
       tracks: { kind: "snapshot", version: 5, tracks: [] },
       schedule: { kind: "snapshot", version: 5, schedule: [] },
       dues: { kind: "snapshot", version: 5, dues: [] },
@@ -718,11 +748,233 @@ test("an unmodified goals confirmation for the wrong local version fails", () =>
     localVersion: 3,
     goals: { kind: "unmodified", version: 7 },
     blocks: { kind: "unmodified", version: 7 },
+    parents: { kind: "unmodified", version: 7 },
     tracks: { kind: "unmodified", version: 7 },
     schedule: { kind: "unmodified", version: 7 },
     dues: { kind: "unmodified", version: 7 },
   });
   assert.equal(decision.kind, "fail");
+});
+
+test("decodes a parents query in wire order, and a version match is unmodified", () => {
+  assert.deepEqual(parentsQuery(plan, null), {
+    plan: { plan, query: "parents" },
+  });
+  assert.deepEqual(parentsQuery(plan, 7), {
+    plan: { plan, query: "parents", version: 7 },
+  });
+  assert.deepEqual(parseParentsRead({ unmodified: null, version: 7 }), {
+    kind: "unmodified",
+    version: 7,
+  });
+  assert.deepEqual(parseParentsRead({ version: 8, result: [] }), {
+    kind: "snapshot",
+    version: 8,
+    parents: [],
+  });
+  assert.deepEqual(
+    parseParentsRead({
+      version: 8,
+      result: [
+        { child: "goal-a", parent: "goal-b" },
+        { child: "goal-c", parent: "goal-d" },
+      ],
+    }),
+    {
+      kind: "snapshot",
+      version: 8,
+      parents: [
+        { child: "goal-a", parent: "goal-b" },
+        { child: "goal-c", parent: "goal-d" },
+      ],
+    },
+  );
+});
+
+test("rejects a parents payload that is not a distinct list of links", () => {
+  assert.equal(parseParentsRead({ version: -1, result: [] }), null);
+  assert.equal(parseParentsRead({ version: 7 }), null);
+  assert.equal(parseParentsRead({ version: 7, unexpected: true }), null);
+  assert.equal(parseParentsRead({ version: 7, result: null }), null);
+  assert.equal(
+    parseParentList([{ child: "goal-a", parent: "goal-b", unexpected: true }]),
+    null,
+  );
+  assert.equal(parseParentList([{ child: "goal-a" }]), null);
+  assert.equal(
+    parseParentList([
+      { child: "goal-a", parent: "goal-b" },
+      { child: "goal-a", parent: "goal-c" },
+    ]),
+    null,
+  );
+});
+
+test("setParent and unsetParent bodies match the live wire", () => {
+  assert.deepEqual(
+    setParentBody({
+      plan,
+      link: { child: "goal-a", parent: "goal-b" },
+      idempotencyKey: "p1",
+      version: 3,
+    }),
+    {
+      plan: {
+        plan,
+        command: "setParent",
+        child: "goal-a",
+        parent: "goal-b",
+        idempotencyKey: "p1",
+        version: 3,
+      },
+    },
+  );
+  assert.deepEqual(
+    unsetParentBody({
+      plan,
+      goal: "goal-a",
+      idempotencyKey: "p2",
+      version: 4,
+    }),
+    {
+      plan: {
+        plan,
+        command: "unsetParent",
+        goal: "goal-a",
+        idempotencyKey: "p2",
+        version: 4,
+      },
+    },
+  );
+});
+
+test("setParent adds the dependency edge and the parent link", () => {
+  const model: BacklogSync = {
+    version: 2,
+    goals: new Map([
+      [goalA.id, goalA],
+      [goalB.id, goalB],
+    ]),
+    blocks: [],
+    parents: [],
+    tracks: [],
+    schedule: [],
+    dues: [],
+    pending: [
+      {
+        kind: "setParent",
+        idempotencyKey: "p1",
+        link: { child: goalA.id, parent: goalB.id },
+      },
+    ],
+  };
+  const taken = takeBacklog(model, 3);
+  assert.deepEqual(taken.parents, [{ child: goalA.id, parent: goalB.id }]);
+  assert.deepEqual(taken.blocks, [edge(goalA.id, goalB.id)]);
+  assert.deepEqual(visibleParents(model), [
+    { child: goalA.id, parent: goalB.id },
+  ]);
+});
+
+test("removing a dependency that carried a parent drops that parent link", () => {
+  const link: ParentLink = { child: goalA.id, parent: goalB.id };
+  const kept = edge("goal-c", "goal-d");
+  const model: BacklogSync = {
+    version: 4,
+    goals: new Map([
+      [goalA.id, goalA],
+      [goalB.id, goalB],
+    ]),
+    blocks: [edge(goalA.id, goalB.id), kept],
+    parents: [link],
+    tracks: [],
+    schedule: [],
+    dues: [],
+    pending: [
+      {
+        kind: "removeDependencyEdge",
+        idempotencyKey: "r1",
+        edge: { blocker: goalA.id, blocked: goalB.id },
+      },
+    ],
+  };
+  const taken = takeBacklog(model, 5);
+  assert.deepEqual(taken.blocks, [kept]);
+  assert.deepEqual(taken.parents, []);
+  assert.deepEqual(visibleParents(model), []);
+});
+
+test("unsetParent keeps the dependency edge", () => {
+  const edgeAB = edge(goalA.id, goalB.id);
+  const model: BacklogSync = {
+    version: 5,
+    goals: new Map([
+      [goalA.id, goalA],
+      [goalB.id, goalB],
+    ]),
+    blocks: [edgeAB],
+    parents: [{ child: goalA.id, parent: goalB.id }],
+    tracks: [],
+    schedule: [],
+    dues: [],
+    pending: [{ kind: "unsetParent", idempotencyKey: "u1", goal: goalA.id }],
+  };
+  const taken = takeBacklog(model, 6);
+  assert.equal(taken.blocks[0], edgeAB);
+  assert.deepEqual(taken.parents, []);
+});
+
+test("removing a goal drops parent links that touch it", () => {
+  const model: BacklogSync = {
+    version: 3,
+    goals: new Map([
+      [goalA.id, goalA],
+      [goalB.id, goalB],
+    ]),
+    blocks: [edge(goalA.id, goalB.id)],
+    parents: [
+      { child: goalA.id, parent: goalB.id },
+      { child: "goal-c", parent: goalA.id },
+    ],
+    tracks: [],
+    schedule: [],
+    dues: [],
+    pending: [{ kind: "removeGoal", idempotencyKey: "r", goal: goalA.id }],
+  };
+  const taken = takeBacklog(model, 4);
+  assert.deepEqual(taken.blocks, []);
+  assert.deepEqual(taken.parents, []);
+});
+
+test("a stored backlog round-trips its parents", () => {
+  const stored = parseStoredBacklog({
+    version: 3,
+    goals: [
+      { id: "goal-a", state: "needsAction", title: "Alpha", description: "" },
+    ],
+    blocks: [{ blocker: "goal-a", blocked: "goal-b" }],
+    parents: [{ child: "goal-a", parent: "goal-b" }],
+    tracks: [],
+    schedule: [],
+    dues: [],
+  });
+  assert.ok(stored);
+  assert.deepEqual(stored.parents, [{ child: "goal-a", parent: "goal-b" }]);
+});
+
+test("an unexpected parents snapshot beside unmodified goals asks for a retry", () => {
+  assert.deepEqual(
+    decideBacklogPair({
+      localVersion: 7,
+      goals: { kind: "unmodified", version: 7 },
+      blocks: { kind: "unmodified", version: 7 },
+      parents: { kind: "snapshot", version: 8, parents: [] },
+      tracks: { kind: "unmodified", version: 7 },
+      schedule: { kind: "unmodified", version: 7 },
+      dues: { kind: "unmodified", version: 7 },
+    }),
+    { kind: "retry" },
+  );
 });
 
 function edge(blocker: string, blocked: string): DependencyEdge {

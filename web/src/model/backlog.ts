@@ -1,5 +1,6 @@
 import { type DependencyEdge, sameEdge } from "../domain/dependencies.ts";
 import { type GoalRecord, sameGoal } from "../domain/goals.ts";
+import { type ParentLink, sameParentLink } from "../domain/parents.ts";
 import {
   type DueRow,
   mergeDueRows,
@@ -12,6 +13,7 @@ export interface Backlog {
   readonly version: number;
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly blocks: readonly DependencyEdge[];
+  readonly parents: readonly ParentLink[];
   readonly tracks: readonly WireTrackRow[];
   readonly schedule: readonly SchedulePlacement[];
   readonly dues: readonly DueRow[];
@@ -22,6 +24,7 @@ export function emptyBacklogState(): Backlog {
     version: 0,
     goals: new Map(),
     blocks: [],
+    parents: [],
     tracks: [],
     schedule: [],
     dues: [],
@@ -56,11 +59,26 @@ export function mergeEdges(
   return [...merged].sort(compareEdges);
 }
 
+export function mergeParents(
+  previous: readonly ParentLink[],
+  incoming: readonly ParentLink[],
+): readonly ParentLink[] {
+  const prior = previous.filter((link) =>
+    incoming.some((item) => sameParentLink(item, link)),
+  );
+  const merged = incoming.map((link) => {
+    const existing = prior.find((item) => sameParentLink(item, link));
+    return existing ?? link;
+  });
+  return [...merged].sort(compareParentLinks);
+}
+
 export function replaceBacklogState(
   state: Backlog,
   version: number,
   goals: ReadonlyMap<string, GoalRecord>,
   blocks: readonly DependencyEdge[],
+  parents: readonly ParentLink[],
   tracks: readonly WireTrackRow[],
   schedule: readonly SchedulePlacement[],
   dues: readonly DueRow[],
@@ -69,6 +87,7 @@ export function replaceBacklogState(
     version,
     goals: mergeGoalRecords(state.goals, goals),
     blocks: mergeEdges(state.blocks, blocks),
+    parents: mergeParents(state.parents, parents),
     tracks: mergeTrackRows(state.tracks, tracks),
     schedule: mergePlacements(state.schedule, schedule),
     dues: mergeDueRows(state.dues, dues),
@@ -79,5 +98,12 @@ function compareEdges(left: DependencyEdge, right: DependencyEdge): number {
   return (
     left.blocker.localeCompare(right.blocker) ||
     left.blocked.localeCompare(right.blocked)
+  );
+}
+
+function compareParentLinks(left: ParentLink, right: ParentLink): number {
+  return (
+    left.child.localeCompare(right.child) ||
+    left.parent.localeCompare(right.parent)
   );
 }

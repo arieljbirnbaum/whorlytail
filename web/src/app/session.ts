@@ -35,6 +35,7 @@ import {
   queryBlocks,
   queryDues,
   queryGoals,
+  queryParents,
   queryPlans,
   querySchedule,
   queryTracks,
@@ -45,6 +46,7 @@ import {
   takePlan,
   visibleBlocks,
   visibleDues,
+  visibleParents,
   visiblePlans,
   visibleSchedule,
   visibleTracks,
@@ -266,6 +268,7 @@ export async function loadPlan(
       version: state.version,
       goals: state.goals,
       blocks: state.blocks,
+      parents: state.parents,
       tracks: state.tracks,
       schedule: state.schedule,
       dues: state.dues,
@@ -370,6 +373,33 @@ export function removeRequirement(
     kind: "removeDependencyEdge",
     idempotencyKey: newId(),
     edge: { blocker, blocked },
+  });
+}
+
+export function setParent(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  child: string,
+  parent: string,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "setParent",
+    idempotencyKey: newId(),
+    link: { child, parent },
+  });
+}
+
+export function unsetParent(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  goal: string,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    kind: "unsetParent",
+    idempotencyKey: newId(),
+    goal,
   });
 }
 
@@ -594,6 +624,7 @@ export function paintedGoals(session: Session, plan: string) {
     return {
       goals: new Map<string, never>(),
       blocks: visibleBlocks(empty),
+      parents: visibleParents(empty),
       tracks: visibleTracks(empty),
       schedule: visibleSchedule(empty),
       dues: visibleDues(empty),
@@ -603,12 +634,14 @@ export function paintedGoals(session: Session, plan: string) {
     goals: overlayGoals(
       loaded.backlog.goals,
       loaded.backlog.blocks,
+      loaded.backlog.parents,
       loaded.backlog.tracks,
       loaded.backlog.schedule,
       loaded.backlog.dues,
       loaded.backlog.pending,
     ),
     blocks: visibleBlocks(loaded.backlog),
+    parents: visibleParents(loaded.backlog),
     tracks: visibleTracks(loaded.backlog),
     schedule: visibleSchedule(loaded.backlog),
     dues: visibleDues(loaded.backlog),
@@ -671,6 +704,7 @@ function adoptSnapshot(session: Session, snapshot: CacheSnapshot): void {
       version: state.version,
       goals: state.goals,
       blocks: state.blocks,
+      parents: state.parents,
       tracks: state.tracks,
       schedule: state.schedule,
       dues: state.dues,
@@ -700,6 +734,7 @@ function enqueueBacklog(
     version: loaded.backlog.version,
     goals: loaded.backlog.goals,
     blocks: loaded.backlog.blocks,
+    parents: loaded.backlog.parents,
     tracks: loaded.backlog.tracks,
     schedule: loaded.backlog.schedule,
     dues: loaded.backlog.dues,
@@ -971,18 +1006,26 @@ async function pullBacklog(
   if (session.disposed || session.loaded !== loaded) return false;
   const plan = loaded.plan;
   const origin = session.config.apiOrigin;
-  const [goalsResult, blocksResult, tracksResult, scheduleResult, duesResult] =
-    await Promise.all([
-      queryGoals(origin, plan, version),
-      queryBlocks(origin, plan, version),
-      queryTracks(origin, plan, version),
-      querySchedule(origin, plan, version),
-      queryDues(origin, plan, version),
-    ]);
+  const [
+    goalsResult,
+    blocksResult,
+    parentsResult,
+    tracksResult,
+    scheduleResult,
+    duesResult,
+  ] = await Promise.all([
+    queryGoals(origin, plan, version),
+    queryBlocks(origin, plan, version),
+    queryParents(origin, plan, version),
+    queryTracks(origin, plan, version),
+    querySchedule(origin, plan, version),
+    queryDues(origin, plan, version),
+  ]);
   if (session.disposed || session.loaded !== loaded) return false;
   const slices = [
     goalsResult,
     blocksResult,
+    parentsResult,
     tracksResult,
     scheduleResult,
     duesResult,
@@ -1003,6 +1046,7 @@ async function pullBacklog(
   }
   if (goalsResult.kind !== "ok") return false;
   if (blocksResult.kind !== "ok") return false;
+  if (parentsResult.kind !== "ok") return false;
   if (tracksResult.kind !== "ok") return false;
   if (scheduleResult.kind !== "ok") return false;
   if (duesResult.kind !== "ok") return false;
@@ -1011,6 +1055,7 @@ async function pullBacklog(
     localVersion: backlog.version,
     goals: goalsResult.value,
     blocks: blocksResult.value,
+    parents: parentsResult.value,
     tracks: tracksResult.value,
     schedule: scheduleResult.value,
     dues: duesResult.value,
@@ -1030,6 +1075,7 @@ async function pullBacklog(
         snapshot.version,
         recordsFromWire(snapshot.goals),
         snapshot.blocks,
+        snapshot.parents,
         snapshot.tracks,
         snapshot.schedule,
         snapshot.dues,
@@ -1113,6 +1159,7 @@ function visibleGoal(session: Session, plan: string, goal: string) {
   return overlayGoals(
     loaded.backlog.goals,
     loaded.backlog.blocks,
+    loaded.backlog.parents,
     loaded.backlog.tracks,
     loaded.backlog.schedule,
     loaded.backlog.dues,

@@ -4,6 +4,7 @@ import {
   dependencyEdgeListSchema,
 } from "./domain/dependencies.ts";
 import { type GoalRecord, goalRecordSchema } from "./domain/goals.ts";
+import { type ParentLink, parentLinkListSchema } from "./domain/parents.ts";
 import { planListSchema } from "./domain/plans.ts";
 import {
   type DueRow,
@@ -94,6 +95,7 @@ export const storedBacklogSchema = z.strictObject({
   version: versionSchema,
   goals: storedGoalListSchema,
   blocks: dependencyEdgeListSchema,
+  parents: parentLinkListSchema,
   tracks: wireTrackListSchema,
   schedule: schedulePlacementListSchema,
   dues: dueRowListSchema,
@@ -103,6 +105,7 @@ export type StoredBacklog = {
   readonly version: number;
   readonly goals: readonly GoalRecord[];
   readonly blocks: readonly DependencyEdge[];
+  readonly parents: readonly ParentLink[];
   readonly tracks: readonly WireTrackRow[];
   readonly schedule: readonly SchedulePlacement[];
   readonly dues: readonly DueRow[];
@@ -119,6 +122,7 @@ export function encodeBacklog(state: Backlog): StoredBacklog {
     version: state.version,
     goals: [...state.goals.values()],
     blocks: state.blocks,
+    parents: state.parents,
     tracks: state.tracks,
     schedule: state.schedule,
     dues: state.dues,
@@ -130,6 +134,7 @@ export function decodeBacklog(stored: StoredBacklog): Backlog {
     version: stored.version,
     goals: new Map(stored.goals.map((goal) => [goal.id, goal])),
     blocks: stored.blocks,
+    parents: stored.parents,
     tracks: stored.tracks,
     schedule: stored.schedule,
     dues: stored.dues,
