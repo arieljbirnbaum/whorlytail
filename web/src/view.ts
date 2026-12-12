@@ -1,12 +1,10 @@
-import { type DependencyEdge, goalIsBlocked } from "./domain/dependencies.ts";
-import {
-  type GoalRecord,
-  type GoalState,
-  type GoalStateMap,
-  isGoalState,
-} from "./domain/goals.ts";
+import type { DependencyEdge } from "./domain/dependencies.ts";
+import type { GoalRecord, GoalState } from "./domain/goals.ts";
 import type { ParentLink } from "./domain/parents.ts";
 import type { PlanRecord } from "./domain/plans.ts";
+import type { DueRow, SchedulePlacement } from "./domain/schedule.ts";
+import type { WireTrackRow } from "./domain/tracks.ts";
+import { DoingScreenView } from "./view/doing-screen.ts";
 
 export interface SignUpInput {
   readonly invite: string;
@@ -54,6 +52,10 @@ export interface View {
     goals: ReadonlyMap<string, GoalRecord>,
     blocks: readonly DependencyEdge[],
     parents: readonly ParentLink[],
+    tracks: readonly WireTrackRow[],
+    schedule: readonly SchedulePlacement[],
+    dues: readonly DueRow[],
+    timeZone: string,
   ): void;
 }
 
@@ -87,8 +89,24 @@ export function createView(document: Document): View {
   const goalForm = requiredElement(root, "goal-form", HTMLFormElement);
   const goalList = requiredElement(root, "goal-list", HTMLElement);
   const goalEmpty = requiredElement(root, "goal-empty", HTMLElement);
+  const nowAnchor = requiredElement(root, "doing-now-anchor", HTMLElement);
+  const experimentsPanel = requiredElement(
+    root,
+    "experiments-panel",
+    HTMLElement,
+  );
+  const showExperiments = requiredElement(
+    root,
+    "show-experiments",
+    HTMLButtonElement,
+  );
   const plans = new PlanListView(planList, planEmpty);
-  const goals = new GoalListView(goalList, goalEmpty);
+  const goals = new DoingScreenView(
+    goalList,
+    goalEmpty,
+    nowAnchor,
+    experimentsPanel,
+  );
 
   const view: View = {
     bind(actions) {
@@ -150,6 +168,11 @@ export function createView(document: Document): View {
         goalForm.reset();
         actions.addGoal(plan, title, description);
       });
+      showExperiments.addEventListener("click", () => {
+        if (experimentsPanel.hasAttribute("hidden"))
+          experimentsPanel.removeAttribute("hidden");
+        else experimentsPanel.setAttribute("hidden", "");
+      });
       plans.bind(actions);
       goals.bind(actions);
     },
@@ -207,8 +230,16 @@ export function createView(document: Document): View {
         phase === "saving" || goalList.childElementCount > 0,
       );
     },
-    paintGoals(listed, blocks, parents) {
-      goals.paint(listed, blocks, parents);
+    paintGoals(listed, blocks, parents, tracks, schedule, dues, timeZone) {
+      goals.paint({
+        goals: listed,
+        blocks,
+        parents,
+        tracks,
+        schedule,
+        dues,
+        timeZone,
+      });
       const blocking =
         !planSaving.hasAttribute("hidden") ||
         !planLoading.hasAttribute("hidden");
@@ -281,347 +312,11 @@ class PlanListView {
   }
 }
 
-class GoalListView {
-  private readonly rows = new Map<string, HTMLElement>();
-  private readonly records = new Map<string, GoalRecord>();
-  private actions: ViewActions | null = null;
-  private plan: string | null = null;
-
-  constructor(
-    private readonly list: HTMLElement,
-    private readonly empty: HTMLElement,
-  ) {}
-
-  bind(actions: ViewActions): void {
-    this.actions = actions;
-  }
-
-  setPlan(plan: string | null): void {
-    this.plan = plan;
-  }
-
-  paint(
-    goals: ReadonlyMap<string, GoalRecord>,
-    blocks: readonly DependencyEdge[],
-    parents: readonly ParentLink[],
-  ): void {
-    const ordered = [...goals.keys()].sort();
-    const states = goalStateMap(goals);
-    const seen = new Set<string>();
-    let previous: HTMLElement | null = null;
-    for (const id of ordered) {
-      const record = goals.get(id);
-      if (record === undefined) continue;
-      seen.add(id);
-      let row = this.rows.get(id);
-      if (row === undefined) {
-        row = this.createRow(record);
-        this.rows.set(id, row);
-        this.records.set(id, record);
-      } else if (this.records.get(id) !== record) {
-        writeGoal(row, record);
-        this.records.set(id, record);
-      }
-      writeRequirements(row, id, goals, blocks, this.plan, this.actions);
-      writeParent(row, id, goals, parents);
-      if (goalIsBlocked(id, blocks, states)) row.dataset.blocked = "true";
-      else delete row.dataset.blocked;
-      const next: Element | null =
-        previous === null
-          ? this.list.firstElementChild
-          : previous.nextElementSibling;
-      if (next !== row) this.list.insertBefore(row, next);
-      previous = row;
-    }
-    for (const [id, row] of this.rows) {
-      if (seen.has(id)) continue;
-      row.remove();
-      this.rows.delete(id);
-      this.records.delete(id);
-    }
-    setHidden(this.empty, goals.size > 0);
-  }
-
-  private createRow(record: GoalRecord): HTMLElement {
-    const article = document.createElement("article");
-    article.className = "goal";
-    article.dataset.goal = record.id;
-    const title = labeledControl("Title", "input", "goal-title");
-    const description = labeledControl(
-      "Description",
-      "textarea",
-      "goal-description",
-    );
-    const stateLabel = document.createElement("label");
-    stateLabel.append(document.createTextNode("State"));
-    const state = document.createElement("select");
-    state.className = "goal-state";
-    for (const option of stateOptions) {
-      const item = document.createElement("option");
-      item.value = option.value;
-      item.textContent = option.label;
-      state.append(item);
-    }
-    stateLabel.append(state);
-    const requirements = document.createElement("ul");
-    requirements.className = "goal-requirements";
-    requirements.setAttribute("aria-label", "Requirements");
-    requirements.setAttribute("hidden", "");
-    const required = labeledControl("Required goal", "select", "goal-required");
-    const addRequirement = document.createElement("button");
-    addRequirement.type = "button";
-    addRequirement.textContent = "Add requirement";
-    const parent = document.createElement("p");
-    parent.className = "goal-parent";
-    parent.setAttribute("hidden", "");
-    const parentPick = labeledControl(
-      "Parent goal",
-      "select",
-      "goal-parent-pick",
-    );
-    const setParent = document.createElement("button");
-    setParent.type = "button";
-    setParent.textContent = "Set parent";
-    const unsetParent = document.createElement("button");
-    unsetParent.type = "button";
-    unsetParent.textContent = "Unset parent";
-    unsetParent.setAttribute("hidden", "");
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.textContent = "Remove";
-    article.append(
-      title.label,
-      description.label,
-      stateLabel,
-      requirements,
-      required.label,
-      addRequirement,
-      parent,
-      parentPick.label,
-      setParent,
-      unsetParent,
-      remove,
-    );
-    writeGoal(article, record);
-    const goalId = record.id;
-    const publishText = () => {
-      if (!article.isConnected) return;
-      const plan = this.plan;
-      if (plan === null) return;
-      this.actions?.editGoal(
-        plan,
-        goalId,
-        title.control.value,
-        description.control.value,
-      );
-    };
-    title.control.addEventListener("blur", publishText);
-    description.control.addEventListener("blur", publishText);
-    state.addEventListener("change", () => {
-      if (!article.isConnected) return;
-      const plan = this.plan;
-      if (plan === null) return;
-      if (!isGoalState(state.value)) return;
-      this.actions?.setGoalState(plan, goalId, state.value);
-    });
-    addRequirement.addEventListener("click", () => {
-      if (!article.isConnected) return;
-      const plan = this.plan;
-      if (plan === null) return;
-      const blocker = required.control.value;
-      if (blocker.length === 0) return;
-      this.actions?.addRequirement(plan, blocker, goalId);
-    });
-    setParent.addEventListener("click", () => {
-      if (!article.isConnected) return;
-      const plan = this.plan;
-      if (plan === null) return;
-      const parentId = parentPick.control.value;
-      if (parentId.length === 0) return;
-      this.actions?.setParent(plan, goalId, parentId);
-    });
-    unsetParent.addEventListener("click", () => {
-      if (!article.isConnected) return;
-      const plan = this.plan;
-      if (plan === null) return;
-      this.actions?.unsetParent(plan, goalId);
-    });
-    remove.addEventListener("click", () => {
-      const plan = this.plan;
-      if (plan === null) return;
-      this.actions?.removeGoal(plan, goalId);
-    });
-    return article;
-  }
-}
-
-const stateOptions: readonly {
-  readonly value: GoalState;
-  readonly label: string;
-}[] = [
-  { value: "needsAction", label: "Needs action" },
-  { value: "inProgress", label: "In progress" },
-  { value: "completed", label: "Completed" },
-  { value: "cancelled", label: "Cancelled" },
-];
-
-function labeledControl(
-  text: string,
-  tag: "input" | "textarea",
-  className: string,
-): {
-  label: HTMLLabelElement;
-  control: HTMLInputElement | HTMLTextAreaElement;
-};
-function labeledControl(
-  text: string,
-  tag: "select",
-  className: string,
-): {
-  label: HTMLLabelElement;
-  control: HTMLSelectElement;
-};
-function labeledControl(
-  text: string,
-  tag: "input" | "textarea" | "select",
-  className: string,
-): {
-  label: HTMLLabelElement;
-  control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
-} {
-  const label = document.createElement("label");
-  label.append(document.createTextNode(text));
-  const control = document.createElement(tag);
-  control.className = className;
-  if (control instanceof HTMLInputElement) control.type = "text";
-  label.append(control);
-  return { label, control };
-}
-
 function writePlan(row: HTMLElement, plan: PlanRecord): void {
   const name = row.querySelector(".plan-name");
   const zone = row.querySelector(".plan-zone");
   if (name !== null) name.textContent = plan.name;
   if (zone !== null) zone.textContent = plan.effectiveTimeZone;
-}
-
-function writeGoal(row: HTMLElement, record: GoalRecord): void {
-  const title = row.querySelector(".goal-title");
-  const description = row.querySelector(".goal-description");
-  const state = row.querySelector(".goal-state");
-  if (title instanceof HTMLInputElement) writeValue(title, record.title);
-  if (description instanceof HTMLTextAreaElement)
-    writeValue(description, record.description);
-  if (state instanceof HTMLSelectElement) writeValue(state, record.state);
-}
-
-function writeRequirements(
-  row: HTMLElement,
-  goalId: string,
-  goals: ReadonlyMap<string, GoalRecord>,
-  blocks: readonly DependencyEdge[],
-  plan: string | null,
-  actions: ViewActions | null,
-): void {
-  const list = row.querySelector(".goal-requirements");
-  const pick = row.querySelector(".goal-required");
-  if (!(list instanceof HTMLUListElement)) return;
-  if (!(pick instanceof HTMLSelectElement)) return;
-
-  const required = blocks.filter((edge) => edge.blocked === goalId);
-  const requiredIds = new Set(required.map((edge) => edge.blocker));
-  list.replaceChildren();
-  for (const edge of required) {
-    const item = document.createElement("li");
-    item.className = "goal-requirement";
-    const title = document.createElement("span");
-    const blocker = goals.get(edge.blocker);
-    title.textContent = blocker === undefined ? edge.blocker : blocker.title;
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.textContent = "Remove requirement";
-    remove.addEventListener("click", () => {
-      if (plan === null) return;
-      actions?.removeRequirement(plan, edge.blocker, goalId);
-    });
-    item.append(title, remove);
-    list.append(item);
-  }
-  setHidden(list, required.length === 0);
-
-  const previous = pick.value;
-  pick.replaceChildren();
-  const candidates = [...goals.values()]
-    .filter((goal) => goal.id !== goalId && !requiredIds.has(goal.id))
-    .sort((left, right) => left.title.localeCompare(right.title));
-  for (const goal of candidates) {
-    const option = document.createElement("option");
-    option.value = goal.id;
-    option.textContent = goal.title;
-    pick.append(option);
-  }
-  if (candidates.some((goal) => goal.id === previous)) pick.value = previous;
-}
-
-function writeParent(
-  row: HTMLElement,
-  goalId: string,
-  goals: ReadonlyMap<string, GoalRecord>,
-  parents: readonly ParentLink[],
-): void {
-  const summary = row.querySelector(".goal-parent");
-  const pick = row.querySelector(".goal-parent-pick");
-  const unset = [...row.querySelectorAll("button")].find(
-    (button) => button.textContent === "Unset parent",
-  );
-  if (!(summary instanceof HTMLParagraphElement)) return;
-  if (!(pick instanceof HTMLSelectElement)) return;
-  if (!(unset instanceof HTMLButtonElement)) return;
-
-  const link = parents.find((item) => item.child === goalId);
-  if (link === undefined) {
-    summary.textContent = "";
-    summary.removeAttribute("data-parent");
-    setHidden(summary, true);
-    setHidden(unset, true);
-  } else {
-    const parentGoal = goals.get(link.parent);
-    summary.textContent =
-      parentGoal === undefined ? link.parent : `Parent: ${parentGoal.title}`;
-    summary.dataset.parent = link.parent;
-    setHidden(summary, false);
-    setHidden(unset, false);
-  }
-
-  const previous = pick.value;
-  pick.replaceChildren();
-  const candidates = [...goals.values()]
-    .filter((goal) => goal.id !== goalId)
-    .sort((left, right) => left.title.localeCompare(right.title));
-  for (const goal of candidates) {
-    const option = document.createElement("option");
-    option.value = goal.id;
-    option.textContent = goal.title;
-    pick.append(option);
-  }
-  if (link !== undefined && candidates.some((goal) => goal.id === link.parent))
-    pick.value = link.parent;
-  else if (candidates.some((goal) => goal.id === previous))
-    pick.value = previous;
-}
-
-function goalStateMap(goals: ReadonlyMap<string, GoalRecord>): GoalStateMap {
-  const states = new Map<string, GoalState>();
-  for (const [id, record] of goals) states.set(id, record.state);
-  return states;
-}
-
-function writeValue(
-  element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
-  value: string,
-): void {
-  if (document.activeElement === element) return;
-  if (element.value !== value) element.value = value;
 }
 
 function comparePlans(left: PlanRecord, right: PlanRecord): number {
@@ -723,16 +418,23 @@ const shellHtml = `
     </form>
   </section>
   <section class="detail" id="plan-detail" hidden>
-    <h2 id="plan-heading"></h2>
+    <div class="plan-toolbar">
+      <h2 id="plan-heading"></h2>
+      <p class="mode-label" id="plan-mode">Doing</p>
+      <button type="button" id="show-experiments" class="ghost">Experiments</button>
+    </div>
     <p class="saving" id="plan-saving" hidden>Saving this plan…</p>
     <p class="saving" id="plan-loading" hidden>Loading goals…</p>
+    <section class="experiments" id="experiments-panel" hidden></section>
     <form id="goal-form" aria-label="Add goal">
       <label>Title <input name="title"></label>
       <label>Description <textarea name="description"></textarea></label>
       <button type="submit">Add goal</button>
     </form>
     <p class="empty" id="goal-empty">No goals yet.</p>
-    <div class="goal-list" id="goal-list"></div>
+    <div class="doing" id="goal-list" aria-label="Doing">
+      <p class="doing-anchor" id="doing-now-anchor" hidden>Now</p>
+    </div>
   </section>
 </div>
 `;

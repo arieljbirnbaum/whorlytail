@@ -1,0 +1,257 @@
+import { randomUUID } from "node:crypto";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+const invite = "test-invite";
+const password = "long-enough-password";
+const zone = "Europe/Berlin";
+
+test.beforeEach(async ({ page, request }) => {
+  const reset = await request.post("/__test/reset");
+  expect(reset.ok()).toBe(true);
+  await page.context().clearCookies();
+  await page.goto("/app/");
+  await waitForSignedOutShell(page);
+  await deleteDatabase(page);
+  await page.goto("/app/");
+  await waitForSignedOutShell(page);
+});
+
+test("paints Doing bands for ready, blocked, and finished goals", async ({
+  page,
+}) => {
+  await signUp(page, "ada");
+  await createPlan(page, "Home");
+  await addGoal(page, "Ready", "Start now");
+  await addGoal(page, "Blocked", "Needs Ready");
+  await addGoal(page, "Done", "Finished");
+  const ready = await articleWithTitle(page, "Ready");
+  const blocked = await articleWithTitle(page, "Blocked");
+  const done = await articleWithTitle(page, "Done");
+  await blocked.getByLabel("Required goal").selectOption({ label: "Ready" });
+  await blocked.getByRole("button", { name: "Add requirement" }).click();
+  await expect(blocked).toHaveAttribute("data-blocked", "true");
+  await done.getByLabel("State").selectOption("completed");
+
+  await expect(page.locator("#plan-mode")).toHaveText("Doing");
+  await expect(page.locator("#doing-now-anchor")).toBeVisible();
+  await expect(ready).toHaveAttribute("data-band", "now");
+  await expect(blocked).toHaveAttribute("data-band", "next");
+  await expect(done).toHaveAttribute("data-band", "past");
+  await expect(page.locator('.doing-band[data-band="past"]')).toContainText(
+    "Past",
+  );
+  await expect(page.locator('.doing-band[data-band="now"]')).toContainText(
+    "Now",
+  );
+  await expect(page.locator('.doing-band[data-band="next"]')).toContainText(
+    "Next",
+  );
+});
+
+test("marks current-cycle prominence after schedule seeding", async ({
+  page,
+  request,
+}) => {
+  await signUp(page, "ada");
+  await createPlan(page, "Home");
+  await addGoal(page, "In cycle", "Scheduled");
+  await addGoal(page, "Quiet", "Unscheduled");
+  const plan = await page.locator("#plan-detail").getAttribute("data-plan");
+  const inCycle = await articleWithTitle(page, "In cycle");
+  await articleWithTitle(page, "Quiet");
+  const inCycleId = await goalId(inCycle);
+  expect(plan).not.toBeNull();
+  if (plan === null) return;
+
+  const version = Number(
+    await page.locator("#plan-detail").getAttribute("data-backlog-version"),
+  );
+  const track = `${plan}/track/00000000-0000-4000-8000-0000000000aa`;
+  const cycle = `${plan}/cycle/00000000-0000-4000-8000-0000000000bb`;
+  const start = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const end = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+  const addTrack = await page.request.post("/rpc", {
+    headers: {
+      "Content-Type": "application/json",
+      Origin: "https://127.0.0.1:8443",
+    },
+    data: {
+      plan: {
+        plan,
+        command: "addTrack",
+        track,
+        index: 0,
+        idempotencyKey: randomUUID(),
+        version,
+      },
+    },
+  });
+  if (!addTrack.ok()) {
+    throw new Error(
+      `addTrack failed ${String(addTrack.status())}: ${await addTrack.text()} version=${String(version)} plan=${plan}`,
+    );
+  }
+  const afterTrack: { version: number } = await addTrack.json();
+  const rpcHeaders = {
+    "Content-Type": "application/json",
+    Origin: "https://127.0.0.1:8443",
+  };
+  const addCycle = await page.request.post("/rpc", {
+    headers: rpcHeaders,
+    data: {
+      plan: {
+        plan,
+        command: "addCycle",
+        track,
+        cycle,
+        interval: {
+          startTime: { fixed: { instant: start, timeZone: "UTC" } },
+          endTime: { fixed: { instant: end, timeZone: "UTC" } },
+        },
+        idempotencyKey: randomUUID(),
+        version: afterTrack.version,
+      },
+    },
+  });
+  if (!addCycle.ok()) {
+    throw new Error(
+      `addCycle failed ${String(addCycle.status())}: ${await addCycle.text()}`,
+    );
+  }
+  const afterCycle: { version: number } = await addCycle.json();
+  const setSchedule = await page.request.post("/rpc", {
+    headers: rpcHeaders,
+    data: {
+      plan: {
+        plan,
+        command: "setSchedule",
+        placement: { goal: inCycleId, cycle },
+        idempotencyKey: randomUUID(),
+        version: afterCycle.version,
+      },
+    },
+  });
+  if (!setSchedule.ok()) {
+    throw new Error(
+      `setSchedule failed ${String(setSchedule.status())}: ${await setSchedule.text()}`,
+    );
+  }
+  await request.post("/__test/clear-log");
+  await page.reload();
+  await expect(page.getByText("Signed in as ada")).toBeVisible();
+  const scheduled = await articleWithTitle(page, "In cycle");
+  const unscheduled = await articleWithTitle(page, "Quiet");
+  await expect(scheduled).toHaveAttribute("data-current-cycle", "true");
+  await expect(scheduled).toHaveAttribute("data-prominence", "full");
+  await expect(unscheduled).toHaveAttribute("data-prominence", "quiet");
+  await expect(page.locator('.doing-band[data-band="now"]')).toContainText(
+    "current cycle",
+  );
+});
+
+test("experiments panel stays hidden until opened", async ({ page }) => {
+  await signUp(page, "ada");
+  await createPlan(page, "Home");
+  await addGoal(page, "Alpha", "First");
+  await expect(page.locator("#experiments-panel")).toBeHidden();
+  await page.getByRole("button", { name: "Experiments" }).click();
+  await expect(page.locator("#experiments-panel")).toBeVisible();
+  await expect(
+    page.getByRole("form", { name: "Doing experiments" }),
+  ).toBeVisible();
+  await page
+    .getByRole("form", { name: "Doing experiments" })
+    .getByLabel("Detail budget")
+    .selectOption("oneGoalThenSignpost");
+  await expect(
+    page
+      .getByRole("form", { name: "Doing experiments" })
+      .getByLabel("Detail budget"),
+  ).toHaveValue("oneGoalThenSignpost");
+});
+
+async function signUp(page: Page, username: string): Promise<void> {
+  const form = page.getByRole("form", { name: "Sign up" });
+  await form.getByLabel("Invite code").fill(invite);
+  await form.getByLabel("Username").fill(username);
+  await form.getByLabel("Password").fill(password);
+  await form.getByLabel("Time zone").fill(zone);
+  await form.getByRole("button", { name: "Sign up" }).click();
+  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible();
+}
+
+async function createPlan(page: Page, name: string): Promise<void> {
+  const form = page.getByRole("form", { name: "Create plan" });
+  await form.getByLabel("Name").fill(name);
+  await form.getByRole("button", { name: "Create plan" }).click();
+  await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
+}
+
+async function addGoal(
+  page: Page,
+  title: string,
+  description: string,
+): Promise<void> {
+  const form = page.getByRole("form", { name: "Add goal" });
+  await form.getByLabel("Title").fill(title);
+  await form.getByLabel("Description").fill(description);
+  await form.getByRole("button", { name: "Add goal" }).click();
+  await expect.poll(async () => titles(page)).toContain(title);
+}
+
+async function articleWithTitle(page: Page, title: string): Promise<Locator> {
+  const articles = page.getByRole("article");
+  await expect.poll(async () => titles(page)).toContain(title);
+  const count = await articles.count();
+  for (let index = 0; index < count; index += 1) {
+    const candidate = articles.nth(index);
+    if ((await candidate.getByLabel("Title").inputValue()) === title) {
+      const id = await candidate.getAttribute("data-goal");
+      if (id === null) throw new Error(`missing goal id for ${title}`);
+      return page.locator(`article[data-goal="${id}"]`);
+    }
+  }
+  throw new Error(`missing goal ${title}`);
+}
+
+async function titles(page: Page): Promise<string[]> {
+  const articles = page.getByRole("article");
+  const count = await articles.count();
+  const values: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    values.push(await articles.nth(index).getByLabel("Title").inputValue());
+  }
+  return values;
+}
+
+async function goalId(article: Locator): Promise<string> {
+  const id = await article.getAttribute("data-goal");
+  if (id === null) throw new Error("missing data-goal");
+  return id;
+}
+
+async function waitForSignedOutShell(page: Page): Promise<void> {
+  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+}
+
+async function deleteDatabase(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const databases = await indexedDB.databases();
+    await Promise.all(
+      databases.map(
+        (database) =>
+          new Promise<void>((resolve, reject) => {
+            if (database.name === undefined) {
+              resolve();
+              return;
+            }
+            const request = indexedDB.deleteDatabase(database.name);
+            request.onsuccess = () => resolve();
+            request.onerror = () => reject(request.error);
+            request.onblocked = () => resolve();
+          }),
+      ),
+    );
+  });
+}
