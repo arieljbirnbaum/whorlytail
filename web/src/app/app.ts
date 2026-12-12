@@ -340,7 +340,7 @@ export class ClientApp {
       this.view.setBacklogVersion(null);
       this.view.paintPlans([], null);
       this.view.showPlan(null, "ready");
-      this.view.paintGoals(new Map(), [], []);
+      this.view.paintGoals(new Map(), [], [], [], [], [], "UTC");
       return;
     }
     const selected = selectedPlan(session);
@@ -366,11 +366,20 @@ export class ClientApp {
             ? "ready"
             : "loading";
     this.view.showPlan(open, phase);
+    const timeZone = open?.effectiveTimeZone ?? session.account.timeZone;
     if (selected === null || loaded === null || !confirmed)
-      this.view.paintGoals(new Map(), [], []);
+      this.view.paintGoals(new Map(), [], [], [], [], [], timeZone);
     else {
       const painted = paintedGoals(session, selected);
-      this.view.paintGoals(painted.goals, painted.blocks, painted.parents);
+      this.view.paintGoals(
+        painted.goals,
+        painted.blocks,
+        painted.parents,
+        painted.tracks,
+        painted.schedule,
+        painted.dues,
+        timeZone,
+      );
     }
   }
 }
