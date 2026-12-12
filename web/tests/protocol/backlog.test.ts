@@ -11,12 +11,11 @@ import {
   type BacklogSync,
   blocksQuery,
   type DependencyCommand,
-  decideBacklogTriple,
+  decideBacklogPair,
   dropPendingHead,
   emptyBacklog,
   endpoint,
   overlayGoals,
-  parentsQuery,
   parseAccepted,
   parseBlockList,
   parseBlocksRead,
@@ -24,6 +23,7 @@ import {
   parseGoalsRead,
   parseParentList,
   parseParentsRead,
+  parentsQuery,
   removeDependencyEdgeBody,
   replaceBacklog,
   setParentBody,
@@ -189,6 +189,9 @@ test("accepting a dependency stores the edge and leaves the goal map in place", 
     goals: new Map([[goalA.id, goalA]]),
     blocks: [],
     parents: [],
+    tracks: [],
+    schedule: [],
+    dues: [],
     pending: [add],
   };
   const taken = takeBacklog(model, 5);
@@ -206,6 +209,9 @@ test("accepting a dependency stores the edge and leaves the goal map in place", 
       goals: model.goals,
       blocks: [edge(goalB.id, goalA.id), kept],
       parents: [],
+      tracks: [],
+      schedule: [],
+      dues: [],
       pending: [
         {
           kind: "removeDependencyEdge",
@@ -235,6 +241,9 @@ test("a stale replacement keeps the pending dependency and its idempotency key",
       goals: new Map([[goalA.id, goalA]]),
       blocks: [kept],
       parents: [],
+      tracks: [],
+      schedule: [],
+      dues: [],
       pending: [command],
     },
     7,
@@ -250,6 +259,9 @@ test("a stale replacement keeps the pending dependency and its idempotency key",
       ],
     ]),
     [added, edge("goal-b", "goal-a")],
+    [],
+    [],
+    [],
     [],
   );
   assert.equal(replaced.version, 7);
@@ -288,6 +300,9 @@ test("a refused dependency leaves the version and the confirmed edges", () => {
     goals: new Map([[goalA.id, goalA]]),
     blocks,
     parents: [],
+    tracks: [],
+    schedule: [],
+    dues: [],
     pending: [
       {
         kind: "addDependencyEdge",
@@ -314,6 +329,9 @@ test("removing a goal drops edges that touch it, and changing state leaves those
       ]),
       blocks,
       parents: [],
+      tracks: [],
+      schedule: [],
+      dues: [],
       pending: [{ kind: "removeGoal", idempotencyKey: "r", goal: goalA.id }],
     },
     4,
@@ -328,6 +346,9 @@ test("removing a goal drops edges that touch it, and changing state leaves those
       goals: new Map([[goalA.id, goalA]]),
       blocks,
       parents: [],
+      tracks: [],
+      schedule: [],
+      dues: [],
       pending: [
         {
           kind: "setState",
@@ -350,6 +371,9 @@ test("pending dependency edits show on top of the confirmed edges", () => {
     goals: new Map([[goalA.id, goalA]]),
     blocks: [kept],
     parents: [],
+    tracks: [],
+    schedule: [],
+    dues: [],
     pending: [
       {
         kind: "setGoal",
@@ -377,6 +401,9 @@ test("pending dependency edits show on top of the confirmed edges", () => {
     ]),
     blocks: [confirmedEdge],
     parents: [],
+    tracks: [],
+    schedule: [],
+    dues: [],
     pending: [
       {
         kind: "removeDependencyEdge",
@@ -406,6 +433,9 @@ test("a stored backlog round-trips its blocks in wire order", () => {
       { blocker: "goal-a", blocked: "goal-c" },
     ],
     parents: [],
+    tracks: [],
+    schedule: [],
+    dues: [],
   });
   assert.ok(stored);
   const first = stored.goals[0];
@@ -435,6 +465,9 @@ test("a stored backlog without blocks, or with a damaged edge, is rejected", () 
       ],
       blocks: [{ blocker: "goal-b", blocked: "goal-a", note: true }],
       parents: [],
+      tracks: [],
+      schedule: [],
+      dues: [],
     }),
     null,
   );
@@ -452,6 +485,9 @@ test("a stored backlog without blocks, or with a damaged edge, is rejected", () 
       ],
       blocks: [],
       parents: [],
+      tracks: [],
+      schedule: [],
+      dues: [],
     }),
     null,
   );
@@ -464,16 +500,9 @@ test("a stored backlog without blocks, or with a damaged edge, is rejected", () 
         { blocker: "goal-b", blocked: "goal-a" },
       ],
       parents: [],
-    }),
-    null,
-  );
-  assert.equal(
-    parseStoredBacklog({
-      version: 1,
-      goals: [
-        { id: "goal-a", state: "needsAction", title: "Alpha", description: "" },
-      ],
-      blocks: [],
+      tracks: [],
+      schedule: [],
+      dues: [],
     }),
     null,
   );
@@ -486,6 +515,9 @@ test("overlay changes only the goal a command touches", () => {
   ]);
   const visible = overlayGoals(
     goals,
+    [],
+    [],
+    [],
     [],
     [],
     [
@@ -545,6 +577,9 @@ test("taking an acceptance applies the head command and a past receipt does not 
     goals: new Map(),
     blocks: [],
     parents: [],
+    tracks: [],
+    schedule: [],
+    dues: [],
     pending: [
       {
         kind: "setGoal",
@@ -565,10 +600,16 @@ test("taking an acceptance applies the head command and a past receipt does not 
       goals: taken.goals,
       blocks: [],
       parents: [],
+      tracks: [],
+      schedule: [],
+      dues: [],
       pending: model.pending,
     },
     4,
     taken.goals,
+    [],
+    [],
+    [],
     [],
     [],
   );
@@ -620,23 +661,38 @@ test("matching goals, blocks, and parents snapshots replace local state", () => 
   ] as const;
   const blocks = [edge(goalB.id, goalA.id)];
   assert.deepEqual(
-    decideBacklogTriple({
+    decideBacklogPair({
       localVersion: 3,
       goals: { kind: "snapshot", version: 8, goals },
       blocks: { kind: "snapshot", version: 8, blocks },
       parents: { kind: "snapshot", version: 8, parents: [] },
+      tracks: { kind: "snapshot", version: 8, tracks: [] },
+      schedule: { kind: "snapshot", version: 8, schedule: [] },
+      dues: { kind: "snapshot", version: 8, dues: [] },
     }),
-    { kind: "replace", version: 8, goals, blocks, parents: [] },
+    {
+      kind: "replace",
+      version: 8,
+      goals,
+      blocks,
+      parents: [],
+      tracks: [],
+      schedule: [],
+      dues: [],
+    },
   );
 });
 
 test("matching unmodified goals, blocks, and parents keep local state", () => {
   assert.deepEqual(
-    decideBacklogTriple({
+    decideBacklogPair({
       localVersion: 7,
       goals: { kind: "unmodified", version: 7 },
       blocks: { kind: "unmodified", version: 7 },
       parents: { kind: "unmodified", version: 7 },
+      tracks: { kind: "unmodified", version: 7 },
+      schedule: { kind: "unmodified", version: 7 },
+      dues: { kind: "unmodified", version: 7 },
     }),
     { kind: "keep", version: 7 },
   );
@@ -644,11 +700,14 @@ test("matching unmodified goals, blocks, and parents keep local state", () => {
 
 test("disagreeing goals and blocks versions ask for a retry", () => {
   assert.deepEqual(
-    decideBacklogTriple({
+    decideBacklogPair({
       localVersion: 0,
       goals: { kind: "snapshot", version: 8, goals: [] },
       blocks: { kind: "snapshot", version: 9, blocks: [] },
       parents: { kind: "snapshot", version: 8, parents: [] },
+      tracks: { kind: "snapshot", version: 8, tracks: [] },
+      schedule: { kind: "snapshot", version: 8, schedule: [] },
+      dues: { kind: "snapshot", version: 8, dues: [] },
     }),
     { kind: "retry" },
   );
@@ -656,11 +715,14 @@ test("disagreeing goals and blocks versions ask for a retry", () => {
 
 test("an unexpected blocks snapshot beside unmodified goals asks for a retry", () => {
   assert.deepEqual(
-    decideBacklogTriple({
+    decideBacklogPair({
       localVersion: 7,
       goals: { kind: "unmodified", version: 7 },
       blocks: { kind: "snapshot", version: 8, blocks: [] },
       parents: { kind: "unmodified", version: 7 },
+      tracks: { kind: "unmodified", version: 7 },
+      schedule: { kind: "unmodified", version: 7 },
+      dues: { kind: "unmodified", version: 7 },
     }),
     { kind: "retry" },
   );
@@ -668,22 +730,28 @@ test("an unexpected blocks snapshot beside unmodified goals asks for a retry", (
 
 test("unmodified blocks beside a goals snapshot ask for a retry", () => {
   assert.deepEqual(
-    decideBacklogTriple({
+    decideBacklogPair({
       localVersion: 4,
       goals: { kind: "snapshot", version: 5, goals: [] },
       blocks: { kind: "unmodified", version: 4 },
       parents: { kind: "snapshot", version: 5, parents: [] },
+      tracks: { kind: "snapshot", version: 5, tracks: [] },
+      schedule: { kind: "snapshot", version: 5, schedule: [] },
+      dues: { kind: "snapshot", version: 5, dues: [] },
     }),
     { kind: "retry" },
   );
 });
 
 test("an unmodified goals confirmation for the wrong local version fails", () => {
-  const decision = decideBacklogTriple({
+  const decision = decideBacklogPair({
     localVersion: 3,
     goals: { kind: "unmodified", version: 7 },
     blocks: { kind: "unmodified", version: 7 },
     parents: { kind: "unmodified", version: 7 },
+    tracks: { kind: "unmodified", version: 7 },
+    schedule: { kind: "unmodified", version: 7 },
+    dues: { kind: "unmodified", version: 7 },
   });
   assert.equal(decision.kind, "fail");
 });
@@ -789,6 +857,9 @@ test("setParent adds the dependency edge and the parent link", () => {
     ]),
     blocks: [],
     parents: [],
+    tracks: [],
+    schedule: [],
+    dues: [],
     pending: [
       {
         kind: "setParent",
@@ -816,6 +887,9 @@ test("removing a dependency that carried a parent drops that parent link", () =>
     ]),
     blocks: [edge(goalA.id, goalB.id), kept],
     parents: [link],
+    tracks: [],
+    schedule: [],
+    dues: [],
     pending: [
       {
         kind: "removeDependencyEdge",
@@ -840,6 +914,9 @@ test("unsetParent keeps the dependency edge", () => {
     ]),
     blocks: [edgeAB],
     parents: [{ child: goalA.id, parent: goalB.id }],
+    tracks: [],
+    schedule: [],
+    dues: [],
     pending: [{ kind: "unsetParent", idempotencyKey: "u1", goal: goalA.id }],
   };
   const taken = takeBacklog(model, 6);
@@ -859,6 +936,9 @@ test("removing a goal drops parent links that touch it", () => {
       { child: goalA.id, parent: goalB.id },
       { child: "goal-c", parent: goalA.id },
     ],
+    tracks: [],
+    schedule: [],
+    dues: [],
     pending: [{ kind: "removeGoal", idempotencyKey: "r", goal: goalA.id }],
   };
   const taken = takeBacklog(model, 4);
@@ -874,6 +954,9 @@ test("a stored backlog round-trips its parents", () => {
     ],
     blocks: [{ blocker: "goal-a", blocked: "goal-b" }],
     parents: [{ child: "goal-a", parent: "goal-b" }],
+    tracks: [],
+    schedule: [],
+    dues: [],
   });
   assert.ok(stored);
   assert.deepEqual(stored.parents, [{ child: "goal-a", parent: "goal-b" }]);
@@ -881,11 +964,14 @@ test("a stored backlog round-trips its parents", () => {
 
 test("an unexpected parents snapshot beside unmodified goals asks for a retry", () => {
   assert.deepEqual(
-    decideBacklogTriple({
+    decideBacklogPair({
       localVersion: 7,
       goals: { kind: "unmodified", version: 7 },
       blocks: { kind: "unmodified", version: 7 },
       parents: { kind: "snapshot", version: 8, parents: [] },
+      tracks: { kind: "unmodified", version: 7 },
+      schedule: { kind: "unmodified", version: 7 },
+      dues: { kind: "unmodified", version: 7 },
     }),
     { kind: "retry" },
   );

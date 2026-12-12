@@ -1,16 +1,34 @@
 import { type DependencyEdge, sameEdge } from "../domain/dependencies.ts";
 import { type GoalRecord, sameGoal } from "../domain/goals.ts";
 import { type ParentLink, sameParentLink } from "../domain/parents.ts";
+import {
+  type DueRow,
+  mergeDueRows,
+  mergePlacements,
+  type SchedulePlacement,
+} from "../domain/schedule.ts";
+import { mergeTrackRows, type WireTrackRow } from "../domain/tracks.ts";
 
 export interface Backlog {
   readonly version: number;
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly blocks: readonly DependencyEdge[];
   readonly parents: readonly ParentLink[];
+  readonly tracks: readonly WireTrackRow[];
+  readonly schedule: readonly SchedulePlacement[];
+  readonly dues: readonly DueRow[];
 }
 
 export function emptyBacklogState(): Backlog {
-  return { version: 0, goals: new Map(), blocks: [], parents: [] };
+  return {
+    version: 0,
+    goals: new Map(),
+    blocks: [],
+    parents: [],
+    tracks: [],
+    schedule: [],
+    dues: [],
+  };
 }
 
 export function mergeGoalRecords(
@@ -61,12 +79,18 @@ export function replaceBacklogState(
   goals: ReadonlyMap<string, GoalRecord>,
   blocks: readonly DependencyEdge[],
   parents: readonly ParentLink[],
+  tracks: readonly WireTrackRow[],
+  schedule: readonly SchedulePlacement[],
+  dues: readonly DueRow[],
 ): Backlog {
   return {
     version,
     goals: mergeGoalRecords(state.goals, goals),
     blocks: mergeEdges(state.blocks, blocks),
     parents: mergeParents(state.parents, parents),
+    tracks: mergeTrackRows(state.tracks, tracks),
+    schedule: mergePlacements(state.schedule, schedule),
+    dues: mergeDueRows(state.dues, dues),
   };
 }
 

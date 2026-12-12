@@ -4,8 +4,18 @@ import {
   dependencyEdgeListSchema,
 } from "./domain/dependencies.ts";
 import { type GoalRecord, goalRecordSchema } from "./domain/goals.ts";
-import { type ParentLink, parentLinkListSchema } from "./domain/parents.ts";
+import {
+  type ParentLink,
+  parentLinkListSchema,
+} from "./domain/parents.ts";
 import { planListSchema } from "./domain/plans.ts";
+import {
+  type DueRow,
+  dueRowListSchema,
+  type SchedulePlacement,
+  schedulePlacementListSchema,
+} from "./domain/schedule.ts";
+import { type WireTrackRow, wireTrackListSchema } from "./domain/tracks.ts";
 import { uniqueOn, versionSchema } from "./json.ts";
 import type { Backlog } from "./model/backlog.ts";
 import type { Plans } from "./model/plans.ts";
@@ -89,6 +99,9 @@ export const storedBacklogSchema = z.strictObject({
   goals: storedGoalListSchema,
   blocks: dependencyEdgeListSchema,
   parents: parentLinkListSchema,
+  tracks: wireTrackListSchema,
+  schedule: schedulePlacementListSchema,
+  dues: dueRowListSchema,
 });
 
 export type StoredBacklog = {
@@ -96,6 +109,9 @@ export type StoredBacklog = {
   readonly goals: readonly GoalRecord[];
   readonly blocks: readonly DependencyEdge[];
   readonly parents: readonly ParentLink[];
+  readonly tracks: readonly WireTrackRow[];
+  readonly schedule: readonly SchedulePlacement[];
+  readonly dues: readonly DueRow[];
 };
 
 export interface CacheSnapshot {
@@ -110,6 +126,9 @@ export function encodeBacklog(state: Backlog): StoredBacklog {
     goals: [...state.goals.values()],
     blocks: state.blocks,
     parents: state.parents,
+    tracks: state.tracks,
+    schedule: state.schedule,
+    dues: state.dues,
   };
 }
 
@@ -119,9 +138,11 @@ export function decodeBacklog(stored: StoredBacklog): Backlog {
     goals: new Map(stored.goals.map((goal) => [goal.id, goal])),
     blocks: stored.blocks,
     parents: stored.parents,
+    tracks: stored.tracks,
+    schedule: stored.schedule,
+    dues: stored.dues,
   };
 }
-
 export class CacheStore {
   readonly username: string;
   readonly incarnationId: string;
