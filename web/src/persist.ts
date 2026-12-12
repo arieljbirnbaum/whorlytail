@@ -4,10 +4,7 @@ import {
   dependencyEdgeListSchema,
 } from "./domain/dependencies.ts";
 import { type GoalRecord, goalRecordSchema } from "./domain/goals.ts";
-import {
-  type ParentLink,
-  parentLinkListSchema,
-} from "./domain/parents.ts";
+import { type ParentLink, parentLinkListSchema } from "./domain/parents.ts";
 import { planListSchema } from "./domain/plans.ts";
 import {
   type DueRow,
