@@ -84,7 +84,8 @@ the stub.
   [do.md](plan-do-review/do.md), [do-ui.md](plan-do-review/do-ui.md) (desktop Do locks),
   [review.md](plan-do-review/review.md),
   [review-ui.md](plan-do-review/review-ui.md) (desktop Review locks),
-  [00-modes.md](plan-do-review/00-modes.md), [ui-draft.md](plan-do-review/ui-draft.md).
+  [00-modes.md](plan-do-review/00-modes.md), [modes-ui.md](plan-do-review/modes-ui.md)
+  (shell / Focus chrome), [ui-draft.md](plan-do-review/ui-draft.md).
 - Punting gestures beyond the session `puntGoal` composition helper (no drag/swipe on the screen yet).
 - A distinct “missed” past reading beyond finished and cancelled goals.
 - Packed copies for a timeline, a hierarchy, or a goal detail. Those wait until the views exist.

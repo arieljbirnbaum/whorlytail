@@ -11,8 +11,8 @@ screen axis is horizontal, scroll direction, or portrait vs landscape. Those map
 device proportions and input; desktop locks live in [plan-ui.md](plan-ui.md), with older seeds in
 [ui-draft.md](ui-draft.md).
 Alpha Plan is built around a **spatial calendar**: tracks × time (cycles), with goals placed into
-that structure from a topological **goal tray**. A list of goals with a calendar widget beside it
-is the wrong shape. Wire for tracks, cycles, schedule, and dues is already
+that structure from a topological **Backlog tray**. A list of goals with a calendar widget beside
+it is the wrong shape. Wire for tracks, cycles, schedule, and dues is already
 [tracks-cycles-api.md](../tracks-cycles-api.md); this screen invents no new server fields.
 Decisions of 2026-12-13 (thin alpha); desktop tray / graph / dock locks the same day
 ([plan-ui.md](plan-ui.md)).
@@ -45,8 +45,8 @@ From that structure Plan draws:
   intervals;
 - which cycle on each track contains now (the current cycle), if any;
 - which goals sit in which cycle (scheduled);
-- a **goal tray**: unscheduled goals (and tray-resident topology) reachable without leaving
-  Plan — desktop chrome in [plan-ui.md](plan-ui.md);
+- a **Backlog tray**: unscheduled goals (and tray-resident topology) when Focus is closed —
+  desktop chrome in [plan-ui.md](plan-ui.md), [modes-ui.md](modes-ui.md);
 - hierarchy cues from parent links and track order (scale), without inventing track titles
   (tracks have none on the wire).
 
@@ -61,7 +61,7 @@ not stored fields.
 
   track …   … past … | now | … future …
   …
-  goal tray (topology; docks over the calendar — see plan-ui.md)
+  Backlog tray (topology; docks over the calendar when Focus closed — see plan-ui.md)
 ```
 
 - **Tracks** follow the plan’s track order. Order is scale hierarchy: earlier in the list is
@@ -136,8 +136,9 @@ in [ui-draft.md](ui-draft.md).
 
 ### Calendar stays primary vs list swap
 
-Desktop lock: calendar ground + goal tray co-present ([plan-ui.md](plan-ui.md)); no swap that
-makes a backlog list the main surface. Older candidates remain historical only.
+Desktop lock: calendar ground + Backlog tray when Focus closed ([plan-ui.md](plan-ui.md),
+[modes-ui.md](modes-ui.md)); no swap that makes a backlog list the main surface. Older candidates
+remain historical only.
 
 ### Status mutation on Plan
 

@@ -19,20 +19,15 @@ not compete with it for primary layout.
 
 ## Entry and Unfinished Business
 
-- **Primary entry:** from Plan, on an ended cycle (open “review this cycle”). Review mode then
-  means that cycle’s review.
-- A cycle **due for review** appears as **Unfinished Business** (Prototype 1 term): something
-  still asking for attention, not a quiet archive row.
+- Review is a **view of / action on a cycle**, not a peer Plan/Do tab ([modes-ui.md](modes-ui.md)).
+- **Primary entry:** from Plan (Focus closed) on an ended cycle, or from the Focus **Unfinished
+  Business band**. Chrome names **which cycle** is under review (interval + track cues).
+- A cycle **due for review** is **Unfinished Business**: ended, and not yet **finished** (below).
+  On Plan: highlight + quest markers. On Focus: UB band.
 - **Cycle finished (clears Unfinished Business):** resolved `endTime` ≤ now, **and** a cycle
   outcome note is saved, **and** every goal scheduled into that cycle is **finished**
-  (`completed` or `cancelled`). Until all three hold, the ended cycle stays Unfinished Business
-  (missing note and/or unfinished occupants).
-- Opening Review with **no cycle selected** lists Unfinished Business cycles (track order,
-  then end time). Choosing one enters that cycle’s review. Empty list: quiet empty state (no
-  fake buckets).
-
-Mode chrome stays labelled **Review**; the plan toolbar should show **which cycle** is under
-review when one is selected (interval + track cues, not a second calendar editor).
+  (`completed` or `cancelled`). Until all three hold, the ended cycle stays Unfinished Business.
+- There is **no** Review landing without a cycle (no empty “pick a cycle” Review mode).
 
 ## Layout (desktop)
 
@@ -83,7 +78,7 @@ Backend: persist cycle outcome text, goal outcome text, and an append-only **cyc
 
 | Act | Effect |
 | --- | --- |
-| Open cycle review | From Plan or from Unfinished Business list |
+| Open cycle review | From Plan markers / quest or Focus UB band |
 | Read buckets | No write |
 | Edit cycle outcome | Free text; persists when BE exists |
 | Edit goal outcome | Free text on a row; persists when BE exists |
@@ -108,7 +103,7 @@ it.
 
 ## Locked
 
-- Star = **one cycle**; entry from Plan / Unfinished Business.
+- Star = **one cycle**; entry from Plan or Focus UB band; not a peer mode tab.
 - Buckets = **Finished** (completed, then cancelled) and **Unfinished** (inProgress, then
   needsAction).
 - Outcomes = free-text **cycle outcome** and **goal outcome**; cycle **remarks** are a

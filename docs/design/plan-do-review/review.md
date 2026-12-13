@@ -42,8 +42,9 @@ Review does not invent a fourth stored status.
 ## The review window
 
 **One cycle** is the window. Default candidates are cycles that have **ended** (resolved
-`endTime` ≤ now). The player opens a specific cycle (from Plan, or from **Unfinished
-Business** — ended cycles that are not yet **finished**: see below).
+`endTime` ≤ now). The player opens a specific cycle from Plan (UB highlight / quest marker) or
+from Focus’s **Unfinished Business** band — never a Review tab with no cycle
+([modes-ui.md](modes-ui.md)). A cycle is **finished** (leaves UB) only as below.
 
 Narrowing among tracks is unnecessary for the default: you pick the cycle. “Last ended on every
 track at once” is **not** the model.

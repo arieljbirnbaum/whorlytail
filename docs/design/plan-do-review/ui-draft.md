@@ -86,11 +86,13 @@ Jump controls back to Plan for the cycle under review are chrome, not a second c
 
 ## Mode chrome (shared)
 
-- Control shape (segmented control, tabs, …) is UI; labels stay **Plan / Do / Review**.
-- Mode label contrast should not overpower the plan title (ink/rust from tokens).
+Desktop locks: [modes-ui.md](modes-ui.md) — Focus open/closed (not a Plan/Do/Review selector);
+Review per cycle; tray occluded by Focus; experiments under Settings.
+
+- Focus toggle **shape** and **placement** remain experiments.
 - Do’s band column and any later hierarchy axis should stay compatible with Plan’s track order
   (same tracks, same scale reading).
-- **Do calendar context:** desktop locked as left chronometer strip ([do-ui.md](do-ui.md)).
+- **Do calendar context:** left chronometer strip ([do-ui.md](do-ui.md)).
 
 ## Out of this draft
 

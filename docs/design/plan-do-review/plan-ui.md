@@ -29,17 +29,21 @@ Not weighted by track order (scale). **Focus-weighted** width is an **experiment
 selected track vs track nearest viewport center vs equal widths until narrow. On a narrow
 viewport, the focused track keeps a readable minimum; neighbors stay partially visible as peek.
 
-## Goal tray (not a bottom-of-timeline pool)
+## Backlog tray (not a bottom-of-timeline pool)
 
-Unscheduled (and tray-resident) goals live on a **floating operation tray** over the calendar
-ground — not “under” the last cycle (the timeline has no bottom).
+Unscheduled (and tray-resident) goals live on a **Backlog tray** over the calendar ground when
+**Focus is closed** ([modes-ui.md](modes-ui.md)) — not “under” the last cycle (the timeline has
+no bottom). **Add-goal** lives here. While Focus is open, the tray is **occluded**.
 
 - Tray height is **adjustable**.
-- Tray docks **top** or **bottom**; the player drags a **handle** to switch dock.
+- Tray docks **top** or **bottom**; the player drags a **handle** to switch dock (and thus
+  placement attention — below).
 - Free-floating undocked tray is out of scope for this lock set.
 - Goals on the tray are arranged **topologically** (see grammar below). Scheduling moves a goal
   from the tray into a cycle on the calendar. After placement, **tension** edges and track
   magnets guide what to place next (below).
+- **Unfinished Business** cycles on the calendar are highlighted; **quest markers** point at
+  off-screen UB elements ([modes-ui.md](modes-ui.md)).
 
 ## Goal graph grammar (tray)
 
@@ -101,7 +105,7 @@ tray.
 
 ## Out of this lock set
 
-- Full visual polish (AIL-94 tokens-only).
+- Full visual polish (tokens-only visual system later).
 - Mobile / portrait Plan mapping.
 - Adopting a UI framework; input→intent wiring is an implementation concern.
-- Review and Do layouts beyond shared mode chrome and time-down kinship.
+- Focus / Review chrome beyond [modes-ui.md](modes-ui.md) and sibling UI locks.

@@ -117,8 +117,9 @@ cycles) while the band column occupies a panel from the right ([do-ui.md](do-ui.
 ## Unfinished Business
 
 Ended cycles that are not yet **finished** in Review’s sense ([review.md](review.md)) are
-**Unfinished Business**. On Do they appear as a **strong cue that takes priority over Now** for
-attention, with a path into that cycle’s Review ([do-ui.md](do-ui.md)).
+**Unfinished Business**. On Do (Focus open) they appear as an **Unfinished Business band** that
+**takes priority over Now**, opening that cycle’s Review ([do-ui.md](do-ui.md),
+[modes-ui.md](modes-ui.md)).
 
 ## Notes on Do
 
