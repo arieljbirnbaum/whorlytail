@@ -8,12 +8,14 @@ How the three share chrome, and how the spatial calendar reads across Plan and D
 
 This is a UX spec, abstract over clients. It defines regions, readings, and acts — not which
 screen axis is horizontal, scroll direction, or portrait vs landscape. Those mappings depend on
-device proportions and input; seed notes live in [ui-draft.md](ui-draft.md).
+device proportions and input; desktop locks live in [plan-ui.md](plan-ui.md), with older seeds in
+[ui-draft.md](ui-draft.md).
 Alpha Plan is built around a **spatial calendar**: tracks × time (cycles), with goals placed into
-that structure. A list of goals with a calendar widget beside it is the wrong shape. Wire for
-tracks, cycles, schedule, and dues is already [tracks-cycles-api.md](../tracks-cycles-api.md); this
-screen invents no new server fields.
-Decisions of 2026-12-13 (thin alpha).
+that structure from a topological **goal tray**. A list of goals with a calendar widget beside it
+is the wrong shape. Wire for tracks, cycles, schedule, and dues is already
+[tracks-cycles-api.md](../tracks-cycles-api.md); this screen invents no new server fields.
+Decisions of 2026-12-13 (thin alpha); desktop tray / graph / dock locks the same day
+([plan-ui.md](plan-ui.md)).
 
 ## What the screen is for
 
@@ -40,10 +42,11 @@ instants follow [time-zones.md](../time-zones.md).
 From that structure Plan draws:
 
 - the **calendar**: tracks in display order on one abstract axis, time on the other as cycle
-  cells;
+  intervals;
 - which cycle on each track contains now (the current cycle), if any;
-- which goals sit in which cell (scheduled into that cycle);
-- an **unscheduled pool**: goals with no schedule, still reachable without leaving Plan;
+- which goals sit in which cycle (scheduled);
+- a **goal tray**: unscheduled goals (and tray-resident topology) reachable without leaving
+  Plan — desktop chrome in [plan-ui.md](plan-ui.md);
 - hierarchy cues from parent links and track order (scale), without inventing track titles
   (tracks have none on the wire).
 
@@ -54,29 +57,31 @@ not stored fields.
 ## Spatial calendar first
 
 ```
-  tracks × time (cycles), with “now” cutting the time axis
+  tracks × time (cycles); now marked per track on that track’s scale
 
-  track …   … past cells … | current | … future cells …
+  track …   … past … | now | … future …
   …
-  unscheduled pool (goals with no cycle yet)
+  goal tray (topology; docks over the calendar — see plan-ui.md)
 ```
 
 - **Tracks** follow the plan’s track order. Order is scale hierarchy: earlier in the list is
   coarser or higher scale, later is finer. There is no track title field. Empty tracks stay
   **unlabelled** for now; they remain places to add cycles.
-- **Cycles** are the time cells on a track. Non-overlap is a core rule; the UI refuses or
-  surfaces `cycleOverlap` rather than stacking intervals on one track.
-- **Schedule** places a goal into exactly one cell. Moving a goal between cells is
-  `setSchedule` (or `unsetSchedule` into the pool). The track of a placement is the track that
+- **Cycles** are intervals on a track. Non-overlap is a core rule; the UI refuses or surfaces
+  `cycleOverlap` rather than stacking intervals on one track. Vertical size follows each track’s
+  own time scale ([plan-ui.md](plan-ui.md)); cycles are not a uniform row grid.
+- **Schedule** places a goal into exactly one cycle. Moving a goal between cycles is
+  `setSchedule` (or `unsetSchedule` back to the tray). The track of a placement is the track that
   currently holds that cycle — never a separate schedule field.
-- **Now** is the cut on the time axis: each track’s current cycle, if it has one, is marked.
-  Being out of cycle does not hide a goal; unscheduled goals live in the pool, and Do still
-  shows them when actionable.
+- **Now** is marked on each track at the present instant on that track’s scale. It need not be
+  one horizontal line across columns. Being out of cycle does not hide a goal; unscheduled goals
+  live on the **tray**, and Do still shows them when actionable.
 
-The calendar is the primary surface. Editing a goal’s text or links happens on or from a selected
-goal without replacing the calendar with a full-screen form as the only mode. How the two axes
-and the pool meet a given viewport is UI
-([ui-draft.md](ui-draft.md)).
+The calendar is the primary ground. Goals are structured on the tray and slotted into cycles; the
+tray is operation chrome over that ground, not a second list-first home. Editing a goal’s text or
+links happens on or from a selected goal without replacing the calendar with a full-screen form as
+the only mode. Desktop mapping of axes, tray dock, graph grammar, and placement attention:
+[plan-ui.md](plan-ui.md).
 
 Plan needs **two axes** (track × time) even when Do’s alpha reading is a single band column. A
 stub must not fall back to “list plus widget” as the designed shape.
@@ -91,7 +96,7 @@ Enough to stub a playable Plan. Each act maps to existing commands; compositions
 | Add / remove dependency; set / unset parent | Same; parent still carries a dependency edge |
 | Add / reorder / remove track | `addTrack`, `moveTrack`, `removeTrack` (empty tracks only) |
 | Add / resize / move / remove cycle | Cycle commands; interval edits refuse overlap |
-| Schedule / unschedule | `setSchedule` / `unsetSchedule` (control shape: experiment below) |
+| Schedule / unschedule | `setSchedule` / `unsetSchedule` (tray → cycle; see [plan-ui.md](plan-ui.md)) |
 | Set / clear due | `setDue` / `unsetDue` on the selected goal |
 
 How much status mutation Plan offers is an experiment below. Do remains the home for acting and
@@ -119,24 +124,20 @@ shows an **obvious add-track path** — no setup wizard before Plan (or other mo
 - Pictures or completion evidence.
 - Server-side “current cycle” or band computation.
 - Track titles, calendar-level zone overrides, or new wire types.
-- Device-specific layout decisions (viewport, scroll axis, portrait/landscape) — see the UI
-  draft.
-- Deep dependency-graph chrome beyond edges and parents needed to structure work.
+- Device-specific layout beyond the desktop locks in [plan-ui.md](plan-ui.md) (mobile later).
+- Deep dependency-graph chrome beyond the tray grammar in [plan-ui.md](plan-ui.md).
 
 ## Experiments
 
 Settled by trying them, not up front — same pattern as Do. The client offers every candidate
 through an experiments panel (alpha / cheats; hidden in normal use). None of these is a new
-wire field. Viewport mapping candidates are not listed here; they seed
-[ui-draft.md](ui-draft.md).
+wire field. Desktop viewport / tray locks are in [plan-ui.md](plan-ui.md); further seeds remain
+in [ui-draft.md](ui-draft.md).
 
 ### Calendar stays primary vs list swap
 
-Whether the unscheduled pool (and backlog editing) can replace the calendar as the main surface.
-
-- **Always co-present.** Calendar remains the primary surface; pool is reachable without
-  leaving Plan, without hiding the calendar as a mode.
-- **Swap toggle.** Calendar and backlog list trade the main surface (risks list-first habits).
+Desktop lock: calendar ground + goal tray co-present ([plan-ui.md](plan-ui.md)); no swap that
+makes a backlog list the main surface. Older candidates remain historical only.
 
 ### Status mutation on Plan
 
@@ -147,15 +148,14 @@ Whether the unscheduled pool (and backlog editing) can replace the calendar as t
 
 ### Schedule control shape
 
-- **Explicit first.** “Place in cycle” / pickers until other gestures are solid.
-- **Both.** Explicit control and a direct place-on-cell gesture.
-- **Gesture only.** Placement is only by placing onto a cell (drag or equivalent).
+Desktop lock: tray → cycle gesture is primary; explicit pickers allowed as fallback
+([plan-ui.md](plan-ui.md)).
 
 ### Dues without a schedule
 
 Whether a due with no cycle placement appears on Plan (and how) is tried here, not on Review.
 
-- **Pool only.** Unscheduled dues stay in the unscheduled pool with a due mark; no calendar cell.
+- **Tray only.** Unscheduled dues stay on the tray with a due mark; no calendar cell.
 - **Mark on the time axis.** A display mark on the time reading without claiming a cycle cell
   (still one schedule slot max).
 - **Omit due chrome until scheduled.** Due is editable on the goal, but the calendar ignores it

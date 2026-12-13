@@ -3,7 +3,7 @@
 One open Whorlytail plan has three views: **Plan**, **Do**, and **Review**. Each name is a short
 verb. Specs: [plan.md](plan.md), [do.md](do.md),
 [review.md](review.md). Wire underneath:
-[tracks-cycles-api.md](../tracks-cycles-api.md). Device mapping and chrome shape seed
+[tracks-cycles-api.md](../tracks-cycles-api.md). Desktop Plan mapping locks: [plan-ui.md](plan-ui.md). Older device seeds:
 [ui-draft.md](ui-draft.md).
 
 This note is only mode meaning and how the spatial calendar shows up across Plan and Do. It does
@@ -38,8 +38,9 @@ has ended) a retro row on Review.
 The spatial calendar is Whorlytail’s identity versus list-first planners. It is **first-class
 on Plan**. Do does not reimplement the full grid in alpha.
 
-- **Plan** draws tracks × time. Current cycles are the cells that contain now. Schedule is
-  literal placement into cells. Hierarchy is track order and parent links.
+- **Plan** draws tracks × time. Current cycles contain now (per-track marks on desktop). Schedule
+  is literal placement into cycles from the goal tray. Hierarchy is track order and parent links
+  ([plan-ui.md](plan-ui.md)).
 - **Do** keeps the band reading. It **reads** the same schedule: goals in a current cycle get
   full prominence in the band where they can be acted on; out-of-cycle actionable goals stay
   visible but quieter (see Do). Do should carry **some calendar context** so schedule and cycle

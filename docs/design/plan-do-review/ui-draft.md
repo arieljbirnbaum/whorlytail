@@ -47,50 +47,30 @@ an explicit control when gesture is awkward (e.g. desktop).
 
 ## Plan: mapping the spatial calendar
 
-UX requires two abstract axes (tracks × time) and an unscheduled pool on the same mode. How
-those axes meet the viewport is UI.
+UX requires two abstract axes (tracks × time) and a way to reach unscheduled goals on the same
+mode. **Desktop locks** (time down, per-track scale, goal tray dock/grammar/attention, nav
+bindings) are in [plan-ui.md](plan-ui.md). What follows is historical seed material plus notes
+still open (especially mobile).
 
-### Axis orientation candidates
+### Axis orientation (desktop locked)
 
-- **Time across, tracks down.** Time horizontal, tracks vertical; scroll along time; sticky
-  “now” gutter so the current cut stays findable.
-- **Time down, tracks across.** Time vertical (closer kinship with Do’s column), tracks as
-  horizontal strips — weaker “calendar” reading, easier shared chrome with Do.
+Desktop: **time down, tracks across**; past above, future below. See [plan-ui.md](plan-ui.md).
+Mobile / other form factors may still try time-across later.
 
-Try these against real devices. Horizontal scrolling is often awkward on desktop; vertical
-time may win there even if a phone prefers time-across. Do not bake one orientation into the
-UX spec.
+### Unscheduled goals (desktop locked)
 
-### Pool placement candidates
-
-- **Under the grid** on the same screen.
-- **Side strip** when width allows; under the grid when not.
-- Geometry only — whether the calendar stays primary vs a full swap to a backlog list is a UX
-  question on Plan (list-first risk), not settled here.
-
-### Schematic (one possible mapping)
-
-Illustrative only; not the required screen orientation.
-
-```
-            past cycles          current          future cycles
-            ◄─────────────────── now ───────────────────►
-
-  track …   [  cycle  ][  cycle  ][■ current ■][  cycle  ]
-  …
-  unscheduled pool
-```
-
-“Now” as a cut across tracks follows whichever axis carries time on that device.
+Desktop: **operation tray** over the calendar (top or bottom dock, adjustable height) — not a
+pool under a finite timeline. See [plan-ui.md](plan-ui.md).
 
 ### Other Plan UI seeds
 
-- Empty tracks stay unlabelled (UX lock); the row/column is still a drop target for cycles.
-- Current-cycle cells and the now cut read stronger than past/future; pool quieter than
-  scheduled cells — with `--wt-*` tokens, no separate Plan palette.
-- Schedule gesture (drag vs explicit control) has a UX experiment on Plan; pointer vs touch
-  hit targets and drag thresholds are UI.
-- Sparse stub: prefer a real grid over “list plus calendar widget” even when few cycles exist.
+- Empty tracks stay unlabelled (UX lock); the column is still a drop target for cycles.
+- Per-track now marks and current-cycle intervals read stronger than past/future; tray quieter
+  than scheduled occupants when not in tension — with `--wt-*` tokens, no separate Plan palette.
+- Pointer vs touch hit targets and drag thresholds remain UI detail under the locked tray →
+  cycle gesture.
+- Sparse stub: prefer a real track × time board over “list plus calendar widget” even when few
+  cycles exist.
 - Do not block a usable mapping behind landscape-only chrome.
 
 ## Review: mapping the thin retro
