@@ -41,7 +41,6 @@ import Whorlytail.Accounts.Types
 import Whorlytail.Api.Handlers (Env (..))
 import Whorlytail.Api.RateLimit (RateLimits, newRateLimits)
 import Whorlytail.Api.Refusals (RefusalLog, newRefusalLog)
-import Data.List.NonEmpty (NonEmpty ((:|)))
 import Whorlytail.Config (AllowedOrigins (..), RateLimit (..), RateLimitConfig (..), ServerName (..))
 import Whorlytail.Tenant.Db (PlanDb, withPlanDb)
 import Whorlytail.Time.Zone (ZoneName, parseZoneName)
