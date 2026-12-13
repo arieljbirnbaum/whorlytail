@@ -54,23 +54,38 @@ under `/r/<slug>/app/`.
 
 ## GitHub Environment `preview`
 
-Create an environment named `preview`, separate from `server`. Reuse
+The `preview` environment is separate from `server`. Reuse
 `deploy/server/deploy.sh` and `deploy/site/publish.sh`; only the variable values
-differ. Paths, the systemd unit name, the listen port, the databases, and the
-allowed origin must not be the production ones.
+differ. Fixture scripts (`issue-invite.sh`, `delete-account.sh`, …) read
+`SSH_*`, `SERVICE_USER`, `ENV_FILE`, and `BINARY_PATH` from the environment; they
+do not hard-code paths.
 
-| Name | Kind | What |
-| --- | --- | --- |
-| `SSH_*` / `SERVICE_*` / `APP_DIR` / `BIN_DIR` / `BINARY_PATH` / `ENV_*` / `SYSTEMD_UNIT` / `WHORLYTAIL_PORT` / `WHORLYTAIL_ACCOUNTS_DB` / `WHORLYTAIL_TENANTS_DIR` / `WHORLYTAIL_CONFIG` | as in [server README](../server/README.md) | Preview-specific values on the same host is fine; the accounts DB and tenants dir must be different files/directories from production. |
-| `WHORLYTAIL_SERVER_NAME` | variable | `whorlytail-preview.ailurid.app` |
-| `WHORLYTAIL_ALLOWED_ORIGIN` | variable | `https://whorlytail-preview.ailurid.app` |
-| `WHORLYTAIL_API_ORIGIN` | variable | `https://whorlytail-api-preview.ailurid.app` (site publish only) |
-| `CLOUDFLARE_API_TOKEN` | secret | Same permission as production Pages publish. |
-| `CLOUDFLARE_ACCOUNT_ID` | variable | Account id. |
-| `CLOUDFLARE_PAGES_PROJECT` | variable | The existing Pages project name (same project as production is fine). |
-| `CLOUDFLARE_PAGES_PREVIEW_BRANCH` | variable | Pages branch name for the preview custom domain, for example `preview`. Must not be the project's production branch. |
+Live layout on `bluepine` (as of AIL-104):
 
-`SERVER_GLIBC` stays a repository variable, shared with production.
+| Variable | Value |
+| --- | --- |
+| `SERVICE_USER` / `SERVICE_GROUP` | `whorlytail-preview` (system account, no login shell) |
+| `SERVICE_NAME` | `whorlytail-preview` |
+| `SYSTEMD_UNIT` | `/etc/systemd/system/whorlytail-preview.service` |
+| `APP_DIR` | `/srv/whorlytail-preview/app` |
+| `BIN_DIR` / `BINARY_PATH` | `/srv/whorlytail-preview/app/bin` / `…/whorlytail-server` |
+| `WHORLYTAIL_CONFIG` | `/srv/whorlytail-preview/app/config.yaml` |
+| `ENV_DIR` / `ENV_FILE` | `/etc/whorlytail-preview` / `…/server.env` |
+| `WHORLYTAIL_ACCOUNTS_DB` | `/srv/whorlytail-preview/data/accounts.sqlite` |
+| `WHORLYTAIL_TENANTS_DIR` | `/srv/whorlytail-preview/data/tenants` |
+| `SERVICE_REQUIRES` / `SERVICE_AFTER` | `local-fs.target` (preview data is on the `/srv` ext4 disk) |
+| `SERVICE_REQUIRES_MOUNTS` | `/srv/whorlytail-preview/app /srv/whorlytail-preview/data` |
+| `SERVICE_READ_WRITE_PATHS` | `/srv/whorlytail-preview/data` |
+| `WHORLYTAIL_PORT` | `8711` |
+| `WHORLYTAIL_SERVER_NAME` | `whorlytail-preview.ailurid.app` |
+| `WHORLYTAIL_ALLOWED_ORIGIN` | `https://whorlytail-preview.ailurid.app` |
+| `WHORLYTAIL_API_ORIGIN` | `https://whorlytail-api-preview.ailurid.app` (site publish) |
+| `CLOUDFLARE_PAGES_PREVIEW_BRANCH` | `preview` |
+
+Also set: `SSH_*`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PAGES_PROJECT`, and secrets
+`SSH_PRIVATE_KEY` / `CLOUDFLARE_API_TOKEN` (same Pages permission as production).
+`SERVER_GLIBC` stays a repository variable, shared with production. The preview
+service user must not be able to read production data or `/etc/whorlytail/server.env`.
 
 ## Cloudflare and DNS (operator)
 
@@ -83,11 +98,10 @@ As of AIL-104 they are already applied on the `ailurid.app` zone and the
 | `whorlytail-preview.ailurid.app` | Pages custom domain; proxied CNAME → `preview.whorlytail.pages.dev` |
 | `whorlytail-api-preview.ailurid.app` | Proxied CNAME → tunnel `259b7677-…cfargotunnel.com`; ingress `http://127.0.0.1:8711` |
 
-Production API stays on `:8710`. Set `WHORLYTAIL_PORT` to `8711` in the
-`preview` environment so the preview unit matches the tunnel. The Pages
-`preview` branch alias is empty until the first Publish site preview; until
-then the custom domain may still show production content. Fill the GitHub
-`preview` environment, deploy the preview server, then publish the site.
+Production API stays on `:8710`. The Pages `preview` branch alias is empty until
+the first Publish site preview; until then the custom domain may still show
+production content. Deploy the preview server, then publish the site, only when
+an operator asks (after CI is green for that commit).
 
 Open the client at `https://whorlytail-preview.ailurid.app/r/<slug>/app/` after a publish.
 
