@@ -3,8 +3,8 @@
 One open Whorlytail plan has three views: **Plan**, **Do**, and **Review**. Each name is a short
 verb. Specs: [plan.md](plan.md), [do.md](do.md),
 [review.md](review.md). Wire underneath:
-[tracks-cycles-api.md](../tracks-cycles-api.md). Desktop Plan mapping locks: [plan-ui.md](plan-ui.md). Older device seeds:
-[ui-draft.md](ui-draft.md).
+[tracks-cycles-api.md](../tracks-cycles-api.md). Desktop locks: [plan-ui.md](plan-ui.md), [do-ui.md](do-ui.md), [review-ui.md](review-ui.md).
+Older device seeds: [ui-draft.md](ui-draft.md).
 
 This note is only mode meaning and how the spatial calendar shows up across Plan and Do. It does
 not replace those specs.
@@ -25,8 +25,8 @@ Decisions of 2026-12-13 (thin alpha).
 
 | Mode | Job | Primary reading |
 | --- | --- | --- |
-| Plan | Structure and schedule | Spatial calendar: tracks × cycles, plus unscheduled pool |
-| Do | Act on what is open now | Band column: Past / Now / Next / further |
+| Plan | Structure and schedule | Spatial calendar + goal tray ([plan-ui.md](plan-ui.md)) |
+| Do | Act on what is open now | Band column + left chronometer strip ([do-ui.md](do-ui.md)) |
 | Review | Look back on **one ended cycle** | Finished / Unfinished buckets + outcome notes ([review-ui.md](review-ui.md)) |
 
 Nothing is filtered out of the plan data by mode. Compression and emphasis change. A goal
@@ -43,9 +43,9 @@ on Plan**. Do does not reimplement the full grid in alpha.
   ([plan-ui.md](plan-ui.md)).
 - **Do** keeps the band reading. It **reads** the same schedule: goals in a current cycle get
   full prominence in the band where they can be acted on; out-of-cycle actionable goals stay
-  visible but quieter (see Do). Do should carry **some calendar context** so schedule and cycle
-  are not invisible there — how much, and in what shape (cue, strip, or otherwise), waits for a
-  later iteration; alpha may keep a light cue until that lands.
+  visible but quieter (see Do). Desktop calendar context: Plan collapses to a **left chronometer
+  strip** (remaining time in current cycles) while Do slides in from the right
+  ([do-ui.md](do-ui.md)). Unfinished Business is a strong Do cue with priority over Now.
 - **Review** is reviewing **one cycle** (entry from Plan or Unfinished Business). Context may
   name related cycles; jump into Plan focused on that cell is welcome. Review does not become a
   second calendar editor ([review-ui.md](review-ui.md)).
@@ -62,5 +62,5 @@ taxonomy. Concrete landscape / portrait mappings are UI draft material.
 
 ## Deferred
 
-- **Calendar context on Do.** Wanted in principle; shape undecided. Decide in a later iteration
-  (candidates may seed [ui-draft.md](ui-draft.md)).
+- Mobile mappings for Plan / Do / Review continuum.
+- Optional Do hierarchy axis beside bands (must rhyme with Plan tray grammar if added).

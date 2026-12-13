@@ -64,18 +64,20 @@ Alpha shape: **free-text notes** only (no scores, templates, or media).
 
 | Note | Attached to | Role |
 | --- | --- | --- |
-| Cycle outcome | The cycle under review | Log what we learn / adjust for the next cycle’s plan |
-| Goal outcome | A goal (row in either bucket) | Log that goal’s outcome in this retro |
+| Cycle outcome | The cycle under review | Close-out free text: what we learn / adjust for the next plan |
+| Goal outcome | A goal | Free text; also editable on **Do** when the player finishes the goal |
+| Cycle remarks | The cycle | **Timestamped log entries** written during Do (and shown on Review as context). **Not** the cycle outcome |
 
-- Cycle note is the main “between buckets” surface: planned vs happened → write the cycle
-  outcome; then act on Unfinished (punt) as needed.
-- Goal notes are per row, optional; do not require a note to punt or to leave Review.
-- Clearing Unfinished Business also requires every scheduled goal in the cycle to be finished
-  (punt or complete/cancel); the cycle note alone is not enough. A finished cycle may still be
-  re-opened from Plan for history.
+- Cycle **outcome** is the main “between buckets” close-out field on Review. It must not be the
+  same store as cycle **remarks**, or Review would look prematurely finished and remarks would
+  lose their anchor.
+- Goal outcomes are per row, optional for punt; writable on Do as soon as the goal is done.
+- Clearing Unfinished Business requires the cycle **outcome** saved **and** every scheduled goal
+  finished (punt or complete/cancel). Remarks alone never clear UB. A finished cycle may still
+  be re-opened from Plan for history.
 
-Backend: persist cycle and goal outcome text (plan-scoped, keyed by cycle / goal). Spec/Lean may
-stay agnostic; Haskell wire + DB ship with the Review implementation.
+Backend: persist cycle outcome text, goal outcome text, and an append-only **cycle remark log**
+(timestamped entries). Spec/Lean may stay agnostic; wire + DB ship with implementation.
 
 ## Acts (desktop)
 
@@ -109,7 +111,8 @@ it.
 - Star = **one cycle**; entry from Plan / Unfinished Business.
 - Buckets = **Finished** (completed, then cancelled) and **Unfinished** (inProgress, then
   needsAction).
-- Outcomes = **free text** on cycle and on goals; BE+DB with implementation.
+- Outcomes = free-text **cycle outcome** and **goal outcome**; cycle **remarks** are a
+  separate timestamped log; BE+DB with implementation.
 - Residue on Unfinished = **punt**, not schedule-only carry.
 - Unfinished Business = ended cycle that is not yet **finished**: missing cycle outcome note
   and/or any scheduled goal still unfinished.

@@ -2,6 +2,7 @@
 
 Draft only. Seeds later UI work (web and other clients). It does **not** decide abstract UX;
 that lives in [plan.md](plan.md), [do.md](do.md), [review.md](review.md), and [00-modes.md](00-modes.md).
+Desktop locks: [plan-ui.md](plan-ui.md), [do-ui.md](do-ui.md), [review-ui.md](review-ui.md).
 
 Device proportions and input capabilities change how the same UX maps to a screen. Prefer
 tokens in [site/tokens.css](../../../site/tokens.css). Full visual system stays later UI work.
@@ -12,14 +13,15 @@ Notes collected 2026-12-13 from Plan / Review drafting and aligning Do.
 UX orders Past → Now → Next → further out along one time reading, with detail budgets and
 signposts. How that reading meets the viewport is UI.
 
-### Alpha column mapping (current lean)
+### Alpha column mapping (desktop locked)
 
-- One column; time runs along it; past on one end, future on the other.
-- Early web/mobile lean: past above, future below, open anchored on Now (scroll toward past /
-  toward future). A wide client can still map the same column.
-- Landscape / hierarchy pass (later): horizontal axis for scale and hierarchy (track order),
-  compatible with Plan’s tracks; optional selected-goal detail beside the bands; cycle or
-  critical-path emphasis. Do not invent a parallel taxonomy.
+Desktop locks: [do-ui.md](do-ui.md) — Do panel from the right; calendar left chronometer strip;
+past above / future below; UB priority over Now; explicit punt; goal outcomes + cycle remark log.
+
+- One band column inside the Do panel; time runs along it; past above, future below; open
+  anchored on Now.
+- Landscape / hierarchy pass (later): horizontal axis for scale and hierarchy must rhyme with
+  Plan’s tray / track order; do not invent a parallel taxonomy.
 
 ### Detail-budget scaling candidates
 
@@ -88,9 +90,7 @@ Jump controls back to Plan for the cycle under review are chrome, not a second c
 - Mode label contrast should not overpower the plan title (ink/rust from tokens).
 - Do’s band column and any later hierarchy axis should stay compatible with Plan’s track order
   (same tracks, same scale reading).
-- **Do calendar context (deferred).** UX wants some calendar context on Do; shape undecided
-  (cue, one-track strip near Now, or otherwise). Candidates for a later iteration; do not lock
-  a form into alpha before that pass ([00-modes.md](00-modes.md)).
+- **Do calendar context:** desktop locked as left chronometer strip ([do-ui.md](do-ui.md)).
 
 ## Out of this draft
 

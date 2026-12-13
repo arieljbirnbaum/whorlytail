@@ -91,16 +91,20 @@ Review-only “carry-forward” that only rewrites schedule.
 `inProgress` left in an ended cycle sits in **Unfinished** with `needsAction` — same punt path.
 No extra “carried across the boundary” chrome in alpha.
 
-## Outcome notes
+## Outcome notes and remark log
 
-Alpha: **free text** on the **cycle** and optionally on each **goal**. That is enough to log
-what happened and what to adjust next. Persistence is a backend/DB addition shipped with the
-Review implementation; until then the UI may draft locally only if needed for dogfood, but the
-designed product stores notes on the server.
+- **Cycle outcome:** free text on the cycle — Review close-out. Required (with all goals
+  finished) to finish the cycle / leave Unfinished Business.
+- **Goal outcome:** free text on the goal — editable on Review and on **Do** when work finishes.
+- **Cycle remarks:** **timestamped log entries** on the cycle — written from Do during the run;
+  shown on Review as context. **Not** the same field as cycle outcome ([do-ui.md](do-ui.md),
+  [review-ui.md](review-ui.md)).
 
-A cycle leaves **Unfinished Business** only when it is **finished**: cycle outcome note saved
-**and** every goal scheduled into it is finished (`completed` or `cancelled`). The note alone
-does not clear unfinished occupants.
+Persistence is a backend/DB addition shipped with implementation.
+
+A cycle leaves **Unfinished Business** only when it is **finished**: cycle **outcome** saved
+**and** every goal scheduled into it is finished (`completed` or `cancelled`). Remarks alone do
+not clear UB; the outcome alone does not clear unfinished occupants.
 
 ## Acts on this screen (alpha)
 
@@ -151,6 +155,7 @@ into it.
 - **Star:** one cycle under review; entry from Plan / Unfinished Business.
 - **Buckets:** Finished (completed, then cancelled); Unfinished (inProgress, then needsAction).
 - **Residue:** punt (fossilize + forward goal), not `setSchedule`-only carry.
-- **Outcomes:** free-text cycle and goal notes; BE+DB with Review implementation.
+- **Outcomes / remarks:** free-text cycle outcome and goal outcome; timestamped cycle remark
+  log (≠ outcome); BE+DB with implementation.
 - **Unfinished Business / cycle finished:** ended cycle with cycle outcome note saved **and**
   all scheduled goals finished; otherwise it stays Unfinished Business.
