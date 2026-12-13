@@ -8,6 +8,7 @@ import type { WireTrackRow } from "./domain/tracks.ts";
 import { IntentBus } from "./intent/bus.ts";
 import { PlanBoard } from "./scene/board.ts";
 import AuthPanel from "./shell/AuthPanel.vue";
+import PlansPanel from "./shell/PlansPanel.vue";
 import { DoScreenView } from "./view/do-screen.ts";
 import { EditorDock } from "./view/editor-dock.ts";
 import { FocusShell } from "./view/focus-shell.ts";
@@ -85,9 +86,11 @@ export function createView(document: Document): View {
   const who = requiredElement(root, "who", HTMLElement);
   const passwordPanel = requiredElement(root, "password-panel", HTMLElement);
   const passwordForm = requiredElement(root, "password-form", HTMLFormElement);
-  const planList = requiredElement(root, "plan-list", HTMLElement);
-  const planEmpty = requiredElement(root, "plan-empty", HTMLElement);
   const plansPane = requiredElement(root, "plans-pane", HTMLElement);
+  const plansMount: {
+    app: VueApp | null;
+    paint: ((plans: readonly PlanRecord[], openPlan: string | null) => void) | null;
+  } = { app: null, paint: null };
   const planDetail = requiredElement(root, "plan-detail", HTMLElement);
   const planHeading = requiredElement(root, "plan-heading", HTMLElement);
   const planMode = requiredElement(root, "plan-mode", HTMLElement);
@@ -148,7 +151,6 @@ export function createView(document: Document): View {
     board,
   );
   const dock = new EditorDock(editorHost);
-  const plans = new PlanListView(planList, planEmpty);
   const goals = new DoScreenView(
     goalList,
     goalEmpty,
@@ -302,17 +304,22 @@ export function createView(document: Document): View {
           fieldValue(passwordForm, "newPassword"),
         );
       });
-      requiredElement(
-        root,
-        "create-plan-form",
-        HTMLFormElement,
-      ).addEventListener("submit", (event) => {
-        event.preventDefault();
-        const form = requiredElement(root, "create-plan-form", HTMLFormElement);
-        const name = fieldValue(form, "name");
-        form.reset();
-        actions.createPlan(name);
-      });
+      if (plansMount.app === null) {
+        plansMount.app = createApp(PlansPanel, {
+          onOpenPlan: (plan: string) => {
+            actions.openPlan(plan);
+          },
+          onCreatePlan: (name: string) => {
+            actions.createPlan(name);
+          },
+        });
+        const instance = plansMount.app.mount(plansPane) as unknown as {
+          paint: (plans: readonly PlanRecord[], openPlan: string | null) => void;
+        };
+        plansMount.paint = (listed, openPlan) => {
+          instance.paint(listed, openPlan);
+        };
+      }
       goalForm.addEventListener("submit", (event) => {
         event.preventDefault();
         const plan = planDetail.dataset.plan;
@@ -343,7 +350,6 @@ export function createView(document: Document): View {
         if (plan === undefined || emptyTrackTarget === null) return;
         actions.addCycle(plan, emptyTrackTarget, lastTimeZone);
       });
-      plans.bind(actions);
       goals.bind(actions);
       dock.bind(actions);
     },
@@ -377,7 +383,7 @@ export function createView(document: Document): View {
       else planDetail.dataset.backlogVersion = String(version);
     },
     paintPlans(listed, openPlan) {
-      plans.paint(listed, openPlan);
+      plansMount.paint?.(listed, openPlan);
     },
     showPlan(plan, phase) {
       if (plan === null) {
@@ -501,84 +507,6 @@ function highlightSelected(list: HTMLElement, selected: string | null): void {
   }
 }
 
-class PlanListView {
-  private readonly rows = new Map<string, HTMLLIElement>();
-  private readonly records = new Map<string, PlanRecord>();
-  private actions: ViewActions | null = null;
-
-  constructor(
-    private readonly list: HTMLElement,
-    private readonly empty: HTMLElement,
-  ) {}
-
-  bind(actions: ViewActions): void {
-    this.actions = actions;
-  }
-
-  paint(plans: readonly PlanRecord[], openPlan: string | null): void {
-    const ordered = [...plans].sort(comparePlans);
-    const seen = new Set<string>();
-    for (const plan of ordered) {
-      seen.add(plan.plan);
-      let row = this.rows.get(plan.plan);
-      if (row === undefined) {
-        row = this.createRow(plan);
-        this.rows.set(plan.plan, row);
-        this.records.set(plan.plan, plan);
-      } else if (this.records.get(plan.plan) !== plan) {
-        writePlan(row, plan);
-        this.records.set(plan.plan, plan);
-      }
-      const button = row.querySelector("button");
-      if (button instanceof HTMLButtonElement) {
-        if (plan.plan === openPlan) button.setAttribute("aria-current", "true");
-        else button.removeAttribute("aria-current");
-      }
-      this.list.append(row);
-    }
-    for (const [id, row] of this.rows) {
-      if (seen.has(id)) continue;
-      row.remove();
-      this.rows.delete(id);
-      this.records.delete(id);
-    }
-    setHidden(this.empty, ordered.length > 0);
-  }
-
-  private createRow(plan: PlanRecord): HTMLLIElement {
-    const row = document.createElement("li");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "plan-button";
-    const name = document.createElement("span");
-    name.className = "plan-name";
-    const zone = document.createElement("span");
-    zone.className = "plan-zone";
-    button.append(name, zone);
-    button.addEventListener("click", () => {
-      this.actions?.openPlan(plan.plan);
-    });
-    row.append(button);
-    writePlan(row, plan);
-    return row;
-  }
-}
-
-function writePlan(row: HTMLElement, plan: PlanRecord): void {
-  const name = row.querySelector(".plan-name");
-  const zone = row.querySelector(".plan-zone");
-  if (name !== null) name.textContent = plan.name;
-  if (zone !== null) zone.textContent = plan.effectiveTimeZone;
-}
-
-function comparePlans(left: PlanRecord, right: PlanRecord): number {
-  if (left.createdAt < right.createdAt) return -1;
-  if (left.createdAt > right.createdAt) return 1;
-  if (left.plan < right.plan) return -1;
-  if (left.plan > right.plan) return 1;
-  return 0;
-}
-
 function fieldValue(form: HTMLFormElement, name: string): string {
   const element = form.elements.namedItem(name);
   if (
@@ -626,15 +554,7 @@ const shellHtml = `
       <button type="submit">Save password</button>
     </form>
   </section>
-  <section class="panel" id="plans-pane">
-    <h2>Plans</h2>
-    <p class="empty" id="plan-empty">No plans yet.</p>
-    <ul class="plan-list" id="plan-list"></ul>
-    <form id="create-plan-form" aria-label="Create plan">
-      <label>Name <input name="name" required></label>
-      <button type="submit">Create plan</button>
-    </form>
-  </section>
+  <section class="panel" id="plans-pane"></section>
   <section class="detail" id="plan-detail" hidden data-focus="open">
     <div class="plan-toolbar">
       <h2 id="plan-heading"></h2>
