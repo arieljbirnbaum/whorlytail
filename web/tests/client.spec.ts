@@ -262,17 +262,23 @@ test("keeps the workspace after a fast sign-up during boot session cleanup", asy
 }) => {
   test.setTimeout(60_000);
   await page.addInitScript(() => {
-    const original = indexedDB.databases.bind(indexedDB);
+    const original = IDBFactory.prototype.databases.bind(indexedDB);
     Reflect.set(window, "__whorlytailDatabasesDelayDone", false);
-    indexedDB.databases = () =>
-      new Promise((resolve, reject) => {
-        window.setTimeout(() => {
-          original().then((databases) => {
+    // Patch the prototype: assigning indexedDB.databases is not reliable on WebKit.
+    // Mark the delay done when the timer fires so a hung IDB list cannot stall the test;
+    // the assertions below still require the workspace to survive past that delay.
+    Object.defineProperty(IDBFactory.prototype, "databases", {
+      configurable: true,
+      writable: true,
+      value() {
+        return new Promise((resolve, reject) => {
+          window.setTimeout(() => {
             Reflect.set(window, "__whorlytailDatabasesDelayDone", true);
-            resolve(databases);
-          }, reject);
-        }, 2500);
-      });
+            original().then(resolve, reject);
+          }, 2500);
+        });
+      },
+    });
   });
   await page.goto("/app/");
   await waitForSignedOutShell(page);
