@@ -7,7 +7,8 @@ client. Surface locks: [plan-do-review/modes-ui.md](plan-do-review/modes-ui.md),
 [plan-do-review/review-ui.md](plan-do-review/review-ui.md). Inventory of what exists today:
 [web-client-inventory.md](web-client-inventory.md).
 
-Decisions of 2026-12-13. Engineering against these locks is WA-18 (not started here).
+Decisions of 2026-12-13. Engineering against these locks is WA-18 (in progress on the
+web client).
 
 ## Composition: Pixi + DOM hybrid
 
@@ -85,7 +86,7 @@ binding required.
 
 ## Out of scope here
 
-- WA-18 implementation, package pins, and file layout under `web/`.
-- Exact dock placement, Focus toggle chrome, and experiment settings UI (still experiments in
-  the surface locks).
-- Intent-bus event catalogue (separate note when eng starts).
+- Exact dock placement, Focus toggle chrome shape, and visual polish (still experiments in the
+  surface locks).
+- Full schedule-drag continuum, tension magnets, and UB quest markers.
+- Outcome / remark wire + DB (Review close-out persistence).

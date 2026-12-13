@@ -4,7 +4,11 @@ import type { ParentLink } from "./domain/parents.ts";
 import type { PlanRecord } from "./domain/plans.ts";
 import type { DueRow, SchedulePlacement } from "./domain/schedule.ts";
 import type { WireTrackRow } from "./domain/tracks.ts";
+import { IntentBus } from "./intent/bus.ts";
+import { PlanBoard } from "./scene/board.ts";
 import { DoScreenView } from "./view/do-screen.ts";
+import { EditorDock } from "./view/editor-dock.ts";
+import { FocusShell } from "./view/focus-shell.ts";
 
 export interface SignUpInput {
   readonly invite: string;
@@ -84,6 +88,7 @@ export function createView(document: Document): View {
   const plansPane = requiredElement(root, "plans-pane", HTMLElement);
   const planDetail = requiredElement(root, "plan-detail", HTMLElement);
   const planHeading = requiredElement(root, "plan-heading", HTMLElement);
+  const planMode = requiredElement(root, "plan-mode", HTMLElement);
   const planSaving = requiredElement(root, "plan-saving", HTMLElement);
   const planLoading = requiredElement(root, "plan-loading", HTMLElement);
   const goalForm = requiredElement(root, "goal-form", HTMLFormElement);
@@ -95,11 +100,48 @@ export function createView(document: Document): View {
     "experiments-panel",
     HTMLElement,
   );
-  const showExperiments = requiredElement(
+  const showSettings = requiredElement(
     root,
-    "show-experiments",
+    "show-settings",
     HTMLButtonElement,
   );
+  const focusToggle = requiredElement(root, "focus-toggle", HTMLButtonElement);
+  const boardHost = requiredElement(root, "plan-board", HTMLElement);
+  const focusPanel = requiredElement(root, "focus-panel", HTMLElement);
+  const trayChrome = requiredElement(root, "tray-chrome", HTMLElement);
+  const reviewPanel = requiredElement(root, "review-panel", HTMLElement);
+  const reviewHeading = requiredElement(root, "review-heading", HTMLElement);
+  const reviewClose = requiredElement(root, "review-close", HTMLButtonElement);
+  const reviewBody = requiredElement(root, "review-body", HTMLElement);
+  const editorHost = requiredElement(root, "editor-dock", HTMLElement);
+  const jumpNow = requiredElement(root, "jump-now", HTMLButtonElement);
+
+  const bus = new IntentBus();
+  const board = new PlanBoard(boardHost, bus);
+  let boardReady: Promise<void> | null = null;
+  const ensureBoard = (): Promise<void> => {
+    if (boardReady === null) {
+      boardReady = board.mount().catch((error: unknown) => {
+        boardReady = null;
+        console.error(error);
+      });
+    }
+    return boardReady;
+  };
+
+  const focus = new FocusShell(
+    planDetail,
+    planMode,
+    focusToggle,
+    boardHost,
+    focusPanel,
+    trayChrome,
+    reviewPanel,
+    reviewHeading,
+    bus,
+    board,
+  );
+  const dock = new EditorDock(editorHost);
   const plans = new PlanListView(planList, planEmpty);
   const goals = new DoScreenView(
     goalList,
@@ -107,6 +149,76 @@ export function createView(document: Document): View {
     nowAnchor,
     experimentsPanel,
   );
+
+  let selectedGoal: string | null = null;
+  let lastGoals: ReadonlyMap<string, GoalRecord> = new Map();
+  let lastSchedule: readonly SchedulePlacement[] = [];
+
+  const syncDock = (): void => {
+    if (selectedGoal === null) {
+      dock.setGoal(null, "", "");
+      return;
+    }
+    const record = lastGoals.get(selectedGoal);
+    if (record === undefined) {
+      selectedGoal = null;
+      dock.setGoal(null, "", "");
+      return;
+    }
+    dock.setGoal(record.id, record.title, record.description);
+  };
+
+  const paintReview = (
+    cycle: string | null,
+    goalsMap: ReadonlyMap<string, GoalRecord>,
+    schedule: readonly SchedulePlacement[],
+  ): void => {
+    if (cycle === null) {
+      reviewBody.replaceChildren();
+      return;
+    }
+    const occupants = schedule
+      .filter((row) => row.cycle === cycle)
+      .map((row) => goalsMap.get(row.goal))
+      .filter((goal): goal is GoalRecord => goal !== undefined);
+    const finished = occupants.filter(
+      (goal) => goal.state === "completed" || goal.state === "cancelled",
+    );
+    const unfinished = occupants.filter(
+      (goal) => goal.state === "inProgress" || goal.state === "needsAction",
+    );
+    const frag = document.createDocumentFragment();
+    frag.append(
+      bucketSection("Finished", finished),
+      bucketSection("Unfinished", unfinished),
+    );
+    const outcome = document.createElement("label");
+    outcome.append(document.createTextNode("Cycle outcome"));
+    const outcomeField = document.createElement("textarea");
+    outcomeField.setAttribute("aria-label", "Cycle outcome");
+    outcomeField.placeholder = "Close-out note (persists when wire exists)";
+    outcome.append(outcomeField);
+    frag.append(outcome);
+    reviewBody.replaceChildren(frag);
+  };
+
+  bus.subscribe((intent) => {
+    if (intent.kind === "selectGoal") {
+      selectedGoal = intent.goal;
+      syncDock();
+      highlightSelected(goalList, selectedGoal);
+    }
+  });
+
+  goalList.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const article = target.closest("article.goal");
+    if (!(article instanceof HTMLElement)) return;
+    const goal = article.dataset.goal;
+    if (goal === undefined) return;
+    bus.publish({ kind: "selectGoal", goal });
+  });
 
   const view: View = {
     bind(actions) {
@@ -168,13 +280,20 @@ export function createView(document: Document): View {
         goalForm.reset();
         actions.addGoal(plan, title, description);
       });
-      showExperiments.addEventListener("click", () => {
+      showSettings.addEventListener("click", () => {
         if (experimentsPanel.hasAttribute("hidden"))
           experimentsPanel.removeAttribute("hidden");
         else experimentsPanel.setAttribute("hidden", "");
       });
+      jumpNow.addEventListener("click", () => {
+        bus.publish({ kind: "jumpToNow" });
+      });
+      reviewClose.addEventListener("click", () => {
+        bus.publish({ kind: "closeReview" });
+      });
       plans.bind(actions);
       goals.bind(actions);
+      dock.bind(actions);
     },
     setMode(mode) {
       const signedIn = mode === "workspace";
@@ -216,21 +335,32 @@ export function createView(document: Document): View {
         planDetail.setAttribute("hidden", "");
         delete planDetail.dataset.plan;
         goals.setPlan(null);
+        dock.setPlan(null);
+        focus.setPlan(null);
+        selectedGoal = null;
+        syncDock();
         return;
       }
       planDetail.removeAttribute("hidden");
       planDetail.dataset.plan = plan.plan;
       goals.setPlan(plan.plan);
+      dock.setPlan(plan.plan);
+      focus.setPlan(plan.plan);
       planHeading.textContent = plan.name;
       setHidden(planSaving, phase !== "saving");
       setHidden(planLoading, phase !== "loading");
-      setHidden(goalForm, phase !== "ready");
+      const ready = phase === "ready";
+      // Add-goal lives on tray chrome (Focus closed); hide when Focus open or not ready.
+      setHidden(goalForm, !ready || focus.isOpen());
       setHidden(
         goalEmpty,
         phase === "saving" || goalList.childElementCount > 0,
       );
+      void ensureBoard();
     },
     paintGoals(listed, blocks, parents, tracks, schedule, dues, timeZone) {
+      lastGoals = listed;
+      lastSchedule = schedule;
       goals.paint({
         goals: listed,
         blocks,
@@ -244,9 +374,81 @@ export function createView(document: Document): View {
         !planSaving.hasAttribute("hidden") ||
         !planLoading.hasAttribute("hidden");
       setHidden(goalEmpty, blocking || listed.size > 0);
+      setHidden(goalForm, blocking || focus.isOpen());
+      syncDock();
+      highlightSelected(goalList, selectedGoal);
+      paintReview(focus.reviewCycleId(), listed, schedule);
+      void ensureBoard().then(() => {
+        board.paint({
+          goals: listed,
+          blocks,
+          parents,
+          tracks,
+          schedule,
+          dues,
+          timeZone,
+          nowMs: Date.now(),
+        });
+        board.setFocusOpen(focus.isOpen());
+      });
     },
   };
+
+  // Re-apply add-goal / review when Focus or Review chrome changes.
+  bus.subscribe((intent) => {
+    if (
+      intent.kind === "toggleFocus" ||
+      intent.kind === "setFocus" ||
+      intent.kind === "closeReview" ||
+      intent.kind === "openCycleReview"
+    ) {
+      queueMicrotask(() => {
+        const ready = planDetail.dataset.plan !== undefined;
+        const blocking =
+          !planSaving.hasAttribute("hidden") ||
+          !planLoading.hasAttribute("hidden");
+        setHidden(goalForm, blocking || !ready || focus.isOpen());
+        paintReview(focus.reviewCycleId(), lastGoals, lastSchedule);
+      });
+    }
+  });
+
   return view;
+}
+
+function bucketSection(
+  title: string,
+  goals: readonly GoalRecord[],
+): HTMLElement {
+  const section = document.createElement("section");
+  section.className = "review-bucket";
+  const heading = document.createElement("h4");
+  heading.textContent = title;
+  section.append(heading);
+  if (goals.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    empty.textContent = "None";
+    section.append(empty);
+    return section;
+  }
+  const list = document.createElement("ul");
+  for (const goal of goals) {
+    const item = document.createElement("li");
+    item.textContent = `${goal.title} (${goal.state})`;
+    list.append(item);
+  }
+  section.append(list);
+  return section;
+}
+
+function highlightSelected(list: HTMLElement, selected: string | null): void {
+  for (const node of list.querySelectorAll("article.goal")) {
+    if (!(node instanceof HTMLElement)) continue;
+    if (selected !== null && node.dataset.goal === selected)
+      node.dataset.selected = "true";
+    else delete node.dataset.selected;
+  }
 }
 
 class PlanListView {
@@ -417,24 +619,41 @@ const shellHtml = `
       <button type="submit">Create plan</button>
     </form>
   </section>
-  <section class="detail" id="plan-detail" hidden>
+  <section class="detail" id="plan-detail" hidden data-focus="open">
     <div class="plan-toolbar">
       <h2 id="plan-heading"></h2>
-      <p class="mode-label" id="plan-mode">Do</p>
-      <button type="button" id="show-experiments" class="ghost">Experiments</button>
+      <p class="mode-label" id="plan-mode">Focus</p>
+      <button type="button" id="focus-toggle" aria-pressed="true">Close Focus</button>
+      <button type="button" id="jump-now" class="ghost">Jump to now</button>
+      <button type="button" id="show-settings" class="ghost">Settings</button>
     </div>
     <p class="saving" id="plan-saving" hidden>Saving this plan…</p>
     <p class="saving" id="plan-loading" hidden>Loading goals…</p>
     <section class="experiments" id="experiments-panel" hidden></section>
-    <form id="goal-form" aria-label="Add goal">
-      <label>Title <input name="title"></label>
-      <label>Description <textarea name="description"></textarea></label>
-      <button type="submit">Add goal</button>
-    </form>
-    <p class="empty" id="goal-empty">No goals yet.</p>
-    <div class="do" id="goal-list" aria-label="Do">
-      <p class="do-anchor" id="do-now-anchor" hidden>Now</p>
+    <div class="plan-workspace">
+      <div class="plan-board" id="plan-board" data-mode="chronometer"></div>
+      <div class="tray-chrome" id="tray-chrome" hidden>
+        <form id="goal-form" aria-label="Add goal">
+          <label>Title <input name="title"></label>
+          <label>Description <textarea name="description"></textarea></label>
+          <button type="submit">Add goal</button>
+        </form>
+      </div>
+      <div class="focus-panel" id="focus-panel">
+        <p class="empty" id="goal-empty">No goals yet.</p>
+        <div class="do" id="goal-list" aria-label="Focus">
+          <p class="do-anchor" id="do-now-anchor" hidden>Now</p>
+        </div>
+        <aside class="editor-dock" id="editor-dock" aria-label="Goal editor"></aside>
+      </div>
     </div>
+    <section class="review-panel" id="review-panel" hidden>
+      <div class="review-toolbar">
+        <h3 id="review-heading">Review</h3>
+        <button type="button" id="review-close" class="ghost">Close review</button>
+      </div>
+      <div id="review-body"></div>
+    </section>
   </section>
 </div>
 `;
