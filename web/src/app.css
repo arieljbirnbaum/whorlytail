@@ -344,7 +344,8 @@ button.ghost:hover {
 
 .plan-board {
   position: relative;
-  min-height: 12rem;
+  width: 100%;
+  height: 22rem;
   background: color-mix(in srgb, var(--wt-cream) 80%, var(--wt-warm-white));
   border: 1px solid color-mix(in srgb, var(--wt-ink) 18%, transparent);
   border-radius: 0.35rem;
@@ -353,14 +354,14 @@ button.ghost:hover {
 
 .plan-board[data-mode="chronometer"] {
   width: 4.5rem;
-  min-height: 22rem;
+  height: 22rem;
   justify-self: start;
 }
 
+/* Pixi autoDensity owns canvas CSS size; do not force 100%. */
 .plan-board-canvas {
   display: block;
-  width: 100%;
-  height: 100%;
+  max-width: 100%;
 }
 
 .tray-chrome {
@@ -388,7 +389,7 @@ button.ghost:hover {
 
 .detail[data-focus="closed"] .plan-board {
   width: 100%;
-  min-height: 22rem;
+  height: 22rem;
 }
 
 .editor-dock {

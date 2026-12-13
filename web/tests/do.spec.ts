@@ -189,6 +189,19 @@ test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {
     "calendar",
   );
   await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
+  const board = page.locator("#plan-board");
+  const canvas = board.locator("canvas.plan-board-canvas");
+  await expect(canvas).toBeVisible();
+  // Canvas logical size should fill the calendar host, not the chronometer strip.
+  await expect
+    .poll(async () => {
+      return board.evaluate((host) => {
+        const el = host.querySelector("canvas");
+        if (!(el instanceof HTMLCanvasElement)) return 0;
+        return el.clientWidth;
+      });
+    })
+    .toBeGreaterThan(200);
   await openFocus(page);
   await expect(page.locator("#plan-mode")).toHaveText("Focus");
   await expect(page.locator("#plan-board")).toHaveAttribute(
@@ -196,6 +209,15 @@ test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {
     "chronometer",
   );
   await expect(page.getByRole("form", { name: "Add goal" })).toBeHidden();
+  await expect
+    .poll(async () => {
+      return board.evaluate((host) => {
+        const el = host.querySelector("canvas");
+        if (!(el instanceof HTMLCanvasElement)) return 9999;
+        return el.clientWidth;
+      });
+    })
+    .toBeLessThan(120);
 });
 
 async function signUp(page: Page, username: string): Promise<void> {

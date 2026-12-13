@@ -75,6 +75,8 @@ export class FocusShell {
     setHidden(this.focusPanel, !this.open);
     setHidden(this.trayChrome, this.open);
     this.boardHost.dataset.mode = this.open ? "chronometer" : "calendar";
+    // Force a layout read so chronometer↔calendar width is settled before Pixi paints.
+    void this.boardHost.offsetWidth;
     this.board.setFocusOpen(this.open);
     const reviewing = this.reviewCycle !== null;
     setHidden(this.reviewPanel, !reviewing);

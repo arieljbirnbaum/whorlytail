@@ -45,6 +45,8 @@ export class PlanBoard {
   private trayDock: "top" | "bottom" = "bottom";
   private lastPaint: BoardPaintInput | null = null;
   private cameraY = 0;
+  private hostObserver: ResizeObserver | null = null;
+  private relayoutFrame = 0;
   private readonly onResize = () => {
     this.resize();
     if (this.lastPaint !== null) this.paint(this.lastPaint);
@@ -69,7 +71,7 @@ export class PlanBoard {
       antialias: true,
       resolution: Math.min(window.devicePixelRatio || 1, 2),
       autoDensity: true,
-      resizeTo: this.host,
+      // Size from host via resize()/ResizeObserver — avoid resizeTo fighting CSS.
     });
     this.app = app;
     this.host.replaceChildren(app.canvas);
@@ -78,6 +80,10 @@ export class PlanBoard {
     app.stage.addChild(this.world);
     app.canvas.addEventListener("wheel", this.onWheel, { passive: false });
     window.addEventListener("resize", this.onResize);
+    this.hostObserver = new ResizeObserver(() => {
+      this.onResize();
+    });
+    this.hostObserver.observe(this.host);
     this.bus.subscribe((intent) => {
       if (intent.kind === "jumpToNow") {
         this.cameraY = 0;
@@ -93,7 +99,19 @@ export class PlanBoard {
   setFocusOpen(open: boolean): void {
     this.focusOpen = open;
     if (this.trayLayer !== null) this.trayLayer.visible = !open;
-    if (this.lastPaint !== null) this.paint(this.lastPaint);
+    // Mode CSS (chronometer ↔ calendar) may not have reflowed yet.
+    this.scheduleRelayout();
+  }
+
+  /** Resize + repaint after host layout changes (Focus toggle, etc.). */
+  scheduleRelayout(): void {
+    if (this.relayoutFrame !== 0) cancelAnimationFrame(this.relayoutFrame);
+    this.relayoutFrame = requestAnimationFrame(() => {
+      this.relayoutFrame = requestAnimationFrame(() => {
+        this.relayoutFrame = 0;
+        this.onResize();
+      });
+    });
   }
 
   paint(input: BoardPaintInput): void {
@@ -105,8 +123,9 @@ export class PlanBoard {
       this.trayLayer === null
     )
       return;
-    const width = this.host.clientWidth || 320;
-    const height = this.host.clientHeight || 240;
+    this.resize();
+    const width = Math.max(1, this.host.clientWidth || 320);
+    const height = Math.max(1, this.host.clientHeight || 240);
     this.calendarLayer.removeChildren();
     this.trayLayer.removeChildren();
 
@@ -357,6 +376,12 @@ export class PlanBoard {
   }
 
   destroy(): void {
+    if (this.relayoutFrame !== 0) {
+      cancelAnimationFrame(this.relayoutFrame);
+      this.relayoutFrame = 0;
+    }
+    this.hostObserver?.disconnect();
+    this.hostObserver = null;
     window.removeEventListener("resize", this.onResize);
     this.app?.canvas.removeEventListener("wheel", this.onWheel);
     this.app?.destroy(true);
