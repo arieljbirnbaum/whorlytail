@@ -13,5 +13,5 @@ here=$(cd "$(dirname "$0")" && pwd)
 preview_require_service
 preview_require_ssh
 
-preview_ssh sudo -n bash -c \
-  "set -a; . \"$ENV_FILE\"; set +a; exec runuser -u \"$SERVICE_USER\" -- \"$BINARY_PATH\" issue-invite"
+# One ssh argument so the remote shell keeps the bash -c script intact.
+preview_ssh "sudo -n bash -c 'set -a; . \"$ENV_FILE\"; set +a; exec runuser -u \"$SERVICE_USER\" -- \"$BINARY_PATH\" issue-invite'"

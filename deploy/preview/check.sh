@@ -20,8 +20,12 @@ must_fail() {
 test -x deploy/preview/issue-invite.sh
 test -x deploy/preview/delete-account.sh
 test -x deploy/preview/seed-demo.sh
+test -x deploy/preview/seed-demo-on-host.sh
 test -x deploy/preview/seed-fixtures.py
 test -x deploy/preview/slugify-ref.sh
+test -f deploy/preview/verify-cookie-login.mjs
+test -x deploy/preview/verify-cookie-localhost.py
+test -x deploy/preview/ci-verify.sh
 
 test "$(deploy/preview/slugify-ref.sh cursor/ail-104-preview)" = "cursor-ail-104-preview"
 must_fail "an empty ref slug" deploy/preview/slugify-ref.sh ""
@@ -65,6 +69,16 @@ invite
 password-long-enough
 EOF
 
+must_fail "verify-cookie-login without args" \
+  node deploy/preview/verify-cookie-login.mjs
+
+must_fail "verify-cookie-localhost without args" \
+  python3 deploy/preview/verify-cookie-localhost.py
+
+must_fail "seed-demo-on-host without args" deploy/preview/seed-demo-on-host.sh
+
+must_fail "ci-verify without args" deploy/preview/ci-verify.sh
+
 # Refusals above must not have needed the network; a blackhole proxy catches slips.
 export https_proxy=http://127.0.0.1:9
 export http_proxy=http://127.0.0.1:9
@@ -78,5 +92,16 @@ invite
 password-long-enough
 EOF
 
+must_fail "seed-fixtures with a non-loopback http origin" \
+  python3 deploy/preview/seed-fixtures.py \
+  http://example.com \
+  whorlytail-preview.ailurid.app \
+  demo \
+  Europe/Berlin <<'EOF'
+invite
+password-long-enough
+EOF
+
 python3 -m py_compile deploy/preview/seed-fixtures.py
+python3 -m py_compile deploy/preview/verify-cookie-localhost.py
 echo "preview helpers ok"
