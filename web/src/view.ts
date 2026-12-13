@@ -1,6 +1,6 @@
 import { createApp, h, ref, type App as VueApp } from "vue";
-import type { DoExperiments } from "./domain/do.ts";
 import type { DependencyEdge } from "./domain/dependencies.ts";
+import type { DoExperiments } from "./domain/do.ts";
 import type { GoalRecord, GoalState } from "./domain/goals.ts";
 import type { ParentLink } from "./domain/parents.ts";
 import type { PlanRecord } from "./domain/plans.ts";
@@ -91,7 +91,9 @@ export function createView(document: Document): View {
   const plansPane = requiredElement(root, "plans-pane", HTMLElement);
   const plansMount: {
     app: VueApp | null;
-    paint: ((plans: readonly PlanRecord[], openPlan: string | null) => void) | null;
+    paint:
+      | ((plans: readonly PlanRecord[], openPlan: string | null) => void)
+      | null;
   } = { app: null, paint: null };
   const experimentsMount: { app: VueApp | null } = { app: null };
   const planDetail = requiredElement(root, "plan-detail", HTMLElement);
@@ -154,12 +156,7 @@ export function createView(document: Document): View {
     board,
   );
   const dock = new EditorDock(editorHost);
-  const goals = new DoScreenView(
-    goalList,
-    goalEmpty,
-    nowAnchor,
-    experimentsPanel,
-  );
+  const goals = new DoScreenView(goalList, goalEmpty, nowAnchor);
 
   let selectedGoal: string | null = null;
   let lastGoals: ReadonlyMap<string, GoalRecord> = new Map();
@@ -317,7 +314,10 @@ export function createView(document: Document): View {
           },
         });
         const instance = plansMount.app.mount(plansPane) as unknown as {
-          paint: (plans: readonly PlanRecord[], openPlan: string | null) => void;
+          paint: (
+            plans: readonly PlanRecord[],
+            openPlan: string | null,
+          ) => void;
         };
         plansMount.paint = (listed, openPlan) => {
           instance.paint(listed, openPlan);

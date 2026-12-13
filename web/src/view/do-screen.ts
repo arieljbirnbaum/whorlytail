@@ -55,18 +55,15 @@ export class DoScreenView {
   private expandedBandKeys = new Set<string>();
   private lastPaint: DoPaintInput | null = null;
   private readonly nowAnchor: HTMLElement;
-  private readonly experimentsPanel: HTMLElement;
   private readonly empty: HTMLElement;
 
   constructor(
     private readonly root: HTMLElement,
     empty: HTMLElement,
     nowAnchor: HTMLElement,
-    experimentsPanel: HTMLElement,
   ) {
     this.empty = empty;
     this.nowAnchor = nowAnchor;
-    this.experimentsPanel = experimentsPanel;
     window.addEventListener("resize", () => {
       if (this.lastPaint !== null) this.paint(this.lastPaint);
     });
@@ -576,4 +573,3 @@ function requiredChild(root: ParentNode, selector: string): HTMLElement {
   if (!(found instanceof HTMLElement)) throw new Error(`missing ${selector}`);
   return found;
 }
-
