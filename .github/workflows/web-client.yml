@@ -44,6 +44,8 @@ jobs:
         run: npm ci
 
       - name: Build
+        env:
+          WHORLYTAIL_WEB_BASE: /app/
         run: npm run build
 
       - name: Write config.json

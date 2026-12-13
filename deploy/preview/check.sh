@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Local checks for preview helper scripts. Does not SSH and does not call an API.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+must_fail() {
+  local label=$1
+  shift
+  if "$@"; then
+    echo "check.sh: $label was accepted" >&2
+    exit 1
+  fi
+}
+
+test -x deploy/preview/issue-invite.sh
+test -x deploy/preview/delete-account.sh
+test -x deploy/preview/seed-demo.sh
+test -x deploy/preview/seed-fixtures.py
+test -x deploy/preview/slugify-ref.sh
+
+test "$(deploy/preview/slugify-ref.sh cursor/ail-104-preview)" = "cursor-ail-104-preview"
+must_fail "an empty ref slug" deploy/preview/slugify-ref.sh ""
+
+must_fail "delete-account without a name" deploy/preview/delete-account.sh
+must_fail "delete-account with a space" deploy/preview/delete-account.sh "bad name"
+must_fail "seed-demo without args" deploy/preview/seed-demo.sh
+must_fail "seed-fixtures without args" python3 deploy/preview/seed-fixtures.py
+
+printf '' | must_fail "seed-fixtures with empty stdin" \
+  python3 deploy/preview/seed-fixtures.py \
+  https://whorlytail-api-preview.ailurid.app \
+  whorlytail-preview.ailurid.app \
+  demo \
+  Europe/Berlin
+
+printf '%s\n' invite | must_fail "seed-fixtures with only an invite" \
+  python3 deploy/preview/seed-fixtures.py \
+  https://whorlytail-api-preview.ailurid.app \
+  whorlytail-preview.ailurid.app \
+  demo \
+  Europe/Berlin
+
+must_fail "seed-fixtures with a path in the API origin" \
+  python3 deploy/preview/seed-fixtures.py \
+  https://whorlytail-api-preview.ailurid.app/rpc \
+  whorlytail-preview.ailurid.app \
+  demo \
+  Europe/Berlin <<'EOF'
+invite
+password-long-enough
+EOF
+
+must_fail "seed-fixtures with an uppercase username" \
+  python3 deploy/preview/seed-fixtures.py \
+  https://whorlytail-api-preview.ailurid.app \
+  whorlytail-preview.ailurid.app \
+  Demo \
+  Europe/Berlin <<'EOF'
+invite
+password-long-enough
+EOF
+
+# Refusals above must not have needed the network; a blackhole proxy catches slips.
+export https_proxy=http://127.0.0.1:9
+export http_proxy=http://127.0.0.1:9
+must_fail "seed-fixtures against an unreachable host" \
+  python3 deploy/preview/seed-fixtures.py \
+  https://whorlytail-api-preview.ailurid.app \
+  whorlytail-preview.ailurid.app \
+  demo \
+  Europe/Berlin <<'EOF'
+invite
+password-long-enough
+EOF
+
+python3 -m py_compile deploy/preview/seed-fixtures.py
+echo "preview helpers ok"

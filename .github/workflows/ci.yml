@@ -480,4 +480,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Check site assembly
-        run: deploy/site/check.sh
+        run: |
+          set -euo pipefail
+          deploy/site/check.sh
+          deploy/preview/check.sh

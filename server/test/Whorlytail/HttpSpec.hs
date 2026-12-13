@@ -34,7 +34,8 @@ import Whorlytail.Api.Uri (UriContext (..), planUris, renderCycleUri, renderGoal
 import Whorlytail.Backlog (DependencyCycleError (..), DependencyEdge (..), GoalNotFoundError (..), InvalidBacklogError (..), Uid (..))
 import Whorlytail.BacklogCommand (BatchRejection (..), CommandFailure (..))
 import Whorlytail.Json (PlanIds (..), encodeBlocks)
-import Whorlytail.Config (AllowedOrigin (..), ServerName (..))
+import Data.List.NonEmpty (NonEmpty ((:|)))
+import Whorlytail.Config (AllowedOrigins (..), ServerName (..))
 import Whorlytail.Tenant.Db (planConnection)
 import Whorlytail.TestAccounts
 
@@ -711,7 +712,7 @@ withAppAndServer :: (Application -> TestServer -> IO a) -> IO a
 withAppAndServer action = withTestServer $ \testServer ->
   action
     ( application
-        (testEnv testServer (AllowedOrigin "https://app.whorlytail.test"))
+        (testEnv testServer (AllowedOrigins ("https://app.whorlytail.test" :| [])))
     )
     testServer
 

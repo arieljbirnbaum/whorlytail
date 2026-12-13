@@ -1,0 +1,137 @@
+name: Publish site preview
+
+# A push does not publish. Dispatch publishes the selected ref as the shared
+# Pages preview branch. That branch is never the Pages production branch.
+# Checks are the newest pull request or manual CI run of this exact commit.
+# That run must have succeeded. A push CI run does not count.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: publish-site-preview
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish site preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: preview
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Require green checks for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          deploy/preview-green-checks-run.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "nothing was published"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Require the host settings
+        working-directory: web
+        env:
+          WHORLYTAIL_API_ORIGIN: ${{ vars.WHORLYTAIL_API_ORIGIN }}
+          WHORLYTAIL_SERVER_NAME: ${{ vars.WHORLYTAIL_SERVER_NAME }}
+        run: |
+          set -euo pipefail
+          ./write-config.sh /tmp/whorlytail-web-config.json
+          rm -f /tmp/whorlytail-web-config.json
+
+      - name: Require the Pages settings
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+          CLOUDFLARE_PAGES_PREVIEW_BRANCH: ${{ vars.CLOUDFLARE_PAGES_PREVIEW_BRANCH }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN is unset. Add it as a secret on the preview environment: an API token with Account, Cloudflare Pages, Edit." >&2
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "CLOUDFLARE_ACCOUNT_ID is unset. Set it as a variable on the preview environment. It is the account id, not a credential." >&2
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_PAGES_PROJECT" ]; then
+            echo "CLOUDFLARE_PAGES_PROJECT is unset. Set it as a variable on the preview environment: the Pages project name." >&2
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_PAGES_PREVIEW_BRANCH" ]; then
+            echo "CLOUDFLARE_PAGES_PREVIEW_BRANCH is unset. Set it as a variable on the preview environment: the Pages branch name for the preview custom domain (not the production branch)." >&2
+            exit 1
+          fi
+          case $CLOUDFLARE_PAGES_PREVIEW_BRANCH in
+            ''|-*|*[[:space:]]*|*[![:print:]]*|*'..'*)
+              echo "CLOUDFLARE_PAGES_PREVIEW_BRANCH is not a branch name" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Install
+        working-directory: web
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+
+      - name: Slug for this ref
+        id: slug
+        run: |
+          set -euo pipefail
+          slug=$(deploy/preview/slugify-ref.sh "$GITHUB_REF_NAME")
+          echo "value=$slug" >> "$GITHUB_OUTPUT"
+          echo "preview path /r/$slug/app/"
+
+      - name: Build
+        working-directory: web
+        env:
+          WHORLYTAIL_WEB_BASE: /r/${{ steps.slug.outputs.value }}/app/
+        run: npm run build
+
+      - name: Write config.json
+        working-directory: web
+        env:
+          WHORLYTAIL_API_ORIGIN: ${{ vars.WHORLYTAIL_API_ORIGIN }}
+          WHORLYTAIL_SERVER_NAME: ${{ vars.WHORLYTAIL_SERVER_NAME }}
+        run: ./write-config.sh dist/config.json
+
+      - name: Assemble the preview site
+        id: site
+        run: |
+          set -euo pipefail
+          parent=$(mktemp -d)
+          out=$parent/site
+          deploy/site/assemble-preview.sh web/dist "$out" "${{ steps.slug.outputs.value }}"
+          echo "directory=$out" >> "$GITHUB_OUTPUT"
+
+      - name: Install Wrangler
+        working-directory: deploy/site
+        run: npm ci
+
+      - name: Publish preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+          CLOUDFLARE_PAGES_PREVIEW_BRANCH: ${{ vars.CLOUDFLARE_PAGES_PREVIEW_BRANCH }}
+          OUTPUT_DIR: ${{ steps.site.outputs.directory }}
+        run: |
+          set -euo pipefail
+          message=$(git log -1 --format=%s)
+          deploy/site/publish.sh \
+            deploy/site/node_modules/.bin/wrangler \
+            "$OUTPUT_DIR" \
+            "$CLOUDFLARE_PAGES_PREVIEW_BRANCH" \
+            "$GITHUB_SHA" \
+            "$message" \
+            preview

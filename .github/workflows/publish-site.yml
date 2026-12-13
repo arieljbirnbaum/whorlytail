@@ -83,6 +83,8 @@ jobs:
 
       - name: Build
         working-directory: web
+        env:
+          WHORLYTAIL_WEB_BASE: /app/
         run: npm run build
 
       - name: Write config.json
@@ -120,4 +122,5 @@ jobs:
             "$OUTPUT_DIR" \
             "$PUBLISH_BRANCH" \
             "$GITHUB_SHA" \
-            "$message"
+            "$message" \
+            production

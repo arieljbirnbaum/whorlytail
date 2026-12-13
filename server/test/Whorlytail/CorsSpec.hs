@@ -4,6 +4,7 @@ module Whorlytail.CorsSpec (tests) where
 
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LazyByteString
+import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text.Encoding (decodeUtf8Lenient)
 import Network.HTTP.Types (Header, Method, HeaderName, methodGet, methodOptions, methodPost, statusCode)
 import Network.Wai (Application, defaultRequest, requestHeaders, requestMethod)
@@ -13,25 +14,29 @@ import Test.Tasty.HUnit (assertBool, testCase, (@?=))
 import Whorlytail.Api.Cors (preflightMaxAgeSeconds)
 import Whorlytail.Api.Errors (maxRequestBodyBytes)
 import Whorlytail.Api.Handlers (application)
-import Whorlytail.Config (AllowedOrigin (..), parseAllowedOrigin)
+import Whorlytail.Config (AllowedOrigins (..), parseAllowedOrigins, parseOneAllowedOrigin)
 import Whorlytail.TestAccounts
 
 tests :: TestTree
 tests =
   testGroup
     "CORS"
-    [ testCase "the allowed origin gets Access-Control-Allow-Origin and Vary: Origin on a response" allowedOriginIsEchoed,
+    [ testCase "an allowed origin gets Access-Control-Allow-Origin and Vary: Origin on a response" allowedOriginIsEchoed,
+      testCase "each of several allowed origins is echoed" severalAllowedOriginsAreEchoed,
       testCase "a foreign origin, a look-alike origin and no origin get no Access-Control-Allow-Origin" otherOriginsGetNothing,
-      testCase "a preflight from the allowed origin is 204 with the right headers and needs no token" preflightIsAnswered,
+      testCase "a preflight from an allowed origin is 204 with the right headers and needs no token" preflightIsAnswered,
       testCase "a preflight from another origin is 204 without any permission" foreignPreflight,
       testCase "preflight is only answered on /rpc and /query" preflightOnlyOnApiPaths,
       testCase "typed error responses carry the headers" errorsCarryHeaders,
-      testCase "credentials are allowed to the allowed origin only" credentialsOnlyForAllowedOrigin,
-      testCase "the allowed origin must be a bare https origin" originParsing
+      testCase "credentials are allowed to the allowed origins only" credentialsOnlyForAllowedOrigin,
+      testCase "allowed origins must be bare https origins, comma-separated without spaces" originParsing
     ]
 
 origin :: ByteString
 origin = "https://app.whorlytail.test"
+
+previewOrigin :: ByteString
+previewOrigin = "https://preview.whorlytail.test"
 
 allowOrigin, allowMethods, allowHeaders, maxAge, vary, allowCredentials :: HeaderName
 allowOrigin = "Access-Control-Allow-Origin"
@@ -47,6 +52,18 @@ allowedOriginIsEchoed = withApp $ \app -> do
   statusCode (simpleStatus response) @?= 401
   header allowOrigin response @?= Just origin
   header vary response @?= Just "Origin"
+
+severalAllowedOriginsAreEchoed :: IO ()
+severalAllowedOriginsAreEchoed = withOrigins (AllowedOrigins (decodeUtf8Lenient origin :| [decodeUtf8Lenient previewOrigin])) $ \app -> do
+  fromSite <- send app methodPost "/query" [("Origin", origin), jsonType] "{}"
+  header allowOrigin fromSite @?= Just origin
+  header allowCredentials fromSite @?= Just "true"
+  fromPreview <- send app methodPost "/query" [("Origin", previewOrigin), jsonType] "{}"
+  header allowOrigin fromPreview @?= Just previewOrigin
+  header allowCredentials fromPreview @?= Just "true"
+  fromForeign <- send app methodPost "/query" [("Origin", "https://evil.example"), jsonType] "{}"
+  header allowOrigin fromForeign @?= Nothing
+  header allowCredentials fromForeign @?= Nothing
 
 otherOriginsGetNothing :: IO ()
 otherOriginsGetNothing = withApp $ \app -> do
@@ -149,11 +166,25 @@ credentialsOnlyForAllowedOrigin = withApp $ \app -> do
 
 originParsing :: IO ()
 originParsing = do
-  parseAllowedOrigin "https://app.example.com" @?= Just (AllowedOrigin "https://app.example.com")
-  parseAllowedOrigin "https://localhost:5173" @?= Just (AllowedOrigin "https://localhost:5173")
+  parseOneAllowedOrigin "https://app.example.com" @?= Just "https://app.example.com"
+  parseOneAllowedOrigin "https://localhost:5173" @?= Just "https://localhost:5173"
   mapM_
-    (\raw -> parseAllowedOrigin raw @?= Nothing)
+    (\raw -> parseOneAllowedOrigin raw @?= Nothing)
     ["", "*", "null", "http://app.example.com", "https://", "https://app.example.com/", "https://app.example.com/x", "https://App.example.com", "https://a.b:", "https://a.b:x1", "https://a.b:1234567", "app.example.com"]
+  parseAllowedOrigins "https://app.example.com" @?= Just (AllowedOrigins ("https://app.example.com" :| []))
+  parseAllowedOrigins "https://app.example.com,https://preview.example.com"
+    @?= Just (AllowedOrigins ("https://app.example.com" :| ["https://preview.example.com"]))
+  mapM_
+    (\raw -> parseAllowedOrigins raw @?= Nothing)
+    [ "",
+      "*",
+      "https://app.example.com,",
+      ",https://app.example.com",
+      "https://app.example.com,https://app.example.com",
+      "https://app.example.com, https://preview.example.com",
+      "http://app.example.com",
+      "https://app.example.com/"
+    ]
 
 -- helpers -------------------------------------------------------------
 
@@ -161,11 +192,11 @@ jsonType :: Header
 jsonType = ("Content-Type", "application/json")
 
 withApp :: (Application -> IO a) -> IO a
-withApp action = withTestServer $ \testServer ->
-  action
-    ( application
-        (testEnv testServer (AllowedOrigin (decodeUtf8Lenient origin)))
-    )
+withApp = withOrigins (AllowedOrigins (decodeUtf8Lenient origin :| []))
+
+withOrigins :: AllowedOrigins -> (Application -> IO a) -> IO a
+withOrigins origins action = withTestServer $ \testServer ->
+  action (application (testEnv testServer origins))
 
 header :: HeaderName -> SResponse -> Maybe ByteString
 header name = lookup name . simpleHeaders

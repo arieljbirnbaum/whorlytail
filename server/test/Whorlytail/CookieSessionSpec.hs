@@ -18,7 +18,8 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import Whorlytail.Api.Errors (ApiError (..), responseBody)
 import Whorlytail.Api.Handlers (application)
-import Whorlytail.Config (AllowedOrigin (..))
+import Data.List.NonEmpty (NonEmpty ((:|)))
+import Whorlytail.Config (AllowedOrigins (..))
 import Whorlytail.Json (encodeAccepted)
 import Whorlytail.TestAccounts
 
@@ -49,7 +50,7 @@ thirtyDays = "2592000"
 
 withApp :: (Application -> TestServer -> IO a) -> IO a
 withApp action = withTestServer $ \testServer ->
-  action (application (testEnv testServer (AllowedOrigin (decodeUtf8 siteOrigin)))) testServer
+  action (application (testEnv testServer (AllowedOrigins (decodeUtf8 siteOrigin :| [])))) testServer
 
 post :: Application -> ByteString -> [Header] -> Value -> IO SResponse
 post app path headers body =
