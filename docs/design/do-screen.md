@@ -1,8 +1,9 @@
 # Do
 
 The three plan views are **Plan**, **Do**, and **Review** — one short verb each. This document
-is Do: the main execution view of one Whorlytail plan. Plan and Review are sibling surfaces;
-they are not specified here.
+is Do: the main execution view of one Whorlytail plan. Plan and Review are sibling surfaces
+([plan-screen.md](plan-screen.md), [review-screen.md](review-screen.md)); shared chrome and how
+the spatial calendar reads across modes are in [plan-modes.md](plan-modes.md).
 
 This is a UX spec, and it is abstract: orthogonal to any particular client. It defines regions,
 axes, budgets, and behaviours. Each client maps that layout onto its own screen, whether the
