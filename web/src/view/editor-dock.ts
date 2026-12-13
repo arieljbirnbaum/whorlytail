@@ -7,10 +7,16 @@ export type EditorDockActions = {
   ): void;
 };
 
+type TipTapNode = {
+  readonly type: string;
+  readonly text?: string;
+  readonly content?: readonly TipTapNode[];
+};
+
 type TipTapEditor = {
   commands: {
     setContent: (
-      content: string,
+      content: string | TipTapNode,
       options?: { emitUpdate?: boolean },
     ) => boolean;
   };
@@ -80,7 +86,7 @@ export class EditorDock {
     this.suppress = true;
     this.titleInput.value = title;
     void this.ensureEditor().then(() => {
-      this.editor?.commands.setContent(descriptionToHtml(description), {
+      this.editor?.commands.setContent(descriptionDocument(description), {
         emitUpdate: false,
       });
       this.suppress = false;
@@ -138,19 +144,17 @@ export class EditorDock {
   }
 }
 
-function descriptionToHtml(text: string): string {
-  if (text.length === 0) return "<p></p>";
-  return text
-    .split("\n")
-    .map((line) => `<p>${escapeHtml(line)}</p>`)
-    .join("");
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+/** Plain description as a TipTap document. The editor owns markup. */
+function descriptionDocument(text: string): TipTapNode {
+  const lines = text.length === 0 ? [""] : text.split("\n");
+  return {
+    type: "doc",
+    content: lines.map((line) =>
+      line.length === 0
+        ? { type: "paragraph" }
+        : { type: "paragraph", content: [{ type: "text", text: line }] },
+    ),
+  };
 }
 
 function setHidden(element: HTMLElement, hidden: boolean): void {
