@@ -8,12 +8,12 @@ chrome and mode switching: [plan-modes.md](plan-modes.md).
 This is a UX spec, abstract over clients. Alpha Review closes the Plan / Do / Review loop so
 dogfooding can judge the whole model. It is not a full evidence or media surface. Pictures as
 completion evidence wait; this screen does not reserve layout for them.
-Decisions of 2026-12-13 (thin alpha).
+Decisions of 2026-12-13 (thin alpha); open questions closed or moved the same day.
 
 ## What the screen is for
 
 Review answers: for a chosen window of time on this plan, what finished, what was cancelled,
-what was missed, and what was scheduled into that window but is still open?
+and what was scheduled into that window but is still open?
 
 The payoff matches Do’s spirit: the view itself rewards honest planning. Checking boxes earned
 nothing during Do; here the player sees the shape of what actually closed. No scores, streaks,
@@ -27,19 +27,19 @@ The same plan data as Plan and Do: goals and statuses, blocks, parents, tracks, 
 schedule, dues. No new wire. Display readings only:
 
 - which cycles fall in the **review window**;
-- goals scheduled into those cycles, grouped by outcome;
-- optionally, dues that fell inside the window even when the goal had no schedule (see open
-  questions).
+- goals **scheduled into** those cycles, grouped by outcome;
+- optionally, **off-cycle goals finished during** the window (experiment below) — finished
+  (`completed`) while the window’s time passed, but never scheduled into that cycle (or any
+  cycle). Unscheduled **dues** are a Plan question, not Review’s.
 
 Status words match Do: finished (`completed`), cancelled (`cancelled`), in progress
-(`inProgress`). **Missed** means work whose moment has passed and that is no longer being acted
-on — the same reading Do uses in the past band — not a stored status.
+(`inProgress`). Review does not invent a fourth stored status.
 
 ## The review window
 
-Default window for alpha: on **each track**, the cycle that **most recently ended** (resolved
-`endTime` ≤ now, latest such per track). Tracks with no ended cycle contribute nothing yet.
-The screen shows those cycles together as one retro, labelled by track order and interval.
+On **each track**, the cycle that **most recently ended** (resolved `endTime` ≤ now, latest such
+per track). Tracks with no ended cycle contribute nothing yet. The screen shows those cycles
+together as one retro, labelled by track order and interval.
 
 The player can narrow to a single cycle (pick one cell’s worth) once multi-track retros feel
 noisy. Extending the window to “this cycle and the previous one” per track can wait; start with
@@ -60,8 +60,6 @@ calendar as its primary chrome; it reuses cycle identity from Plan:
       …
     Cancelled
       …
-    Missed
-      …
     Still open (were scheduled here)
       …
 
@@ -69,8 +67,9 @@ calendar as its primary chrome; it reuses cycle identity from Plan:
 ```
 
 - Groups are outcome buckets, not Do’s Past / Now / Next bands.
-- **Still open** is the actionable residue: scheduled into the window, status still
-  `needsAction` or `inProgress`. Those rows are why the loop matters — Plan can take them next.
+- **Still open** is scheduled into the window with status still `needsAction` or `inProgress`
+  (including work that crossed the cycle end still in progress). Those rows are residue: the
+  loop closes by **punting** them forward (below), not by a separate “carry” label.
 - Empty buckets omit or collapse; do not pad with placeholder copy forests.
 - Parent / dependency detail stays minimal: title and status are enough; expanding a row may
   show the cycle and due if present.
@@ -78,27 +77,40 @@ calendar as its primary chrome; it reuses cycle identity from Plan:
 A compact link or control back to the same cycles on Plan (calendar focused on those cells) is
 welcome; duplicating the full grid on Review is not required for thin alpha.
 
+## Residue is punt, not reschedule
+
+A goal has at most one schedule placement. Moving the same goal to a later cycle with
+`setSchedule` would pull it out of the ended cycle’s membership, so the retro would no longer
+show that unmet work as belonging to the finished window.
+
+**Punt** is the act that fits: create (or reuse) forward work in a future cycle, and fossilize
+the unmet goal in the finished cycle (typically `cancelled` or another agreed disposition), as
+composed on Do ([do-screen.md](do-screen.md), [tracks-cycles-api.md](tracks-cycles-api.md)).
+Still-open rows on Review offer punt (or a jump to Do/Plan to punt). There is no separate
+Review-only “carry-forward” that only rewrites schedule.
+
+In-progress goals left in an ended cycle are the same residue bucket — still open — and the
+same punt path. No extra “carried across the boundary” chrome in alpha.
+
 ## Acts on this screen (alpha)
 
 | Act | Effect |
 | --- | --- |
 | Choose window | Default last-ended per track; optional single-cycle focus |
 | Read outcomes | No server write |
-| Carry still-open into a next cycle | Optional playable write: `setSchedule` onto a chosen later cycle (or leave for Plan) |
+| Punt still-open residue | Same composition as Do: forward goal + fossilize unmet in this cycle |
 
-Default: **carry-forward is available** as one explicit control on still-open rows, so Review is
-not a dead end. Heavy rescheduling, dependency edits, and track surgery stay on Plan. Status
-completion stays on Do unless shared chrome already exposes it.
+Heavy rescheduling, dependency edits, and track surgery stay on Plan. Finishing work stays on
+Do unless shared chrome already exposes it.
 
 No attach-photo, no gallery, no evidence field.
 
 ## Shared language with Plan and Do
 
 - Cycle membership and “current cycle” mean the same as elsewhere.
-- Finished / cancelled / missed align with Do’s past-band vocabulary; Review just gathers them
-  for a closed interval instead of a scrollable past.
-- Unscheduled goals that never entered the window do not appear in cycle buckets. They remain
-  Plan’s pool and Do’s bands.
+- Finished / cancelled match Do’s vocabulary; Review gathers them for a closed interval.
+- Unscheduled goals that never entered the window stay out of schedule buckets. Off-cycle
+  finishes are optional (experiment). Dues-without-schedule chrome lives on Plan.
 
 ## Visual pointers
 
@@ -111,18 +123,25 @@ still-open rows a step stronger so residue is obvious. No new tokens for alpha.
 - Charts, scores, heatmaps, or cross-plan portfolios.
 - Editing cycle bounds or track order from Review.
 - A mandatory journal or free-text retro field (add later only if dogfooding asks).
+- Treating unscheduled dues as Review membership (ask on Plan instead).
 
-## Open questions
+## Experiments
 
-1. **Window default.** Default: last ended cycle per track, shown together. Alternatives: single
-   global time range (calendar week); only the track the player last focused in Plan or Do.
-2. **Unscheduled dues in the window.** Default: omit (schedule-defined retro). Alternative:
-   include goals whose due instant falls in the window even with no schedule.
-3. **Carry-forward on Review.** Default: allow one `setSchedule` affordance on still-open rows.
-   Alternative: read-only Review; all placement returns to Plan.
-4. **In-progress goals in an ended cycle.** Default: list under Still open (scheduled residue).
-   Alternative: a separate “carried across the boundary” label — only if dogfooding confuses
-   them with forgotten needsAction work.
-5. **Missed vs cancelled.** Default: keep both buckets when the client already distinguishes
-   missed as a display reading; if missed is still fuzzy in the Do stub, fold ambiguous rows
-   into cancelled or still-open rather than inventing a new status.
+Same experiments-panel pattern as Do / Plan. Alpha affordance; not new wire.
+
+### Off-cycle finishes in the window
+
+Goals that became `completed` while the window’s time passed, but were **not** scheduled into
+that cycle.
+
+- **Omit.** Retro is schedule-defined only (cells’ occupants).
+- **Include under Finished.** One finished list: scheduled finishes and off-cycle finishes,
+  with a quiet mark on the off-cycle ones.
+- **Separate “Finished off-cycle” group.** Keeps the cycle’s planned finish set distinct.
+
+## Locked
+
+- **Window default:** last ended cycle per track, shown together.
+- **Residue:** punt (fossilize + forward goal), not `setSchedule`-only carry.
+- **Still open** covers both `needsAction` and `inProgress` left on the ended cycle — no third
+  bucket for “crossed the boundary.”

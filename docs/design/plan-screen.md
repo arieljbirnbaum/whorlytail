@@ -63,8 +63,8 @@ not stored fields.
 
 - **Tracks** are rows (or columns on a rotated narrow layout — see below), in the plan’s track
   order. Order is scale hierarchy: earlier in the list is coarser or higher scale, later is
-  finer. There is no track title field; the client may show a short ordinal or id fragment only
-  if empty chrome confuses dogfooding.
+  finer. There is no track title field. Empty tracks stay **unlabelled** for now (no ordinal or
+  id cue); the row is still a place to drop cycles.
 - **Cycles** are the time cells on a track. Non-overlap is a core rule; the UI refuses or
   surfaces `cycleOverlap` rather than drawing stacked intervals on one track.
 - **Schedule** places a goal into exactly one cell. Moving a goal between cells is
@@ -80,16 +80,10 @@ goal without replacing the calendar with a full-screen form as the only mode.
 ## Axes and portrait
 
 Do’s alpha layout is a single portrait column (time by actionability). Plan’s identity needs
-**two axes** even in alpha: track × time. On a narrow screen:
-
-- Prefer **time horizontal, tracks vertical**, with horizontal scroll through cycles and a sticky
-  “now” gutter so the current cut stays findable.
-- The unscheduled pool sits **below** the grid (or as a collapsible strip under it), not as a
-  competing full-screen list that hides the calendar.
-
-Landscape can widen cells and show more cycles at once; it does not change the model. A client
-that cannot yet scroll two axes still must not fall back to “list plus widget” as the designed
-shape — stub the grid first, even if sparse.
+**two axes** even in alpha: track × time. How those axes orient on a narrow screen, and where
+the unscheduled pool sits, are experiments below. Landscape can widen cells and show more cycles
+at once; it does not change the model. A client that cannot yet scroll two axes still must not
+fall back to “list plus widget” as the designed shape — stub the grid first, even if sparse.
 
 ## Acts on this screen (alpha)
 
@@ -101,12 +95,13 @@ Enough to stub a playable Plan. Each act maps to existing commands; compositions
 | Add / remove dependency; set / unset parent | Same; parent still carries a dependency edge |
 | Add / reorder / remove track | `addTrack`, `moveTrack`, `removeTrack` (empty tracks only) |
 | Add / resize / move / remove cycle | Cycle commands; interval edits refuse overlap |
-| Schedule / unschedule | `setSchedule` / `unsetSchedule` via drag onto a cell or an explicit control |
+| Schedule / unschedule | `setSchedule` / `unsetSchedule` (gesture vs control: experiment below) |
 | Set / clear due | `setDue` / `unsetDue` on the selected goal |
 
-Status changes that mean “I am doing this now” or “this is finished” stay available if the
-client already exposes them from Plan, but Do remains the home for those gestures. Punting is
-specified on Do, not re-specified here.
+How much status mutation Plan offers is an experiment below. Do remains the home for acting and
+for punting ([do-screen.md](do-screen.md)); Plan does not re-specify punt. Dues without a
+schedule are a Plan concern (where they show on the calendar), not a Review concern — see
+experiments.
 
 Creating the first track and first cycle is part of Plan’s empty state: `createPlan` ships zero
 tracks, so a new plan’s calendar is empty until the player adds structure.
@@ -137,20 +132,49 @@ scheduled cells. Full web visual system waits on later UI work; tokens are enoug
 - Landscape-only features that block a scrollable grid on portrait.
 - Deep dependency-graph chrome beyond edges and parents needed to structure work.
 
-## Open questions
+## Experiments
 
-Product choices that affect layout or the Plan/Do split. The bullet after each is the smaller
-playable default used above; alternatives are listed so they stay easy to flip.
+Settled by trying them, not up front — same pattern as Do. The client offers every candidate
+through an experiments panel (alpha / cheats; hidden in normal use). None of these is a new
+wire field.
 
-1. **Narrow-screen axis orientation.** Default: time horizontal, tracks vertical, pool below.
-   Alternative: time vertical (closer to Do’s column) with tracks as horizontal strips — clearer
-   kinship with Do, weaker “calendar” reading.
-2. **Where unscheduled goals live.** Default: pool under the grid on the same screen.
-   Alternative: a toggle that swaps calendar and backlog list (risks list-first habits).
-3. **How much status mutation Plan offers.** Default: structure and schedule first; status
-   controls optional if already shared chrome. Alternative: Plan read-only for status, Do-only
-   for `setState`.
-4. **Empty track labelling.** Default: ordinal or minimal id cue only. Alternative: client-only
-   nickname not persisted (avoid until dogfooding proves need — no wire title).
-5. **Drag vs explicit schedule control.** Default: both acceptable; stub may use explicit
-   “place in cycle” before drag. Alternative: drag-only once gestures are solid.
+### Narrow-screen axis orientation
+
+- **Time across, tracks down.** Time horizontal, tracks vertical, horizontal scroll through
+  cycles, sticky now gutter. Pool placement is a separate experiment.
+- **Time down, tracks across.** Time vertical (closer to Do’s column), tracks as horizontal
+  strips — clearer kinship with Do, weaker calendar reading.
+
+### Where unscheduled goals live
+
+- **Pool under the grid.** Same screen; calendar stays primary.
+- **Pool as a side strip.** Beside the grid when width allows; under it when not.
+- **Swap toggle.** Calendar and backlog list trade the main surface (risks list-first habits).
+
+### Status mutation on Plan
+
+- **Structure first.** Schedule and backlog edits; status controls only if shared chrome already
+  exposes them.
+- **Full status.** `setState` available on Plan like Do.
+- **Read-only status.** Plan never changes status; Do owns `setState`.
+
+### Drag vs explicit schedule control
+
+- **Explicit first.** “Place in cycle” / pickers until gestures are solid; drag optional later.
+- **Both.** Drag onto a cell and an explicit control.
+- **Drag only.** Placement is a drag (or equivalent pointer gesture).
+
+### Dues without a schedule
+
+Whether a due with no cycle placement appears on Plan (and how) is tried here, not on Review.
+
+- **Pool only.** Unscheduled dues stay in the unscheduled pool with a due mark; no calendar cell.
+- **Due tick on the time axis.** A mark on the now/time gutter or day without claiming a cycle
+  cell (still one schedule slot max — this is display only).
+- **Omit due chrome until scheduled.** Due is editable on the goal, but the calendar ignores it
+  until the goal has a cycle.
+
+## Locked for now
+
+- **Empty track labelling.** Leave empty: no ordinal, id fragment, or client-only nickname.
+  Tracks have no title on the wire.
