@@ -268,7 +268,22 @@ async function createPlan(page: Page, name: string): Promise<void> {
   const form = page.getByRole("form", { name: "Create plan" });
   await form.getByLabel("Name").fill(name);
   await form.getByRole("button", { name: "Create plan" }).click();
+  await closeFocusForPlanning(page);
+}
+
+async function closeFocusForPlanning(page: Page): Promise<void> {
+  const toggle = page.locator("#focus-toggle");
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-pressed")) === "true")
+    await toggle.click();
   await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
+}
+
+async function openFocus(page: Page): Promise<void> {
+  const toggle = page.locator("#focus-toggle");
+  if ((await toggle.getAttribute("aria-pressed")) !== "true")
+    await toggle.click();
+  await expect(page.locator("#plan-mode")).toHaveText("Focus");
 }
 
 async function addGoal(
@@ -276,11 +291,13 @@ async function addGoal(
   title: string,
   description: string,
 ): Promise<void> {
+  await closeFocusForPlanning(page);
   const form = page.getByRole("form", { name: "Add goal" });
   await form.getByLabel("Title").fill(title);
   await form.getByLabel("Description").fill(description);
   await form.getByRole("button", { name: "Add goal" }).click();
   await expect.poll(async () => titles(page)).toContain(title);
+  await openFocus(page);
 }
 
 async function articleWithTitle(page: Page, title: string): Promise<Locator> {
@@ -318,8 +335,7 @@ function cycleMessage(dependent: string, requisite: string): string {
 
 async function titles(page: Page): Promise<string[]> {
   return page
-    .getByRole("article")
-    .getByLabel("Title")
+    .locator("#goal-list article.goal .goal-title")
     .evaluateAll((elements) =>
       elements.map((element) =>
         element instanceof HTMLInputElement ? element.value : "",

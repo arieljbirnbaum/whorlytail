@@ -16,7 +16,8 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
   },
   webServer: {
-    command: "npm run certificate && npm run build && node tests/stub.mjs",
+    command:
+      "npm run certificate && npm run build && node ../harness/web/stub.mjs",
     url: `${origin}/__test/health`,
     ignoreHTTPSErrors: true,
     reuseExistingServer: false,

@@ -1,15 +1,11 @@
 import { type DependencyEdge, goalIsBlocked } from "../domain/dependencies.ts";
 import {
   bandKey,
-  bandOrders,
   type DoBandId,
   type DoExperiments,
   type DoPlacement,
-  detailBudgetScales,
-  finishedParentPlacements,
   initialDoExperiments,
   layoutDo,
-  pastWindows,
 } from "../domain/do.ts";
 import {
   type GoalRecord,
@@ -59,19 +55,15 @@ export class DoScreenView {
   private expandedBandKeys = new Set<string>();
   private lastPaint: DoPaintInput | null = null;
   private readonly nowAnchor: HTMLElement;
-  private readonly experimentsPanel: HTMLElement;
   private readonly empty: HTMLElement;
 
   constructor(
     private readonly root: HTMLElement,
     empty: HTMLElement,
     nowAnchor: HTMLElement,
-    experimentsPanel: HTMLElement,
   ) {
     this.empty = empty;
     this.nowAnchor = nowAnchor;
-    this.experimentsPanel = experimentsPanel;
-    this.buildExperimentsPanel();
     window.addEventListener("resize", () => {
       if (this.lastPaint !== null) this.paint(this.lastPaint);
     });
@@ -83,6 +75,16 @@ export class DoScreenView {
 
   setPlan(plan: string | null): void {
     this.plan = plan;
+  }
+
+  getExperiments(): DoExperiments {
+    return this.experiments;
+  }
+
+  setExperiments(next: DoExperiments): void {
+    this.experiments = next;
+    this.expandedBandKeys = new Set();
+    if (this.lastPaint !== null) this.paint(this.lastPaint);
   }
 
   paint(input: DoPaintInput): void {
@@ -355,65 +357,6 @@ export class DoScreenView {
     });
     return article;
   }
-
-  private buildExperimentsPanel(): void {
-    const title = document.createElement("h3");
-    title.textContent = "Experiments";
-    const form = document.createElement("form");
-    form.className = "experiments-form";
-    form.setAttribute("aria-label", "Do experiments");
-    form.append(
-      experimentSelect(
-        "Detail budget",
-        "detailBudget",
-        detailBudgetScales,
-        this.experiments.detailBudget,
-        (value) => {
-          if (!isDetailBudget(value)) return;
-          this.experiments = { ...this.experiments, detailBudget: value };
-          this.expandedBandKeys = new Set();
-          if (this.lastPaint !== null) this.paint(this.lastPaint);
-        },
-      ),
-      experimentSelect(
-        "Past window",
-        "pastWindow",
-        pastWindows,
-        this.experiments.pastWindow,
-        (value) => {
-          if (!isPastWindow(value)) return;
-          this.experiments = { ...this.experiments, pastWindow: value };
-          this.expandedBandKeys = new Set();
-          if (this.lastPaint !== null) this.paint(this.lastPaint);
-        },
-      ),
-      experimentSelect(
-        "Finished parent",
-        "finishedParent",
-        finishedParentPlacements,
-        this.experiments.finishedParent,
-        (value) => {
-          if (!isFinishedParent(value)) return;
-          this.experiments = { ...this.experiments, finishedParent: value };
-          this.expandedBandKeys = new Set();
-          if (this.lastPaint !== null) this.paint(this.lastPaint);
-        },
-      ),
-      experimentSelect(
-        "Band order",
-        "bandOrder",
-        bandOrders,
-        this.experiments.bandOrder,
-        (value) => {
-          if (!isBandOrder(value)) return;
-          this.experiments = { ...this.experiments, bandOrder: value };
-          this.expandedBandKeys = new Set();
-          if (this.lastPaint !== null) this.paint(this.lastPaint);
-        },
-      ),
-    );
-    this.experimentsPanel.replaceChildren(title, form);
-  }
 }
 
 const stateOptions: readonly {
@@ -573,31 +516,6 @@ function writeParent(
     pick.value = previous;
 }
 
-function experimentSelect(
-  labelText: string,
-  name: string,
-  values: readonly string[],
-  selected: string,
-  onChange: (value: string) => void,
-): HTMLLabelElement {
-  const label = document.createElement("label");
-  label.append(document.createTextNode(labelText));
-  const select = document.createElement("select");
-  select.name = name;
-  for (const value of values) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = value;
-    select.append(option);
-  }
-  select.value = selected;
-  select.addEventListener("change", () => {
-    onChange(select.value);
-  });
-  label.append(select);
-  return label;
-}
-
 function labeledControl(
   text: string,
   tag: "input" | "textarea",
@@ -654,22 +572,4 @@ function requiredChild(root: ParentNode, selector: string): HTMLElement {
   const found = root.querySelector(selector);
   if (!(found instanceof HTMLElement)) throw new Error(`missing ${selector}`);
   return found;
-}
-
-function isDetailBudget(value: string): value is DoExperiments["detailBudget"] {
-  return (detailBudgetScales as readonly string[]).includes(value);
-}
-
-function isPastWindow(value: string): value is DoExperiments["pastWindow"] {
-  return (pastWindows as readonly string[]).includes(value);
-}
-
-function isFinishedParent(
-  value: string,
-): value is DoExperiments["finishedParent"] {
-  return (finishedParentPlacements as readonly string[]).includes(value);
-}
-
-function isBandOrder(value: string): value is DoExperiments["bandOrder"] {
-  return (bandOrders as readonly string[]).includes(value);
 }

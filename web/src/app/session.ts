@@ -408,13 +408,19 @@ export function addTrack(
   sink: SessionSink,
   plan: string,
   index: number,
-): void {
+): string | null {
+  const loaded = loadedFor(session, plan);
+  if (loaded === null) return null;
+  if (!hasConfirmedPlan(session.plans, plan) || !loaded.goalsEditable)
+    return null;
+  const track = trackUri(plan, newId());
   enqueueBacklog(session, sink, plan, {
     kind: "addTrack",
     idempotencyKey: newId(),
-    track: trackUri(plan, newId()),
+    track,
     index,
   });
+  return track;
 }
 
 export function removeTrack(

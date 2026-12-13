@@ -32,7 +32,8 @@ test("paints Do bands for ready, blocked, and finished goals", async ({
   await expect(blocked).toHaveAttribute("data-blocked", "true");
   await done.getByLabel("State").selectOption("completed");
 
-  await expect(page.locator("#plan-mode")).toHaveText("Do");
+  await openFocus(page);
+  await expect(page.locator("#plan-mode")).toHaveText("Focus");
   await expect(page.locator("#do-now-anchor")).toBeVisible();
   await expect(ready).toHaveAttribute("data-band", "now");
   await expect(blocked).toHaveAttribute("data-band", "next");
@@ -138,9 +139,17 @@ test("marks current-cycle prominence after schedule seeding", async ({
   await request.post("/__test/clear-log");
   await page.reload();
   await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await openFocus(page);
+  await expect
+    .poll(async () =>
+      page.locator("#plan-detail").getAttribute("data-backlog-version"),
+    )
+    .not.toBeNull();
   const scheduled = await articleWithTitle(page, "In cycle");
   const unscheduled = await articleWithTitle(page, "Quiet");
-  await expect(scheduled).toHaveAttribute("data-current-cycle", "true");
+  await expect
+    .poll(async () => scheduled.getAttribute("data-current-cycle"))
+    .toBe("true");
   await expect(scheduled).toHaveAttribute("data-prominence", "full");
   await expect(unscheduled).toHaveAttribute("data-prominence", "quiet");
   await expect(page.locator('.do-band[data-band="now"]')).toContainText(
@@ -148,12 +157,14 @@ test("marks current-cycle prominence after schedule seeding", async ({
   );
 });
 
-test("experiments panel stays hidden until opened", async ({ page }) => {
+test("settings experiments panel stays hidden until opened", async ({
+  page,
+}) => {
   await signUp(page, "ada");
   await createPlan(page, "Home");
   await addGoal(page, "Alpha", "First");
   await expect(page.locator("#experiments-panel")).toBeHidden();
-  await page.getByRole("button", { name: "Experiments" }).click();
+  await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.locator("#experiments-panel")).toBeVisible();
   await expect(
     page.getByRole("form", { name: "Do experiments" }),
@@ -167,6 +178,49 @@ test("experiments panel stays hidden until opened", async ({ page }) => {
       .getByRole("form", { name: "Do experiments" })
       .getByLabel("Detail budget"),
   ).toHaveValue("oneGoalThenSignpost");
+});
+
+test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {
+  await signUp(page, "ada");
+  await createPlan(page, "Home");
+  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  await expect(page.locator("#plan-board")).toHaveAttribute(
+    "data-mode",
+    "calendar",
+  );
+  await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add track" })).toBeVisible();
+  await page.getByRole("button", { name: "Add track" }).click();
+  await expect(page.getByRole("button", { name: "Add track" })).toBeHidden();
+  const board = page.locator("#plan-board");
+  const canvas = board.locator("canvas.plan-board-canvas");
+  await expect(canvas).toBeVisible();
+  // Canvas logical size should fill the calendar host, not the chronometer strip.
+  await expect
+    .poll(async () => {
+      return board.evaluate((host) => {
+        const el = host.querySelector("canvas");
+        if (!(el instanceof HTMLCanvasElement)) return 0;
+        return el.clientWidth;
+      });
+    })
+    .toBeGreaterThan(200);
+  await openFocus(page);
+  await expect(page.locator("#plan-mode")).toHaveText("Focus");
+  await expect(page.locator("#plan-board")).toHaveAttribute(
+    "data-mode",
+    "chronometer",
+  );
+  await expect(page.getByRole("form", { name: "Add goal" })).toBeHidden();
+  await expect
+    .poll(async () => {
+      return board.evaluate((host) => {
+        const el = host.querySelector("canvas");
+        if (!(el instanceof HTMLCanvasElement)) return 9999;
+        return el.clientWidth;
+      });
+    })
+    .toBeLessThan(120);
 });
 
 async function signUp(page: Page, username: string): Promise<void> {
@@ -183,7 +237,23 @@ async function createPlan(page: Page, name: string): Promise<void> {
   const form = page.getByRole("form", { name: "Create plan" });
   await form.getByLabel("Name").fill(name);
   await form.getByRole("button", { name: "Create plan" }).click();
+  await closeFocusForPlanning(page);
+}
+
+async function closeFocusForPlanning(page: Page): Promise<void> {
+  const toggle = page.locator("#focus-toggle");
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-pressed")) === "true")
+    await toggle.click();
+  await expect(page.locator("#plan-mode")).toHaveText("Plan");
   await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
+}
+
+async function openFocus(page: Page): Promise<void> {
+  const toggle = page.locator("#focus-toggle");
+  if ((await toggle.getAttribute("aria-pressed")) !== "true")
+    await toggle.click();
+  await expect(page.locator("#plan-mode")).toHaveText("Focus");
 }
 
 async function addGoal(
@@ -191,15 +261,18 @@ async function addGoal(
   title: string,
   description: string,
 ): Promise<void> {
+  await closeFocusForPlanning(page);
   const form = page.getByRole("form", { name: "Add goal" });
   await form.getByLabel("Title").fill(title);
   await form.getByLabel("Description").fill(description);
   await form.getByRole("button", { name: "Add goal" }).click();
   await expect.poll(async () => titles(page)).toContain(title);
+  await openFocus(page);
 }
 
 async function articleWithTitle(page: Page, title: string): Promise<Locator> {
-  const articles = page.getByRole("article");
+  await openFocus(page);
+  const articles = page.locator("#goal-list article.goal");
   await expect.poll(async () => titles(page)).toContain(title);
   const count = await articles.count();
   for (let index = 0; index < count; index += 1) {
@@ -207,20 +280,20 @@ async function articleWithTitle(page: Page, title: string): Promise<Locator> {
     if ((await candidate.getByLabel("Title").inputValue()) === title) {
       const id = await candidate.getAttribute("data-goal");
       if (id === null) throw new Error(`missing goal id for ${title}`);
-      return page.locator(`article[data-goal="${id}"]`);
+      return page.locator(`#goal-list article[data-goal="${id}"]`);
     }
   }
   throw new Error(`missing goal ${title}`);
 }
 
 async function titles(page: Page): Promise<string[]> {
-  const articles = page.getByRole("article");
-  const count = await articles.count();
-  const values: string[] = [];
-  for (let index = 0; index < count; index += 1) {
-    values.push(await articles.nth(index).getByLabel("Title").inputValue());
-  }
-  return values;
+  return page
+    .locator("#goal-list article.goal .goal-title")
+    .evaluateAll((elements) =>
+      elements.map((element) =>
+        element instanceof HTMLInputElement ? element.value : "",
+      ),
+    );
 }
 
 async function goalId(article: Locator): Promise<string> {

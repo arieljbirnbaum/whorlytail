@@ -115,7 +115,7 @@ not touch production paths unless the environment points there by mistake.
 | --- | --- |
 | `slugify-ref.sh` | Map a git ref name to the `/r/<slug>/` segment. |
 | `issue-invite.sh` | SSH to the host, run `whorlytail-server issue-invite` as the preview service user, print one invite code. |
-| `seed-fixtures.py` | Sign up with `deliverSessionAs: "token"`, create plan `Demo`, three goals, a parent link, and one dependency edge. Accepts `https://…` or on-host `http://127.0.0.1[:port]`. |
+| `seed-fixtures.py` | Sign up with `deliverSessionAs: "token"`, create plan `Demo`, three goals, a parent link, a dependency edge, one track, a current-week cycle, and schedule those goals onto the cycle. Accepts `https://…` or on-host `http://127.0.0.1[:port]`. |
 | `seed-demo.sh` | `issue-invite.sh` plus local `seed-fixtures.py` against a public API origin. Password on stdin; invite is not printed. |
 | `seed-demo-on-host.sh` | `issue-invite.sh`, then run `seed-fixtures.py` on the host against `http://127.0.0.1:8711`. |
 | `delete-account.sh` | SSH `delete-account USERNAME --confirm` on the preview service. |

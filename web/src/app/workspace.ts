@@ -1,7 +1,11 @@
 import type { GoalState } from "../domain/goals.ts";
+import { visibleTracks } from "../protocol/index.ts";
+import { defaultCycleInterval } from "./default-cycle.ts";
 import {
+  addCycle,
   addGoal,
   addRequirement,
+  addTrack,
   editGoal,
   enqueuePlanCreation,
   loadPlan,
@@ -30,6 +34,8 @@ export type WorkspaceHandle = {
   removeRequirement(plan: string, blocker: string, blocked: string): void;
   setParent(plan: string, child: string, parent: string): void;
   unsetParent(plan: string, goal: string): void;
+  addTrack(plan: string): void;
+  addCycle(plan: string, track: string, timeZone: string): void;
 };
 
 export class Workspace implements WorkspaceHandle {
@@ -82,6 +88,35 @@ export class Workspace implements WorkspaceHandle {
   unsetParent(plan: string, goal: string): void {
     unsetParent(this.session, this.sink, plan, goal);
   }
+
+  addTrack(plan: string): void {
+    const loaded = this.session.loaded;
+    if (loaded === null || loaded.plan !== plan) return;
+    const track = addTrack(
+      this.session,
+      this.sink,
+      plan,
+      visibleTracks(loaded.backlog).length,
+    );
+    if (track === null) return;
+    addCycle(
+      this.session,
+      this.sink,
+      plan,
+      track,
+      defaultCycleInterval(this.session.account.timeZone),
+    );
+  }
+
+  addCycle(plan: string, track: string, timeZone: string): void {
+    addCycle(
+      this.session,
+      this.sink,
+      plan,
+      track,
+      defaultCycleInterval(timeZone),
+    );
+  }
 }
 
 export class IdleWorkspace implements WorkspaceHandle {
@@ -109,4 +144,8 @@ export class IdleWorkspace implements WorkspaceHandle {
   setParent(_plan: string, _child: string, _parent: string): void {}
 
   unsetParent(_plan: string, _goal: string): void {}
+
+  addTrack(_plan: string): void {}
+
+  addCycle(_plan: string, _track: string, _timeZone: string): void {}
 }

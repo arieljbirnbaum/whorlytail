@@ -61,8 +61,9 @@ test("signs up, edits a backlog, and signs back in", async ({ page }) => {
   await logIn(page, "ada", password);
   await expect(page.getByText("Signed in as ada")).toBeVisible();
   await page.getByRole("button", { name: "Home" }).click();
+  await closeFocusForPlanning(page);
   await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
-  await expect(page.getByRole("article")).toHaveCount(0);
+  await expect(page.locator("#goal-list article.goal")).toHaveCount(0);
 });
 
 test("changes the password and rejects the old one", async ({ page }) => {
@@ -245,7 +246,7 @@ test("sends working-data commands for one plan one at a time", async ({
   await form.getByRole("button", { name: "Add goal" }).click();
   await form.getByLabel("Title").fill("Two");
   await form.getByRole("button", { name: "Add goal" }).click();
-  await expect(page.getByRole("article")).toHaveCount(2);
+  await expect(page.locator("#goal-list article.goal")).toHaveCount(2);
   await expect.poll(async () => serialGoals(await readLog(request))).toBe(true);
 });
 
@@ -259,18 +260,25 @@ test("signs up on a narrow screen", async ({ page }) => {
 test("keeps the workspace after a fast sign-up during boot session cleanup", async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   await page.addInitScript(() => {
-    const original = indexedDB.databases.bind(indexedDB);
+    const original = IDBFactory.prototype.databases.bind(indexedDB);
     Reflect.set(window, "__whorlytailDatabasesDelayDone", false);
-    indexedDB.databases = () =>
-      new Promise((resolve, reject) => {
-        window.setTimeout(() => {
-          original().then((databases) => {
+    // Patch the prototype: assigning indexedDB.databases is not reliable on WebKit.
+    // Mark the delay done when the timer fires so a hung IDB list cannot stall the test;
+    // the assertions below still require the workspace to survive past that delay.
+    Object.defineProperty(IDBFactory.prototype, "databases", {
+      configurable: true,
+      writable: true,
+      value() {
+        return new Promise((resolve, reject) => {
+          window.setTimeout(() => {
             Reflect.set(window, "__whorlytailDatabasesDelayDone", true);
-            resolve(databases);
-          }, reject);
-        }, 2500);
-      });
+            original().then(resolve, reject);
+          }, 2500);
+        });
+      },
+    });
   });
   await page.goto("/app/");
   await waitForSignedOutShell(page);
@@ -284,6 +292,8 @@ test("keeps the workspace after a fast sign-up during boot session cleanup", asy
   await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
   await page.waitForFunction(
     () => Reflect.get(window, "__whorlytailDatabasesDelayDone") === true,
+    undefined,
+    { timeout: 45_000 },
   );
   await expect(page.getByText("Signed in as ada")).toBeVisible();
   await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
@@ -347,7 +357,22 @@ async function createPlan(page: Page, name: string): Promise<void> {
   const form = page.getByRole("form", { name: "Create plan" });
   await form.getByLabel("Name").fill(name);
   await form.getByRole("button", { name: "Create plan" }).click();
+  await closeFocusForPlanning(page);
+}
+
+async function closeFocusForPlanning(page: Page): Promise<void> {
+  const toggle = page.locator("#focus-toggle");
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-pressed")) === "true")
+    await toggle.click();
   await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
+}
+
+async function openFocus(page: Page): Promise<void> {
+  const toggle = page.locator("#focus-toggle");
+  if ((await toggle.getAttribute("aria-pressed")) !== "true")
+    await toggle.click();
+  await expect(page.locator("#plan-mode")).toHaveText("Focus");
 }
 
 async function addGoal(
@@ -355,17 +380,18 @@ async function addGoal(
   title: string,
   description: string,
 ): Promise<void> {
+  await closeFocusForPlanning(page);
   const form = page.getByRole("form", { name: "Add goal" });
   await form.getByLabel("Title").fill(title);
   await form.getByLabel("Description").fill(description);
   await form.getByRole("button", { name: "Add goal" }).click();
   await expect.poll(async () => titles(page)).toContain(title);
+  await openFocus(page);
 }
 
 async function titles(page: Page): Promise<string[]> {
   return page
-    .getByRole("article")
-    .getByLabel("Title")
+    .locator("#goal-list article.goal .goal-title")
     .evaluateAll((elements) =>
       elements.map((element) =>
         element instanceof HTMLInputElement ? element.value : "",

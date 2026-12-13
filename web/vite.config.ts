@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import vue from "@vitejs/plugin-vue";
 import { defineConfig, type Plugin } from "vite";
 
 function devConfig(): string {
@@ -49,7 +50,7 @@ export default defineConfig(({ command }) => {
       outDir: "dist",
       emptyOutDir: true,
     },
-    plugins: [devConfigPlugin()],
+    plugins: [vue(), devConfigPlugin()],
   };
   if (command === "build") return shared;
   const certPath = "tests/cert.pem";

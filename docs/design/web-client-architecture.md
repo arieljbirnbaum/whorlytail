@@ -7,7 +7,8 @@ client. Surface locks: [plan-do-review/modes-ui.md](plan-do-review/modes-ui.md),
 [plan-do-review/review-ui.md](plan-do-review/review-ui.md). Inventory of what exists today:
 [web-client-inventory.md](web-client-inventory.md).
 
-Decisions of 2026-12-13. Engineering against these locks is WA-18 (not started here).
+Decisions of 2026-12-13. Engineering against these locks is WA-18 (in progress on the
+web client).
 
 ## Composition: Pixi + DOM hybrid
 
@@ -22,8 +23,10 @@ Pixi and DOM share one intent bus and one plan model. Camera and tray live in th
 gesture juice (magnets, quest pulses, drag goal → cycle) stays one animation pipeline. DOM is
 for typed editing and form chrome, not for faking the spatial board.
 
-The existing Vite / TypeScript / imperative-DOM client stays the host. This lock does **not**
-introduce React, Vue, or Flutter for the shell.
+The Vite / TypeScript client stays the host. **Provisional (2026-12-13):** the **DOM shell**
+(auth, plan list, Focus band chrome, settings, Review forms, TipTap host element) moves to
+**Vue 3**. Pixi stays imperative. Seal Vue after enough dogfood iterations; reconsider Svelte
+only if concrete Vue pain appears. React and Flutter stay out.
 
 ## Backlog tray: Pixi scene layer
 
@@ -56,16 +59,14 @@ Focus bands stay **scannable action rows** (state, punt, requirements, light chr
 - **Always-separate IDE-style split with no inline act** — extra step for every tap without
   a calm scan surface.
 
-## Editor kit: TipTap on vanilla DOM
+## Editor kit: TipTap on a DOM host
 
-The docked editor is **TipTap** via `@tiptap/core` mounted on a DOM element. No React or Vue
-binding required.
+The docked editor is **TipTap** via `@tiptap/core` mounted on a DOM element (Vue owns the host
+node; TipTap stays vanilla `@tiptap/core` for now).
 
 - Start **minimal** (paragraph, lists, placeholders). Grow extensions only when a lock needs
   them.
-- TipTap’s React / Vue packages are optional conveniences, not a reason to adopt those
-  frameworks. Vue is acceptable later only if the whole DOM shell chooses Vue for other
-  reasons — not for TipTap alone.
+- `@tiptap/vue-3` is optional later — do not adopt it merely to “use Vue more.”
 
 **Rejected for alpha:**
 
@@ -78,14 +79,19 @@ binding required.
 
 ## Locked
 
-- Pixi + DOM hybrid; imperative Vite/TS host; no React/Vue/Flutter shell for this slice.
+- Pixi + DOM hybrid; Vite/TS host; Pixi owns calendar / tray / camera.
 - Backlog tray in Pixi on the shared camera; Focus occludes that layer.
-- Focus = scannable bands + docked TipTap editor (`@tiptap/core` on vanilla DOM).
+- Focus = scannable bands + docked TipTap editor (`@tiptap/core` on a DOM host).
 - TipTap minimal; no Lexical / full Notion chrome for alpha.
+
+## Provisional
+
+- **Vue 3** for DOM shell chrome (iterate; seal after dogfood). Svelte is the fallback only if
+  Vue shows concrete change-cost pain. No React / Flutter shell.
 
 ## Out of scope here
 
-- WA-18 implementation, package pins, and file layout under `web/`.
-- Exact dock placement, Focus toggle chrome, and experiment settings UI (still experiments in
-  the surface locks).
-- Intent-bus event catalogue (separate note when eng starts).
+- Exact dock placement, Focus toggle chrome shape, and visual polish (still experiments in the
+  surface locks).
+- Full schedule-drag continuum, tension magnets, and UB quest markers.
+- Outcome / remark wire + DB (Review close-out persistence).

@@ -62,7 +62,7 @@ is the variable the server deploy already uses. `WHORLYTAIL_API_ORIGIN` is only 
 - `sessionExpired` (401), rate-limit refusals (429 and 503, using `Retry-After` when the browser
   exposes it), and 403 `originNotAllowed` each show their own message. A wrong password stays
   distinct from a session that ended.
-- Tests use `web/tests/stub.mjs`, a local stand-in for this slice. Playwright runs the slice in
+- Tests use `harness/web/stub.mjs`, a local stand-in for this slice. Playwright runs the slice in
   Chromium, Firefox, and WebKit. Nothing here is deployed, and the live API is not part of the run.
 
 Local trial, from `web/`, after `npm ci` and `npm run certificate`:
