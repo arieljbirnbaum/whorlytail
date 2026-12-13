@@ -1,4 +1,5 @@
-import { createApp, type App as VueApp } from "vue";
+import { createApp, h, ref, type App as VueApp } from "vue";
+import type { DoExperiments } from "./domain/do.ts";
 import type { DependencyEdge } from "./domain/dependencies.ts";
 import type { GoalRecord, GoalState } from "./domain/goals.ts";
 import type { ParentLink } from "./domain/parents.ts";
@@ -8,6 +9,7 @@ import type { WireTrackRow } from "./domain/tracks.ts";
 import { IntentBus } from "./intent/bus.ts";
 import { PlanBoard } from "./scene/board.ts";
 import AuthPanel from "./shell/AuthPanel.vue";
+import DoExperimentsPanel from "./shell/DoExperimentsPanel.vue";
 import PlansPanel from "./shell/PlansPanel.vue";
 import { DoScreenView } from "./view/do-screen.ts";
 import { EditorDock } from "./view/editor-dock.ts";
@@ -91,6 +93,7 @@ export function createView(document: Document): View {
     app: VueApp | null;
     paint: ((plans: readonly PlanRecord[], openPlan: string | null) => void) | null;
   } = { app: null, paint: null };
+  const experimentsMount: { app: VueApp | null } = { app: null };
   const planDetail = requiredElement(root, "plan-detail", HTMLElement);
   const planHeading = requiredElement(root, "plan-heading", HTMLElement);
   const planMode = requiredElement(root, "plan-mode", HTMLElement);
@@ -319,6 +322,22 @@ export function createView(document: Document): View {
         plansMount.paint = (listed, openPlan) => {
           instance.paint(listed, openPlan);
         };
+      }
+      if (experimentsMount.app === null) {
+        experimentsMount.app = createApp({
+          setup() {
+            const experiments = ref<DoExperiments>(goals.getExperiments());
+            return () =>
+              h(DoExperimentsPanel, {
+                modelValue: experiments.value,
+                "onUpdate:modelValue": (next: DoExperiments) => {
+                  experiments.value = next;
+                  goals.setExperiments(next);
+                },
+              });
+          },
+        });
+        experimentsMount.app.mount(experimentsPanel);
       }
       goalForm.addEventListener("submit", (event) => {
         event.preventDefault();
