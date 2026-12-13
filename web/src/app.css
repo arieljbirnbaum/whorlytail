@@ -1,8 +1,8 @@
-@import "../../site/tokens.css";
+@import "./tokens.css";
 
 @font-face {
   font-family: "Nunito";
-  src: url("../../site/fonts/Nunito-Variable.ttf") format("truetype");
+  src: url("./assets/Nunito-Variable.ttf") format("truetype");
   font-weight: 200 1000;
   font-style: normal;
   font-display: swap;
