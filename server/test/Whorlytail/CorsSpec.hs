@@ -61,9 +61,9 @@ severalAllowedOriginsAreEchoed = withOrigins (AllowedOrigins (decodeUtf8Lenient 
   fromPreview <- send app methodPost "/query" [("Origin", previewOrigin), jsonType] "{}"
   header allowOrigin fromPreview @?= Just previewOrigin
   header allowCredentials fromPreview @?= Just "true"
-  foreign <- send app methodPost "/query" [("Origin", "https://evil.example"), jsonType] "{}"
-  header allowOrigin foreign @?= Nothing
-  header allowCredentials foreign @?= Nothing
+  fromForeign <- send app methodPost "/query" [("Origin", "https://evil.example"), jsonType] "{}"
+  header allowOrigin fromForeign @?= Nothing
+  header allowCredentials fromForeign @?= Nothing
 
 otherOriginsGetNothing :: IO ()
 otherOriginsGetNothing = withApp $ \app -> do
