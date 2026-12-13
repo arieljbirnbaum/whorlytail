@@ -43,7 +43,7 @@ Review does not invent a fourth stored status.
 
 **One cycle** is the window. Default candidates are cycles that have **ended** (resolved
 `endTime` ≤ now). The player opens a specific cycle (from Plan, or from **Unfinished
-Business** — ended cycles that still lack a cycle outcome note).
+Business** — ended cycles that are not yet **finished**: see below).
 
 Narrowing among tracks is unnecessary for the default: you pick the cycle. “Last ended on every
 track at once” is **not** the model.
@@ -98,7 +98,9 @@ what happened and what to adjust next. Persistence is a backend/DB addition ship
 Review implementation; until then the UI may draft locally only if needed for dogfood, but the
 designed product stores notes on the server.
 
-Saving the **cycle** outcome is what clears that cycle from **Unfinished Business** (alpha).
+A cycle leaves **Unfinished Business** only when it is **finished**: cycle outcome note saved
+**and** every goal scheduled into it is finished (`completed` or `cancelled`). The note alone
+does not clear unfinished occupants.
 
 ## Acts on this screen (alpha)
 
@@ -150,4 +152,5 @@ into it.
 - **Buckets:** Finished (completed, then cancelled); Unfinished (inProgress, then needsAction).
 - **Residue:** punt (fossilize + forward goal), not `setSchedule`-only carry.
 - **Outcomes:** free-text cycle and goal notes; BE+DB with Review implementation.
-- **Unfinished Business:** ended cycle with no cycle outcome note yet.
+- **Unfinished Business / cycle finished:** ended cycle with cycle outcome note saved **and**
+  all scheduled goals finished; otherwise it stays Unfinished Business.

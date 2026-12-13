@@ -23,9 +23,10 @@ not compete with it for primary layout.
   means that cycle’s review.
 - A cycle **due for review** appears as **Unfinished Business** (Prototype 1 term): something
   still asking for attention, not a quiet archive row.
-- **Due for review (alpha rule):** the cycle’s resolved `endTime` ≤ now, and it has **no cycle
-  outcome note** yet. (Implementation may refine “closed” later; free-text cycle note is the
-  alpha close signal.)
+- **Cycle finished (clears Unfinished Business):** resolved `endTime` ≤ now, **and** a cycle
+  outcome note is saved, **and** every goal scheduled into that cycle is **finished**
+  (`completed` or `cancelled`). Until all three hold, the ended cycle stays Unfinished Business
+  (missing note and/or unfinished occupants).
 - Opening Review with **no cycle selected** lists Unfinished Business cycles (track order,
   then end time). Choosing one enters that cycle’s review. Empty list: quiet empty state (no
   fake buckets).
@@ -69,8 +70,9 @@ Alpha shape: **free-text notes** only (no scores, templates, or media).
 - Cycle note is the main “between buckets” surface: planned vs happened → write the cycle
   outcome; then act on Unfinished (punt) as needed.
 - Goal notes are per row, optional; do not require a note to punt or to leave Review.
-- Saving a **cycle** outcome is what clears Unfinished Business for that cycle under the alpha
-  rule above (cycle may still show in history when re-opened from Plan).
+- Clearing Unfinished Business also requires every scheduled goal in the cycle to be finished
+  (punt or complete/cancel); the cycle note alone is not enough. A finished cycle may still be
+  re-opened from Plan for history.
 
 Backend: persist cycle and goal outcome text (plan-scoped, keyed by cycle / goal). Spec/Lean may
 stay agnostic; Haskell wire + DB ship with the Review implementation.
@@ -109,7 +111,8 @@ it.
   needsAction).
 - Outcomes = **free text** on cycle and on goals; BE+DB with implementation.
 - Residue on Unfinished = **punt**, not schedule-only carry.
-- Unfinished Business = ended cycle with no cycle outcome note yet.
+- Unfinished Business = ended cycle that is not yet **finished**: missing cycle outcome note
+  and/or any scheduled goal still unfinished.
 
 ## Out of this lock set
 
