@@ -111,14 +111,13 @@ export class PlanBoard {
       this.onResize();
     });
     this.hostObserver.observe(this.host);
-    this.bus.subscribe((intent) => {
-      if (intent.kind === "jumpToNow") {
-        this.cameraY = 0;
-        if (this.lastPaint !== null) this.paint(this.lastPaint);
-      } else if (intent.kind === "trayDock") {
-        this.trayDock = intent.dock;
-        if (this.lastPaint !== null) this.paint(this.lastPaint);
-      }
+    this.bus.subscribe("jumpToNow", () => {
+      this.cameraY = 0;
+      if (this.lastPaint !== null) this.paint(this.lastPaint);
+    });
+    this.bus.subscribe("trayDock", (intent) => {
+      this.trayDock = intent.dock;
+      if (this.lastPaint !== null) this.paint(this.lastPaint);
     });
     this.resize();
   }

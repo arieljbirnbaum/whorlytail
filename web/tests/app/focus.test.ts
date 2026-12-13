@@ -33,12 +33,16 @@ test("saveFocusOpen round-trips closed and open", () => {
 test("IntentBus delivers to subscribers", () => {
   const bus = new IntentBus();
   const seen: string[] = [];
-  const stop = bus.subscribe((intent) => {
+  const stopNow = bus.subscribe("jumpToNow", (intent) => {
+    seen.push(intent.kind);
+  });
+  const stopToggle = bus.subscribe("toggleFocus", (intent) => {
     seen.push(intent.kind);
   });
   bus.publish({ kind: "jumpToNow" });
   bus.publish({ kind: "toggleFocus" });
-  stop();
+  stopNow();
+  stopToggle();
   bus.publish({ kind: "jumpToNow" });
   assert.deepEqual(seen, ["jumpToNow", "toggleFocus"]);
 });

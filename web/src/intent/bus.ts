@@ -9,19 +9,32 @@ export type Intent =
   | { readonly kind: "closeReview" }
   | { readonly kind: "trayDock"; readonly dock: "top" | "bottom" };
 
+type IntentOf<K extends Intent["kind"]> = Extract<Intent, { kind: K }>;
+
 type Listener = (intent: Intent) => void;
 
 export class IntentBus {
-  private readonly listeners = new Set<Listener>();
+  private readonly listeners = new Map<Intent["kind"], Set<Listener>>();
 
   publish(intent: Intent): void {
-    for (const listener of this.listeners) listener(intent);
+    const set = this.listeners.get(intent.kind);
+    if (set === undefined) return;
+    for (const listener of set) listener(intent);
   }
 
-  subscribe(listener: Listener): () => void {
-    this.listeners.add(listener);
+  subscribe<K extends Intent["kind"]>(
+    kind: K,
+    listener: (intent: IntentOf<K>) => void,
+  ): () => void {
+    let set = this.listeners.get(kind);
+    if (set === undefined) {
+      set = new Set();
+      this.listeners.set(kind, set);
+    }
+    const wrapped = listener as Listener;
+    set.add(wrapped);
     return () => {
-      this.listeners.delete(listener);
+      set.delete(wrapped);
     };
   }
 }

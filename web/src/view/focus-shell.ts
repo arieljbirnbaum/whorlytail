@@ -23,11 +23,17 @@ export class FocusShell {
     this.focusToggle.addEventListener("click", () => {
       this.bus.publish({ kind: "toggleFocus" });
     });
-    this.bus.subscribe((intent) => {
-      if (intent.kind === "toggleFocus") this.setOpen(!this.open);
-      else if (intent.kind === "setFocus") this.setOpen(intent.open);
-      else if (intent.kind === "openCycleReview") this.openReview(intent.cycle);
-      else if (intent.kind === "closeReview") this.closeReview();
+    this.bus.subscribe("toggleFocus", () => {
+      this.setOpen(!this.open);
+    });
+    this.bus.subscribe("setFocus", (intent) => {
+      this.setOpen(intent.open);
+    });
+    this.bus.subscribe("openCycleReview", (intent) => {
+      this.openReview(intent.cycle);
+    });
+    this.bus.subscribe("closeReview", () => {
+      this.closeReview();
     });
     this.apply();
   }

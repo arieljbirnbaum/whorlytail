@@ -245,12 +245,10 @@ export function createView(document: Document): View {
     reviewBody.replaceChildren(frag);
   };
 
-  bus.subscribe((intent) => {
-    if (intent.kind === "selectGoal") {
-      selectedGoal = intent.goal;
-      syncDock();
-      highlightSelected(goalList, selectedGoal);
-    }
+  bus.subscribe("selectGoal", (intent) => {
+    selectedGoal = intent.goal;
+    syncDock();
+    highlightSelected(goalList, selectedGoal);
   });
 
   goalList.addEventListener("click", (event) => {
@@ -451,24 +449,21 @@ export function createView(document: Document): View {
   };
 
   // Re-apply add-goal / review when Focus or Review chrome changes.
-  bus.subscribe((intent) => {
-    if (
-      intent.kind === "toggleFocus" ||
-      intent.kind === "setFocus" ||
-      intent.kind === "closeReview" ||
-      intent.kind === "openCycleReview"
-    ) {
-      queueMicrotask(() => {
-        const ready = planDetail.dataset.plan !== undefined;
-        const blocking =
-          !planSaving.hasAttribute("hidden") ||
-          !planLoading.hasAttribute("hidden");
-        setHidden(goalForm, blocking || !ready || focus.isOpen());
-        syncBoardEmpty();
-        paintReview(focus.reviewCycleId(), lastGoals, lastSchedule);
-      });
-    }
-  });
+  const refreshChrome = (): void => {
+    queueMicrotask(() => {
+      const ready = planDetail.dataset.plan !== undefined;
+      const blocking =
+        !planSaving.hasAttribute("hidden") ||
+        !planLoading.hasAttribute("hidden");
+      setHidden(goalForm, blocking || !ready || focus.isOpen());
+      syncBoardEmpty();
+      paintReview(focus.reviewCycleId(), lastGoals, lastSchedule);
+    });
+  };
+  bus.subscribe("toggleFocus", refreshChrome);
+  bus.subscribe("setFocus", refreshChrome);
+  bus.subscribe("closeReview", refreshChrome);
+  bus.subscribe("openCycleReview", refreshChrome);
 
   return view;
 }
