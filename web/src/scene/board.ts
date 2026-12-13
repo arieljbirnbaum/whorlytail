@@ -23,11 +23,38 @@ export type BoardPaintInput = {
   readonly nowMs: number;
 };
 
-const ink = 0x2a2420;
-const rust = 0x8b4513;
-const cream = 0xf5f0e8;
-const red = 0xb33a2b;
-const wellFill = 0xe8dfd0;
+/** Pixi colors taken from the CSS palette (`web/src/tokens.css`). */
+type BoardColors = {
+  readonly ink: number;
+  readonly rust: number;
+  readonly cream: number;
+  readonly red: number;
+  readonly well: number;
+  readonly ended: number;
+};
+
+function boardColors(): BoardColors {
+  return {
+    ink: cssHex("--wt-ink"),
+    rust: cssHex("--wt-rust"),
+    cream: cssHex("--wt-cream"),
+    red: cssHex("--wt-red"),
+    well: cssHex("--wt-warm-white"),
+    ended: cssHex("--wt-marigold"),
+  };
+}
+
+function cssHex(name: string): number {
+  const raw = getComputedStyle(document.documentElement)
+    .getPropertyValue(name)
+    .trim();
+  const match = /^#([\da-fA-F]{6})$/.exec(raw);
+  const digits = match?.[1];
+  if (digits === undefined) {
+    throw new Error(`${name} is not a 6-digit hex color`);
+  }
+  return Number.parseInt(digits, 16);
+}
 
 /**
  * Pixi plan board: calendar ground + backlog tray on one camera.
@@ -129,17 +156,19 @@ export class PlanBoard {
     this.calendarLayer.removeChildren();
     this.trayLayer.removeChildren();
 
-    if (this.focusOpen) this.paintChronometer(input, width, height);
-    else this.paintFullCalendar(input, width, height);
+    const colors = boardColors();
+    if (this.focusOpen) this.paintChronometer(input, width, height, colors);
+    else this.paintFullCalendar(input, width, height, colors);
 
     this.trayLayer.visible = !this.focusOpen;
-    if (!this.focusOpen) this.paintTray(input, width, height);
+    if (!this.focusOpen) this.paintTray(input, width, height, colors);
   }
 
   private paintChronometer(
     input: BoardPaintInput,
     width: number,
     height: number,
+    colors: BoardColors,
   ): void {
     const pixi = this.pixi;
     const calendarLayer = this.calendarLayer;
@@ -149,7 +178,7 @@ export class PlanBoard {
     if (tracks.length === 0) {
       const label = new pixi.Text({
         text: "No tracks yet",
-        style: labelStyle(pixi, 12),
+        style: labelStyle(pixi, 12, colors.ink),
       });
       label.x = 8;
       label.y = 12;
@@ -165,7 +194,7 @@ export class PlanBoard {
       const x = gap + index * (wellWidth + gap);
       const well = new pixi.Graphics()
         .roundRect(x, 8, wellWidth, height - 16, 4)
-        .fill({ color: wellFill });
+        .fill({ color: colors.well });
       calendarLayer.addChild(well);
       const current = currents.find((row) => row.track === track.track);
       if (current === undefined) continue;
@@ -175,11 +204,11 @@ export class PlanBoard {
       const fillHeight = (height - 16) * Math.min(1, Math.max(0, filled));
       const fill = new pixi.Graphics()
         .roundRect(x, 8 + (height - 16 - fillHeight), wellWidth, fillHeight, 4)
-        .fill({ color: rust, alpha: 0.55 });
+        .fill({ color: colors.rust, alpha: 0.55 });
       calendarLayer.addChild(fill);
       const nowMark = new pixi.Graphics()
         .rect(x, 8 + (height - 16) * (1 - remain / span) - 1, wellWidth, 2)
-        .fill({ color: red });
+        .fill({ color: colors.red });
       calendarLayer.addChild(nowMark);
     }
   }
@@ -188,6 +217,7 @@ export class PlanBoard {
     input: BoardPaintInput,
     width: number,
     height: number,
+    colors: BoardColors,
   ): void {
     const pixi = this.pixi;
     const calendarLayer = this.calendarLayer;
@@ -206,13 +236,13 @@ export class PlanBoard {
 
     const ground = new pixi.Graphics()
       .rect(0, calendarTop, width, calendarHeight)
-      .fill({ color: cream, alpha: 0.35 });
+      .fill({ color: colors.cream, alpha: 0.35 });
     calendarLayer.addChild(ground);
 
     if (tracks.length === 0) {
       const label = new pixi.Text({
         text: "Add a track to open the calendar",
-        style: labelStyle(pixi, 14),
+        style: labelStyle(pixi, 14, colors.ink),
       });
       label.x = pad;
       label.y = centerY - 8;
@@ -224,7 +254,7 @@ export class PlanBoard {
       const x = pad + index * colW;
       const col = new pixi.Graphics()
         .rect(x, calendarTop, colW - 6, calendarHeight)
-        .fill({ color: wellFill, alpha: 0.5 });
+        .fill({ color: colors.well, alpha: 0.5 });
       calendarLayer.addChild(col);
 
       for (const cycle of track.cycles) {
@@ -235,14 +265,14 @@ export class PlanBoard {
         const h = Math.max(18, (bounds.endMs - bounds.startMs) * pxPerMs);
         const cell = new pixi.Graphics()
           .roundRect(x + 4, y0, colW - 14, h, 3)
-          .fill({ color: cream })
-          .stroke({ color: ink, width: 1, alpha: 0.35 });
+          .fill({ color: colors.cream })
+          .stroke({ color: colors.ink, width: 1, alpha: 0.35 });
         cell.eventMode = "static";
         cell.cursor = "pointer";
         cell.hitArea = new pixi.Rectangle(x + 4, y0, colW - 14, h);
         const ended = bounds.endMs <= input.nowMs;
         if (ended) {
-          cell.tint = 0xffccaa;
+          cell.tint = colors.ended;
           cell.on("pointertap", () => {
             this.bus.publish({
               kind: "openCycleReview",
@@ -253,7 +283,7 @@ export class PlanBoard {
         calendarLayer.addChild(cell);
         const label = new pixi.Text({
           text: shortId(cycle.cycle),
-          style: labelStyle(pixi, 11),
+          style: labelStyle(pixi, 11, colors.ink),
         });
         label.x = x + 8;
         label.y = y0 + 4;
@@ -263,7 +293,7 @@ export class PlanBoard {
       const nowY = centerY - this.cameraY;
       const nowLine = new pixi.Graphics()
         .rect(x + 2, nowY - 1, colW - 10, 2)
-        .fill({ color: red });
+        .fill({ color: colors.red });
       calendarLayer.addChild(nowLine);
     }
   }
@@ -272,6 +302,7 @@ export class PlanBoard {
     input: BoardPaintInput,
     width: number,
     height: number,
+    colors: BoardColors,
   ): void {
     const pixi = this.pixi;
     const trayLayer = this.trayLayer;
@@ -280,13 +311,13 @@ export class PlanBoard {
     const y0 = this.trayDock === "top" ? 0 : height - trayH;
     const bg = new pixi.Graphics()
       .rect(0, y0, width, trayH)
-      .fill({ color: cream })
-      .stroke({ color: rust, width: 2 });
+      .fill({ color: colors.cream })
+      .stroke({ color: colors.rust, width: 2 });
     trayLayer.addChild(bg);
 
     const handle = new pixi.Graphics()
       .roundRect(width / 2 - 28, y0 + 6, 56, 8, 4)
-      .fill({ color: rust });
+      .fill({ color: colors.rust });
     handle.eventMode = "static";
     handle.cursor = "pointer";
     handle.on("pointertap", () => {
@@ -299,7 +330,7 @@ export class PlanBoard {
 
     const title = new pixi.Text({
       text: "Backlog tray",
-      style: labelStyle(pixi, 13),
+      style: labelStyle(pixi, 13, colors.ink),
     });
     title.x = 12;
     title.y = y0 + 18;
@@ -327,8 +358,8 @@ export class PlanBoard {
       if (y + chipH > y0 + trayH - 8) break;
       const chip = new pixi.Graphics()
         .roundRect(x, y, chipW, chipH, 4)
-        .fill({ color: wellFill })
-        .stroke({ color: ink, width: 1 });
+        .fill({ color: colors.well })
+        .stroke({ color: colors.ink, width: 1 });
       chip.eventMode = "static";
       chip.cursor = "pointer";
       chip.on("pointertap", () => {
@@ -337,7 +368,7 @@ export class PlanBoard {
       trayLayer.addChild(chip);
       const label = new pixi.Text({
         text: truncate(goal.title || shortId(goal.id), 16),
-        style: labelStyle(pixi, 12),
+        style: labelStyle(pixi, 12, colors.ink),
       });
       label.x = x + 6;
       label.y = y + 6;
@@ -352,7 +383,7 @@ export class PlanBoard {
     if (unscheduled.length === 0) {
       const empty = new pixi.Text({
         text: "No unscheduled goals",
-        style: labelStyle(pixi, 12),
+        style: labelStyle(pixi, 12, colors.ink),
       });
       empty.x = 12;
       empty.y = y0 + 48;
@@ -389,11 +420,11 @@ export class PlanBoard {
   }
 }
 
-function labelStyle(pixi: PixiModule, size: number): TextStyle {
+function labelStyle(pixi: PixiModule, size: number, fill: number): TextStyle {
   return new pixi.TextStyle({
     fontFamily: "Nunito, sans-serif",
     fontSize: size,
-    fill: ink,
+    fill,
   });
 }
 
