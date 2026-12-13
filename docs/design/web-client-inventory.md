@@ -79,7 +79,8 @@ the stub.
 - Dependency indexes in both directions beyond the flat `blocks` list the screen already paints.
 - Plan and Review screens (Do is the open-plan surface; mode chrome names Do only). UX specs:
   [plan-screen.md](plan-screen.md), [review-screen.md](review-screen.md),
-  [plan-modes.md](plan-modes.md).
+  [plan-modes.md](plan-modes.md). UI mapping seed:
+  [plan-do-review-ui-draft.md](plan-do-review-ui-draft.md).
 - Punting gestures beyond the session `puntGoal` composition helper (no drag/swipe on the screen yet).
 - A distinct “missed” past reading beyond finished and cancelled goals.
 - Packed copies for a timeline, a hierarchy, or a goal detail. Those wait until the views exist.
