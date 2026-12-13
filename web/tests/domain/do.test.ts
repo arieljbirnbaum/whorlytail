@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DependencyEdge } from "../../src/domain/dependencies.ts";
 import {
-  type DoingLayoutInput,
+  type DoLayoutInput,
   dependencyDepths,
   findCurrentCycles,
-  initialDoingExperiments,
-  layoutDoing,
-} from "../../src/domain/doing.ts";
+  initialDoExperiments,
+  layoutDo,
+} from "../../src/domain/do.ts";
 import type { GoalRecord, GoalState } from "../../src/domain/goals.ts";
 import type { WireTrackRow } from "../../src/domain/tracks.ts";
 
@@ -88,7 +88,7 @@ test("dependency depth counts steps from being unblocked", () => {
 });
 
 test("places actionable, blocked, and finished goals into bands", () => {
-  const layout = layoutDoing(
+  const layout = layoutDo(
     input({
       goals: goalMap([
         goal("ready", "needsAction"),
@@ -123,7 +123,7 @@ test("places actionable, blocked, and finished goals into bands", () => {
 });
 
 test("keeps an in-progress goal in Now when it still has unfinished requirements", () => {
-  const layout = layoutDoing(
+  const layout = layoutDo(
     input({
       goals: goalMap([
         goal("child", "needsAction"),
@@ -138,7 +138,7 @@ test("keeps an in-progress goal in Now when it still has unfinished requirements
 });
 
 test("current-cycle goals take full prominence ahead of quiet Now rows", () => {
-  const layout = layoutDoing(
+  const layout = layoutDo(
     input({
       goals: goalMap([
         goal("in-cycle", "needsAction"),
@@ -147,7 +147,7 @@ test("current-cycle goals take full prominence ahead of quiet Now rows", () => {
       ]),
       schedule: [{ goal: "in-cycle", cycle }],
       experiments: {
-        ...initialDoingExperiments(),
+        ...initialDoExperiments(),
         bandOrder: "cycleThenDue",
         detailBudget: "oneGoalThenSignpost",
       },
@@ -163,7 +163,7 @@ test("current-cycle goals take full prominence ahead of quiet Now rows", () => {
 });
 
 test("finished-parent close-out experiment marks the parent row", () => {
-  const layout = layoutDoing(
+  const layout = layoutDo(
     input({
       goals: goalMap([
         goal("child", "completed"),
@@ -172,7 +172,7 @@ test("finished-parent close-out experiment marks the parent row", () => {
       parents: [{ child: "child", parent: "parent" }],
       blocks: [edge("child", "parent")],
       experiments: {
-        ...initialDoingExperiments(),
+        ...initialDoExperiments(),
         finishedParent: "closeOut",
       },
     }),
@@ -182,7 +182,7 @@ test("finished-parent close-out experiment marks the parent row", () => {
 });
 
 test("finished-parent behind-signpost folds the parent into Now's signpost", () => {
-  const layout = layoutDoing(
+  const layout = layoutDo(
     input({
       goals: goalMap([
         goal("child", "completed"),
@@ -192,7 +192,7 @@ test("finished-parent behind-signpost folds the parent into Now's signpost", () 
       parents: [{ child: "child", parent: "parent" }],
       blocks: [edge("child", "parent")],
       experiments: {
-        ...initialDoingExperiments(),
+        ...initialDoExperiments(),
         finishedParent: "behindSignpost",
         detailBudget: "oneGoalThenSignpost",
       },
@@ -214,18 +214,18 @@ test("opening a signpost reveals the hidden rows in that band", () => {
       goal("c", "needsAction"),
     ]),
     experiments: {
-      ...initialDoingExperiments(),
+      ...initialDoExperiments(),
       detailBudget: "oneGoalThenSignpost",
     },
     viewportHeightPx: 320,
     rowHeightPx: 80,
   });
-  const closed = layoutDoing(base);
+  const closed = layoutDo(base);
   const now = closed.bands.find((band) => band.band.kind === "now");
   assert.ok(now);
   assert.equal(now?.shown.length, 1);
   assert.equal(now?.hidden.length, 2);
-  const opened = layoutDoing({
+  const opened = layoutDo({
     ...base,
     expandedBandKeys: new Set(["now"]),
   });
@@ -235,10 +235,10 @@ test("opening a signpost reveals the hidden rows in that band", () => {
 });
 
 function input(
-  overrides: Partial<DoingLayoutInput> & {
+  overrides: Partial<DoLayoutInput> & {
     readonly goals: ReadonlyMap<string, GoalRecord>;
   },
-): DoingLayoutInput {
+): DoLayoutInput {
   return {
     goals: overrides.goals,
     blocks: overrides.blocks ?? [],
@@ -251,12 +251,12 @@ function input(
     viewportHeightPx: overrides.viewportHeightPx ?? 800,
     rowHeightPx: overrides.rowHeightPx ?? 72,
     shortPastCount: overrides.shortPastCount ?? 3,
-    experiments: overrides.experiments ?? initialDoingExperiments(),
+    experiments: overrides.experiments ?? initialDoExperiments(),
     expandedBandKeys: overrides.expandedBandKeys ?? new Set(),
   };
 }
 
-function placementsByGoal(layout: ReturnType<typeof layoutDoing>) {
+function placementsByGoal(layout: ReturnType<typeof layoutDo>) {
   const map = new Map<string, (typeof layout.bands)[number]["shown"][number]>();
   for (const band of layout.bands) {
     for (const row of band.shown) map.set(row.goal, row);

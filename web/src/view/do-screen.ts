@@ -2,15 +2,15 @@ import { type DependencyEdge, goalIsBlocked } from "../domain/dependencies.ts";
 import {
   bandKey,
   bandOrders,
-  type DoingBandId,
-  type DoingExperiments,
-  type DoingPlacement,
+  type DoBandId,
+  type DoExperiments,
+  type DoPlacement,
   detailBudgetScales,
   finishedParentPlacements,
-  initialDoingExperiments,
-  layoutDoing,
+  initialDoExperiments,
+  layoutDo,
   pastWindows,
-} from "../domain/doing.ts";
+} from "../domain/do.ts";
 import {
   type GoalRecord,
   type GoalState,
@@ -21,7 +21,7 @@ import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 
-export type DoingGoalActions = {
+export type DoGoalActions = {
   editGoal(
     plan: string,
     goal: string,
@@ -36,7 +36,7 @@ export type DoingGoalActions = {
   unsetParent(plan: string, goal: string): void;
 };
 
-export type DoingPaintInput = {
+export type DoPaintInput = {
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly blocks: readonly DependencyEdge[];
   readonly parents: readonly ParentLink[];
@@ -49,15 +49,15 @@ export type DoingPaintInput = {
 const rowHeightPx = 72;
 const shortPastCount = 5;
 
-export class DoingScreenView {
+export class DoScreenView {
   private readonly rows = new Map<string, HTMLElement>();
   private readonly records = new Map<string, GoalRecord>();
   private readonly bandNodes = new Map<string, HTMLElement>();
-  private actions: DoingGoalActions | null = null;
+  private actions: DoGoalActions | null = null;
   private plan: string | null = null;
-  private experiments: DoingExperiments = initialDoingExperiments();
+  private experiments: DoExperiments = initialDoExperiments();
   private expandedBandKeys = new Set<string>();
-  private lastPaint: DoingPaintInput | null = null;
+  private lastPaint: DoPaintInput | null = null;
   private readonly nowAnchor: HTMLElement;
   private readonly experimentsPanel: HTMLElement;
   private readonly empty: HTMLElement;
@@ -77,7 +77,7 @@ export class DoingScreenView {
     });
   }
 
-  bind(actions: DoingGoalActions): void {
+  bind(actions: DoGoalActions): void {
     this.actions = actions;
   }
 
@@ -85,9 +85,9 @@ export class DoingScreenView {
     this.plan = plan;
   }
 
-  paint(input: DoingPaintInput): void {
+  paint(input: DoPaintInput): void {
     this.lastPaint = input;
-    const layout = layoutDoing({
+    const layout = layoutDo({
       goals: input.goals,
       blocks: input.blocks,
       parents: input.parents,
@@ -129,8 +129,8 @@ export class DoingScreenView {
       const key = bandKey(bandView.band);
       seenBands.add(key);
       const section = this.ensureBand(bandView.band, key);
-      const rowsHost = requiredChild(section, ".doing-rows");
-      const signpost = requiredChild(section, ".doing-signpost");
+      const rowsHost = requiredChild(section, ".do-rows");
+      const signpost = requiredChild(section, ".do-signpost");
       writeBandHeading(section, bandView.band, layout.currentCycles.length);
       if (bandView.band.kind === "past") pastSections.push(section);
       else futureSections.push(section);
@@ -206,19 +206,19 @@ export class DoingScreenView {
     setHidden(this.empty, input.goals.size > 0);
   }
 
-  private ensureBand(_band: DoingBandId, key: string): HTMLElement {
+  private ensureBand(_band: DoBandId, key: string): HTMLElement {
     const existing = this.bandNodes.get(key);
     if (existing !== undefined) return existing;
     const section = document.createElement("section");
-    section.className = "doing-band";
+    section.className = "do-band";
     section.dataset.band = key;
     const heading = document.createElement("h3");
-    heading.className = "doing-band-title";
+    heading.className = "do-band-title";
     const rows = document.createElement("div");
-    rows.className = "doing-rows";
+    rows.className = "do-rows";
     const signpost = document.createElement("button");
     signpost.type = "button";
-    signpost.className = "doing-signpost";
+    signpost.className = "do-signpost";
     signpost.setAttribute("hidden", "");
     section.append(heading, rows, signpost);
     this.bandNodes.set(key, section);
@@ -428,10 +428,10 @@ const stateOptions: readonly {
 
 function writeBandHeading(
   section: HTMLElement,
-  band: DoingBandId,
+  band: DoBandId,
   currentCycleCount: number,
 ): void {
-  const heading = section.querySelector(".doing-band-title");
+  const heading = section.querySelector(".do-band-title");
   if (!(heading instanceof HTMLElement)) return;
   if (band.kind === "past") heading.textContent = "Past";
   else if (band.kind === "now") {
@@ -443,7 +443,7 @@ function writeBandHeading(
   else heading.textContent = `Further · depth ${String(band.depth)}`;
 }
 
-function writePlacement(row: HTMLElement, placement: DoingPlacement): void {
+function writePlacement(row: HTMLElement, placement: DoPlacement): void {
   row.dataset.band = bandKey(placement.band);
   row.dataset.prominence = placement.prominence;
   row.dataset.rowKind = placement.rowKind;
@@ -484,7 +484,7 @@ function writeRequirements(
   goals: ReadonlyMap<string, GoalRecord>,
   blocks: readonly DependencyEdge[],
   plan: string | null,
-  actions: DoingGoalActions | null,
+  actions: DoGoalActions | null,
 ): void {
   const list = row.querySelector(".goal-requirements");
   const pick = row.querySelector(".goal-required");
@@ -658,20 +658,20 @@ function requiredChild(root: ParentNode, selector: string): HTMLElement {
 
 function isDetailBudget(
   value: string,
-): value is DoingExperiments["detailBudget"] {
+): value is DoExperiments["detailBudget"] {
   return (detailBudgetScales as readonly string[]).includes(value);
 }
 
-function isPastWindow(value: string): value is DoingExperiments["pastWindow"] {
+function isPastWindow(value: string): value is DoExperiments["pastWindow"] {
   return (pastWindows as readonly string[]).includes(value);
 }
 
 function isFinishedParent(
   value: string,
-): value is DoingExperiments["finishedParent"] {
+): value is DoExperiments["finishedParent"] {
   return (finishedParentPlacements as readonly string[]).includes(value);
 }
 
-function isBandOrder(value: string): value is DoingExperiments["bandOrder"] {
+function isBandOrder(value: string): value is DoExperiments["bandOrder"] {
   return (bandOrders as readonly string[]).includes(value);
 }

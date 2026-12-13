@@ -52,50 +52,50 @@ export const bandOrders = [
 
 export type BandOrder = (typeof bandOrders)[number];
 
-export type DoingExperiments = {
+export type DoExperiments = {
   readonly detailBudget: DetailBudgetScale;
   readonly pastWindow: PastWindow;
   readonly finishedParent: FinishedParentPlacement;
   readonly bandOrder: BandOrder;
 };
 
-export type DoingBandKind = "past" | "now" | "next" | "further";
+export type DoBandKind = "past" | "now" | "next" | "further";
 
-export type DoingBandId =
+export type DoBandId =
   | { readonly kind: "past" }
   | { readonly kind: "now" }
   | { readonly kind: "next" }
   | { readonly kind: "further"; readonly depth: number };
 
-export type DoingRowKind =
+export type DoRowKind =
   | "ordinary"
   | "closeOut"
   | "inProgressBlocked"
   | "actionableInNext";
 
-export type DoingPlacement = {
+export type DoPlacement = {
   readonly goal: string;
   readonly state: GoalState;
-  readonly band: DoingBandId;
+  readonly band: DoBandId;
   readonly depth: number;
   readonly inCurrentCycle: boolean;
   readonly overdue: boolean;
   readonly prominence: "full" | "quiet";
-  readonly rowKind: DoingRowKind;
+  readonly rowKind: DoRowKind;
   readonly dueMs: number | null;
   readonly pastInstantMs: number | null;
 };
 
-export type DoingSignpost = {
+export type DoSignpost = {
   readonly count: number;
   readonly label: string;
 };
 
-export type DoingBandView = {
-  readonly band: DoingBandId;
-  readonly shown: readonly DoingPlacement[];
-  readonly hidden: readonly DoingPlacement[];
-  readonly signpost: DoingSignpost | null;
+export type DoBandView = {
+  readonly band: DoBandId;
+  readonly shown: readonly DoPlacement[];
+  readonly hidden: readonly DoPlacement[];
+  readonly signpost: DoSignpost | null;
 };
 
 export type CurrentCycleRef = {
@@ -105,12 +105,12 @@ export type CurrentCycleRef = {
   readonly endMs: number;
 };
 
-export type DoingLayout = {
+export type DoLayout = {
   readonly currentCycles: readonly CurrentCycleRef[];
-  readonly bands: readonly DoingBandView[];
+  readonly bands: readonly DoBandView[];
 };
 
-export type DoingLayoutInput = {
+export type DoLayoutInput = {
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly blocks: readonly DependencyEdge[];
   readonly parents: readonly ParentLink[];
@@ -122,16 +122,16 @@ export type DoingLayoutInput = {
   readonly viewportHeightPx: number;
   readonly rowHeightPx: number;
   readonly shortPastCount: number;
-  readonly experiments: DoingExperiments;
+  readonly experiments: DoExperiments;
   readonly expandedBandKeys: ReadonlySet<string>;
 };
 
-export function bandKey(band: DoingBandId): string {
+export function bandKey(band: DoBandId): string {
   if (band.kind === "further") return `further:${String(band.depth)}`;
   return band.kind;
 }
 
-export function initialDoingExperiments(): DoingExperiments {
+export function initialDoExperiments(): DoExperiments {
   return {
     detailBudget: "rowShares",
     pastWindow: "thisCycleSoFar",
@@ -140,7 +140,7 @@ export function initialDoingExperiments(): DoingExperiments {
   };
 }
 
-export function layoutDoing(input: DoingLayoutInput): DoingLayout {
+export function layoutDo(input: DoLayoutInput): DoLayout {
   const states = goalStateMap(input.goals);
   const depths = dependencyDepths(input.goals, input.blocks, states);
   const currentCycles = findCurrentCycles(input.tracks, input.nowMs);
@@ -149,7 +149,7 @@ export function layoutDoing(input: DoingLayoutInput): DoingLayout {
   const scheduleByGoal = scheduleMap(input.schedule);
   const cycleById = cycleIndex(input.tracks);
 
-  const placed: DoingPlacement[] = [];
+  const placed: DoPlacement[] = [];
   for (const record of input.goals.values()) {
     placed.push(
       placeGoal({
@@ -202,7 +202,7 @@ export function layoutDoing(input: DoingLayoutInput): DoingLayout {
     rowHeightPx: input.rowHeightPx,
   });
 
-  const views: DoingBandView[] = [];
+  const views: DoBandView[] = [];
   for (const item of orderedBands) {
     const budget = budgets.get(bandKey(item.band)) ?? 0;
     const expanded = input.expandedBandKeys.has(item.key);
@@ -245,8 +245,8 @@ function placeGoal(input: {
   readonly scheduleByGoal: ReadonlyMap<string, string>;
   readonly cycleById: ReadonlyMap<string, WireCycleRow>;
   readonly currentCycleIds: ReadonlySet<string>;
-  readonly experiments: DoingExperiments;
-}): DoingPlacement {
+  readonly experiments: DoExperiments;
+}): DoPlacement {
   const dueMs = input.dueByGoal.get(input.record.id) ?? null;
   const cycleId = input.scheduleByGoal.get(input.record.id);
   const cycle =
@@ -361,7 +361,7 @@ function placeCloseOut(input: {
   readonly dueMs: number | null;
   readonly pastInstantMs: number | null;
   readonly placement: FinishedParentPlacement;
-}): DoingPlacement {
+}): DoPlacement {
   const base = {
     goal: input.goal,
     state: input.state,
@@ -404,7 +404,7 @@ function placeCloseOut(input: {
 }
 
 function selectPastMembers(input: {
-  readonly placements: readonly DoingPlacement[];
+  readonly placements: readonly DoPlacement[];
   readonly window: PastWindow;
   readonly nowMs: number;
   readonly timeZone: string;
@@ -412,8 +412,8 @@ function selectPastMembers(input: {
   readonly tracks: readonly WireTrackRow[];
   readonly shortPastCount: number;
 }): {
-  readonly inside: readonly DoingPlacement[];
-  readonly older: readonly DoingPlacement[];
+  readonly inside: readonly DoPlacement[];
+  readonly older: readonly DoPlacement[];
 } {
   const newestFirst = [...input.placements].sort((left, right) => {
     const leftMs = left.pastInstantMs ?? input.nowMs;
@@ -494,10 +494,10 @@ function previousCycleOnTrack(
 }
 
 function orderBand(
-  rows: readonly DoingPlacement[],
+  rows: readonly DoPlacement[],
   order: BandOrder,
-  bandKind: DoingBandKind,
-): readonly DoingPlacement[] {
+  bandKind: DoBandKind,
+): readonly DoPlacement[] {
   const copy = [...rows];
   copy.sort((left, right) => {
     if (order === "manual") return left.goal.localeCompare(right.goal);
@@ -524,10 +524,10 @@ function orderBand(
 }
 
 function preferNowProminence(
-  rows: readonly DoingPlacement[],
-  bandKind: DoingBandKind,
+  rows: readonly DoPlacement[],
+  bandKind: DoBandKind,
   order: BandOrder,
-): readonly DoingPlacement[] {
+): readonly DoPlacement[] {
   if (bandKind !== "now") return rows;
   if (order === "manual" || order === "fewestSteps") return rows;
   const full = rows.filter((row) => row.prominence === "full");
@@ -536,7 +536,7 @@ function preferNowProminence(
   return rows;
 }
 
-function compareDueThenId(left: DoingPlacement, right: DoingPlacement): number {
+function compareDueThenId(left: DoPlacement, right: DoPlacement): number {
   if (left.dueMs !== null && right.dueMs !== null && left.dueMs !== right.dueMs)
     return left.dueMs - right.dueMs;
   if (left.dueMs !== null && right.dueMs === null) return -1;
@@ -545,9 +545,9 @@ function compareDueThenId(left: DoingPlacement, right: DoingPlacement): number {
 }
 
 function groupByBand(
-  rows: readonly DoingPlacement[],
-): Map<string, DoingPlacement[]> {
-  const groups = new Map<string, DoingPlacement[]>();
+  rows: readonly DoPlacement[],
+): Map<string, DoPlacement[]> {
+  const groups = new Map<string, DoPlacement[]>();
   for (const row of rows) {
     const key = bandKey(row.band);
     const existing = groups.get(key);
@@ -557,7 +557,7 @@ function groupByBand(
   return groups;
 }
 
-function compareBands(left: DoingBandId, right: DoingBandId): number {
+function compareBands(left: DoBandId, right: DoBandId): number {
   const leftRank = bandRank(left);
   const rightRank = bandRank(right);
   if (leftRank !== rightRank) return leftRank - rightRank;
@@ -566,7 +566,7 @@ function compareBands(left: DoingBandId, right: DoingBandId): number {
   return 0;
 }
 
-function bandRank(band: DoingBandId): number {
+function bandRank(band: DoBandId): number {
   if (band.kind === "past") return 0;
   if (band.kind === "now") return 1;
   if (band.kind === "next") return 2;
@@ -575,7 +575,7 @@ function bandRank(band: DoingBandId): number {
 
 function bandBudgets(input: {
   readonly scale: DetailBudgetScale;
-  readonly bands: readonly DoingBandId[];
+  readonly bands: readonly DoBandId[];
   readonly viewportHeightPx: number;
   readonly rowHeightPx: number;
 }): Map<string, number> {
@@ -677,12 +677,12 @@ function distributeWeighted(
 }
 
 function splitByBudget(input: {
-  readonly rows: readonly DoingPlacement[];
+  readonly rows: readonly DoPlacement[];
   readonly budget: number;
   readonly expanded: boolean;
-  readonly band: DoingBandId;
-  readonly olderPast: readonly DoingPlacement[];
-}): DoingBandView {
+  readonly band: DoBandId;
+  readonly olderPast: readonly DoPlacement[];
+}): DoBandView {
   const prioritized = prioritizeForBudget(input.rows, input.band);
   if (input.expanded) {
     const hidden = input.olderPast;
@@ -730,9 +730,9 @@ function splitByBudget(input: {
 }
 
 function prioritizeForBudget(
-  rows: readonly DoingPlacement[],
-  band: DoingBandId,
-): readonly DoingPlacement[] {
+  rows: readonly DoPlacement[],
+  band: DoBandId,
+): readonly DoPlacement[] {
   if (band.kind !== "now") return rows;
   const full = rows.filter((row) => row.prominence === "full");
   const stressed = rows.filter(
@@ -746,7 +746,7 @@ function prioritizeForBudget(
   return [...full, ...stressed, ...rest];
 }
 
-function signpostLabel(band: DoingBandId, count: number): string {
+function signpostLabel(band: DoBandId, count: number): string {
   if (band.kind === "now") return nowSignpostLabel(count);
   if (band.kind === "past") return pastSignpostLabel(count);
   return `${String(count)} further downstream`;

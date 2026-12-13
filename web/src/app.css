@@ -241,12 +241,12 @@ button.ghost:hover {
   gap: 0.55rem;
 }
 
-.doing {
+.do {
   display: grid;
   gap: 0.85rem;
 }
 
-.doing-anchor {
+.do-anchor {
   margin: 0;
   padding: 0.35rem 0;
   border-top: 2px solid var(--wt-ink);
@@ -257,30 +257,30 @@ button.ghost:hover {
   font-size: 0.85rem;
 }
 
-.doing-band {
+.do-band {
   display: grid;
   gap: 0.55rem;
 }
 
-.doing-band-title {
+.do-band-title {
   margin: 0;
   font-size: 1rem;
   color: var(--wt-rust);
 }
 
-.doing-rows {
+.do-rows {
   display: grid;
   gap: 0.6rem;
 }
 
-.doing-signpost {
+.do-signpost {
   justify-self: start;
   background: transparent;
   color: var(--wt-rust);
   border: 1px dashed var(--wt-rust);
 }
 
-.doing-signpost:hover {
+.do-signpost:hover {
   background: var(--wt-cream);
   color: var(--wt-ink);
 }

@@ -263,8 +263,7 @@ The band is already fixed. These orders only move goals inside it.
 ## Open after bare function
 
 These are real, but they wait until the whole model is on screen and playable. Do not reshape
-the presentation to chase them first. Code and file names may still say `doing` until a rename
-pass; the product language is Plan / Do / Review.
+the presentation to chase them first.
 
 - **Open on Now.** The layout above already says the screen opens anchored on Now, with past
   reached by scrolling up. The first web paint does not yet train the viewport on the Now

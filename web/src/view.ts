@@ -4,7 +4,7 @@ import type { ParentLink } from "./domain/parents.ts";
 import type { PlanRecord } from "./domain/plans.ts";
 import type { DueRow, SchedulePlacement } from "./domain/schedule.ts";
 import type { WireTrackRow } from "./domain/tracks.ts";
-import { DoingScreenView } from "./view/doing-screen.ts";
+import { DoScreenView } from "./view/do-screen.ts";
 
 export interface SignUpInput {
   readonly invite: string;
@@ -89,7 +89,7 @@ export function createView(document: Document): View {
   const goalForm = requiredElement(root, "goal-form", HTMLFormElement);
   const goalList = requiredElement(root, "goal-list", HTMLElement);
   const goalEmpty = requiredElement(root, "goal-empty", HTMLElement);
-  const nowAnchor = requiredElement(root, "doing-now-anchor", HTMLElement);
+  const nowAnchor = requiredElement(root, "do-now-anchor", HTMLElement);
   const experimentsPanel = requiredElement(
     root,
     "experiments-panel",
@@ -101,7 +101,7 @@ export function createView(document: Document): View {
     HTMLButtonElement,
   );
   const plans = new PlanListView(planList, planEmpty);
-  const goals = new DoingScreenView(
+  const goals = new DoScreenView(
     goalList,
     goalEmpty,
     nowAnchor,
@@ -432,8 +432,8 @@ const shellHtml = `
       <button type="submit">Add goal</button>
     </form>
     <p class="empty" id="goal-empty">No goals yet.</p>
-    <div class="doing" id="goal-list" aria-label="Do">
-      <p class="doing-anchor" id="doing-now-anchor" hidden>Now</p>
+    <div class="do" id="goal-list" aria-label="Do">
+      <p class="do-anchor" id="do-now-anchor" hidden>Now</p>
     </div>
   </section>
 </div>

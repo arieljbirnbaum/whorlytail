@@ -30,10 +30,10 @@ is the variable the server deploy already uses. `WHORLYTAIL_API_ORIGIN` is only 
   schedule, and due commands (including `bulk` and a client-side punt composition).
 - The open plan paints as the Do view (Plan / Do / Review): Past / Now / Next / further bands,
   detail budgets, signposts, current-cycle prominence, overdue strain markers, and a hidden
-  Experiments panel for the candidates in `doing-screen.md`. Opening still does not scroll to
+  Experiments panel for the candidates in `do-screen.md`. Opening still does not scroll to
   Now (past can fill the first frame). Visual hierarchy is flat enough that experiments are hard
   to judge; both wait until bare function and the full model are in hand — see
-  [doing-screen.md](doing-screen.md#open-after-bare-function).
+  [do-screen.md](do-screen.md#open-after-bare-function).
 - Goal records live in a map keyed by goal id. The screen reads that map, not the wire array.
   Wire goals are `{goal, state, title, description}`. Dependency edges are `{blocker, blocked}`.
   Parent links are `{child, parent}`. Tracks nest cycles with `interval` `DateTime` bounds;

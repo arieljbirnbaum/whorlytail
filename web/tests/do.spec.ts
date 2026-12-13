@@ -33,17 +33,17 @@ test("paints Do bands for ready, blocked, and finished goals", async ({
   await done.getByLabel("State").selectOption("completed");
 
   await expect(page.locator("#plan-mode")).toHaveText("Do");
-  await expect(page.locator("#doing-now-anchor")).toBeVisible();
+  await expect(page.locator("#do-now-anchor")).toBeVisible();
   await expect(ready).toHaveAttribute("data-band", "now");
   await expect(blocked).toHaveAttribute("data-band", "next");
   await expect(done).toHaveAttribute("data-band", "past");
-  await expect(page.locator('.doing-band[data-band="past"]')).toContainText(
+  await expect(page.locator('.do-band[data-band="past"]')).toContainText(
     "Past",
   );
-  await expect(page.locator('.doing-band[data-band="now"]')).toContainText(
+  await expect(page.locator('.do-band[data-band="now"]')).toContainText(
     "Now",
   );
-  await expect(page.locator('.doing-band[data-band="next"]')).toContainText(
+  await expect(page.locator('.do-band[data-band="next"]')).toContainText(
     "Next",
   );
 });
@@ -145,7 +145,7 @@ test("marks current-cycle prominence after schedule seeding", async ({
   await expect(scheduled).toHaveAttribute("data-current-cycle", "true");
   await expect(scheduled).toHaveAttribute("data-prominence", "full");
   await expect(unscheduled).toHaveAttribute("data-prominence", "quiet");
-  await expect(page.locator('.doing-band[data-band="now"]')).toContainText(
+  await expect(page.locator('.do-band[data-band="now"]')).toContainText(
     "current cycle",
   );
 });
