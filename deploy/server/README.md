@@ -22,6 +22,8 @@ Pushing the default branch runs the build side of [CI](../../.github/workflows/c
 
 A red run of that push is an infrastructure failure: GHCup, Hackage, the Lean cache, npm, the runner, or a `lean-fmt` rebuild when its cache misses. If `core`, `spec`, or `npm ci` fails, that job's cache save is lost. If `server-arm64` fails, it leaves no artifact, so deploy installs nothing until that job is rerun.
 
+[Deploy preview server](../../.github/workflows/deploy-preview.yml) installs a second instance with its own paths and databases. See [preview README](../preview/README.md).
+
 [Deploy server](../../.github/workflows/deploy.yml) is `workflow_dispatch` only, and the job runs only when the selected ref is the repository's default branch. It downloads `whorlytail-server-linux-arm64` from the CI run that built that exact commit, checks the binary's glibc symbol versions against the repository variable `SERVER_GLIBC`, and then runs `deploy.sh`. The artifact is kept for 30 days. It installs nothing unless the merged pull request into master that introduced the commit has a successful CI run on its head, and that head's tree is the commit's tree. The run is the newest `pull_request` or `workflow_dispatch` CI run of that head. The push skips the checks, so the gate reads those two events. A commit with no such pull request installs nothing unless the newest `workflow_dispatch` CI run of that exact commit succeeded; the refusal says to dispatch CI on that commit. A dispatch before the binary exists, or after the artifact has expired, installs nothing. A dispatch of any other branch installs nothing. Pull requests do not deploy.
 
 After `deploy.sh` succeeds, the workflow force-moves the lightweight tag `production` to the deployed commit. `contents: write` belongs to that job alone. CI's push trigger is the master branch, and the other workflows are `workflow_dispatch` only, so the tag push starts no workflow.
@@ -59,7 +61,7 @@ Nothing in this list is written in the repository. The workflow only names the v
 | `WHORLYTAIL_TENANTS_DIR` | variable | environment `server` | Tenants directory, created mode `0750`, owner `SERVICE_USER`. |
 | `WHORLYTAIL_SERVER_NAME` | variable | environment `server` | Name that is part of every entity URI. The site publisher and the web client workflow write the same value into `serverName`. |
 | `WHORLYTAIL_API_ORIGIN` | variable | environment `server` | Browser origin of the API (`https://` host, optional port, no path). The site publisher and the web client workflow write it into `apiOrigin`. The server deploy does not read it. Not a credential. |
-| `WHORLYTAIL_ALLOWED_ORIGIN` | variable | environment `server` | The one browser origin allowed to call the API. Exact, never `*`. |
+| `WHORLYTAIL_ALLOWED_ORIGIN` | variable | environment `server` | Browser origins allowed to call the API. Exact, never `*`. One origin, or several separated by commas with no spaces (for example the production site and the preview site). |
 | `WHORLYTAIL_CONFIG` | variable | environment `server` | Installed path of `config.yaml`, mode `0640`, group `SERVICE_GROUP`. |
 | `SERVER_GLIBC` | variable | repository | Highest glibc version the host provides, such as a dotted version. Not an environment variable. |
 

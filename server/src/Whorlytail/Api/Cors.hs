@@ -3,9 +3,9 @@
 -- Cross-origin access for the browser frontend, which is served from another
 -- origin than this API (the API has its own host name).
 --
--- Exactly one origin is allowed, from configuration; there is no wildcard and
--- no default. That origin may send credentials (the session cookie), which
--- browsers only allow with an exact origin and Access-Control-Allow-Credentials.
+-- Only the configured origins are allowed; there is no wildcard and no default.
+-- Those origins may send credentials (the session cookie), which browsers only
+-- allow with an exact origin and Access-Control-Allow-Credentials.
 module Whorlytail.Api.Cors
   ( cors,
     isAllowedOrigin,
@@ -15,18 +15,22 @@ where
 
 import Data.ByteString (ByteString)
 import Data.ByteString.Char8 qualified as Char8
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text.Encoding (encodeUtf8)
 import Network.HTTP.Types (Header, methodOptions, status204)
 import Network.Wai (Middleware, mapResponseHeaders, pathInfo, requestHeaders, requestMethod, responseLBS)
-import Whorlytail.Config (AllowedOrigin (..))
+import Whorlytail.Config (AllowedOrigins (..))
 
 -- Browsers cap this themselves (Chromium at 2 hours); asking for more is pointless.
 preflightMaxAgeSeconds :: Int
 preflightMaxAgeSeconds = 7200
 
--- Whether a request's Origin header is exactly the allowed origin. A missing header is not.
-isAllowedOrigin :: AllowedOrigin -> Maybe ByteString -> Bool
-isAllowedOrigin (AllowedOrigin allowed) = (== Just (encodeUtf8 allowed))
+-- Whether a request's Origin header is exactly one of the allowed origins. A missing header is not.
+isAllowedOrigin :: AllowedOrigins -> Maybe ByteString -> Bool
+isAllowedOrigin (AllowedOrigins allowed) maybeOrigin =
+  case maybeOrigin of
+    Nothing -> False
+    Just sender -> sender `elem` fmap encodeUtf8 (NonEmpty.toList allowed)
 
 -- Wrap the whole application, so that its error responses carry the headers too
 -- and the frontend can read the typed JSON errors.
@@ -34,17 +38,17 @@ isAllowedOrigin (AllowedOrigin allowed) = (== Just (encodeUtf8 allowed))
 -- * OPTIONS on /rpc and /query is answered here with 204 and no authentication.
 -- * Every other response gets Access-Control-Allow-Origin and
 --   Access-Control-Allow-Credentials, but only when the
---   request's Origin is exactly the allowed one. Vary: Origin is always added,
+--   request's Origin is exactly one of the allowed ones. Vary: Origin is always added,
 --   so a cache never serves one origin's answer to another.
-cors :: AllowedOrigin -> Middleware
-cors origin app request respond
+cors :: AllowedOrigins -> Middleware
+cors origins app request respond
   | requestMethod request == methodOptions && pathInfo request `elem` [["rpc"], ["query"]] =
       respond (responseLBS status204 (originHeaders <> preflightHeaders) "")
   | otherwise =
       app request (respond . mapResponseHeaders (<> originHeaders))
   where
     requestOrigin = lookup "Origin" (requestHeaders request)
-    fromAllowedOrigin = isAllowedOrigin origin requestOrigin
+    fromAllowedOrigin = isAllowedOrigin origins requestOrigin
     originHeaders :: [Header]
     originHeaders = case requestOrigin of
       Just sender

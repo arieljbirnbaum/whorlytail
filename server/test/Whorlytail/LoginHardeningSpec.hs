@@ -22,7 +22,8 @@ import Whorlytail.Accounts.Types (PasswordHash (..), Username (..))
 import Whorlytail.Api.Errors (ApiError (..), RateLimitScope (..), responseBody)
 import Whorlytail.Api.Handlers (Env (..), application)
 import Whorlytail.Api.RateLimit (RateLimits (..), newRateLimits, trackedKeys)
-import Whorlytail.Config (AllowedOrigin (..), RateLimit (..))
+import Data.List.NonEmpty (NonEmpty ((:|)))
+import Whorlytail.Config (AllowedOrigins (..), RateLimit (..))
 import Whorlytail.Config qualified as Config
 import Whorlytail.TestAccounts
 
@@ -57,8 +58,8 @@ tightLimits =
   where
     perHour n = RateLimit {allowedAttempts = n, window = 3600}
 
-origin :: AllowedOrigin
-origin = AllowedOrigin "https://app.whorlytail.test"
+origin :: AllowedOrigins
+origin = AllowedOrigins ("https://app.whorlytail.test" :| [])
 
 -- The server with the given limits, over the test server's database and clock
 limitedApp :: TestServer -> Config.RateLimitConfig -> IO (Application, RateLimits)
@@ -255,7 +256,7 @@ changePasswordLimits = withTestServer $ \testServer -> do
 limitHeadersAreExposed :: IO ()
 limitHeadersAreExposed = withTestServer $ \testServer -> do
   (app, _) <- limitedApp testServer tightLimits
-  let AllowedOrigin allowed = origin
+  let AllowedOrigins (allowed :| _) = origin
       fromSite = ("Origin", Char8.pack (Text.unpack allowed)) : forClient "203.0.113.1"
   responses <- mapM (const (post app loopback fromSite (logInBody "ada" "wrong"))) [1 .. 3 :: Int]
   map statusOf responses @?= [401, 401, 429]

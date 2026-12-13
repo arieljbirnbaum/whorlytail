@@ -67,8 +67,9 @@ is the variable the server deploy already uses. `WHORLYTAIL_API_ORIGIN` is only 
 
 Local trial, from `web/`, after `npm ci` and `npm run certificate`:
 
-- `npm run build` then `npm run serve`, and open `https://127.0.0.1:8443/app/`. The invite printed
-  by the stub is `dev-invite`. The certificate is local.
+- `WHORLYTAIL_WEB_BASE=/app/ npm run build` then `npm run serve`, and open
+  `https://127.0.0.1:8443/app/`. The invite printed by the stub is `dev-invite`. The certificate is
+  local.
 - Or `npm run dev-api` in one shell and `npm run dev` in another. The dev server is
   `https://127.0.0.1:5173/app/` and proxies `/rpc` and `/query`.
 

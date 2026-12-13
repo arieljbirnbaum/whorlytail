@@ -4,8 +4,9 @@ module Whorlytail.Config
   ( Config (..),
     ServerName (..),
     serverNameIsValid,
-    AllowedOrigin (..),
-    parseAllowedOrigin,
+    AllowedOrigins (..),
+    parseAllowedOrigins,
+    parseOneAllowedOrigin,
     FileSettings (..),
     SessionConfig (..),
     RateLimitConfig (..),
@@ -27,6 +28,8 @@ import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, parseEither)
 import Data.Char (digitToInt, isAsciiLower, isDigit)
+import Data.List (nub)
+import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
@@ -40,7 +43,7 @@ data Config = Config
     accountsDbPath :: FilePath,
     tenantsDir :: FilePath,
     serverName :: ServerName,
-    allowedOrigin :: AllowedOrigin,
+    allowedOrigins :: AllowedOrigins,
     settings :: FileSettings
   }
   deriving (Eq, Show)
@@ -55,19 +58,32 @@ serverNameIsValid name =
     && Text.length name <= 253
     && Text.all (\c -> (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-') name
 
--- The one browser origin allowed to call the API cross-origin, as a browser
--- sends it in the Origin header: scheme, host and an optional port, no path.
-newtype AllowedOrigin = AllowedOrigin Text
+-- Exact browser origins allowed to call the API cross-origin, as a browser
+-- sends them in the Origin header: scheme, host and an optional port, no path.
+-- At least one; never a wildcard. Order is the order written in configuration.
+newtype AllowedOrigins = AllowedOrigins (NonEmpty Text)
   deriving (Eq, Show)
 
-parseAllowedOrigin :: Text -> Maybe AllowedOrigin
-parseAllowedOrigin raw = do
+parseOneAllowedOrigin :: Text -> Maybe Text
+parseOneAllowedOrigin raw = do
   authority <- Text.stripPrefix "https://" raw
   let (host, portPart) = Text.breakOn ":" authority
       portOk = case Text.stripPrefix ":" portPart of
         Nothing -> Text.null portPart
         Just digits -> not (Text.null digits) && Text.length digits <= 5 && Text.all (\c -> c >= '0' && c <= '9') digits
-  if serverNameIsValid host && portOk then Just (AllowedOrigin raw) else Nothing
+  if serverNameIsValid host && portOk then Just raw else Nothing
+
+-- Comma-separated exact origins, no spaces around the commas, no empty parts,
+-- no duplicates. One origin alone is still valid.
+parseAllowedOrigins :: Text -> Maybe AllowedOrigins
+parseAllowedOrigins raw = do
+  let parts = Text.splitOn "," raw
+  parsed <- traverse parseOneAllowedOrigin parts
+  case parsed of
+    [] -> Nothing
+    firstOrigin : rest
+      | length (nub parsed) /= length parsed -> Nothing
+      | otherwise -> Just (AllowedOrigins (firstOrigin :| rest))
 
 -- Everything the YAML file holds
 data FileSettings = FileSettings
@@ -215,7 +231,7 @@ loadConfig = do
   accountsVar <- required "WHORLYTAIL_ACCOUNTS_DB"
   tenantsVar <- required "WHORLYTAIL_TENANTS_DIR"
   serverNameVar <- required "WHORLYTAIL_SERVER_NAME"
-  allowedOriginVar <- required "WHORLYTAIL_ALLOWED_ORIGIN"
+  allowedOriginsVar <- required "WHORLYTAIL_ALLOWED_ORIGIN"
   configFileVar <- required "WHORLYTAIL_CONFIG"
   settingsLoaded <- either (pure . Left) loadConfigFile configFileVar
   pure $
@@ -224,7 +240,7 @@ loadConfig = do
       <*> accountsVar
       <*> tenantsVar
       <*> (serverNameVar >>= parseServerName "WHORLYTAIL_SERVER_NAME")
-      <*> (allowedOriginVar >>= parseOrigin "WHORLYTAIL_ALLOWED_ORIGIN")
+      <*> (allowedOriginsVar >>= parseOrigins "WHORLYTAIL_ALLOWED_ORIGIN")
       <*> settingsLoaded
 
 required :: String -> IO (Either ConfigError String)
@@ -240,5 +256,5 @@ parseServerName name raw
   | serverNameIsValid (Text.pack raw) = Right (ServerName (Text.pack raw))
   | otherwise = Left (MalformedVariable name raw)
 
-parseOrigin :: String -> String -> Either ConfigError AllowedOrigin
-parseOrigin name raw = maybe (Left (MalformedVariable name raw)) Right (parseAllowedOrigin (Text.pack raw))
+parseOrigins :: String -> String -> Either ConfigError AllowedOrigins
+parseOrigins name raw = maybe (Left (MalformedVariable name raw)) Right (parseAllowedOrigins (Text.pack raw))

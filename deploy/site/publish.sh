@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Upload an assembled site to the existing Cloudflare Pages project.
-#   deploy/site/publish.sh WRANGLER OUTPUT_DIR BRANCH COMMIT MESSAGE
-# The project, the account, and the API token are environment variables. None is
-# filled in here. The upload runs only when BRANCH is that project's production
-# branch, so a preview deploy cannot replace production by mistake. A missing
-# project is not created.
+#   deploy/site/publish.sh WRANGLER OUTPUT_DIR BRANCH COMMIT MESSAGE MODE
+# MODE is production or preview. The project, the account, and the API token are
+# environment variables. None is filled in here. A missing project is not created.
+#
+# production: BRANCH must be the project's production branch. The upload replaces
+# production.
+#
+# preview: BRANCH must not be the project's production branch. The upload is a
+# Pages preview for that branch name (for the preview custom domain), and leaves
+# production unchanged.
 set -euo pipefail
 
-if [ "$#" -ne 5 ]; then
-  echo "publish.sh: usage: publish.sh WRANGLER OUTPUT_DIR BRANCH COMMIT MESSAGE" >&2
+if [ "$#" -ne 6 ]; then
+  echo "publish.sh: usage: publish.sh WRANGLER OUTPUT_DIR BRANCH COMMIT MESSAGE MODE" >&2
   exit 2
 fi
 
@@ -17,6 +22,7 @@ output=$2
 branch=$3
 commit=$4
 message=$5
+mode=$6
 
 token=${CLOUDFLARE_API_TOKEN-}
 account=${CLOUDFLARE_ACCOUNT_ID-}
@@ -59,16 +65,55 @@ if [ ! -x "$wrangler" ]; then
   echo "publish.sh: WRANGLER must be executable" >&2
   exit 2
 fi
-if [ ! -d "$output" ] || [ ! -f "$output/index.html" ] || [ ! -f "$output/app/index.html" ] || [ ! -f "$output/app/config.json" ] || [ ! -f "$output/_redirects" ]; then
+case $mode in
+  production|preview) ;;
+  *)
+    echo "publish.sh: MODE must be production or preview" >&2
+    exit 2
+    ;;
+esac
+
+if [ ! -d "$output" ] || [ ! -f "$output/index.html" ] || [ ! -f "$output/_redirects" ]; then
   echo "publish.sh: OUTPUT_DIR must be an assembled site" >&2
   exit 1
 fi
-if [ "$(cat "$output/_redirects")" != "/app /app/ 301" ]; then
-  echo "publish.sh: OUTPUT_DIR is missing the /app redirect" >&2
-  exit 1
-fi
+case $mode in
+  production)
+    if [ ! -f "$output/app/index.html" ] || [ ! -f "$output/app/config.json" ]; then
+      echo "publish.sh: OUTPUT_DIR must be an assembled production site" >&2
+      exit 1
+    fi
+    if [ "$(cat "$output/_redirects")" != "/app /app/ 301" ]; then
+      echo "publish.sh: OUTPUT_DIR is missing the /app redirect" >&2
+      exit 1
+    fi
+    python3 "$here/require_config.py" "$output/app/config.json"
+    ;;
+  preview)
+    python3 - "$output" <<'PY'
+import pathlib
+import sys
 
-python3 "$here/require_config.py" "$output/app/config.json"
+root = pathlib.Path(sys.argv[1])
+redirects = (root / "_redirects").read_text(encoding="utf-8").rstrip("\n")
+r_dir = root / "r"
+if not r_dir.is_dir():
+    sys.exit("publish.sh: preview OUTPUT_DIR needs r/<slug>/app/")
+slugs = sorted(path.name for path in r_dir.iterdir() if path.is_dir())
+if len(slugs) != 1:
+    sys.exit("publish.sh: preview OUTPUT_DIR must contain exactly one slug under r/")
+slug = slugs[0]
+app = r_dir / slug / "app"
+if not (app / "index.html").is_file() or not (app / "config.json").is_file():
+    sys.exit("publish.sh: preview OUTPUT_DIR is missing r/" + slug + "/app/")
+expected = "/r/" + slug + "/app /r/" + slug + "/app/ 301"
+if redirects != expected:
+    sys.exit("publish.sh: preview OUTPUT_DIR is missing the /r/" + slug + "/app redirect")
+PY
+    preview_config=$(find "$output/r" -mindepth 3 -maxdepth 3 -path '*/app/config.json' -type f | head -n 1)
+    python3 "$here/require_config.py" "$preview_config"
+    ;;
+esac
 
 case $branch in
   ''|-*|*[[:space:]]*|*[![:print:]]*|*'..'*)
@@ -90,7 +135,7 @@ esac
 export CLOUDFLARE_API_TOKEN="$token"
 export CLOUDFLARE_ACCOUNT_ID="$account"
 
-python3 - "$branch" <<'PY'
+python3 - "$branch" "$mode" <<'PY'
 import json
 import os
 import sys
@@ -101,6 +146,7 @@ account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
 project = os.environ["CLOUDFLARE_PAGES_PROJECT"]
 token = os.environ["CLOUDFLARE_API_TOKEN"]
 branch = sys.argv[1]
+mode = sys.argv[2]
 
 class RefuseRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -126,10 +172,13 @@ result = payload.get("result")
 if not isinstance(result, dict) or result.get("name") != project:
     sys.exit("publish.sh: Cloudflare did not return the Pages project; nothing was published")
 production = result.get("production_branch")
-if production != branch:
-    if isinstance(production, str) and "\n" not in production and production != "":
-        sys.exit("publish.sh: the Pages production branch is " + production + ", not " + branch + "; nothing was published")
+if not isinstance(production, str) or "\n" in production or production == "":
     sys.exit("publish.sh: the Pages production branch is not this branch; nothing was published")
+if mode == "production":
+    if production != branch:
+        sys.exit("publish.sh: the Pages production branch is " + production + ", not " + branch + "; nothing was published")
+elif production == branch:
+    sys.exit("publish.sh: preview refuses the Pages production branch " + production + "; nothing was published")
 PY
 
 output_real=$(cd "$output" && pwd)
