@@ -31,9 +31,20 @@ function devConfigPlugin(): Plugin {
   };
 }
 
+function webBase(): string {
+  const value = process.env.WHORLYTAIL_WEB_BASE;
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error("WHORLYTAIL_WEB_BASE is not set");
+  }
+  if (!value.startsWith("/") || !value.endsWith("/")) {
+    throw new Error("WHORLYTAIL_WEB_BASE must start and end with /");
+  }
+  return value;
+}
+
 export default defineConfig(({ command }) => {
   const shared = {
-    base: "/app/",
+    base: webBase(),
     build: {
       outDir: "dist",
       emptyOutDir: true,

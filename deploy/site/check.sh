@@ -101,7 +101,7 @@ publish() {
     CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN-}" \
     CLOUDFLARE_ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID-}" \
     CLOUDFLARE_PAGES_PROJECT="${CLOUDFLARE_PAGES_PROJECT-}" \
-    deploy/site/publish.sh "$fake" "$out" master aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "Publish the site"
+    deploy/site/publish.sh "$fake" "$out" master aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "Publish the site" production
 }
 
 unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_PAGES_PROJECT
@@ -127,7 +127,7 @@ must_fail "a missing wrangler" \
   env CLOUDFLARE_API_TOKEN=local-test-token \
     CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef \
     CLOUDFLARE_PAGES_PROJECT=example \
-    deploy/site/publish.sh "$work/missing-wrangler" "$out" master aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "Publish the site"
+    deploy/site/publish.sh "$work/missing-wrangler" "$out" master aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "Publish the site" production
 test ! -s "$stamp"
 
 bad=$work/bad-out
@@ -137,28 +137,35 @@ must_fail "a placeholder config" \
   env CLOUDFLARE_API_TOKEN=local-test-token \
     CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef \
     CLOUDFLARE_PAGES_PROJECT=example \
-    deploy/site/publish.sh "$fake" "$bad" master aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "Publish the site"
+    deploy/site/publish.sh "$fake" "$bad" master aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "Publish the site" production
 test ! -s "$stamp"
 
 must_fail "a bad branch" \
   env CLOUDFLARE_API_TOKEN=local-test-token \
     CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef \
     CLOUDFLARE_PAGES_PROJECT=example \
-    deploy/site/publish.sh "$fake" "$out" -master aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "Publish the site"
+    deploy/site/publish.sh "$fake" "$out" -master aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "Publish the site" production
 test ! -s "$stamp"
 
 must_fail "a bad commit" \
   env CLOUDFLARE_API_TOKEN=local-test-token \
     CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef \
     CLOUDFLARE_PAGES_PROJECT=example \
-    deploy/site/publish.sh "$fake" "$out" master abc "Publish the site"
+    deploy/site/publish.sh "$fake" "$out" master abc "Publish the site" production
 test ! -s "$stamp"
 
 must_fail "a message with a newline" \
   env CLOUDFLARE_API_TOKEN=local-test-token \
     CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef \
     CLOUDFLARE_PAGES_PROJECT=example \
-    deploy/site/publish.sh "$fake" "$out" master aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$(printf 'Publish\nthe site')"
+    deploy/site/publish.sh "$fake" "$out" master aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$(printf 'Publish\nthe site')" production
+test ! -s "$stamp"
+
+must_fail "a bad mode" \
+  env CLOUDFLARE_API_TOKEN=local-test-token \
+    CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef \
+    CLOUDFLARE_PAGES_PROJECT=example \
+    deploy/site/publish.sh "$fake" "$out" master aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "Publish the site" staging
 test ! -s "$stamp"
 
 must_fail "the wrong number of arguments" deploy/site/publish.sh "$fake"
@@ -201,3 +208,23 @@ change = text.find('cd "$output_real"')
 if resolve < 0 or change < 0 or resolve > change:
     raise SystemExit("publish.sh resolves WRANGLER after it changes directory")
 PY
+
+preview_dist=$work/preview-dist
+mkdir -p "$preview_dist/assets"
+printf '%s\n' '<script src="/r/demo-branch/app/assets/index.js"></script>' > "$preview_dist/index.html"
+printf '%s\n' 'console.log(1)' > "$preview_dist/assets/index.js"
+cp "$cfg" "$preview_dist/config.json"
+preview_out=$work/preview-out
+deploy/site/assemble-preview.sh "$preview_dist" "$preview_out" demo-branch
+test -f "$preview_out/index.html"
+test -f "$preview_out/r/demo-branch/app/index.html"
+test -f "$preview_out/r/demo-branch/app/config.json"
+printf '%s\n' '/r/demo-branch/app /r/demo-branch/app/ 301' > "$work/preview-redirects"
+cmp -s "$work/preview-redirects" "$preview_out/_redirects"
+must_fail "a bad preview slug" deploy/site/assemble-preview.sh "$preview_dist" "$work/bad-slug" 'Bad_Slug'
+must_fail "preview publish of a production tree" \
+  env CLOUDFLARE_API_TOKEN=local-test-token \
+    CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef \
+    CLOUDFLARE_PAGES_PROJECT=example \
+    deploy/site/publish.sh "$fake" "$out" preview aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "Publish preview" preview
+test ! -s "$stamp"

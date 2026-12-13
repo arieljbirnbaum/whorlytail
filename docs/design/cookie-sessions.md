@@ -49,9 +49,10 @@ domain (`example.com`), not the origin, so requests from sibling hosts of that d
 standard:
 
 - **Exact Origin check.** A request that uses the cookie, and a `signUp` or `logIn` that asks for one
-  (which is what stops login CSRF), must have an `Origin` header exactly equal to the configured site
-  origin (`WHORLYTAIL_ALLOWED_ORIGIN`). A missing header, `null`, another scheme, port, host,
-  a trailing slash or a longer host name that merely starts with it are all refused with
+  (which is what stops login CSRF), must have an `Origin` header exactly equal to one of the configured
+  site origins (`WHORLYTAIL_ALLOWED_ORIGIN`: one origin, or several separated by commas with no spaces).
+  A missing header, `null`, another scheme, port, host, a trailing slash or a longer host name that
+  merely starts with an allowed origin are all refused with
   `403 {"error": {"originNotAllowed": {}}}`, before the session is looked at or any limit is spent.
   Browsers always send `Origin` on a POST.
 - **`Content-Type: application/json` is required** (415 otherwise; the check was there before). A page
@@ -64,10 +65,16 @@ the control that does not rely on that.
 
 ## CORS
 
-For exactly the allowed origin, every response, including errors, carries
-`Access-Control-Allow-Origin: <that origin>` and `Access-Control-Allow-Credentials: true`
+For exactly an allowed origin, every response, including errors, carries
+`Access-Control-Allow-Origin: <that request's Origin>` and `Access-Control-Allow-Credentials: true`
 (plus `Vary: Origin` and the exposed `Retry-After`). The origin is never `*`. Preflight answers the same
 way. No other origin gets either header, and a site cannot read answers it was not allowed.
+
+Several exact origins may be listed (comma-separated in `WHORLYTAIL_ALLOWED_ORIGIN`) when one API
+serves more than one site. Production and the preview stack each run their own API with their own
+allowed origin; see [deploy/preview/README.md](../../deploy/preview/README.md). Sibling hosts under
+`ailurid.app` are same-site with that API, so the Origin check is what keeps hosts that are not
+listed out.
 
 ## Clients
 

@@ -28,6 +28,7 @@ export default defineConfig({
       CERT: "tests/cert.pem",
       KEY: "tests/key.pem",
       STATIC_DIR: "dist",
+      WHORLYTAIL_WEB_BASE: "/app/",
       CONFIG_JSON: JSON.stringify({
         apiOrigin: "",
         serverName: "whorlytail.test",

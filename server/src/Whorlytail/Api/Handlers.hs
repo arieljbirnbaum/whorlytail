@@ -49,7 +49,7 @@ import Whorlytail.Api.Routes (Api, PostedBody (..), Replied, api)
 import Whorlytail.Api.SessionCookie (clearedSessionCookie, newSessionCookie)
 import Whorlytail.Api.Uri (UriContext (..), UriRejection, parsePlanUri, planUris, renderPlanUri)
 import Whorlytail.BacklogCommand (BacklogCommand, SomeBacklogCommand (..), parseBacklogCommand)
-import Whorlytail.Config (AllowedOrigin, ServerName)
+import Whorlytail.Config (AllowedOrigins, ServerName)
 import Whorlytail.Json (DecodeError (..), IdParser, decodeWith, encodeAccepted, unexpectedFields)
 import Whorlytail.Tenant.BacklogStore (LoadError, LoadedPlan (..), StoredCommand (..), executeCommand, loadPlan)
 import Whorlytail.Tenant.Db qualified as Tenant
@@ -59,7 +59,7 @@ data Env = Env
   { accountsDb :: AccountsDb,
     tenantsDir :: FilePath,
     serverName :: ServerName,
-    allowedOrigin :: AllowedOrigin,
+    allowedOrigins :: AllowedOrigins,
     sessionPolicy :: SessionPolicy,
     passwordHasher :: PasswordHasher,
     rateLimits :: RateLimits,
@@ -71,7 +71,7 @@ data Env = Env
 application :: Env -> Application
 application env =
   noStore $
-    cors (allowedOrigin env) $
+    cors (allowedOrigins env) $
       httpErrors (serveWithContext api (errorFormatters :. EmptyContext) (server env))
 
 -- Responses carry session tokens and private data, so no cache may keep them (OWASP Session Management)
@@ -290,7 +290,7 @@ authenticated env posted authorization cookie = case presented authorization coo
 -- The Origin header must be exactly the site's; a request without one is refused
 requireAllowedOrigin :: Env -> PostedBody -> Handler ()
 requireAllowedOrigin env posted =
-  unless (isAllowedOrigin (allowedOrigin env) (postedOrigin posted)) (throwApiError OriginNotAllowed)
+  unless (isAllowedOrigin (allowedOrigins env) (postedOrigin posted)) (throwApiError OriginNotAllowed)
 
 deliveryOf :: AccountCommand r -> SessionDelivery
 deliveryOf command = case command of

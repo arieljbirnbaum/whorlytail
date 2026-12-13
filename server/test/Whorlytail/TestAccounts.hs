@@ -41,7 +41,8 @@ import Whorlytail.Accounts.Types
 import Whorlytail.Api.Handlers (Env (..))
 import Whorlytail.Api.RateLimit (RateLimits, newRateLimits)
 import Whorlytail.Api.Refusals (RefusalLog, newRefusalLog)
-import Whorlytail.Config (AllowedOrigin, RateLimit (..), RateLimitConfig (..), ServerName (..))
+import Data.List.NonEmpty (NonEmpty ((:|)))
+import Whorlytail.Config (AllowedOrigins (..), RateLimit (..), RateLimitConfig (..), ServerName (..))
 import Whorlytail.Tenant.Db (PlanDb, withPlanDb)
 import Whorlytail.Time.Zone (ZoneName, parseZoneName)
 
@@ -72,13 +73,13 @@ generousLimits =
     plenty = RateLimit {allowedAttempts = 100000, window = 3600}
 
 -- The server as the tests mean to call it, with this server's database, clock and a hasher
-testEnv :: TestServer -> AllowedOrigin -> Env
-testEnv testServer origin =
+testEnv :: TestServer -> AllowedOrigins -> Env
+testEnv testServer origins =
   Env
     { accountsDb = testAccounts testServer,
       tenantsDir = testTenantsDir testServer,
       serverName = ServerName "whorlytail.test",
-      allowedOrigin = origin,
+      allowedOrigins = origins,
       sessionPolicy = testPolicy,
       passwordHasher = testHasher testServer,
       rateLimits = testLimits testServer,
