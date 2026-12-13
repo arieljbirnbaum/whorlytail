@@ -5,8 +5,19 @@ name: Deploy preview server
 # Checks are the newest pull request or manual CI run of this exact commit.
 # That run must have succeeded. A push CI run does not count.
 # This workflow does not move the production tag.
+#
+# Input mode=verify runs seed + cookie login instead of installing a binary
+# (same steps as verify-preview.yml). Omit mode, or set mode=deploy, to deploy.
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: deploy installs the preview binary; verify seeds demo and proves cookie login
+        required: true
+        type: choice
+        options:
+          - deploy
+          - verify
 
 permissions:
   contents: read
@@ -19,6 +30,7 @@ concurrency:
 jobs:
   deploy:
     name: deploy preview server
+    if: inputs.mode == 'deploy'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: preview
@@ -111,3 +123,58 @@ jobs:
           export SSH_IDENTITY_FILE=$key
           export SSH_KNOWN_HOSTS_FILE=$known
           deploy/server/deploy.sh artifact/whorlytail-server "$hash"
+
+  verify:
+    name: seed and cookie login
+    if: inputs.mode == 'verify'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: preview
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+
+      - name: Install Playwright Chromium
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pw"
+          cd "$RUNNER_TEMP/pw"
+          npm init -y >/dev/null
+          npm install playwright@1.65.2
+          npx playwright install --with-deps chromium
+          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
+
+      - name: Seed demo and verify cookie session
+        env:
+          SSH_HOST: ${{ vars.SSH_HOST }}
+          SSH_USER: ${{ vars.SSH_USER }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SERVICE_USER: ${{ vars.SERVICE_USER }}
+          ENV_FILE: ${{ vars.ENV_FILE }}
+          BINARY_PATH: ${{ vars.BINARY_PATH }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp)
+          known=$(mktemp)
+          trap 'rm -f "$key" "$known"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known"
+          unset SSH_PRIVATE_KEY
+          chmod 600 "$key" "$known"
+          export SSH_IDENTITY_FILE=$key
+          export SSH_KNOWN_HOSTS_FILE=$known
+          deploy/preview/ci-verify.sh "$GITHUB_WORKSPACE/preview-verify-out"
+
+      - name: Upload verify artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-verify
+          path: preview-verify-out/
+          if-no-files-found: error
+          retention-days: 14

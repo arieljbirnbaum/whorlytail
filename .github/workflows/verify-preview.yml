@@ -3,6 +3,11 @@ name: Verify preview
 # Seed the preview demo account and prove cookie log-in against the live
 # preview site and API. Dispatch only; a push does not run this. Uses the
 # preview environment SSH and service paths. Does not touch production.
+#
+# GitHub only lists a new workflow_dispatch file after it exists on the
+# default branch. Until this file is on master, operators can still run the
+# same verify via Deploy preview server with input mode=verify on a ref that
+# carries that input (see deploy-preview.yml).
 on:
   workflow_dispatch:
 
@@ -34,7 +39,7 @@ jobs:
           npm init -y >/dev/null
           npm install playwright@1.65.2
           npx playwright install --with-deps chromium
-          echo "PW_NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
+          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
 
       - name: Seed demo and verify cookie session
         env:
@@ -51,80 +56,14 @@ jobs:
           umask 077
           key=$(mktemp)
           known=$(mktemp)
-          password_file=$(mktemp)
-          out_dir=$GITHUB_WORKSPACE/preview-verify-out
-          mkdir -p "$out_dir"
-          trap 'rm -f "$key" "$known" "$password_file"' EXIT
+          trap 'rm -f "$key" "$known"' EXIT
           printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
           printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known"
           unset SSH_PRIVATE_KEY
           chmod 600 "$key" "$known"
           export SSH_IDENTITY_FILE=$key
           export SSH_KNOWN_HOSTS_FILE=$known
-
-          api_origin=https://whorlytail-api-preview.ailurid.app
-          server_name=whorlytail-preview.ailurid.app
-          site_url=https://whorlytail-preview.ailurid.app/r/cursor-preview-dummy-29d1/app/
-          username=demo
-          time_zone=Europe/Berlin
-
-          python3 -c 'import secrets; print(secrets.token_urlsafe(24), end="")' > "$password_file"
-
-          set +e
-          delete_err=$(mktemp)
-          deploy/preview/delete-account.sh "$username" 2>"$delete_err"
-          delete_status=$?
-          set -e
-          if [ "$delete_status" -eq 0 ]; then
-            echo "removed existing account before seed"
-          else
-            if grep -Fq 'there is no account named' "$delete_err"; then
-              echo "account was not present; continuing with seed"
-            else
-              cat "$delete_err" >&2
-              rm -f "$delete_err"
-              exit "$delete_status"
-            fi
-          fi
-          rm -f "$delete_err"
-
-          seed_log=$out_dir/seed-summary.txt
-          deploy/preview/seed-demo.sh \
-            "$api_origin" \
-            "$server_name" \
-            "$username" \
-            "$time_zone" < "$password_file" | tee "$seed_log"
-
-          NODE_PATH=$PW_NODE_PATH node deploy/preview/verify-cookie-login.mjs \
-            "$site_url" \
-            "$api_origin" \
-            "$username" \
-            "$out_dir" < "$password_file"
-
-          python3 - <<'PY' "$out_dir" "$seed_log"
-          import json
-          import pathlib
-          import sys
-
-          out_dir = pathlib.Path(sys.argv[1])
-          seed_log = pathlib.Path(sys.argv[2])
-          report_path = out_dir / "report.json"
-          report = json.loads(report_path.read_text(encoding="utf-8"))
-          seed = {}
-          for line in seed_log.read_text(encoding="utf-8").splitlines():
-              if "=" not in line:
-                  continue
-              key, value = line.split("=", 1)
-              seed[key] = value
-          report["seed"] = seed
-          report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-          required = ["seeded-login.png", "cookie-verify.png", "report.json", "seed-summary.txt"]
-          for name in required:
-              path = out_dir / name
-              if not path.is_file() or path.stat().st_size == 0:
-                  raise SystemExit(f"missing or empty artifact: {name}")
-          print("artifacts ok")
-          PY
+          deploy/preview/ci-verify.sh "$GITHUB_WORKSPACE/preview-verify-out"
 
       - name: Upload verify artifacts
         uses: actions/upload-artifact@v4
