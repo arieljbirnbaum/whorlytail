@@ -22,6 +22,7 @@ test -x deploy/preview/delete-account.sh
 test -x deploy/preview/seed-demo.sh
 test -x deploy/preview/seed-fixtures.py
 test -x deploy/preview/slugify-ref.sh
+test -f deploy/preview/verify-cookie-login.mjs
 
 test "$(deploy/preview/slugify-ref.sh cursor/ail-104-preview)" = "cursor-ail-104-preview"
 must_fail "an empty ref slug" deploy/preview/slugify-ref.sh ""
@@ -64,6 +65,9 @@ must_fail "seed-fixtures with an uppercase username" \
 invite
 password-long-enough
 EOF
+
+must_fail "verify-cookie-login without args" \
+  node deploy/preview/verify-cookie-login.mjs
 
 # Refusals above must not have needed the network; a blackhole proxy catches slips.
 export https_proxy=http://127.0.0.1:9

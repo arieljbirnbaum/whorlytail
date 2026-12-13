@@ -42,6 +42,7 @@ operator asks.
 | --- | --- | --- | --- |
 | [Deploy preview server](../../.github/workflows/deploy-preview.yml) | `preview` | any | Installs the CI arm64 binary for that commit on the preview service paths. Does not move the `production` tag. |
 | [Publish site preview](../../.github/workflows/publish-preview.yml) | `preview` | any | Builds the client at `/r/<slug>/app/` with the preview `apiOrigin` / `serverName`, uploads to the Pages preview branch. Leaves production Pages unchanged. |
+| [Verify preview](../../.github/workflows/verify-preview.yml) | `preview` | any | Deletes `demo` if present, seeds via `seed-demo.sh`, cookie-logs in with Playwright, uploads screenshots and a JSON report. Does not deploy. |
 
 Both refuse unless the newest `pull_request` or `workflow_dispatch` CI run of that
 exact commit succeeded (`deploy/preview-green-checks-run.sh`). A push CI run does
@@ -117,6 +118,7 @@ not touch production paths unless the environment points there by mistake.
 | `seed-fixtures.py` | Sign up with `deliverSessionAs: "token"`, create plan `Demo`, three goals, a parent link, and one dependency edge. |
 | `seed-demo.sh` | `issue-invite.sh` plus `seed-fixtures.py`. Password on stdin; invite is not printed. |
 | `delete-account.sh` | SSH `delete-account USERNAME --confirm` on the preview service. |
+| `verify-cookie-login.mjs` | Playwright cookie log-in against a live site/API. Password on stdin; writes screenshots and `report.json` (no secrets). |
 | `check.sh` | Local refusals only; no SSH and no network. |
 
 Export the same SSH and service variables the preview deploy uses (or write them
