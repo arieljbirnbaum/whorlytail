@@ -42,7 +42,7 @@ operator asks.
 | --- | --- | --- | --- |
 | [Deploy preview server](../../.github/workflows/deploy-preview.yml) | `preview` | any | Input `mode=deploy` installs the CI arm64 binary for that commit on the preview service paths. Input `mode=verify` runs the same seed + cookie check as Verify preview (usable before that workflow exists on the default branch). Does not move the `production` tag. |
 | [Publish site preview](../../.github/workflows/publish-preview.yml) | `preview` | any | Builds the client at `/r/<slug>/app/` with the preview `apiOrigin` / `serverName`, uploads to the Pages preview branch. Leaves production Pages unchanged. |
-| [Verify preview](../../.github/workflows/verify-preview.yml) | `preview` | any | Deletes `demo` if present, seeds via `seed-demo.sh`, cookie-logs in with Playwright, uploads screenshots and a JSON report. Does not deploy. GitHub lists this dispatch only after the file is on the default branch. |
+| [Verify preview](../../.github/workflows/verify-preview.yml) | `preview` | any | Deletes `demo` if present, seeds and cookie-proves on the host against `http://127.0.0.1:8711` (avoids Cloudflare 1010 from Actions egress), uploads a JSON report plus a short-lived password artifact for SPA screenshots elsewhere. Does not deploy. GitHub lists this dispatch only after the file is on the default branch. |
 
 Both refuse unless the newest `pull_request` or `workflow_dispatch` CI run of that
 exact commit succeeded (`deploy/preview-green-checks-run.sh`). A push CI run does
@@ -115,11 +115,13 @@ not touch production paths unless the environment points there by mistake.
 | --- | --- |
 | `slugify-ref.sh` | Map a git ref name to the `/r/<slug>/` segment. |
 | `issue-invite.sh` | SSH to the host, run `whorlytail-server issue-invite` as the preview service user, print one invite code. |
-| `seed-fixtures.py` | Sign up with `deliverSessionAs: "token"`, create plan `Demo`, three goals, a parent link, and one dependency edge. |
-| `seed-demo.sh` | `issue-invite.sh` plus `seed-fixtures.py`. Password on stdin; invite is not printed. |
+| `seed-fixtures.py` | Sign up with `deliverSessionAs: "token"`, create plan `Demo`, three goals, a parent link, and one dependency edge. Accepts `https://…` or on-host `http://127.0.0.1[:port]`. |
+| `seed-demo.sh` | `issue-invite.sh` plus local `seed-fixtures.py` against a public API origin. Password on stdin; invite is not printed. |
+| `seed-demo-on-host.sh` | `issue-invite.sh`, then run `seed-fixtures.py` on the host against `http://127.0.0.1:8711`. |
 | `delete-account.sh` | SSH `delete-account USERNAME --confirm` on the preview service. |
-| `verify-cookie-login.mjs` | Playwright cookie log-in against a live site/API. Password on stdin; writes screenshots and `report.json` (no secrets). |
-| `ci-verify.sh` | Idempotent delete of `demo`, `seed-demo.sh`, then `verify-cookie-login.mjs`. Used by the verify workflows. |
+| `verify-cookie-localhost.py` | Cookie log-in wire proof against loopback (`deliverSessionAs: "cookie"`, `__Host-session`, authenticated `/query`). Password on stdin. |
+| `verify-cookie-login.mjs` | Playwright cookie log-in against a live site/API (for agents that can pass Cloudflare). Password on stdin; writes screenshots. |
+| `ci-verify.sh` | Idempotent delete of `demo`, on-host seed, loopback cookie proof; writes report + password file for a separate SPA screenshot step. |
 | `check.sh` | Local refusals only; no SSH and no network. |
 
 Export the same SSH and service variables the preview deploy uses (or write them

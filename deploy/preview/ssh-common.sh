@@ -40,6 +40,24 @@ preview_ssh() {
     "$@"
 }
 
+# Copy one local file to a remote path by streaming stdin (no scp). Overwrites.
+preview_ssh_put() {
+  local local_path=$1
+  local remote_path=$2
+  if [ ! -f "$local_path" ]; then
+    echo "${0##*/}: missing local file $local_path" >&2
+    exit 2
+  fi
+  case $remote_path in
+    /tmp/whorlytail-preview-verify/*) ;;
+    *)
+      echo "${0##*/}: remote path must be under /tmp/whorlytail-preview-verify/" >&2
+      exit 2
+      ;;
+  esac
+  preview_ssh "mkdir -p /tmp/whorlytail-preview-verify && cat > $(printf '%q' "$remote_path")" < "$local_path"
+}
+
 preview_require_service() {
   local name
   for name in SERVICE_USER ENV_FILE BINARY_PATH; do

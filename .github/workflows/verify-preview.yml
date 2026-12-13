@@ -1,8 +1,9 @@
 name: Verify preview
 
-# Seed the preview demo account and prove cookie log-in against the live
-# preview site and API. Dispatch only; a push does not run this. Uses the
-# preview environment SSH and service paths. Does not touch production.
+# Seed the preview demo account on-host and prove cookie log-in on loopback.
+# Dispatch only; a push does not run this. Uses the preview environment SSH and
+# service paths. Does not touch production. Does not call the public preview
+# API from the runner (Cloudflare 1010 on Actions egress).
 #
 # GitHub only lists a new workflow_dispatch file after it exists on the
 # default branch. Until this file is on master, operators can still run the
@@ -22,26 +23,12 @@ jobs:
   verify:
     name: seed and cookie login
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     environment: preview
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-
-      - name: Install Playwright Chromium
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/pw"
-          cd "$RUNNER_TEMP/pw"
-          npm init -y >/dev/null
-          npm install playwright@1.65.2
-          npx playwright install --with-deps chromium
-          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
-
-      - name: Seed demo and verify cookie session
+      - name: Seed demo and verify cookie session on host
         env:
           SSH_HOST: ${{ vars.SSH_HOST }}
           SSH_USER: ${{ vars.SSH_USER }}
@@ -63,12 +50,22 @@ jobs:
           chmod 600 "$key" "$known"
           export SSH_IDENTITY_FILE=$key
           export SSH_KNOWN_HOSTS_FILE=$known
-          deploy/preview/ci-verify.sh "$GITHUB_WORKSPACE/preview-verify-out"
+          deploy/preview/ci-verify.sh \
+            "$GITHUB_WORKSPACE/preview-verify-out" \
+            "$GITHUB_WORKSPACE/preview-verify-secret"
 
-      - name: Upload verify artifacts
+      - name: Upload verify report
         uses: actions/upload-artifact@v4
         with:
           name: preview-verify
           path: preview-verify-out/
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload demo password for SPA screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-verify-secret
+          path: preview-verify-secret/
+          if-no-files-found: error
+          retention-days: 1

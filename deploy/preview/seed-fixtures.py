@@ -35,10 +35,17 @@ def server_name_ok(value: str) -> bool:
 
 
 def origin_ok(value: str) -> bool:
-    match = re.fullmatch(r"https://([a-z0-9.-]+)(?::([0-9]{1,5}))?", value)
-    if match is None:
+    https = re.fullmatch(r"https://([a-z0-9.-]+)(?::([0-9]{1,5}))?", value)
+    if https is not None:
+        return server_name_ok(https.group(1))
+    # On-host preview verify talks to the service loopback, never through Cloudflare.
+    loopback = re.fullmatch(r"http://127\.0\.0\.1(?::([0-9]{1,5}))?", value)
+    if loopback is None:
         return False
-    return server_name_ok(match.group(1))
+    if loopback.group(1) is None:
+        return True
+    port = int(loopback.group(1))
+    return 1 <= port <= 65535
 
 
 def username_ok(value: str) -> bool:
@@ -101,7 +108,10 @@ def main(argv: list[str]) -> None:
         die(USAGE)
     _, api_origin, server_name, username, time_zone = argv
     if not origin_ok(api_origin):
-        die("API_ORIGIN must be https://host with an optional port and no path")
+        die(
+            "API_ORIGIN must be https://host or http://127.0.0.1 "
+            "with an optional port and no path"
+        )
     if not server_name_ok(server_name):
         die("SERVER_NAME is not a server name")
     if not username_ok(username):
