@@ -371,6 +371,7 @@ const shellHtml = `
   <div>
     <h1>Whorlytail</h1>
     <p class="who" id="who"></p>
+    <p class="notice" id="preview-dogfood-marker">preview-dogfood-7987</p>
   </div>
   <div class="actions" id="session-actions" hidden>
     <button type="button" id="show-password">Change password</button>
