@@ -1,12 +1,12 @@
 /* Whorlytail palette tokens (Ailurid Group).
  * Keep in sync with site/tokens.css — vendored so web/ builds alone. */
 :root {
-  --wt-red: #E8232A; /* Primary brand red: panda fur, tail base colour */
-  --wt-rust: #A3161B; /* Dark red: shading, pressed states, secondary text on light */
-  --wt-marigold: #F2A93B; /* Whorlytail signature accent: tail rings and highlights only */
-  --wt-warm-white: #F4EFE6; /* App/tile background */
-  --wt-cream: #FFFDF8; /* Surfaces and cards; panda face markings */
+  --wt-red: #e8232a; /* Primary brand red: panda fur, tail base colour */
+  --wt-rust: #a3161b; /* Dark red: shading, pressed states, secondary text on light */
+  --wt-marigold: #f2a93b; /* Whorlytail signature accent: tail rings and highlights only */
+  --wt-warm-white: #f4efe6; /* App/tile background */
+  --wt-cream: #fffdf8; /* Surfaces and cards; panda face markings */
   --wt-ink: #161213; /* Body text, icons, eyes and pencil point */
-  --wt-tail-tip: #2A1B19; /* Tail tip and pencil cap; dark surfaces */
-  --wt-wood: #F7CB87; /* Pencil wood (60% marigold + 40% cream); illustration only */
+  --wt-tail-tip: #2a1b19; /* Tail tip and pencil cap; dark surfaces */
+  --wt-wood: #f7cb87; /* Pencil wood (60% marigold + 40% cream); illustration only */
 }
