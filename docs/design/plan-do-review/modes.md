@@ -1,10 +1,10 @@
 # Plan, Do, and Review
 
 One open Whorlytail plan has three views: **Plan**, **Do**, and **Review**. Each name is a short
-verb. Specs: [plan-screen.md](plan-screen.md), [do-screen.md](do-screen.md),
-[review-screen.md](review-screen.md). Wire underneath:
-[tracks-cycles-api.md](tracks-cycles-api.md). Device mapping and chrome shape seed
-[plan-do-review-ui-draft.md](plan-do-review-ui-draft.md).
+verb. Specs: [plan.md](plan.md), [do.md](do.md),
+[review.md](review.md). Wire underneath:
+[tracks-cycles-api.md](../tracks-cycles-api.md). Device mapping and chrome shape seed
+[ui-draft.md](ui-draft.md).
 
 This note is only mode meaning and how the spatial calendar shows up across Plan and Do. It does
 not replace those specs.

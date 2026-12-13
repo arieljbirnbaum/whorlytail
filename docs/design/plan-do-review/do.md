@@ -2,16 +2,16 @@
 
 The three plan views are **Plan**, **Do**, and **Review** — one short verb each. This document
 is Do: the main execution view of one Whorlytail plan. Plan and Review are sibling surfaces
-([plan-screen.md](plan-screen.md), [review-screen.md](review-screen.md)); shared chrome and how
-the spatial calendar reads across modes are in [plan-modes.md](plan-modes.md).
+([plan.md](plan.md), [review.md](review.md)); shared chrome and how the spatial calendar reads
+across modes are in [modes.md](modes.md).
 
-This is a UX spec, and it is abstract: orthogonal to any particular client. It defines regions,
-axes, budgets, and behaviours. Each client maps that layout onto its own screen, whether the
-client is web and desktop or Android. The layout designed now is mobile and portrait, so the
-screen stays simple. Desktop and landscape wait for a later iteration. A wide client maps this
-portrait column. Depth, strain, and ordering are judgements the screen makes for display.
-The Lean spec and the core stay structural.
-Decisions of 2026-12-05; view names Plan / Do / Review on 2026-12-13.
+This is a UX spec, abstract over clients. It defines regions, readings, budgets, and acts — not
+which way is “up” on a particular device, portrait vs landscape, or scroll chrome. Those mappings
+depend on device proportions and input; seed notes live in [ui-draft.md](ui-draft.md). Depth,
+strain, and ordering are judgements the screen makes for display. The Lean spec and the core stay
+structural.
+Decisions of 2026-12-05; view names Plan / Do / Review on 2026-12-13; UX/UI split aligned with
+Plan and Review on 2026-12-13.
 
 ## What the screen reads
 
@@ -29,7 +29,7 @@ readings of that link.
 A cycle is the half-open interval `[startTime, endTime)` on a track. Cycles on one track do not
 overlap, so at most one cycle on that track contains a given instant. A goal is scheduled into at
 most one cycle, and only into a cycle that exists. Cycle bounds are instants. Dates and zones are
-described in [time-zones.md](time-zones.md). When the player has set a due point, it is an
+described in [time-zones.md](../time-zones.md). When the player has set a due point, it is an
 instant on that same order, and the screen uses it for placement and for strain. The spec goal
 is its status.
 
@@ -52,44 +52,34 @@ Every goal on the plan is on this screen. The player can reach any of it by look
 enough. The limit is how much can be shown at once without overwhelming, and how clearly the
 screen says where to look when there is more.
 
-Each region has a detail budget. The budget is not a fixed count of goals. It varies with the
-real estate of the device: a larger screen shows more before the rest collapses, and a smaller
-one shows less. How that scaling works is tried in the experiments below, not fixed here.
-What does not fit the budget collapses into a visible signpost.
-The signpost stays in the region and names the kind of thing behind it and how much of it there
-is, for example "4 more you could start" or "9 further downstream". Following a signpost
-reveals more inside that region, on this screen.
+Each region has a detail budget. The budget is not a fixed count of goals. It varies with how
+much space the client can honestly spend. What does not fit the budget collapses into a visible
+signpost. The signpost stays in the region and names the kind of thing behind it and how much of
+it there is, for example "4 more you could start" or "9 further downstream". Following a
+signpost reveals more inside that region, on this screen. How the budget scales with viewport
+size is UI ([ui-draft.md](ui-draft.md)).
 
-## Time is space, top to bottom
+## Time is space along one axis
 
-The past is above the present, and the future is below. The screen opens anchored on Now. The
-past is a scroll upward. The future is a scroll downward.
+Past, Now, and the future are ordered along one reading of time. The screen opens anchored on
+Now. Past work sits on the past side of Now; work not yet actionable sits on the future side,
+deeper the further out it is.
 
 ```
-        ▲
-        │  past
-        │  finished, cancelled, missed
-        │  less detail further up
-        │
-   ═════╪═════  Now     the screen opens here
-        │  in progress, actionable, overdue
-        │
-        │  Next          the first band below Now
-        │
-        │  further future
-        │  blocked goals, deeper the further out
-        │  less detail further down
-        ▼
+  past ─── Now ─── Next ─── further future
+  finished,     in progress,   nearest        blocked,
+  cancelled,    actionable,    blocked work   deeper out
+  missed        overdue
 ```
 
-Next is the first band below Now, and only that. Bands further down show progressively less
-detail.
+Next is the first band on the future side of Now, and only that. Bands further out show
+progressively less detail.
 
 A goal is placed by when it can be acted on.
 
-Finished, cancelled, and missed work sits above Now. That work is over. A goal the player can
+Finished, cancelled, and missed work sits in the past. That work is over. A goal the player can
 act on sits in Now, and so does every goal in the in-progress state. A goal that is still blocked
-sits below Now, deeper the further out it is. A goal with no date takes its distance from
+sits in the future, deeper the further out it is. A goal with no date takes its distance from
 dependency depth: how many steps from being unblocked.
 
 An `inProgress` goal stays in Now when it still requires a `needsAction` or `inProgress`
@@ -97,14 +87,8 @@ goal. A `cancelled` requirement no longer stands in the way. The screen shows th
 disagreement as different from an ordinary in-progress goal, and keeps the goal in the
 present.
 
-## Portrait first
-
-This iteration is a single column. Time runs down it. There is no horizontal axis. Desktop and
-landscape layouts are deferred, which is why the column stays the whole screen for now.
-
-When landscape is revisited, Ariel's leaning is that the horizontal axis carries scale and
-hierarchy, as an earlier prototype did. Also noted for that later pass: a selected goal's detail
-beside the bands, the cycle, or critical-path emphasis.
+How that axis maps onto a column, scroll direction, or wide layout is UI
+([ui-draft.md](ui-draft.md)).
 
 ## The current cycle adds weight, not walls
 
@@ -117,15 +101,18 @@ leaves the goal on the screen.
 
 ## Punting
 
-Punting belongs on this screen more than anywhere else. Punting moves a goal down, into the
-future: the player has decided to act on it later. The gesture can be that move, a drag or a
-swipe downward. The goal leaves the place it had and is drawn further down.
+Punting belongs on this screen more than anywhere else. Punting moves a goal into the future:
+the player has decided to act on it later. The goal leaves the place it had and is drawn further
+out along the time reading. How that act is gestured (drag, swipe, control) follows the UI
+mapping of the time axis ([ui-draft.md](ui-draft.md)).
 
-A punted goal may be one the player could already have acted on. It then sits lower than "when
-it can be acted on" would have put it. The screen shows that placement as the player's, different
-from a goal that sits lower because it is still blocked.
+A punted goal may be one the player could already have acted on. It then sits further out than
+"when it can be acted on" would have put it. The screen shows that placement as the player's,
+different from a goal that sits further out because it is still blocked.
 
-Punting is an act on this screen. The goal keeps the status it had.
+Punting is an act on this screen. The goal keeps the status it had. On the wire it expands to a
+command sequence (see [tracks-cycles-api.md](../tracks-cycles-api.md)); Review residue uses the
+same composition ([review.md](review.md)).
 
 ## Reward skill, not activity
 
@@ -141,10 +128,10 @@ the past, and the present is clearer for that.
 
 ## Rules, and when a goal breaks them
 
-Bands stay strictly ordered in time, top to bottom. Inside a band, a due date or the current
-cycle may pull a goal up, and only inside that band. When the goal can be acted on decides the
-band. The due date and the cycle decide emphasis. Which of those pulls wins the order inside
-the band is an experiment, below.
+Bands stay strictly ordered along the time reading: past, then Now, then Next, then further
+out. Inside a band, a due date or the current cycle may pull a goal toward Now, and only inside
+that band. When the goal can be acted on decides the band. The due date and the cycle decide
+emphasis. Which of those pulls wins the order inside the band is an experiment, below.
 
 The rules guide the layout. They do not outrank the mission of the tool. The player is a
 flexible agent dealing with messy realities, and the screen has to show a situation the rule did
@@ -159,29 +146,29 @@ placed by when it can be acted on, so it lives in Now. The past band is work tha
 Overdue work is still present work, under strain.
 
 The goal is drawn tethered toward the past point where it was due. The lateness reads as a pull
-upward from the place the goal actually occupies. The strain is there so the player will want to
-release it. Finishing releases it, and the goal joins the past band. Re-dating releases it, by
-moving the point the tether aims at. Punting releases it, by moving the goal down into the future
-and letting the tether go.
+from the place the goal actually occupies toward that past point. The strain is there so the
+player will want to release it. Finishing releases it, and the goal joins the past band.
+Re-dating releases it, by moving the point the tether aims at. Punting releases it, by moving
+the goal into the future and letting the tether go.
 
 Strain is a drawing of this screen.
 
 ## The bands
 
-**Past**, above Now. Finished, cancelled, and missed work, with less detail further up. Missed
-work is work whose moment has passed and that is no longer being acted on. It shares this band
-with finished and cancelled work. An overdue goal is still actionable, so it is in Now. How far
-up the band runs is an experiment, below.
+**Past**, on the past side of Now. Finished, cancelled, and missed work, with less detail
+further from Now. Missed work is work whose moment has passed and that is no longer being acted
+on. It shares this band with finished and cancelled work. An overdue goal is still actionable,
+so it is in Now. How far the past band runs is an experiment, below.
 
 **Now**, the anchor, and where the screen opens. In-progress goals, goals that can be acted on,
 and overdue goals with their strain. Goals in a current cycle at full prominence. Other
 actionable goals quieter, or folded into a count. A signpost in this band has the shape of
 "4 more you could start".
 
-**Next**, the first band below Now. The nearest work that cannot be acted on yet, at the most
-detail any future band gets.
+**Next**, the first band on the future side of Now. The nearest work that cannot be acted on
+yet, at the most detail any future band gets.
 
-**Further down.** Blocked goals, deeper the further out they are. A goal with no date is placed
+**Further out.** Blocked goals, deeper the further out they are. A goal with no date is placed
 by dependency depth. Detail thins as the bands get further from Now. A signpost here has the
 shape of "9 further downstream".
 
@@ -191,24 +178,9 @@ parent looks once every child is finished or cancelled is an experiment, below.
 
 ## Experiments
 
-The four questions below are settled by trying them, not up front. The client offers every
-candidate listed here, and switches among them through an experiments panel. The panel is a
-development and alpha affordance, sometimes called cheats. It stays hidden in normal use. Each
-list is candidates for that panel, not a decision. None of them is a new field in the spec.
-
-### How the detail budget scales
-
-The budget varies with the space on screen. These are ways to spend it.
-
-- **Row shares.** Each band is given a number of rows, and those numbers grow in proportion to
-  the viewport height. Past a band's rows, the rest is that band's signpost.
-- **Now first.** Now takes rows up to a cap that still leaves a glimpse of the past above and of
-  Next below, because the screen opens on Now. The height that remains is split among the other
-  bands, with bands further from Now getting less, and each leftover is a signpost.
-- **Thinner with distance.** Now has the largest share. Each band further from Now, up or down,
-  has a strictly smaller share. Viewport height scales the shares together.
-- **One goal, then a signpost.** Past, Next, and the first band below Next each show one goal and
-  a signpost. Now uses the height that remains.
+Settled by trying them, not up front. The client offers every candidate through an experiments
+panel (alpha / cheats; hidden in normal use). None of these is a new field in the spec. Viewport
+scaling of the detail budget is UI, not listed here ([ui-draft.md](ui-draft.md)).
 
 ### How far the past band runs
 
@@ -223,10 +195,10 @@ placement is part of the trial. The windows differ in where they cut.
   times. Older work is one signpost.
 - **This cycle and the previous one.** The current cycle so far, plus, on each track, the cycle
   that ended most recently, so the band crosses the boundary just passed.
-- **No cutoff.** Every finished, cancelled, and missed goal is in the band. Detail thins as the
-  player scrolls up, and signposts mark the stretches in between.
+- **No cutoff.** Every finished, cancelled, and missed goal is in the band. Detail thins further
+  from Now, and signposts mark the stretches in between.
 - **A short count.** A few of the most recently over sit nearest Now. The rest is one signpost.
-  A taller screen does not reach further back; it only spends more detail inside that count.
+  More space does not reach further back; it only spends more detail inside that count.
 
 ### A parent whose children are all done
 
@@ -248,30 +220,15 @@ acted on.
 
 The band is already fixed. These orders only move goals inside it.
 
-- **Due point.** The earliest due point toward the top. Goals with no due point follow, in a
+- **Due point.** The earliest due point toward Now. Goals with no due point follow, in a
   stable order. The current cycle changes prominence, not this order.
 - **Cycle, then due point.** Goals scheduled into a current cycle come first, then the earliest
   due point, then goals with neither.
 - **In progress, then due point.** In Now, `inProgress` goals come first, then the earliest due
   point, which also brings the strongest strain up with it. Other bands use the due-point order.
-- **Fewest steps.** Fewer dependency steps toward the top, with the due point breaking ties. In
+- **Fewest steps.** Fewer dependency steps toward Now, with the due point breaking ties. In
   Now the goals that can be acted on are already unblocked, so this order shows itself in Next
-  and further down.
+  and further out.
 - **Manual.** The player orders the band. A due point and the cycle are markers on the row. The
-  order does not cross a band boundary. A move that carries a goal down into a later band is
+  order does not cross a band boundary. A move that carries a goal into a later band is
   punting.
-
-## Open after bare function
-
-These are real, but they wait until the whole model is on screen and playable. Do not reshape
-the presentation to chase them first.
-
-- **Open on Now.** The layout above already says the screen opens anchored on Now, with past
-  reached by scrolling up. The first web paint does not yet train the viewport on the Now
-  band or its signpost; past rows can sit in the opening frame. That scroll/anchor behaviour
-  is required, not optional, once the bare surface is done.
-- **Visual hierarchy.** With the fixtures loaded, the column reads as one mass of similar
-  rows. Bands, prominence, strain, close-out, and signposts are hard to tell apart, so the
-  experiment candidates cannot be judged fairly yet. Treat that as a presentation debt after
-  the model is complete, not as a reason to redesign layout before the remaining structure
-  is wired.

@@ -3,8 +3,9 @@
 Sketch for First Alpha. Decisions of 2026-12-10 (Ariel). Decision-complete.
 Structural source of truth: Lean `Plan` / `Track` / `Cycle` in `spec/WhorlytailSpec/`.
 Wire ownership and nesting rules: [interface-shape.md](interface-shape.md).
-UX that needs this surface: [do-screen.md](do-screen.md), [plan-screen.md](plan-screen.md),
-[review-screen.md](review-screen.md).
+UX that needs this surface: [plan-do-review/do.md](plan-do-review/do.md),
+[plan-do-review/plan.md](plan-do-review/plan.md),
+[plan-do-review/review.md](plan-do-review/review.md).
 Dates and zones: [time-zones.md](time-zones.md).
 Gap inventory today: [spec-conformance.md](spec-conformance.md).
 

@@ -2,16 +2,16 @@
 
 The three plan views are **Plan**, **Do**, and **Review** — one short verb each. This document
 is Plan: the structure-and-schedule view of one Whorlytail plan. Do is the execution view
-([do-screen.md](do-screen.md)). Review is the thin look-back ([review-screen.md](review-screen.md)).
+([do.md](do.md)). Review is the thin look-back ([review.md](review.md)).
 How the three share chrome, and how the spatial calendar reads across Plan and Do, is in
-[plan-modes.md](plan-modes.md).
+[modes.md](modes.md).
 
 This is a UX spec, abstract over clients. It defines regions, readings, and acts — not which
 screen axis is horizontal, scroll direction, or portrait vs landscape. Those mappings depend on
-device proportions and input; seed notes live in [plan-do-review-ui-draft.md](plan-do-review-ui-draft.md).
+device proportions and input; seed notes live in [ui-draft.md](ui-draft.md).
 Alpha Plan is built around a **spatial calendar**: tracks × time (cycles), with goals placed into
 that structure. A list of goals with a calendar widget beside it is the wrong shape. Wire for
-tracks, cycles, schedule, and dues is already [tracks-cycles-api.md](tracks-cycles-api.md); this
+tracks, cycles, schedule, and dues is already [tracks-cycles-api.md](../tracks-cycles-api.md); this
 screen invents no new server fields.
 Decisions of 2026-12-13 (thin alpha).
 
@@ -35,7 +35,7 @@ The person using the screen is the player.
 The same plan structure Do reads: goals with status `needsAction`, `inProgress`, `completed`,
 or `cancelled`; acyclic `blocks`; parent links; ordered tracks; cycles with
 `[startTime, endTime)` intervals; partial schedule (goal → one cycle); partial dues. Zones and
-instants follow [time-zones.md](time-zones.md).
+instants follow [time-zones.md](../time-zones.md).
 
 From that structure Plan draws:
 
@@ -76,7 +76,7 @@ not stored fields.
 The calendar is the primary surface. Editing a goal’s text or links happens on or from a selected
 goal without replacing the calendar with a full-screen form as the only mode. How the two axes
 and the pool meet a given viewport is UI
-([plan-do-review-ui-draft.md](plan-do-review-ui-draft.md)).
+([ui-draft.md](ui-draft.md)).
 
 Plan needs **two axes** (track × time) even when Do’s alpha reading is a single band column. A
 stub must not fall back to “list plus widget” as the designed shape.
@@ -95,7 +95,7 @@ Enough to stub a playable Plan. Each act maps to existing commands; compositions
 | Set / clear due | `setDue` / `unsetDue` on the selected goal |
 
 How much status mutation Plan offers is an experiment below. Do remains the home for acting and
-for punting ([do-screen.md](do-screen.md)); Plan does not re-specify punt. Dues without a
+for punting ([do.md](do.md)); Plan does not re-specify punt. Dues without a
 schedule are a Plan concern (whether and how they appear beside the calendar), not a Review
 concern — see experiments.
 
@@ -127,7 +127,7 @@ tracks, so a new plan’s calendar is empty until the player adds structure.
 Settled by trying them, not up front — same pattern as Do. The client offers every candidate
 through an experiments panel (alpha / cheats; hidden in normal use). None of these is a new
 wire field. Viewport mapping candidates are not listed here; they seed
-[plan-do-review-ui-draft.md](plan-do-review-ui-draft.md).
+[ui-draft.md](ui-draft.md).
 
 ### Calendar stays primary vs list swap
 

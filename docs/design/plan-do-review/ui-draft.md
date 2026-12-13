@@ -1,12 +1,49 @@
 # Plan / Do / Review — UI draft (seed)
 
 Draft only. Seeds later UI work (web and other clients). It does **not** decide abstract UX;
-that lives in [plan-screen.md](plan-screen.md), [do-screen.md](do-screen.md),
-[review-screen.md](review-screen.md), and [plan-modes.md](plan-modes.md).
+that lives in [plan.md](plan.md), [do.md](do.md), [review.md](review.md), and [modes.md](modes.md).
 
 Device proportions and input capabilities change how the same UX maps to a screen. Prefer
-tokens in [site/tokens.css](../../site/tokens.css). Full visual system stays later UI work.
-Notes collected 2026-12-13 from early Plan / Review drafting.
+tokens in [site/tokens.css](../../../site/tokens.css). Full visual system stays later UI work.
+Notes collected 2026-12-13 from Plan / Review drafting and aligning Do.
+
+## Do: mapping the band reading
+
+UX orders Past → Now → Next → further out along one time reading, with detail budgets and
+signposts. How that reading meets the viewport is UI.
+
+### Alpha column mapping (current lean)
+
+- One column; time runs along it; past on one end, future on the other.
+- Early web/mobile lean: past above, future below, open anchored on Now (scroll toward past /
+  toward future). A wide client can still map the same column.
+- Landscape / hierarchy pass (later): horizontal axis for scale and hierarchy (track order),
+  compatible with Plan’s tracks; optional selected-goal detail beside the bands; cycle or
+  critical-path emphasis. Do not invent a parallel taxonomy.
+
+### Detail-budget scaling candidates
+
+UX requires a budget and signposts; these are ways to spend viewport space.
+
+- **Row shares.** Each band gets a number of rows proportional to viewport height; leftover is
+  that band’s signpost.
+- **Now first.** Now takes rows up to a cap that still leaves a glimpse of past and Next; the
+  rest splits among other bands, thinner further from Now.
+- **Thinner with distance.** Now largest; each band further from Now (either side) strictly
+  smaller; viewport scales the shares together.
+- **One goal, then a signpost.** Past, Next, and the first band beyond Next each show one goal
+  and a signpost; Now uses what remains.
+
+### Punt gesture
+
+UX: move the goal further out along the time reading. UI: drag/swipe along that mapped axis, or
+an explicit control when gesture is awkward (e.g. desktop).
+
+### Presentation debt (after bare function)
+
+- Train the opening viewport on Now (and its signpost), not on past rows.
+- Visual hierarchy so bands, prominence, strain, close-out, and signposts read apart — needed
+  before experiment candidates can be judged fairly; not a reason to redesign UX bands first.
 
 ## Plan: mapping the spatial calendar
 
@@ -68,10 +105,10 @@ Visual seed: quieter than Do’s Now; still-open residue a step stronger than fi
 
 - Control shape (segmented control, tabs, …) is UI; labels stay **Plan / Do / Review**.
 - Mode label contrast should not overpower the plan title (ink/rust from tokens).
-- Do’s alpha band column and any later landscape hierarchy axis should stay compatible with
-  Plan’s track order (same tracks, same scale reading) — see Do’s own landscape notes.
-- Optional later: a one-track mini-calendar strip under Do’s Now if prominence cues are not
-  enough; default for alpha is none (UX lean on [plan-modes.md](plan-modes.md)).
+- Do’s band column and any later hierarchy axis should stay compatible with Plan’s track order
+  (same tracks, same scale reading).
+- Optional later: a one-track mini-calendar strip near Do’s Now if prominence cues are not
+  enough; default for alpha is none (UX lean on [modes.md](modes.md)).
 
 ## Out of this draft
 

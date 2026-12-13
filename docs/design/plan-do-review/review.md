@@ -2,8 +2,8 @@
 
 The three plan views are **Plan**, **Do**, and **Review** — one short verb each. This document
 is Review: a **thin retro** over one Whorlytail plan after work has moved. Plan structures and
-schedules ([plan-screen.md](plan-screen.md)). Do executes ([do-screen.md](do-screen.md)). Shared
-chrome and mode switching: [plan-modes.md](plan-modes.md).
+schedules ([plan.md](plan.md)). Do executes ([do.md](do.md)). Shared
+chrome and mode switching: [modes.md](modes.md).
 
 This is a UX spec, abstract over clients. Alpha Review closes the Plan / Do / Review loop so
 dogfooding can judge the whole model. It is not a full evidence or media surface. Pictures as
@@ -51,7 +51,7 @@ Now and future cycles are out of the default window. Review is look-back, not a 
 
 Review does **not** need the full spatial calendar as its primary surface; it reuses cycle
 identity from Plan. How buckets stack or sit side by side on a device is UI
-([plan-do-review-ui-draft.md](plan-do-review-ui-draft.md)).
+([ui-draft.md](ui-draft.md)).
 
 ```
   Review · last ended cycles
@@ -84,7 +84,7 @@ show that unmet work as belonging to the finished window.
 
 **Punt** is the act that fits: create (or reuse) forward work in a future cycle, and fossilize
 the unmet goal in the finished cycle (typically `cancelled` or another agreed disposition), as
-composed on Do ([do-screen.md](do-screen.md), [tracks-cycles-api.md](tracks-cycles-api.md)).
+composed on Do ([do.md](do.md), [tracks-cycles-api.md](../tracks-cycles-api.md)).
 Still-open rows on Review offer punt (or a jump to Do/Plan to punt). There is no separate
 Review-only “carry-forward” that only rewrites schedule.
 
@@ -118,7 +118,7 @@ No attach-photo, no gallery, no evidence field.
 - Editing cycle bounds or track order from Review.
 - A mandatory journal or free-text retro field (add later only if dogfooding asks).
 - Treating unscheduled dues as Review membership (ask on Plan instead).
-- Device layout and visual polish — see [plan-do-review-ui-draft.md](plan-do-review-ui-draft.md).
+- Device layout and visual polish — see [ui-draft.md](ui-draft.md).
 
 ## Experiments
 

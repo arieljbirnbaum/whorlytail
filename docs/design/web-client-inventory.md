@@ -30,10 +30,11 @@ is the variable the server deploy already uses. `WHORLYTAIL_API_ORIGIN` is only 
   schedule, and due commands (including `bulk` and a client-side punt composition).
 - The open plan paints as the Do view (Plan / Do / Review): Past / Now / Next / further bands,
   detail budgets, signposts, current-cycle prominence, overdue strain markers, and a hidden
-  Experiments panel for the candidates in `do-screen.md`. Opening still does not scroll to
-  Now (past can fill the first frame). Visual hierarchy is flat enough that experiments are hard
-  to judge; both wait until bare function and the full model are in hand — see
-  [do-screen.md](do-screen.md#open-after-bare-function).
+  Experiments panel for the UX candidates in [plan-do-review/do.md](plan-do-review/do.md).
+  Opening still does not scroll to Now (past can fill the first frame). Visual hierarchy is flat
+  enough that experiments are hard to judge; both are presentation debt in
+  [plan-do-review/ui-draft.md](plan-do-review/ui-draft.md) until bare function and the full model
+  are in hand.
 - Goal records live in a map keyed by goal id. The screen reads that map, not the wire array.
   Wire goals are `{goal, state, title, description}`. Dependency edges are `{blocker, blocked}`.
   Parent links are `{child, parent}`. Tracks nest cycles with `interval` `DateTime` bounds;
@@ -77,10 +78,10 @@ the stub.
 ## Designed and not in this client
 
 - Dependency indexes in both directions beyond the flat `blocks` list the screen already paints.
-- Plan and Review screens (Do is the open-plan surface; mode chrome names Do only). UX specs:
-  [plan-screen.md](plan-screen.md), [review-screen.md](review-screen.md),
-  [plan-modes.md](plan-modes.md). UI mapping seed:
-  [plan-do-review-ui-draft.md](plan-do-review-ui-draft.md).
+- Plan and Review screens (Do is the open-plan surface; mode chrome names Do only). Specs under
+  [plan-do-review/](plan-do-review/): [plan.md](plan-do-review/plan.md),
+  [do.md](plan-do-review/do.md), [review.md](plan-do-review/review.md),
+  [modes.md](plan-do-review/modes.md), [ui-draft.md](plan-do-review/ui-draft.md).
 - Punting gestures beyond the session `puntGoal` composition helper (no drag/swipe on the screen yet).
 - A distinct “missed” past reading beyond finished and cancelled goals.
 - Packed copies for a timeline, a hierarchy, or a goal detail. Those wait until the views exist.
