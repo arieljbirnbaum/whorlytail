@@ -21,6 +21,7 @@
     "@biomejs/biome": "^2.6.10",
     "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
+    "@vitejs/plugin-vue": "^6.1.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
   },
@@ -30,6 +31,7 @@
     "@tiptap/starter-kit": "^3.35.2",
     "pixi.js": "^8.23.0",
     "ts-pattern": "^5.9.2",
+    "vue": "^3.5.47",
     "zod": "^4.6.7"
   }
 }

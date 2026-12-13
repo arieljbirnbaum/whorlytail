@@ -1,3 +1,4 @@
+import { createApp, type App as VueApp } from "vue";
 import type { DependencyEdge } from "./domain/dependencies.ts";
 import type { GoalRecord, GoalState } from "./domain/goals.ts";
 import type { ParentLink } from "./domain/parents.ts";
@@ -6,6 +7,7 @@ import type { DueRow, SchedulePlacement } from "./domain/schedule.ts";
 import type { WireTrackRow } from "./domain/tracks.ts";
 import { IntentBus } from "./intent/bus.ts";
 import { PlanBoard } from "./scene/board.ts";
+import AuthPanel from "./shell/AuthPanel.vue";
 import { DoScreenView } from "./view/do-screen.ts";
 import { EditorDock } from "./view/editor-dock.ts";
 import { FocusShell } from "./view/focus-shell.ts";
@@ -70,19 +72,17 @@ export function createView(document: Document): View {
   root.className = "shell";
   root.innerHTML = shellHtml;
   document.body.replaceChildren(root);
-  fillTimeZones(requiredElement(root, "time-zones", HTMLDataListElement));
-  const signupZone = requiredElement(root, "signup-zone", HTMLInputElement);
-  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (typeof browserZone === "string" && browserZone.length > 0)
-    signupZone.value = browserZone;
 
   const notice = requiredElement(root, "notice", HTMLElement);
   const auth = requiredElement(root, "auth", HTMLElement);
   const workspace = requiredElement(root, "workspace", HTMLElement);
+  const authMount: {
+    app: VueApp | null;
+    clear: (() => void) | null;
+    actions: ViewActions | null;
+  } = { app: null, clear: null, actions: null };
   const sessionActions = requiredElement(root, "session-actions", HTMLElement);
   const who = requiredElement(root, "who", HTMLElement);
-  const loginForm = requiredElement(root, "login-form", HTMLFormElement);
-  const signupForm = requiredElement(root, "signup-form", HTMLFormElement);
   const passwordPanel = requiredElement(root, "password-panel", HTMLElement);
   const passwordForm = requiredElement(root, "password-form", HTMLFormElement);
   const planList = requiredElement(root, "plan-list", HTMLElement);
@@ -263,22 +263,23 @@ export function createView(document: Document): View {
 
   const view: View = {
     bind(actions) {
-      loginForm.addEventListener("submit", (event) => {
-        event.preventDefault();
-        actions.logIn(
-          fieldValue(loginForm, "username"),
-          fieldValue(loginForm, "password"),
-        );
-      });
-      signupForm.addEventListener("submit", (event) => {
-        event.preventDefault();
-        actions.signUp({
-          invite: fieldValue(signupForm, "invite"),
-          username: fieldValue(signupForm, "username"),
-          password: fieldValue(signupForm, "password"),
-          timeZone: fieldValue(signupForm, "timeZone"),
+      authMount.actions = actions;
+      if (authMount.app === null) {
+        authMount.app = createApp(AuthPanel, {
+          onLogIn: (username: string, password: string) => {
+            authMount.actions?.logIn(username, password);
+          },
+          onSignUp: (input: SignUpInput) => {
+            authMount.actions?.signUp(input);
+          },
         });
-      });
+        const instance = authMount.app.mount(auth) as unknown as {
+          clear: () => void;
+        };
+        authMount.clear = () => {
+          instance.clear();
+        };
+      }
       requiredElement(root, "logout", HTMLButtonElement).addEventListener(
         "click",
         () => {
@@ -366,10 +367,7 @@ export function createView(document: Document): View {
       who.textContent = username === null ? "" : `Signed in as ${username}`;
     },
     clearAuthFields() {
-      loginForm.reset();
-      signupForm.reset();
-      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      if (typeof zone === "string" && zone.length > 0) signupZone.value = zone;
+      authMount.clear?.();
     },
     setPlansVersion(version) {
       plansPane.dataset.plansVersion = String(version);
@@ -596,20 +594,6 @@ function setHidden(element: HTMLElement, hidden: boolean): void {
   else element.removeAttribute("hidden");
 }
 
-function fillTimeZones(list: HTMLDataListElement): void {
-  let names: readonly string[];
-  try {
-    names = Intl.supportedValuesOf("timeZone");
-  } catch {
-    return;
-  }
-  for (const name of names) {
-    const option = document.createElement("option");
-    option.value = name;
-    list.append(option);
-  }
-}
-
 function requiredElement<T extends Element>(
   root: ParentNode,
   id: string,
@@ -632,27 +616,7 @@ const shellHtml = `
   </div>
 </header>
 <p class="notice" id="notice"></p>
-<div class="auth" id="auth">
-  <section class="panel">
-    <h2 id="login-title">Log in</h2>
-    <form id="login-form" aria-labelledby="login-title">
-      <label>Username <input name="username" autocomplete="username" required></label>
-      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
-      <button type="submit">Log in</button>
-    </form>
-  </section>
-  <section class="panel">
-    <h2 id="signup-title">Sign up</h2>
-    <form id="signup-form" aria-labelledby="signup-title">
-      <label>Invite code <input name="invite" autocomplete="off" required></label>
-      <label>Username <input name="username" autocomplete="username" required></label>
-      <label>Password <input name="password" type="password" autocomplete="new-password" required></label>
-      <label>Time zone <input id="signup-zone" name="timeZone" list="time-zones" autocomplete="off" required></label>
-      <datalist id="time-zones"></datalist>
-      <button type="submit">Sign up</button>
-    </form>
-  </section>
-</div>
+<div class="auth" id="auth"></div>
 <div class="workspace" id="workspace" hidden>
   <section class="panel" id="password-panel" hidden>
     <h2 id="password-title">Change password</h2>
