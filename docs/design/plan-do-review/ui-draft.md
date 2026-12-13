@@ -1,7 +1,7 @@
 # Plan / Do / Review — UI draft (seed)
 
 Draft only. Seeds later UI work (web and other clients). It does **not** decide abstract UX;
-that lives in [plan.md](plan.md), [do.md](do.md), [review.md](review.md), and [modes.md](modes.md).
+that lives in [plan.md](plan.md), [do.md](do.md), [review.md](review.md), and [00-modes.md](00-modes.md).
 
 Device proportions and input capabilities change how the same UX maps to a screen. Prefer
 tokens in [site/tokens.css](../../../site/tokens.css). Full visual system stays later UI work.
@@ -107,8 +107,9 @@ Visual seed: quieter than Do’s Now; still-open residue a step stronger than fi
 - Mode label contrast should not overpower the plan title (ink/rust from tokens).
 - Do’s band column and any later hierarchy axis should stay compatible with Plan’s track order
   (same tracks, same scale reading).
-- Optional later: a one-track mini-calendar strip near Do’s Now if prominence cues are not
-  enough; default for alpha is none (UX lean on [modes.md](modes.md)).
+- **Do calendar context (deferred).** UX wants some calendar context on Do; shape undecided
+  (cue, one-track strip near Now, or otherwise). Candidates for a later iteration; do not lock
+  a form into alpha before that pass ([00-modes.md](00-modes.md)).
 
 ## Out of this draft
 

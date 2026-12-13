@@ -3,7 +3,7 @@
 The three plan views are **Plan**, **Do**, and **Review** — one short verb each. This document
 is Do: the main execution view of one Whorlytail plan. Plan and Review are sibling surfaces
 ([plan.md](plan.md), [review.md](review.md)); shared chrome and how the spatial calendar reads
-across modes are in [modes.md](modes.md).
+across modes are in [00-modes.md](00-modes.md).
 
 This is a UX spec, abstract over clients. It defines regions, readings, budgets, and acts — not
 which way is “up” on a particular device, portrait vs landscape, or scroll chrome. Those mappings
@@ -63,13 +63,24 @@ size is UI ([ui-draft.md](ui-draft.md)).
 
 Past, Now, and the future are ordered along one reading of time. The screen opens anchored on
 Now. Past work sits on the past side of Now; work not yet actionable sits on the future side,
-deeper the further out it is.
+deeper the further out it is. The diagram below uses a vertical reading (past above, future
+below) because that form is easy to scan; other mappings are UI ([ui-draft.md](ui-draft.md)).
 
 ```
-  past ─── Now ─── Next ─── further future
-  finished,     in progress,   nearest        blocked,
-  cancelled,    actionable,    blocked work   deeper out
-  missed        overdue
+        ▲
+        │  past
+        │  finished, cancelled, missed
+        │  less detail further up
+        │
+   ═════╪═════  Now     the screen opens here
+        │  in progress, actionable, overdue
+        │
+        │  Next          the first band below Now
+        │
+        │  further future
+        │  blocked goals, deeper the further out
+        │  less detail further down
+        ▼
 ```
 
 Next is the first band on the future side of Now, and only that. Bands further out show

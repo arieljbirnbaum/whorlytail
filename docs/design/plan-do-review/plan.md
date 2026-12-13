@@ -4,7 +4,7 @@ The three plan views are **Plan**, **Do**, and **Review** — one short verb eac
 is Plan: the structure-and-schedule view of one Whorlytail plan. Do is the execution view
 ([do.md](do.md)). Review is the thin look-back ([review.md](review.md)).
 How the three share chrome, and how the spatial calendar reads across Plan and Do, is in
-[modes.md](modes.md).
+[00-modes.md](00-modes.md).
 
 This is a UX spec, abstract over clients. It defines regions, readings, and acts — not which
 screen axis is horizontal, scroll direction, or portrait vs landscape. Those mappings depend on
@@ -100,7 +100,8 @@ schedule are a Plan concern (whether and how they appear beside the calendar), n
 concern — see experiments.
 
 Creating the first track and first cycle is part of Plan’s empty state: `createPlan` ships zero
-tracks, so a new plan’s calendar is empty until the player adds structure.
+tracks, so a new plan’s calendar is empty until the player adds structure. The empty calendar
+shows an **obvious add-track path** — no setup wizard before Plan (or other modes) is usable.
 
 ## Shared language with Do
 

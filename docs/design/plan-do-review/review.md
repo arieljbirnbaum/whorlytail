@@ -3,7 +3,7 @@
 The three plan views are **Plan**, **Do**, and **Review** — one short verb each. This document
 is Review: a **thin retro** over one Whorlytail plan after work has moved. Plan structures and
 schedules ([plan.md](plan.md)). Do executes ([do.md](do.md)). Shared
-chrome and mode switching: [modes.md](modes.md).
+chrome and mode switching: [00-modes.md](00-modes.md).
 
 This is a UX spec, abstract over clients. Alpha Review closes the Plan / Do / Review loop so
 dogfooding can judge the whole model. It is not a full evidence or media surface. Pictures as

@@ -18,9 +18,8 @@ Decisions of 2026-12-13 (thin alpha).
   are exactly those three words. Control shape (tabs, segmented control, …) is UI.
 - Switching mode does not change plan, version, or pending overlay. The same visible plan copy
   feeds all three.
-- Deep links or remembered last mode per plan are optional; default landing for a newly opened
-  plan stays **Do** until dogfooding says otherwise (execution is the daily home; Plan and
-  Review are entered on purpose).
+- **Default mode:** last-used mode for that plan. If there is no remembered mode yet (first open
+  of the plan in this client), land on **Do**.
 
 ## Same model, different reading
 
@@ -43,8 +42,9 @@ on Plan**. Do does not reimplement the full grid in alpha.
   literal placement into cells. Hierarchy is track order and parent links.
 - **Do** keeps the band reading. It **reads** the same schedule: goals in a current cycle get
   full prominence in the band where they can be acted on; out-of-cycle actionable goals stay
-  visible but quieter (see Do). A small cue that points at cycle or track is enough without
-  painting the grid.
+  visible but quieter (see Do). Do should carry **some calendar context** so schedule and cycle
+  are not invisible there — how much, and in what shape (cue, strip, or otherwise), waits for a
+  later iteration; alpha may keep a light cue until that lands.
 - **Review** names the cycles in its window; it may offer a jump into Plan focused on those
   cells. It does not become a second calendar editor.
 
@@ -52,12 +52,13 @@ If a later Do layout adds a hierarchy axis beside the bands, that axis should st
 with Plan’s track order — same tracks, same scale reading — rather than inventing a parallel
 taxonomy. Concrete landscape / portrait mappings are UI draft material.
 
-## Open questions
+## Locked
 
-1. **Default mode on open.** Default: Do. Alternative: last-used mode per plan.
-2. **Plan empty state.** Default: opening Plan on a plan with zero tracks shows an empty
-   calendar and an obvious add-track path (see Plan). Alternative: force a setup wizard before
-   any mode — rejected for thin alpha unless dogfooding stalls on empty calendars.
-3. **Whether Do ever embeds a mini-calendar.** Default: not in alpha. Alternative: a compact
-   calendar cue if players cannot tell current-cycle prominence without it (UI shape in the
-   draft).
+- **Default mode on open:** last-used per plan; first open → Do.
+- **Plan empty state:** empty calendar with an obvious add-track path (see Plan). No setup
+  wizard before modes.
+
+## Deferred
+
+- **Calendar context on Do.** Wanted in principle; shape undecided. Decide in a later iteration
+  (candidates may seed [ui-draft.md](ui-draft.md)).
