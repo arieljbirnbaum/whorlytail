@@ -27,7 +27,7 @@ Decisions of 2026-12-13 (thin alpha).
 | --- | --- | --- |
 | Plan | Structure and schedule | Spatial calendar: tracks × cycles, plus unscheduled pool |
 | Do | Act on what is open now | Band column: Past / Now / Next / further |
-| Review | Look back on a closed window | Outcome buckets per ended cycle |
+| Review | Look back on **one ended cycle** | Finished / Unfinished buckets + outcome notes ([review-ui.md](review-ui.md)) |
 
 Nothing is filtered out of the plan data by mode. Compression and emphasis change. A goal
 scheduled into a cycle is a cell occupant on Plan, a prominence cue on Do, and (once that cycle
@@ -46,8 +46,9 @@ on Plan**. Do does not reimplement the full grid in alpha.
   visible but quieter (see Do). Do should carry **some calendar context** so schedule and cycle
   are not invisible there — how much, and in what shape (cue, strip, or otherwise), waits for a
   later iteration; alpha may keep a light cue until that lands.
-- **Review** names the cycles in its window; it may offer a jump into Plan focused on those
-  cells. It does not become a second calendar editor.
+- **Review** is reviewing **one cycle** (entry from Plan or Unfinished Business). Context may
+  name related cycles; jump into Plan focused on that cell is welcome. Review does not become a
+  second calendar editor ([review-ui.md](review-ui.md)).
 
 If a later Do layout adds a hierarchy axis beside the bands, that axis should stay compatible
 with Plan’s track order — same tracks, same scale reading — rather than inventing a parallel

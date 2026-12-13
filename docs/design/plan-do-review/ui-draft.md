@@ -75,11 +75,12 @@ pool under a finite timeline. See [plan-ui.md](plan-ui.md).
 
 ## Review: mapping the thin retro
 
-UX is outcome buckets per ended cycle (Finished / Cancelled / Still open), not Do’s bands. UI
-can start as a simple stacked column per track; wider layouts may place tracks side by side.
-Jump controls back to Plan cells are chrome, not a second calendar editor.
+**Desktop locks** (single-cycle star, Finished / Unfinished, Unfinished Business, free-text
+outcomes, punt): [review-ui.md](review-ui.md). Older multi-track / three-bucket seeds are
+superseded.
 
-Visual seed: quieter than Do’s Now; still-open residue a step stronger than finished rows.
+Visual seed: quieter than Do’s Now; Unfinished residue a step stronger than Finished rows.
+Jump controls back to Plan for the cycle under review are chrome, not a second calendar editor.
 
 ## Mode chrome (shared)
 

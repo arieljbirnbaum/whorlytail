@@ -82,6 +82,7 @@ the stub.
   [plan-do-review/](plan-do-review/): [plan.md](plan-do-review/plan.md),
   [plan-ui.md](plan-do-review/plan-ui.md) (desktop Plan locks),
   [do.md](plan-do-review/do.md), [review.md](plan-do-review/review.md),
+  [review-ui.md](plan-do-review/review-ui.md) (desktop Review locks),
   [00-modes.md](plan-do-review/00-modes.md), [ui-draft.md](plan-do-review/ui-draft.md).
 - Punting gestures beyond the session `puntGoal` composition helper (no drag/swipe on the screen yet).
 - A distinct “missed” past reading beyond finished and cancelled goals.
