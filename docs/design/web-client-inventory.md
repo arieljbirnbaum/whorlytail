@@ -28,9 +28,12 @@ is the variable the server deploy already uses. `WHORLYTAIL_API_ORIGIN` is only 
   Removing a dependency that carried a parent also drops that parent link locally.
 - Conditional `tracks`, `schedule`, and `dues` queries for the same plan log, with track, cycle,
   schedule, and due commands (including `bulk` and a client-side punt composition).
-- The open plan paints as the Doing screen: Past / Now / Next / further bands, detail budgets,
-  signposts, current-cycle prominence, overdue strain markers, and a hidden Experiments panel for
-  the candidates in `doing-screen.md`.
+- The open plan paints as the Do view (Plan / Do / Review): Past / Now / Next / further bands,
+  detail budgets, signposts, current-cycle prominence, overdue strain markers, and a hidden
+  Experiments panel for the candidates in `doing-screen.md`. Opening still does not scroll to
+  Now (past can fill the first frame). Visual hierarchy is flat enough that experiments are hard
+  to judge; both wait until bare function and the full model are in hand — see
+  [doing-screen.md](doing-screen.md#open-after-bare-function).
 - Goal records live in a map keyed by goal id. The screen reads that map, not the wire array.
   Wire goals are `{goal, state, title, description}`. Dependency edges are `{blocker, blocked}`.
   Parent links are `{child, parent}`. Tracks nest cycles with `interval` `DateTime` bounds;
@@ -74,7 +77,7 @@ the stub.
 ## Designed and not in this client
 
 - Dependency indexes in both directions beyond the flat `blocks` list the screen already paints.
-- Planning and Reviewing screens (Doing is the open-plan surface; mode chrome names Doing only).
+- Plan and Review screens (Do is the open-plan surface; mode chrome names Do only).
 - Punting gestures beyond the session `puntGoal` composition helper (no drag/swipe on the screen yet).
 - A distinct “missed” past reading beyond finished and cancelled goals.
 - Packed copies for a timeline, a hierarchy, or a goal detail. Those wait until the views exist.

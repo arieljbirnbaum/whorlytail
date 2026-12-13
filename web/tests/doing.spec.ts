@@ -16,7 +16,7 @@ test.beforeEach(async ({ page, request }) => {
   await waitForSignedOutShell(page);
 });
 
-test("paints Doing bands for ready, blocked, and finished goals", async ({
+test("paints Do bands for ready, blocked, and finished goals", async ({
   page,
 }) => {
   await signUp(page, "ada");
@@ -32,7 +32,7 @@ test("paints Doing bands for ready, blocked, and finished goals", async ({
   await expect(blocked).toHaveAttribute("data-blocked", "true");
   await done.getByLabel("State").selectOption("completed");
 
-  await expect(page.locator("#plan-mode")).toHaveText("Doing");
+  await expect(page.locator("#plan-mode")).toHaveText("Do");
   await expect(page.locator("#doing-now-anchor")).toBeVisible();
   await expect(ready).toHaveAttribute("data-band", "now");
   await expect(blocked).toHaveAttribute("data-band", "next");
@@ -158,15 +158,15 @@ test("experiments panel stays hidden until opened", async ({ page }) => {
   await page.getByRole("button", { name: "Experiments" }).click();
   await expect(page.locator("#experiments-panel")).toBeVisible();
   await expect(
-    page.getByRole("form", { name: "Doing experiments" }),
+    page.getByRole("form", { name: "Do experiments" }),
   ).toBeVisible();
   await page
-    .getByRole("form", { name: "Doing experiments" })
+    .getByRole("form", { name: "Do experiments" })
     .getByLabel("Detail budget")
     .selectOption("oneGoalThenSignpost");
   await expect(
     page
-      .getByRole("form", { name: "Doing experiments" })
+      .getByRole("form", { name: "Do experiments" })
       .getByLabel("Detail budget"),
   ).toHaveValue("oneGoalThenSignpost");
 });

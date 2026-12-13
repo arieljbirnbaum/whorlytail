@@ -420,7 +420,7 @@ const shellHtml = `
   <section class="detail" id="plan-detail" hidden>
     <div class="plan-toolbar">
       <h2 id="plan-heading"></h2>
-      <p class="mode-label" id="plan-mode">Doing</p>
+      <p class="mode-label" id="plan-mode">Do</p>
       <button type="button" id="show-experiments" class="ghost">Experiments</button>
     </div>
     <p class="saving" id="plan-saving" hidden>Saving this plan…</p>
@@ -432,7 +432,7 @@ const shellHtml = `
       <button type="submit">Add goal</button>
     </form>
     <p class="empty" id="goal-empty">No goals yet.</p>
-    <div class="doing" id="goal-list" aria-label="Doing">
+    <div class="doing" id="goal-list" aria-label="Do">
       <p class="doing-anchor" id="doing-now-anchor" hidden>Now</p>
     </div>
   </section>

@@ -361,7 +361,7 @@ export class DoingScreenView {
     title.textContent = "Experiments";
     const form = document.createElement("form");
     form.className = "experiments-form";
-    form.setAttribute("aria-label", "Doing experiments");
+    form.setAttribute("aria-label", "Do experiments");
     form.append(
       experimentSelect(
         "Detail budget",
