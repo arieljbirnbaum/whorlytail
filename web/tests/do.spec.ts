@@ -189,6 +189,9 @@ test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {
     "calendar",
   );
   await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add track" })).toBeVisible();
+  await page.getByRole("button", { name: "Add track" }).click();
+  await expect(page.getByRole("button", { name: "Add track" })).toBeHidden();
   const board = page.locator("#plan-board");
   const canvas = board.locator("canvas.plan-board-canvas");
   await expect(canvas).toBeVisible();

@@ -92,11 +92,19 @@ export class Workspace implements WorkspaceHandle {
   addTrack(plan: string): void {
     const loaded = this.session.loaded;
     if (loaded === null || loaded.plan !== plan) return;
-    addTrack(
+    const track = addTrack(
       this.session,
       this.sink,
       plan,
       visibleTracks(loaded.backlog).length,
+    );
+    if (track === null) return;
+    addCycle(
+      this.session,
+      this.sink,
+      plan,
+      track,
+      defaultCycleInterval(this.session.account.timeZone),
     );
   }
 

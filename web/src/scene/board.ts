@@ -101,7 +101,8 @@ export class PlanBoard {
       // Size from host via resize()/ResizeObserver — avoid resizeTo fighting CSS.
     });
     this.app = app;
-    this.host.replaceChildren(app.canvas);
+    // Keep #board-empty (Add track / Add cycle) as a sibling above the canvas.
+    this.host.append(app.canvas);
     app.canvas.classList.add("plan-board-canvas");
     app.canvas.setAttribute("aria-label", "Plan calendar");
     app.stage.addChild(this.world);

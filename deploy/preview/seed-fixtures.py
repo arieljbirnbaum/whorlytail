@@ -280,6 +280,23 @@ def main(argv: list[str]) -> None:
     )
     version = require_accepted("/rpc addCycle", status, body)
 
+    for goal in (goal_parent, goal_child, goal_blocker):
+        status, body = post_json(
+            api_origin,
+            "/rpc",
+            {
+                "plan": {
+                    "plan": plan,
+                    "command": "setSchedule",
+                    "placement": {"goal": goal, "cycle": cycle},
+                    "idempotencyKey": str(uuid.uuid4()),
+                    "version": version,
+                }
+            },
+            auth,
+        )
+        version = require_accepted("/rpc setSchedule", status, body)
+
     print(f"username={username}")
     print(f"plan={plan}")
     print(f"goalParent={goal_parent}")
