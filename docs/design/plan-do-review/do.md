@@ -7,11 +7,12 @@ across modes are in [00-modes.md](00-modes.md).
 
 This is a UX spec, abstract over clients. It defines regions, readings, budgets, and acts — not
 which way is “up” on a particular device, portrait vs landscape, or scroll chrome. Those mappings
-depend on device proportions and input; seed notes live in [ui-draft.md](ui-draft.md). Depth,
-strain, and ordering are judgements the screen makes for display. The Lean spec and the core stay
-structural.
+depend on device proportions and input; desktop locks live in [do-ui.md](do-ui.md), with older
+seeds in [ui-draft.md](ui-draft.md). Depth, strain, and ordering are judgements the screen makes
+for display. The Lean spec and the core stay structural.
 Decisions of 2026-12-05; view names Plan / Do / Review on 2026-12-13; UX/UI split aligned with
-Plan and Review on 2026-12-13.
+Plan and Review on 2026-12-13; desktop continuum / UB / notes locks the same day
+([do-ui.md](do-ui.md)).
 
 ## What the screen reads
 
@@ -99,7 +100,7 @@ disagreement as different from an ordinary in-progress goal, and keeps the goal 
 present.
 
 How that axis maps onto a column, scroll direction, or wide layout is UI
-([ui-draft.md](ui-draft.md)).
+([do-ui.md](do-ui.md)).
 
 ## The current cycle adds weight, not walls
 
@@ -110,12 +111,29 @@ those cycles, including a goal with no schedule, still appears in the Now band w
 acted on. It is quieter there, or folded into a count in that same band. Being out of cycle
 leaves the goal on the screen.
 
+Desktop Do keeps calendar identity via a **left chronometer strip** (remaining time in current
+cycles) while the band column occupies a panel from the right ([do-ui.md](do-ui.md)).
+
+## Unfinished Business
+
+Ended cycles that are not yet **finished** in Review’s sense ([review.md](review.md)) are
+**Unfinished Business**. On Do (Focus open) they appear as an **Unfinished Business band** that
+**takes priority over Now**, opening that cycle’s Review ([do-ui.md](do-ui.md),
+[modes-ui.md](modes-ui.md)).
+
+## Notes on Do
+
+- **Goal outcomes** (free text) may be written on Do as soon as the player is done with a goal —
+  not only on Review.
+- **Cycle remarks** are **timestamped log entries** on the cycle, writable from Do. They are
+  **not** the cycle **outcome** note used to finish a cycle in Review ([review-ui.md](review-ui.md)).
+
 ## Punting
 
 Punting belongs on this screen more than anywhere else. Punting moves a goal into the future:
 the player has decided to act on it later. The goal leaves the place it had and is drawn further
 out along the time reading. How that act is gestured (drag, swipe, control) follows the UI
-mapping of the time axis ([ui-draft.md](ui-draft.md)).
+mapping of the time axis ([do-ui.md](do-ui.md)); desktop locks an explicit control.
 
 A punted goal may be one the player could already have acted on. It then sits further out than
 "when it can be acted on" would have put it. The screen shows that placement as the player's,
@@ -191,7 +209,7 @@ parent looks once every child is finished or cancelled is an experiment, below.
 
 Settled by trying them, not up front. The client offers every candidate through an experiments
 panel (alpha / cheats; hidden in normal use). None of these is a new field in the spec. Viewport
-scaling of the detail budget is UI, not listed here ([ui-draft.md](ui-draft.md)).
+scaling of the detail budget is UI ([do-ui.md](do-ui.md), [ui-draft.md](ui-draft.md)).
 
 ### How far the past band runs
 
