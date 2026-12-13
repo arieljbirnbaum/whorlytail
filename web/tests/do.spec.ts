@@ -40,9 +40,7 @@ test("paints Do bands for ready, blocked, and finished goals", async ({
   await expect(page.locator('.do-band[data-band="past"]')).toContainText(
     "Past",
   );
-  await expect(page.locator('.do-band[data-band="now"]')).toContainText(
-    "Now",
-  );
+  await expect(page.locator('.do-band[data-band="now"]')).toContainText("Now");
   await expect(page.locator('.do-band[data-band="next"]')).toContainText(
     "Next",
   );

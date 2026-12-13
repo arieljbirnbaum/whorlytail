@@ -544,9 +544,7 @@ function compareDueThenId(left: DoPlacement, right: DoPlacement): number {
   return left.goal.localeCompare(right.goal);
 }
 
-function groupByBand(
-  rows: readonly DoPlacement[],
-): Map<string, DoPlacement[]> {
+function groupByBand(rows: readonly DoPlacement[]): Map<string, DoPlacement[]> {
   const groups = new Map<string, DoPlacement[]>();
   for (const row of rows) {
     const key = bandKey(row.band);

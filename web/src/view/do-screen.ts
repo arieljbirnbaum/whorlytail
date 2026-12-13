@@ -656,9 +656,7 @@ function requiredChild(root: ParentNode, selector: string): HTMLElement {
   return found;
 }
 
-function isDetailBudget(
-  value: string,
-): value is DoExperiments["detailBudget"] {
+function isDetailBudget(value: string): value is DoExperiments["detailBudget"] {
   return (detailBudgetScales as readonly string[]).includes(value);
 }
 
