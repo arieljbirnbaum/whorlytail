@@ -37,6 +37,8 @@ export interface ViewActions {
   removeRequirement(plan: string, blocker: string, blocked: string): void;
   setParent(plan: string, child: string, parent: string): void;
   unsetParent(plan: string, goal: string): void;
+  addTrack(plan: string): void;
+  addCycle(plan: string, track: string, timeZone: string): void;
 }
 
 export interface View {
@@ -115,6 +117,10 @@ export function createView(document: Document): View {
   const reviewBody = requiredElement(root, "review-body", HTMLElement);
   const editorHost = requiredElement(root, "editor-dock", HTMLElement);
   const jumpNow = requiredElement(root, "jump-now", HTMLButtonElement);
+  const boardEmpty = requiredElement(root, "board-empty", HTMLElement);
+  const boardEmptyCopy = requiredElement(root, "board-empty-copy", HTMLElement);
+  const addTrackButton = requiredElement(root, "add-track", HTMLButtonElement);
+  const addCycleButton = requiredElement(root, "add-cycle", HTMLButtonElement);
 
   const bus = new IntentBus();
   const board = new PlanBoard(boardHost, bus);
@@ -153,6 +159,43 @@ export function createView(document: Document): View {
   let selectedGoal: string | null = null;
   let lastGoals: ReadonlyMap<string, GoalRecord> = new Map();
   let lastSchedule: readonly SchedulePlacement[] = [];
+  let lastTracks: readonly WireTrackRow[] = [];
+  let lastTimeZone = "UTC";
+  let emptyTrackTarget: string | null = null;
+
+  const syncBoardEmpty = (): void => {
+    const plan = planDetail.dataset.plan;
+    const ready =
+      plan !== undefined &&
+      planSaving.hasAttribute("hidden") &&
+      planLoading.hasAttribute("hidden");
+    const focusOpen = focus.isOpen();
+    if (!ready || focusOpen) {
+      setHidden(boardEmpty, true);
+      emptyTrackTarget = null;
+      return;
+    }
+    if (lastTracks.length === 0) {
+      boardEmptyCopy.textContent = "Add a track to open the calendar.";
+      setHidden(addTrackButton, false);
+      setHidden(addCycleButton, true);
+      setHidden(boardEmpty, false);
+      emptyTrackTarget = null;
+      return;
+    }
+    const bare = lastTracks.find((row) => row.cycles.length === 0);
+    if (bare !== undefined) {
+      boardEmptyCopy.textContent =
+        "Add a cycle on this track so goals can be scheduled.";
+      setHidden(addTrackButton, true);
+      setHidden(addCycleButton, false);
+      setHidden(boardEmpty, false);
+      emptyTrackTarget = bare.track;
+      return;
+    }
+    setHidden(boardEmpty, true);
+    emptyTrackTarget = null;
+  };
 
   const syncDock = (): void => {
     if (selectedGoal === null) {
@@ -291,6 +334,16 @@ export function createView(document: Document): View {
       reviewClose.addEventListener("click", () => {
         bus.publish({ kind: "closeReview" });
       });
+      addTrackButton.addEventListener("click", () => {
+        const plan = planDetail.dataset.plan;
+        if (plan === undefined) return;
+        actions.addTrack(plan);
+      });
+      addCycleButton.addEventListener("click", () => {
+        const plan = planDetail.dataset.plan;
+        if (plan === undefined || emptyTrackTarget === null) return;
+        actions.addCycle(plan, emptyTrackTarget, lastTimeZone);
+      });
       plans.bind(actions);
       goals.bind(actions);
       dock.bind(actions);
@@ -361,6 +414,8 @@ export function createView(document: Document): View {
     paintGoals(listed, blocks, parents, tracks, schedule, dues, timeZone) {
       lastGoals = listed;
       lastSchedule = schedule;
+      lastTracks = tracks;
+      lastTimeZone = timeZone;
       goals.paint({
         goals: listed,
         blocks,
@@ -376,6 +431,7 @@ export function createView(document: Document): View {
       setHidden(goalEmpty, blocking || listed.size > 0);
       setHidden(goalForm, blocking || focus.isOpen());
       syncDock();
+      syncBoardEmpty();
       highlightSelected(goalList, selectedGoal);
       paintReview(focus.reviewCycleId(), listed, schedule);
       void ensureBoard().then(() => {
@@ -408,6 +464,7 @@ export function createView(document: Document): View {
           !planSaving.hasAttribute("hidden") ||
           !planLoading.hasAttribute("hidden");
         setHidden(goalForm, blocking || !ready || focus.isOpen());
+        syncBoardEmpty();
         paintReview(focus.reviewCycleId(), lastGoals, lastSchedule);
       });
     }
@@ -631,7 +688,13 @@ const shellHtml = `
     <p class="saving" id="plan-loading" hidden>Loading goals…</p>
     <section class="experiments" id="experiments-panel" hidden></section>
     <div class="plan-workspace">
-      <div class="plan-board" id="plan-board" data-mode="chronometer"></div>
+      <div class="plan-board" id="plan-board" data-mode="chronometer">
+        <div class="board-empty" id="board-empty" hidden>
+          <p class="board-empty-copy" id="board-empty-copy">Add a track to open the calendar.</p>
+          <button type="button" id="add-track">Add track</button>
+          <button type="button" id="add-cycle" hidden>Add cycle</button>
+        </div>
+      </div>
       <div class="tray-chrome" id="tray-chrome" hidden>
         <form id="goal-form" aria-label="Add goal">
           <label>Title <input name="title"></label>

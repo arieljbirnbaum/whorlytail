@@ -79,6 +79,12 @@ export class ClientApp {
       unsetParent: (plan, goal) => {
         this.workspace.unsetParent(plan, goal);
       },
+      addTrack: (plan) => {
+        this.workspace.addTrack(plan);
+      },
+      addCycle: (plan, track, timeZone) => {
+        this.workspace.addCycle(plan, track, timeZone);
+      },
     });
   }
 

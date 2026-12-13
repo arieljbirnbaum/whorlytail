@@ -16,6 +16,7 @@ import sys
 import urllib.error
 import urllib.request
 import uuid
+from datetime import datetime, timedelta, timezone
 
 USAGE = "usage: seed-fixtures.py API_ORIGIN SERVER_NAME USERNAME TIME_ZONE"
 
@@ -231,11 +232,61 @@ def main(argv: list[str]) -> None:
     )
     version = require_accepted("/rpc addDependencyEdge", status, body)
 
+    track = f"{plan}/track/{uuid.uuid4()}"
+    cycle = f"{plan}/cycle/{uuid.uuid4()}"
+    status, body = post_json(
+        api_origin,
+        "/rpc",
+        {
+            "plan": {
+                "plan": plan,
+                "command": "addTrack",
+                "track": track,
+                "index": 0,
+                "idempotencyKey": str(uuid.uuid4()),
+                "version": version,
+            }
+        },
+        auth,
+    )
+    version = require_accepted("/rpc addTrack", status, body)
+
+    # Rough week around "now" so the calendar has a current cycle on first open.
+    now = datetime.now(timezone.utc)
+    start = (now - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    end = (now + timedelta(days=4)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    status, body = post_json(
+        api_origin,
+        "/rpc",
+        {
+            "plan": {
+                "plan": plan,
+                "command": "addCycle",
+                "track": track,
+                "cycle": cycle,
+                "interval": {
+                    "startTime": {
+                        "fixed": {"instant": start, "timeZone": time_zone}
+                    },
+                    "endTime": {
+                        "fixed": {"instant": end, "timeZone": time_zone}
+                    },
+                },
+                "idempotencyKey": str(uuid.uuid4()),
+                "version": version,
+            }
+        },
+        auth,
+    )
+    version = require_accepted("/rpc addCycle", status, body)
+
     print(f"username={username}")
     print(f"plan={plan}")
     print(f"goalParent={goal_parent}")
     print(f"goalChild={goal_child}")
     print(f"goalBlocker={goal_blocker}")
+    print(f"track={track}")
+    print(f"cycle={cycle}")
     print(f"backlogVersion={version}")
 
 
