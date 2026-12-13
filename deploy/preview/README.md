@@ -75,12 +75,19 @@ allowed origin must not be the production ones.
 ## Cloudflare and DNS (operator)
 
 These steps change live DNS and Pages. Do them only with explicit approval.
+As of AIL-104 they are already applied on the `ailurid.app` zone and the
+`bluepine-whorlytail` tunnel; re-check before changing anything.
 
-1. Ensure a successful Pages deploy exists for branch `CLOUDFLARE_PAGES_PREVIEW_BRANCH` (dispatch Publish site preview once the GitHub variables exist, or upload a first preview by hand).
-2. In the Pages project: **Custom domains** → add `whorlytail-preview.ailurid.app`, activate it, then in the `ailurid.app` zone set the `whorlytail-preview` CNAME target to the **branch alias** (`<preview-branch>.<project>.pages.dev`), proxied. See Cloudflare's custom branch aliases guide.
-3. Publish the preview API on `whorlytail-api-preview.ailurid.app` the same way production reaches its API (typically a Cloudflare tunnel hostname to the preview listen port). Keep production and preview tunnel routes on different hostnames and ports.
-4. Confirm certificates cover both one-label names.
-5. Fill the `preview` environment variables, deploy the preview server, then publish the preview site.
+| Host | Record / route |
+| --- | --- |
+| `whorlytail-preview.ailurid.app` | Pages custom domain; proxied CNAME → `preview.whorlytail.pages.dev` |
+| `whorlytail-api-preview.ailurid.app` | Proxied CNAME → tunnel `259b7677-…cfargotunnel.com`; ingress `http://127.0.0.1:8711` |
+
+Production API stays on `:8710`. Set `WHORLYTAIL_PORT` to `8711` in the
+`preview` environment so the preview unit matches the tunnel. The Pages
+`preview` branch alias is empty until the first Publish site preview; until
+then the custom domain may still show production content. Fill the GitHub
+`preview` environment, deploy the preview server, then publish the site.
 
 Open the client at `https://whorlytail-preview.ailurid.app/r/<slug>/app/` after a publish.
 
