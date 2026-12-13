@@ -28,6 +28,12 @@ is the variable the server deploy already uses. `WHORLYTAIL_API_ORIGIN` is only 
   Removing a dependency that carried a parent also drops that parent link locally.
 - Conditional `tracks`, `schedule`, and `dues` queries for the same plan log, with track, cycle,
   schedule, and due commands (including `bulk` and a client-side punt composition).
+- The open plan paints as the Do view (Plan / Do / Review): Past / Now / Next / further bands,
+  detail budgets, signposts, current-cycle prominence, overdue strain markers, and a hidden
+  Experiments panel for the candidates in `do-screen.md`. Opening still does not scroll to
+  Now (past can fill the first frame). Visual hierarchy is flat enough that experiments are hard
+  to judge; both wait until bare function and the full model are in hand — see
+  [do-screen.md](do-screen.md#open-after-bare-function).
 - Goal records live in a map keyed by goal id. The screen reads that map, not the wire array.
   Wire goals are `{goal, state, title, description}`. Dependency edges are `{blocker, blocked}`.
   Parent links are `{child, parent}`. Tracks nest cycles with `interval` `DateTime` bounds;
@@ -71,9 +77,9 @@ the stub.
 ## Designed and not in this client
 
 - Dependency indexes in both directions beyond the flat `blocks` list the screen already paints.
-- The parent forest as a Doing layout: parent to children bands, not only the child→parent
-  control on each goal row.
-- Doing-screen views that paint tracks, current cycle, and dues (sync is present; UI is not).
+- Plan and Review screens (Do is the open-plan surface; mode chrome names Do only).
+- Punting gestures beyond the session `puntGoal` composition helper (no drag/swipe on the screen yet).
+- A distinct “missed” past reading beyond finished and cancelled goals.
 - Packed copies for a timeline, a hierarchy, or a goal detail. Those wait until the views exist.
   The web UX and UI tickets are still empty, so which fields each screen reads together is open.
 - Interning UUID goal ids to dense integers.

@@ -289,8 +289,11 @@ async function articleWithTitle(page: Page, title: string): Promise<Locator> {
   const count = await articles.count();
   for (let index = 0; index < count; index += 1) {
     const candidate = articles.nth(index);
-    if ((await candidate.getByLabel("Title").inputValue()) === title)
-      return candidate;
+    if ((await candidate.getByLabel("Title").inputValue()) === title) {
+      const id = await candidate.getAttribute("data-goal");
+      if (id === null) throw new Error(`missing goal id for ${title}`);
+      return page.locator(`article[data-goal="${id}"]`);
+    }
   }
   throw new Error(`missing goal ${title}`);
 }

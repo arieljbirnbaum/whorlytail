@@ -1,13 +1,16 @@
-# Doing
+# Do
 
-The Doing screen is the main execution view of one Whorlytail plan. This is a UX spec, and it
-is abstract: orthogonal to any particular client. It defines regions, axes, budgets, and
-behaviours. Each client maps that layout onto its own screen, whether the client is web and
-desktop or Android. The layout designed now is mobile and portrait, so the screen stays
-simple. Desktop and landscape wait for a later iteration. A wide client maps this
+The three plan views are **Plan**, **Do**, and **Review** — one short verb each. This document
+is Do: the main execution view of one Whorlytail plan. Plan and Review are sibling surfaces;
+they are not specified here.
+
+This is a UX spec, and it is abstract: orthogonal to any particular client. It defines regions,
+axes, budgets, and behaviours. Each client maps that layout onto its own screen, whether the
+client is web and desktop or Android. The layout designed now is mobile and portrait, so the
+screen stays simple. Desktop and landscape wait for a later iteration. A wide client maps this
 portrait column. Depth, strain, and ordering are judgements the screen makes for display.
 The Lean spec and the core stay structural.
-Decisions of 2026-12-05.
+Decisions of 2026-12-05; view names Plan / Do / Review on 2026-12-13.
 
 ## What the screen reads
 
@@ -256,3 +259,18 @@ The band is already fixed. These orders only move goals inside it.
 - **Manual.** The player orders the band. A due point and the cycle are markers on the row. The
   order does not cross a band boundary. A move that carries a goal down into a later band is
   punting.
+
+## Open after bare function
+
+These are real, but they wait until the whole model is on screen and playable. Do not reshape
+the presentation to chase them first.
+
+- **Open on Now.** The layout above already says the screen opens anchored on Now, with past
+  reached by scrolling up. The first web paint does not yet train the viewport on the Now
+  band or its signpost; past rows can sit in the opening frame. That scroll/anchor behaviour
+  is required, not optional, once the bare surface is done.
+- **Visual hierarchy.** With the fixtures loaded, the column reads as one mass of similar
+  rows. Bands, prominence, strain, close-out, and signposts are hard to tell apart, so the
+  experiment candidates cannot be judged fairly yet. Treat that as a presentation debt after
+  the model is complete, not as a reason to redesign layout before the remaining structure
+  is wired.
