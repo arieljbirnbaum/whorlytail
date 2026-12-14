@@ -4,11 +4,12 @@ Stack and composition choices for implementing Plan / Do / Review on the desktop
 client. Surface locks: [plan-do-review/modes-ui.md](plan-do-review/modes-ui.md),
 [plan-do-review/plan-ui.md](plan-do-review/plan-ui.md),
 [plan-do-review/do-ui.md](plan-do-review/do-ui.md),
-[plan-do-review/review-ui.md](plan-do-review/review-ui.md). Inventory of what exists today:
-[web-client-inventory.md](web-client-inventory.md).
+[plan-do-review/review-ui.md](plan-do-review/review-ui.md). Visual structure (shell, Focus
+chrome, empty states, palette): [web-client-visual-structure.md](web-client-visual-structure.md).
+Inventory of what exists today: [web-client-inventory.md](web-client-inventory.md).
 
-Decisions of 2026-12-13. Engineering against these locks is WA-18 (in progress on the
-web client).
+Decisions of 2026-12-13. Visual-structure amendments of 2026-12-14 are in
+[web-client-visual-structure.md](web-client-visual-structure.md) (they win where noted).
 
 ## Composition: Pixi + DOM hybrid
 
@@ -17,7 +18,7 @@ The open-plan surface is a **hybrid**:
 | Layer | Owns |
 | --- | --- |
 | **Pixi** | Spatial calendar ground, track wells, cycle cells, camera (pan / zoom), Backlog tray graph, schedule-drag continuum, Focus-occlude of the tray as a scene layer |
-| **DOM** | Shell chrome (Focus toggle, settings), Focus band list chrome, **docked editor**, Review forms, account / plan list, a11y text entry |
+| **DOM** | Shell chrome (Focus toggle, settings), Focus band list chrome, **goal depth editor** (selection-tracking dialog — see visual structure), Review forms, account / plan list, a11y text entry |
 
 Pixi and DOM share one intent bus and one plan model. Camera and tray live in the scene so
 gesture juice (magnets, quest pulses, drag goal → cycle) stays one animation pipeline. DOM is
@@ -43,25 +44,27 @@ The Backlog tray is a **Pixi layer on the same camera** as the calendar.
 - **SVG tray synced to the Pixi camera** — only revisit if brace grammar proves painful in
   Pixi; transform lockstep is the tax.
 
-## Focus editing: hybrid bands + docked editor
+## Focus editing: hybrid bands + depth dialog
 
-Focus bands stay **scannable action rows** (state, punt, requirements, light chrome per
-[do-ui.md](plan-do-review/do-ui.md)). Deep text lives in a **docked, unobtrusive editor**
-(side or bottom; exact placement is an experiment) bound to the selected band / goal.
+Focus bands stay **scannable action rows** (state, markers, light chrome per
+[do-ui.md](plan-do-review/do-ui.md) and [web-client-visual-structure.md](web-client-visual-structure.md)).
+Deep text lives in a **selection-tracking dialog** (not a permanent third column) bound to the
+selected goal. Structure CRUD (parent, deps, delete) lives on Plan’s goal modal / tray, not on
+the Focus row.
 
-- Inline on the band: act / scan affordances.
-- Docked editor: title/body depth, outcomes, cycle remark log, and other Notion-like text.
-- Selection sync: highlighted band ↔ editor document.
+- Inline on the band: act / scan affordances and in-row neighbor follow.
+- Depth dialog: title/body (TipTap), goal outcome when finishing.
+- Selection sync: highlighted band ↔ open dialog document (neighbor hops update the dialog).
 
 **Rejected for alpha:**
 
 - **Bands as the full editor** — fights detail budgets and execution scan clarity.
-- **Always-separate IDE-style split with no inline act** — extra step for every tap without
-  a calm scan surface.
+- **Permanent docked third column** — starves the band column; dialog keeps depth on demand
+  while matching Plan’s modal CRUD pattern ([web-client-visual-structure.md](web-client-visual-structure.md)).
 
 ## Editor kit: TipTap on a DOM host
 
-The docked editor is **TipTap** via `@tiptap/core` mounted on a DOM element (Vue owns the host
+The depth editor is **TipTap** via `@tiptap/core` mounted on a DOM element (Vue owns the host
 node; TipTap stays vanilla `@tiptap/core` for now).
 
 - Start **minimal** (paragraph, lists, placeholders). Grow extensions only when a lock needs
@@ -81,8 +84,10 @@ node; TipTap stays vanilla `@tiptap/core` for now).
 
 - Pixi + DOM hybrid; Vite/TS host; Pixi owns calendar / tray / camera.
 - Backlog tray in Pixi on the shared camera; Focus occludes that layer.
-- Focus = scannable bands + docked TipTap editor (`@tiptap/core` on a DOM host).
+- Focus = scannable bands + TipTap depth **dialog** (`@tiptap/core` on a DOM host).
 - TipTap minimal; no Lexical / full Notion chrome for alpha.
+- Visual structure (shell, empty states, palette, Review HUD): see
+  [web-client-visual-structure.md](web-client-visual-structure.md).
 
 ## Provisional
 
@@ -91,7 +96,7 @@ node; TipTap stays vanilla `@tiptap/core` for now).
 
 ## Out of scope here
 
-- Exact dock placement, Focus toggle chrome shape, and visual polish (still experiments in the
-  surface locks).
+- Exact Focus toggle glyph and Finalize settle easing/audio assets (intent locked in visual
+  structure; polish experiments OK).
 - Full schedule-drag continuum, tension magnets, and UB quest markers.
 - Outcome / remark wire + DB (Review close-out persistence).

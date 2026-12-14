@@ -5,6 +5,9 @@ Older orientation seeds: [ui-draft.md](ui-draft.md). Wire: [tracks-cycles-api.md
 
 Decisions of 2026-12-13. These locks replace the open axis / pool-placement candidates in the UI
 draft for **desktop** Plan. Mobile stays later.
+Visual-structure amendments of 2026-12-14 (multi-plan interleaved tracks, quiet/omitted
+containment cues, tray chrome, goal CRUD modal):
+[web-client-visual-structure.md](../web-client-visual-structure.md).
 
 ## Calendar ground
 
@@ -44,6 +47,10 @@ no bottom). **Add-goal** lives here. While Focus is open, the tray is **occluded
   magnets guide what to place next (below).
 - **Unfinished Business** cycles on the calendar are highlighted; **quest markers** point at
   off-screen UB elements ([modes-ui.md](modes-ui.md)).
+- **Multi-plan (visual):** several plans may share one calendar scene as
+  **context-tinted interleaved tracks**; containment diagonals stay quiet and are omitted by
+  default when multiple plans are visible
+  ([web-client-visual-structure.md](../web-client-visual-structure.md)).
 
 ## Goal graph grammar (tray)
 

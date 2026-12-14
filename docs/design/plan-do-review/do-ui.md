@@ -5,6 +5,9 @@ Plan / Review desktop locks: [plan-ui.md](plan-ui.md), [review-ui.md](review-ui.
 Older seeds: [ui-draft.md](ui-draft.md).
 
 Decisions of 2026-12-13 (aligned with Plan tray/calendar and single-cycle Review).
+Visual-structure amendments of 2026-12-14: [web-client-visual-structure.md](../web-client-visual-structure.md)
+(UB includes overdue goals; Focus depth is a selection-tracking dialog; punt prominence on UB /
+Review Unfinished; empty-plan Focus defaults).
 
 ## Layout continuum with Plan
 
@@ -27,9 +30,9 @@ Unfinished Business does **not** hijack the chronometer. UB is its own **band** 
 
 - One column inside the Focus panel; **past above, future below**; open **anchored on Now**
   unless Unfinished Business is present (then UB band takes priority for attention).
-- Bands: **Unfinished Business** (when any UB cycle exists) / Past / Now / Next / further.
-  UB is not a status band of goals; it lists or summarizes cycles due for review and opens that
-  cycle’s Review. Other bands follow [do.md](do.md).
+- Bands: **Unfinished Business** (when any UB cycle or overdue goal exists) / Past / Now / Next /
+  further. UB holds **Reviewable cycle entries** (activate → that cycle’s Review) and
+  **overdue goal rows** (act/scan; prominent punt). Other bands follow [do.md](do.md).
 - Presentation debt to fix in implementation: scroll/viewport trains on Now (or UB when present),
   not on a tall Past stack.
 - Navigation intents shared with Plan where they apply: pan/scroll as appropriate in the panel,
@@ -38,10 +41,10 @@ Unfinished Business does **not** hijack the chronometer. UB is its own **band** 
 
 ## Unfinished Business (priority over Now)
 
-If any cycle is **Unfinished Business** ([review-ui.md](review-ui.md)), Focus shows an
-**Unfinished Business band** that **takes priority over Now** for attention. Activating an
-entry opens that cycle’s Review. There is no Review landing without a cycle. Now bands remain
-available underneath.
+If any cycle is **Unfinished Business** ([review-ui.md](review-ui.md)) **or** any goal is
+**overdue**, Focus shows an **Unfinished Business band** that **takes priority over Now** for
+attention. Cycle entries open that cycle’s Review (no Review landing without a cycle). Overdue
+goals are ordinary act/scan rows with prominent punt. Now bands remain available underneath.
 
 ## Calendar context on rows
 
@@ -77,10 +80,12 @@ Detail budget, past window, finished-parent placement, band order — under **Se
 
 - Focus panel from the **right**; calendar **left chronometer strip**; **tray occluded**.
 - In-row neighbor follow (no tray-peek experiment).
-- **UB band**, priority over Now; opens that cycle’s Review.
-- Explicit **punt** on desktop.
+- **UB band**, priority over Now; cycle entries → Review; overdue goals in-band.
+- Explicit **punt** on desktop (prominent on UB overdue / Review Unfinished; otherwise in `⋯`).
 - **Goal outcomes** on Focus; **cycle remarks** as timestamped log (≠ cycle outcome).
 - Past↑ / future↓; jump-to-now; train opening viewport on Now (or UB).
+- Depth editing: selection-tracking **dialog** (see
+  [web-client-visual-structure.md](../web-client-visual-structure.md)).
 
 ## Out of this lock set
 
