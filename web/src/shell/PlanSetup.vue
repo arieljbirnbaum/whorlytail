@@ -4,7 +4,6 @@ import type { PlanRecord } from "../domain/plans.ts";
 
 const props = defineProps<{
   plans: readonly PlanRecord[];
-  openPlanId: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -13,7 +12,6 @@ const emit = defineEmits<{
 }>();
 
 const createForm = ref<HTMLFormElement | null>(null);
-
 const orderedPlans = computed(() => [...props.plans].sort(comparePlans));
 const showEmpty = computed(() => orderedPlans.value.length === 0);
 
@@ -46,28 +44,32 @@ function comparePlans(left: PlanRecord, right: PlanRecord): number {
 </script>
 
 <template>
-  <h2>Plans</h2>
-  <p v-show="showEmpty" class="empty">No plans yet.</p>
-  <ul id="plan-list" class="plan-list">
-    <li v-for="plan in orderedPlans" :key="plan.plan">
-      <button
-        type="button"
-        class="plan-button"
-        :aria-current="plan.plan === openPlanId ? 'true' : undefined"
-        @click="emit('openPlan', plan.plan)"
-      >
-        <span class="plan-name">{{ plan.name }}</span>
-        <span class="plan-zone">{{ plan.effectiveTimeZone }}</span>
-      </button>
-    </li>
-  </ul>
-  <form
-    id="create-plan-form"
-    ref="createForm"
-    aria-label="Create plan"
-    @submit="onCreatePlan"
-  >
-    <label>Name <input name="name" required /></label>
-    <button type="submit">Create plan</button>
-  </form>
+  <section class="plan-setup" aria-label="Choose a plan">
+    <h2>Plans</h2>
+    <p class="plan-setup-copy">
+      Open a plan to enter the calendar scene, or create one to start.
+    </p>
+    <p v-show="showEmpty" class="empty">No plans yet.</p>
+    <ul id="plan-list-setup" class="plan-list">
+      <li v-for="plan in orderedPlans" :key="plan.plan">
+        <button
+          type="button"
+          class="plan-button"
+          @click="emit('openPlan', plan.plan)"
+        >
+          <span class="plan-name">{{ plan.name }}</span>
+          <span class="plan-zone">{{ plan.effectiveTimeZone }}</span>
+        </button>
+      </li>
+    </ul>
+    <form
+      id="create-plan-form"
+      ref="createForm"
+      aria-label="Create plan"
+      @submit="onCreatePlan"
+    >
+      <label>Name <input name="name" required /></label>
+      <button type="submit" class="primary-act">Create plan</button>
+    </form>
+  </section>
 </template>

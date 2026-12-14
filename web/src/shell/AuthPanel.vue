@@ -53,66 +53,68 @@ function onSignUp(event: Event): void {
 </script>
 
 <template>
-  <section class="panel">
-    <h2 id="login-title">Log in</h2>
-    <form
-      id="login-form"
-      ref="loginForm"
-      aria-labelledby="login-title"
-      @submit="onLogin"
-    >
-      <label
-        >Username
-        <input name="username" autocomplete="username" required
-      /></label>
-      <label
-        >Password
-        <input
-          name="password"
-          type="password"
-          autocomplete="current-password"
-          required
-      /></label>
-      <button type="submit">Log in</button>
-    </form>
-  </section>
-  <section class="panel">
-    <h2 id="signup-title">Sign up</h2>
-    <form
-      id="signup-form"
-      ref="signupForm"
-      aria-labelledby="signup-title"
-      @submit="onSignUp"
-    >
-      <label
-        >Invite code <input name="invite" autocomplete="off" required
-      /></label>
-      <label
-        >Username
-        <input name="username" autocomplete="username" required
-      /></label>
-      <label
-        >Password
-        <input
-          name="password"
-          type="password"
-          autocomplete="new-password"
-          required
-      /></label>
-      <label
-        >Time zone
-        <input
-          id="signup-zone"
-          v-model="signupZone"
-          name="timeZone"
-          list="time-zones"
-          autocomplete="off"
-          required
-      /></label>
-      <datalist id="time-zones">
-        <option v-for="name in timeZones" :key="name" :value="name" />
-      </datalist>
-      <button type="submit">Sign up</button>
-    </form>
-  </section>
+  <div class="auth-stack">
+    <section class="auth-card">
+      <h2 id="login-title">Log in</h2>
+      <form
+        id="login-form"
+        ref="loginForm"
+        aria-labelledby="login-title"
+        @submit="onLogin"
+      >
+        <label
+          >Username
+          <input name="username" autocomplete="username" required
+        /></label>
+        <label
+          >Password
+          <input
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+        /></label>
+        <button type="submit">Log in</button>
+      </form>
+    </section>
+    <section class="auth-card">
+      <h2 id="signup-title">Sign up</h2>
+      <form
+        id="signup-form"
+        ref="signupForm"
+        aria-labelledby="signup-title"
+        @submit="onSignUp"
+      >
+        <label
+          >Invite code <input name="invite" autocomplete="off" required
+        /></label>
+        <label
+          >Username
+          <input name="username" autocomplete="username" required
+        /></label>
+        <label
+          >Password
+          <input
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            required
+        /></label>
+        <label
+          >Time zone
+          <input
+            id="signup-zone"
+            v-model="signupZone"
+            name="timeZone"
+            list="time-zones"
+            autocomplete="off"
+            required
+        /></label>
+        <datalist id="time-zones">
+          <option v-for="name in timeZones" :key="name" :value="name" />
+        </datalist>
+        <button type="submit">Sign up</button>
+      </form>
+    </section>
+  </div>
 </template>

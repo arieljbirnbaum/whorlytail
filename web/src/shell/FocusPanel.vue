@@ -5,8 +5,8 @@ defineProps<{
 </script>
 
 <template>
-  <div class="focus-panel" id="focus-panel">
-    <div class="do" id="goal-list" aria-label="Focus">
+  <aside class="focus-hud" id="focus-panel" aria-label="Focus">
+    <div class="do" id="goal-list">
       <p class="empty" id="goal-empty">
         Focus bands land in a later slice.
         <template v-if="goalCount > 0">
@@ -18,5 +18,5 @@ defineProps<{
       </p>
     </div>
     <slot />
-  </div>
+  </aside>
 </template>

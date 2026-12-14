@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, inject, useTemplateRef } from "vue";
+import { computed, inject, ref, useTemplateRef, watch } from "vue";
 import AuthPanel from "../shell/AuthPanel.vue";
 import DoExperimentsPanel from "../shell/DoExperimentsPanel.vue";
 import EditorHost from "../shell/EditorHost.vue";
 import FocusPanel from "../shell/FocusPanel.vue";
 import PlanBoardLeaf from "../shell/PlanBoardLeaf.vue";
-import PlansPanel from "../shell/PlansPanel.vue";
+import PlanSetup from "../shell/PlanSetup.vue";
+import PlansMenu from "../shell/PlansMenu.vue";
 import ReviewPanel from "../shell/ReviewPanel.vue";
 import type { SignUpInput } from "./contract.ts";
 import { intentBusKey, uiModelKey, viewActionsKey } from "./keys.ts";
@@ -55,6 +56,7 @@ const goalCount = model.goalCount;
 
 const passwordForm = useTemplateRef<HTMLFormElement>("passwordForm");
 const goalForm = useTemplateRef<HTMLFormElement>("goalForm");
+const plansMenuOpen = ref(false);
 
 const actions = computed(() => actionsRef.value);
 const planId = computed(() => plan.value?.plan ?? null);
@@ -77,6 +79,14 @@ const plansVersionAttr = computed(() =>
 const backlogVersionAttr = computed(() =>
   backlogVersion.value === null ? undefined : String(backlogVersion.value),
 );
+
+watch(planVisible, (visible) => {
+  if (!visible) plansMenuOpen.value = false;
+});
+
+watch(mode, (next) => {
+  if (next !== "workspace") plansMenuOpen.value = false;
+});
 
 function onLogIn(username: string, password: string): void {
   actions.value?.logIn(username, password);
@@ -164,33 +174,83 @@ function fieldValue(form: HTMLFormElement, name: string): string {
 </script>
 
 <template>
-  <div class="shell">
-    <header class="top">
-      <div>
-        <h1>Whorlytail</h1>
+  <div class="shell" :data-mode="mode" :data-focus="focusOpen ? 'open' : 'closed'">
+    <header class="bar">
+      <p class="brand">Whorlytail</p>
+      <div
+        class="bar-main"
+        id="session-actions"
+        :hidden="mode !== 'workspace'"
+      >
+        <PlansMenu
+          v-if="planVisible"
+          :plans="plans"
+          :open-plan-id="openPlanId"
+          :menu-open="plansMenuOpen"
+          @update:menu-open="plansMenuOpen = $event"
+          @open-plan="onOpenPlan"
+          @create-plan="onCreatePlan"
+        />
+        <template v-if="planVisible">
+          <p class="mode-label" id="plan-mode">{{ focusLabel }}</p>
+          <button
+            type="button"
+            id="focus-toggle"
+            class="primary-act"
+            :aria-pressed="focusOpen ? 'true' : 'false'"
+            @click="onToggleFocus"
+          >
+            {{ focusToggleLabel }}
+          </button>
+          <button type="button" id="jump-now" class="ghost" @click="onJumpNow">
+            Jump to now
+          </button>
+          <button
+            type="button"
+            id="show-settings"
+            class="ghost"
+            @click="onToggleSettings"
+          >
+            Settings
+          </button>
+        </template>
         <p class="who" id="who">
           <template v-if="who !== null">Signed in as {{ who }}</template>
         </p>
-      </div>
-      <div class="actions" id="session-actions" :hidden="mode !== 'workspace'">
-        <button type="button" id="show-password" @click="onTogglePassword">
+        <button
+          type="button"
+          id="show-password"
+          class="ghost"
+          @click="onTogglePassword"
+        >
           Change password
         </button>
-        <button type="button" id="logout" @click="onLogOut">Log out</button>
+        <button type="button" id="logout" class="ghost" @click="onLogOut">
+          Log out
+        </button>
       </div>
     </header>
+
     <p class="notice" id="notice" :role="noticeRole">{{ noticeText }}</p>
-    <div class="auth" id="auth" :hidden="mode !== 'auth'">
-      <AuthPanel :key="authClearToken" @log-in="onLogIn" @sign-up="onSignUp" />
-    </div>
-    <div class="workspace" id="workspace" :hidden="mode !== 'workspace'">
-      <aside
-        class="workspace-rail"
-        id="plans-pane"
+
+    <main class="stage">
+      <div class="auth" id="auth" :hidden="mode !== 'auth'">
+        <h1 class="auth-brand">Whorlytail</h1>
+        <AuthPanel
+          :key="authClearToken"
+          @log-in="onLogIn"
+          @sign-up="onSignUp"
+        />
+      </div>
+
+      <div
+        class="workspace"
+        id="workspace"
+        :hidden="mode !== 'workspace'"
         :data-plans-version="plansVersionAttr"
       >
         <section
-          class="panel"
+          class="password-hud"
           id="password-panel"
           :hidden="!passwordOpen"
         >
@@ -220,119 +280,105 @@ function fieldValue(form: HTMLFormElement, name: string): string {
             <button type="submit">Save password</button>
           </form>
         </section>
-        <section class="panel">
-          <PlansPanel
-            :plans="plans"
-            :open-plan-id="openPlanId"
-            @open-plan="onOpenPlan"
-            @create-plan="onCreatePlan"
-          />
-        </section>
-      </aside>
-      <section
-        class="detail"
-        id="plan-detail"
-        :hidden="!planVisible"
-        :data-plan="planId ?? undefined"
-        :data-focus="focusOpen ? 'open' : 'closed'"
-        :data-backlog-version="backlogVersionAttr"
-      >
-        <div class="plan-toolbar">
-          <h2 id="plan-heading">{{ planName }}</h2>
-          <p class="mode-label" id="plan-mode">{{ focusLabel }}</p>
-          <button
-            type="button"
-            id="focus-toggle"
-            :aria-pressed="focusOpen ? 'true' : 'false'"
-            @click="onToggleFocus"
-          >
-            {{ focusToggleLabel }}
-          </button>
-          <button type="button" id="jump-now" class="ghost" @click="onJumpNow">
-            Jump to now
-          </button>
-          <button
-            type="button"
-            id="show-settings"
-            class="ghost"
-            @click="onToggleSettings"
-          >
-            Settings
-          </button>
-        </div>
-        <p class="saving" id="plan-saving" :hidden="planPhase !== 'saving'">
-          Saving this plan…
-        </p>
-        <p class="saving" id="plan-loading" :hidden="planPhase !== 'loading'">
-          Loading goals…
-        </p>
-        <section
-          class="settings-panel"
-          id="experiments-panel"
-          :hidden="!settingsOpen"
-        >
-          <DoExperimentsPanel v-model="experiments" />
-        </section>
-        <div class="plan-workspace">
-          <PlanBoardLeaf
-            :bus="bus"
-            :focus-open="focusOpen"
-            :paint="boardPaint"
-          >
-            <div class="board-empty" id="board-empty" :hidden="!showBoardEmpty">
-              <p class="board-empty-copy" id="board-empty-copy">
-                {{ boardEmptyCopy }}
-              </p>
-              <button
-                type="button"
-                id="add-track"
-                :hidden="!showAddTrack"
-                @click="onAddTrack"
-              >
-                Add track
-              </button>
-              <button
-                type="button"
-                id="add-cycle"
-                :hidden="!showAddCycle"
-                @click="onAddCycle"
-              >
-                Add cycle
-              </button>
-            </div>
-          </PlanBoardLeaf>
-          <div class="tray-chrome" id="tray-chrome" :hidden="focusOpen">
-            <form
-              id="goal-form"
-              ref="goalForm"
-              aria-label="Add goal"
-              :hidden="!showGoalForm"
-              @submit="onAddGoal"
-            >
-              <label>Title <input name="title" /></label>
-              <label
-                >Description <textarea name="description"></textarea
-              ></label>
-              <button type="submit">Add goal</button>
-            </form>
-          </div>
-          <FocusPanel v-show="focusOpen" :goal-count="goalCount">
-            <EditorHost
-              :plan="planId"
-              :goal-id="selectedGoal"
-              :goals="goals"
-              :actions="actions"
-            />
-          </FocusPanel>
-        </div>
-        <ReviewPanel
-          :cycle="reviewCycle"
-          :heading="reviewHeading"
-          :goals="goals"
-          :schedule="schedule"
-          @close="onCloseReview"
+
+        <PlanSetup
+          v-if="!planVisible"
+          :plans="plans"
+          @open-plan="onOpenPlan"
+          @create-plan="onCreatePlan"
         />
-      </section>
-    </div>
+
+        <section
+          v-else
+          class="scene-host"
+          id="plan-detail"
+          :data-plan="planId ?? undefined"
+          :data-focus="focusOpen ? 'open' : 'closed'"
+          :data-backlog-version="backlogVersionAttr"
+        >
+          <h2 id="plan-heading" class="visually-hidden">{{ planName }}</h2>
+          <p class="saving" id="plan-saving" :hidden="planPhase !== 'saving'">
+            Saving this plan…
+          </p>
+          <p class="saving" id="plan-loading" :hidden="planPhase !== 'loading'">
+            Loading goals…
+          </p>
+          <section
+            class="settings-hud"
+            id="experiments-panel"
+            :hidden="!settingsOpen"
+          >
+            <DoExperimentsPanel v-model="experiments" />
+          </section>
+
+          <div class="scene-frame">
+            <PlanBoardLeaf
+              :bus="bus"
+              :focus-open="focusOpen"
+              :paint="boardPaint"
+            >
+              <div
+                class="board-empty"
+                id="board-empty"
+                :hidden="!showBoardEmpty"
+              >
+                <p class="board-empty-copy" id="board-empty-copy">
+                  {{ boardEmptyCopy }}
+                </p>
+                <button
+                  type="button"
+                  id="add-track"
+                  :hidden="!showAddTrack"
+                  @click="onAddTrack"
+                >
+                  Add track
+                </button>
+                <button
+                  type="button"
+                  id="add-cycle"
+                  :hidden="!showAddCycle"
+                  @click="onAddCycle"
+                >
+                  Add cycle
+                </button>
+              </div>
+            </PlanBoardLeaf>
+
+            <div class="tray-chrome" id="tray-chrome" :hidden="focusOpen">
+              <form
+                id="goal-form"
+                ref="goalForm"
+                aria-label="Add goal"
+                :hidden="!showGoalForm"
+                @submit="onAddGoal"
+              >
+                <label>Title <input name="title" /></label>
+                <label
+                  >Description <textarea name="description"></textarea
+                ></label>
+                <button type="submit" class="primary-act">Add goal</button>
+              </form>
+            </div>
+
+            <FocusPanel v-show="focusOpen" :goal-count="goalCount">
+              <EditorHost
+                :plan="planId"
+                :goal-id="selectedGoal"
+                :goals="goals"
+                :actions="actions"
+              />
+            </FocusPanel>
+
+            <ReviewPanel
+              :cycle="reviewCycle"
+              :heading="reviewHeading"
+              :goals="goals"
+              :schedule="schedule"
+              @close="onCloseReview"
+            />
+          </div>
+        </section>
+      </div>
+    </main>
   </div>
 </template>
