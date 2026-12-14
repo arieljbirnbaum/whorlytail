@@ -38,15 +38,13 @@ export function createView(document: Document): View {
   app.provide(viewActionsKey, actionsRef);
   app.mount(root);
 
-  const view: View = {
+  return {
     bind(actions) {
       actionsRef.value = actions;
     },
     setMode(mode) {
       model.mode.value = mode;
-      if (mode !== "workspace") {
-        model.passwordOpen.value = false;
-      }
+      if (mode !== "workspace") model.passwordOpen.value = false;
     },
     setNotice(text, tone) {
       model.noticeText.value = text;
@@ -89,6 +87,4 @@ export function createView(document: Document): View {
       }
     },
   };
-
-  return view;
 }

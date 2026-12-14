@@ -1,4 +1,4 @@
-/** Shared intent bus for Pixi scene and DOM chrome (WA-18). */
+/** Intent port between the Pixi board leaf and Vue HUD. */
 
 export type Intent =
   | { readonly kind: "toggleFocus" }
@@ -11,10 +11,11 @@ export type Intent =
 
 type IntentOf<K extends Intent["kind"]> = Extract<Intent, { kind: K }>;
 
-type Listener = (intent: Intent) => void;
-
 export class IntentBus {
-  private readonly listeners = new Map<Intent["kind"], Set<Listener>>();
+  private readonly listeners = new Map<
+    Intent["kind"],
+    Set<(intent: Intent) => void>
+  >();
 
   publish(intent: Intent): void {
     const set = this.listeners.get(intent.kind);
@@ -31,7 +32,10 @@ export class IntentBus {
       set = new Set();
       this.listeners.set(kind, set);
     }
-    const wrapped = listener as Listener;
+    const wrapped = (intent: Intent): void => {
+      if (intent.kind !== kind) return;
+      listener(intent);
+    };
     set.add(wrapped);
     return () => {
       set.delete(wrapped);

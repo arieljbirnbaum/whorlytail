@@ -12,6 +12,7 @@ export type SignUpInput = {
   readonly timeZone: string;
 };
 
+/** Session / workspace callbacks. Presentation never talks to protocol directly. */
 export type ViewActions = {
   logIn(username: string, password: string): void;
   signUp(input: SignUpInput): void;
@@ -36,19 +37,21 @@ export type ViewActions = {
   addCycle(plan: string, track: string, timeZone: string): void;
 };
 
+export type NoticeTone = "error" | "info" | "clear";
+
+export type PlanPhase = "saving" | "loading" | "ready";
+
+/** Imperative facade ClientApp already speaks. Implemented by writing the UI model. */
 export type View = {
   bind(actions: ViewActions): void;
   setMode(mode: "auth" | "workspace"): void;
-  setNotice(text: string, tone: "error" | "info" | "clear"): void;
+  setNotice(text: string, tone: NoticeTone): void;
   setWho(username: string | null): void;
   clearAuthFields(): void;
   setPlansVersion(version: number): void;
   setBacklogVersion(version: number | null): void;
   paintPlans(plans: readonly PlanRecord[], openPlan: string | null): void;
-  showPlan(
-    plan: PlanRecord | null,
-    phase: "saving" | "loading" | "ready",
-  ): void;
+  showPlan(plan: PlanRecord | null, phase: PlanPhase): void;
   paintGoals(
     goals: ReadonlyMap<string, GoalRecord>,
     blocks: readonly DependencyEdge[],
