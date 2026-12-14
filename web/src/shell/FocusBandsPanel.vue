@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
 import { type DependencyEdge, goalIsBlocked } from "../domain/dependencies.ts";
 import {
   bandKey,
@@ -19,6 +19,25 @@ import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import FocusBandSection from "./FocusBandSection.vue";
+
+/** Ignore mobile browser-chrome height wobble while scrolling. */
+const VIEWPORT_RESIZE_SLACK_PX = 120;
+const VIEWPORT_RESIZE_DEBOUNCE_MS = 200;
+
+function readLayoutViewportHeight(): number {
+  // Prefer the large viewport (100lvh) so URL-bar show/hide does not
+  // recompute band budgets mid-scroll.
+  if (CSS.supports("height", "100lvh")) {
+    const probe = document.createElement("div");
+    probe.style.cssText =
+      "position:fixed;left:0;top:0;height:100lvh;width:0;overflow:hidden;visibility:hidden;pointer-events:none";
+    document.documentElement.append(probe);
+    const height = probe.offsetHeight;
+    probe.remove();
+    if (height > 0) return height;
+  }
+  return Math.max(window.innerHeight, document.documentElement.clientHeight);
+}
 
 export type DoPaintInput = {
   readonly goals: ReadonlyMap<string, GoalRecord>;
@@ -49,7 +68,7 @@ const plan = ref<string | null>(null);
 const experiments = ref<DoExperiments>(initialDoExperiments());
 const expandedBandKeys = ref(new Set<string>());
 const paintInput = ref<DoPaintInput | null>(null);
-const viewportHeightPx = ref(window.innerHeight);
+const viewportHeightPx = ref(readLayoutViewportHeight());
 const focusedField = ref<string | null>(null);
 const drafts = reactive(
   new Map<string, { title: string; description: string }>(),
@@ -60,8 +79,33 @@ const parentPick = reactive(new Map<string, string>());
 const rowHeightPx = 72;
 const shortPastCount = 5;
 
-window.addEventListener("resize", () => {
-  viewportHeightPx.value = window.innerHeight;
+let viewportResizeTimer: ReturnType<typeof setTimeout> | undefined;
+
+function syncViewportHeight(): void {
+  const next = readLayoutViewportHeight();
+  if (Math.abs(next - viewportHeightPx.value) < VIEWPORT_RESIZE_SLACK_PX) {
+    return;
+  }
+  viewportHeightPx.value = next;
+}
+
+function scheduleViewportSync(): void {
+  if (viewportResizeTimer !== undefined) clearTimeout(viewportResizeTimer);
+  viewportResizeTimer = setTimeout(() => {
+    viewportResizeTimer = undefined;
+    syncViewportHeight();
+  }, VIEWPORT_RESIZE_DEBOUNCE_MS);
+}
+
+onMounted(() => {
+  window.addEventListener("resize", scheduleViewportSync);
+  window.visualViewport?.addEventListener("resize", scheduleViewportSync);
+});
+
+onUnmounted(() => {
+  window.removeEventListener("resize", scheduleViewportSync);
+  window.visualViewport?.removeEventListener("resize", scheduleViewportSync);
+  if (viewportResizeTimer !== undefined) clearTimeout(viewportResizeTimer);
 });
 
 const layout = computed(() => {
