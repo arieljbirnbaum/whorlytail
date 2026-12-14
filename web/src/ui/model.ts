@@ -1,15 +1,18 @@
 import { type ComputedRef, computed, type Ref, ref } from "vue";
 import type { DependencyEdge } from "../domain/dependencies.ts";
+import { type DoExperiments, initialDoExperiments } from "../domain/do.ts";
 import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { PlanRecord } from "../domain/plans.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
-import { saveFocusOpen } from "../persist/focus.ts";
+import {
+  browserFocusStorage,
+  loadFocusOpen,
+  saveFocusOpen,
+} from "../persist/focus.ts";
 import type { BoardPaintInput } from "../scene/board.ts";
 import type { NoticeTone, PlanPhase } from "./contract.ts";
-
-const focusStoragePrefix = "whorlytail.focusOpen.";
 
 export type UiModel = {
   readonly mode: Ref<"auth" | "workspace">;
@@ -28,6 +31,7 @@ export type UiModel = {
   readonly focusOpen: Ref<boolean>;
   readonly reviewCycle: Ref<string | null>;
   readonly selectedGoal: Ref<string | null>;
+  readonly experiments: Ref<DoExperiments>;
   readonly goals: Ref<ReadonlyMap<string, GoalRecord>>;
   readonly blocks: Ref<readonly DependencyEdge[]>;
   readonly parents: Ref<readonly ParentLink[]>;
@@ -68,6 +72,7 @@ export function createUiModel(): UiModel {
   const focusOpen = ref(false);
   const reviewCycle = ref<string | null>(null);
   const selectedGoal = ref<string | null>(null);
+  const experiments = ref<DoExperiments>(initialDoExperiments());
   const goals = ref<ReadonlyMap<string, GoalRecord>>(new Map());
   const blocks = ref<readonly DependencyEdge[]>([]);
   const parents = ref<readonly ParentLink[]>([]);
@@ -142,13 +147,15 @@ export function createUiModel(): UiModel {
       dues.value = [];
       return;
     }
-    focusOpen.value = readStoredFocusOpen(next.plan);
+    focusOpen.value = loadFocusOpen(next.plan, browserFocusStorage());
   }
 
   function setFocusOpen(open: boolean): void {
     focusOpen.value = open;
     const openId = plan.value?.plan;
-    if (openId !== undefined) saveFocusOpen(openId, open);
+    if (openId !== undefined) {
+      saveFocusOpen(openId, open, browserFocusStorage());
+    }
   }
 
   function toggleFocus(): void {
@@ -180,6 +187,7 @@ export function createUiModel(): UiModel {
     focusOpen,
     reviewCycle,
     selectedGoal,
+    experiments,
     goals,
     blocks,
     parents,
@@ -202,21 +210,6 @@ export function createUiModel(): UiModel {
     openReview,
     closeReview,
   };
-}
-
-/**
- * Unset → Focus closed (empty-plan ground first).
- * Explicit 0/1 round-trips last-used Focus once the player has chosen.
- */
-function readStoredFocusOpen(plan: string): boolean {
-  try {
-    const raw = globalThis.localStorage.getItem(focusStoragePrefix + plan);
-    if (raw === "0") return false;
-    if (raw === "1") return true;
-  } catch {
-    /* private mode */
-  }
-  return false;
 }
 
 function shortCycle(cycle: string): string {

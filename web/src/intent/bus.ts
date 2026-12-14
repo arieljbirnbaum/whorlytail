@@ -1,3 +1,5 @@
+import { match } from "ts-pattern";
+
 /** Intent port between the Pixi board leaf and Vue HUD. */
 
 export type Intent =
@@ -9,36 +11,101 @@ export type Intent =
   | { readonly kind: "closeReview" }
   | { readonly kind: "trayDock"; readonly dock: "top" | "bottom" };
 
-type IntentOf<K extends Intent["kind"]> = Extract<Intent, { kind: K }>;
+type ToggleFocusListener = (
+  intent: Extract<Intent, { kind: "toggleFocus" }>,
+) => void;
+type SetFocusListener = (intent: Extract<Intent, { kind: "setFocus" }>) => void;
+type JumpToNowListener = (
+  intent: Extract<Intent, { kind: "jumpToNow" }>,
+) => void;
+type SelectGoalListener = (
+  intent: Extract<Intent, { kind: "selectGoal" }>,
+) => void;
+type OpenCycleReviewListener = (
+  intent: Extract<Intent, { kind: "openCycleReview" }>,
+) => void;
+type CloseReviewListener = (
+  intent: Extract<Intent, { kind: "closeReview" }>,
+) => void;
+type TrayDockListener = (intent: Extract<Intent, { kind: "trayDock" }>) => void;
+
+export type IntentSubscription =
+  | { readonly kind: "toggleFocus"; readonly listener: ToggleFocusListener }
+  | { readonly kind: "setFocus"; readonly listener: SetFocusListener }
+  | { readonly kind: "jumpToNow"; readonly listener: JumpToNowListener }
+  | { readonly kind: "selectGoal"; readonly listener: SelectGoalListener }
+  | {
+      readonly kind: "openCycleReview";
+      readonly listener: OpenCycleReviewListener;
+    }
+  | { readonly kind: "closeReview"; readonly listener: CloseReviewListener }
+  | { readonly kind: "trayDock"; readonly listener: TrayDockListener };
 
 export class IntentBus {
-  private readonly listeners = new Map<
-    Intent["kind"],
-    Set<(intent: Intent) => void>
-  >();
+  private readonly toggleFocus = new Set<ToggleFocusListener>();
+  private readonly setFocus = new Set<SetFocusListener>();
+  private readonly jumpToNow = new Set<JumpToNowListener>();
+  private readonly selectGoal = new Set<SelectGoalListener>();
+  private readonly openCycleReview = new Set<OpenCycleReviewListener>();
+  private readonly closeReview = new Set<CloseReviewListener>();
+  private readonly trayDock = new Set<TrayDockListener>();
 
   publish(intent: Intent): void {
-    const set = this.listeners.get(intent.kind);
-    if (set === undefined) return;
-    for (const listener of set) listener(intent);
+    match(intent)
+      .with({ kind: "toggleFocus" }, (narrowed) => {
+        for (const listener of this.toggleFocus) listener(narrowed);
+      })
+      .with({ kind: "setFocus" }, (narrowed) => {
+        for (const listener of this.setFocus) listener(narrowed);
+      })
+      .with({ kind: "jumpToNow" }, (narrowed) => {
+        for (const listener of this.jumpToNow) listener(narrowed);
+      })
+      .with({ kind: "selectGoal" }, (narrowed) => {
+        for (const listener of this.selectGoal) listener(narrowed);
+      })
+      .with({ kind: "openCycleReview" }, (narrowed) => {
+        for (const listener of this.openCycleReview) listener(narrowed);
+      })
+      .with({ kind: "closeReview" }, (narrowed) => {
+        for (const listener of this.closeReview) listener(narrowed);
+      })
+      .with({ kind: "trayDock" }, (narrowed) => {
+        for (const listener of this.trayDock) listener(narrowed);
+      })
+      .exhaustive();
   }
 
-  subscribe<K extends Intent["kind"]>(
-    kind: K,
-    listener: (intent: IntentOf<K>) => void,
-  ): () => void {
-    let set = this.listeners.get(kind);
-    if (set === undefined) {
-      set = new Set();
-      this.listeners.set(kind, set);
-    }
-    const wrapped = (intent: Intent): void => {
-      if (intent.kind !== kind) return;
-      listener(intent);
-    };
-    set.add(wrapped);
-    return () => {
-      set.delete(wrapped);
-    };
+  subscribe(subscription: IntentSubscription): () => void {
+    return match(subscription)
+      .with({ kind: "toggleFocus" }, ({ listener }) =>
+        addListener(this.toggleFocus, listener),
+      )
+      .with({ kind: "setFocus" }, ({ listener }) =>
+        addListener(this.setFocus, listener),
+      )
+      .with({ kind: "jumpToNow" }, ({ listener }) =>
+        addListener(this.jumpToNow, listener),
+      )
+      .with({ kind: "selectGoal" }, ({ listener }) =>
+        addListener(this.selectGoal, listener),
+      )
+      .with({ kind: "openCycleReview" }, ({ listener }) =>
+        addListener(this.openCycleReview, listener),
+      )
+      .with({ kind: "closeReview" }, ({ listener }) =>
+        addListener(this.closeReview, listener),
+      )
+      .with({ kind: "trayDock" }, ({ listener }) =>
+        addListener(this.trayDock, listener),
+      )
+      .exhaustive();
   }
+}
+
+function addListener<L>(set: Set<L>, listener: L): () => void {
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+  };
 }

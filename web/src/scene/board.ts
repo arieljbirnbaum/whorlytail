@@ -61,8 +61,11 @@ export class PlanBoard {
     app.canvas.classList.add("plan-board-canvas");
     app.canvas.setAttribute("aria-label", "Plan calendar");
     app.stage.addChild(this.world);
-    this.unsubJump = this.bus.subscribe("jumpToNow", () => {
-      if (this.lastPaint !== null) this.paint(this.lastPaint);
+    this.unsubJump = this.bus.subscribe({
+      kind: "jumpToNow",
+      listener: () => {
+        if (this.lastPaint !== null) this.paint(this.lastPaint);
+      },
     });
     window.addEventListener("resize", this.onResize);
     this.hostObserver = new ResizeObserver(() => {
@@ -108,10 +111,27 @@ export class PlanBoard {
     world.addChild(field);
 
     if (this.focusOpen) {
-      this.paintChronometerStub(pixi, world, input, width, height, marigold, quiet);
+      this.paintChronometerStub(
+        pixi,
+        world,
+        input,
+        width,
+        height,
+        marigold,
+        quiet,
+      );
       return;
     }
-    this.paintCalendarStub(pixi, world, input, width, height, ink, marigold, quiet);
+    this.paintCalendarStub(
+      pixi,
+      world,
+      input,
+      width,
+      height,
+      ink,
+      marigold,
+      quiet,
+    );
   }
 
   private paintChronometerStub(

@@ -12,20 +12,35 @@ export function createView(document: Document): View {
   const bus = new IntentBus();
   const actionsRef = shallowRef<ViewActions | null>(null);
 
-  bus.subscribe("toggleFocus", () => {
-    model.toggleFocus();
+  bus.subscribe({
+    kind: "toggleFocus",
+    listener: () => {
+      model.toggleFocus();
+    },
   });
-  bus.subscribe("setFocus", (intent) => {
-    model.setFocusOpen(intent.open);
+  bus.subscribe({
+    kind: "setFocus",
+    listener: (intent) => {
+      model.setFocusOpen(intent.open);
+    },
   });
-  bus.subscribe("selectGoal", (intent) => {
-    model.selectedGoal.value = intent.goal;
+  bus.subscribe({
+    kind: "selectGoal",
+    listener: (intent) => {
+      model.selectedGoal.value = intent.goal;
+    },
   });
-  bus.subscribe("openCycleReview", (intent) => {
-    model.openReview(intent.cycle);
+  bus.subscribe({
+    kind: "openCycleReview",
+    listener: (intent) => {
+      model.openReview(intent.cycle);
+    },
   });
-  bus.subscribe("closeReview", () => {
-    model.closeReview();
+  bus.subscribe({
+    kind: "closeReview",
+    listener: () => {
+      model.closeReview();
+    },
   });
 
   const root = document.createElement("div");
