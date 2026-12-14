@@ -45,8 +45,10 @@ Do band; Review always has a cycle.
 ## Selection and memory
 
 - **Keep** the selected Review cycle (and Plan focus cues) across Focus open/close.
-- **Last-used Focus state** (open vs closed) is stored **locally** per plan. First open of a
-  plan in this client: **Focus open** (Do).
+- **Last-used Focus state** (open vs closed) is stored **locally** per plan. First open of an
+  **empty** plan (no tracks yet): **Focus closed** so calendar setup is the ground
+  ([web-client-visual-structure.md](../web-client-visual-structure.md)). Once structure exists,
+  last-used Focus applies (including Focus open when that was last used).
 - Control **shape** and **placement** for the Focus toggle (and related chrome) are
   **experiments**. Plan title vs toggle contrast likewise — try with those experiments.
 - **Experiments / Settings:** experiment controls live with **Settings**, not as a random
@@ -58,7 +60,7 @@ Do band; Review always has a cycle.
 - No Plan / Do / Review selector; Focus open/closed + per-cycle Review.
 - Focus occludes Backlog tray; in-row neighbor follow on Focus goals.
 - UB: Plan markers / quests; Do band over Now.
-- Last-used Focus state local; first open → Focus open.
+- Last-used Focus state local; empty plan first open → Focus closed.
 - Experiments under Settings; add-goal on tray.
 
 ## Out of this lock set

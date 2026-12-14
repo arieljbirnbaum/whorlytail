@@ -7,6 +7,9 @@ outcome notes land with the Review implementation (same effort), not as a separa
 surface.
 
 Decisions of 2026-12-13 (reframed the same day: single-cycle Review).
+Visual-structure amendments of 2026-12-14 (Review as HUD dialog; catch-up edits; prominent
+Unfinished punt; explicit Finish cycle with settle feedback):
+[web-client-visual-structure.md](../web-client-visual-structure.md).
 
 ## Unit of Review
 
@@ -108,9 +111,11 @@ it.
   needsAction).
 - Outcomes = free-text **cycle outcome** and **goal outcome**; cycle **remarks** are a
   separate timestamped log; BE+DB with implementation.
-- Residue on Unfinished = **punt**, not schedule-only carry.
+- Residue on Unfinished = **punt**, not schedule-only carry (prominent on Unfinished rows).
 - Unfinished Business = ended cycle that is not yet **finished**: missing cycle outcome note
   and/or any scheduled goal still unfinished.
+- Chrome: cycle-named HUD over the scene; catch-up edits; explicit **Finish cycle** with
+  settle feedback ([web-client-visual-structure.md](../web-client-visual-structure.md)).
 
 ## Out of this lock set
 

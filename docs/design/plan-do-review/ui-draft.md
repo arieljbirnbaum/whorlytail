@@ -5,7 +5,8 @@ that lives in [plan.md](plan.md), [do.md](do.md), [review.md](review.md), and [0
 Desktop locks: [plan-ui.md](plan-ui.md), [do-ui.md](do-ui.md), [review-ui.md](review-ui.md).
 
 Device proportions and input capabilities change how the same UX maps to a screen. Prefer
-tokens in [site/tokens.css](../../../site/tokens.css). Full visual system stays later UI work.
+tokens in [site/tokens.css](../../../site/tokens.css); working soft-stone palette and chrome
+hierarchy: [web-client-visual-structure.md](../web-client-visual-structure.md).
 Notes collected 2026-12-13 from Plan / Review drafting and aligning Do.
 
 ## Do: mapping the band reading
