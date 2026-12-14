@@ -11,7 +11,7 @@ import {
   queryProfile,
   signUpBody,
 } from "../protocol/index.ts";
-import type { View } from "../view.ts";
+import type { View } from "../ui/contract.ts";
 import { messageFor } from "./messages.ts";
 import {
   type Account,

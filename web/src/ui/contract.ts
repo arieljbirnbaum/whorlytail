@@ -1,0 +1,61 @@
+import type { DependencyEdge } from "../domain/dependencies.ts";
+import type { GoalRecord, GoalState } from "../domain/goals.ts";
+import type { ParentLink } from "../domain/parents.ts";
+import type { PlanRecord } from "../domain/plans.ts";
+import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
+import type { WireTrackRow } from "../domain/tracks.ts";
+
+export type SignUpInput = {
+  readonly invite: string;
+  readonly username: string;
+  readonly password: string;
+  readonly timeZone: string;
+};
+
+export type ViewActions = {
+  logIn(username: string, password: string): void;
+  signUp(input: SignUpInput): void;
+  logOut(): void;
+  changePassword(currentPassword: string, newPassword: string): void;
+  createPlan(name: string): void;
+  openPlan(plan: string): void;
+  addGoal(plan: string, title: string, description: string): void;
+  editGoal(
+    plan: string,
+    goal: string,
+    title: string,
+    description: string,
+  ): void;
+  setGoalState(plan: string, goal: string, state: GoalState): void;
+  removeGoal(plan: string, goal: string): void;
+  addRequirement(plan: string, blocker: string, blocked: string): void;
+  removeRequirement(plan: string, blocker: string, blocked: string): void;
+  setParent(plan: string, child: string, parent: string): void;
+  unsetParent(plan: string, goal: string): void;
+  addTrack(plan: string): void;
+  addCycle(plan: string, track: string, timeZone: string): void;
+};
+
+export type View = {
+  bind(actions: ViewActions): void;
+  setMode(mode: "auth" | "workspace"): void;
+  setNotice(text: string, tone: "error" | "info" | "clear"): void;
+  setWho(username: string | null): void;
+  clearAuthFields(): void;
+  setPlansVersion(version: number): void;
+  setBacklogVersion(version: number | null): void;
+  paintPlans(plans: readonly PlanRecord[], openPlan: string | null): void;
+  showPlan(
+    plan: PlanRecord | null,
+    phase: "saving" | "loading" | "ready",
+  ): void;
+  paintGoals(
+    goals: ReadonlyMap<string, GoalRecord>,
+    blocks: readonly DependencyEdge[],
+    parents: readonly ParentLink[],
+    tracks: readonly WireTrackRow[],
+    schedule: readonly SchedulePlacement[],
+    dues: readonly DueRow[],
+    timeZone: string,
+  ): void;
+};

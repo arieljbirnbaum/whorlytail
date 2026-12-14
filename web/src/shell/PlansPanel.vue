@@ -2,22 +2,20 @@
 import { computed, ref } from "vue";
 import type { PlanRecord } from "../domain/plans.ts";
 
+const props = defineProps<{
+  plans: readonly PlanRecord[];
+  openPlanId: string | null;
+}>();
+
 const emit = defineEmits<{
   openPlan: [plan: string];
   createPlan: [name: string];
 }>();
 
-const plans = ref<readonly PlanRecord[]>([]);
-const openPlanId = ref<string | null>(null);
 const createForm = ref<HTMLFormElement | null>(null);
 
-const orderedPlans = computed(() => [...plans.value].sort(comparePlans));
+const orderedPlans = computed(() => [...props.plans].sort(comparePlans));
 const showEmpty = computed(() => orderedPlans.value.length === 0);
-
-function paint(listed: readonly PlanRecord[], openPlan: string | null): void {
-  plans.value = listed;
-  openPlanId.value = openPlan;
-}
 
 function onCreatePlan(event: Event): void {
   event.preventDefault();
@@ -45,8 +43,6 @@ function comparePlans(left: PlanRecord, right: PlanRecord): number {
   if (left.plan > right.plan) return 1;
   return 0;
 }
-
-defineExpose({ paint });
 </script>
 
 <template>

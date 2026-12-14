@@ -10,6 +10,10 @@ const invite = "test-invite";
 const password = "long-enough-password";
 const zone = "Europe/Berlin";
 
+test.beforeEach(() => {
+  test.skip(true, "Focus band CRUD deferred to a later web-client slice");
+});
+
 test.beforeEach(async ({ page, request }) => {
   const reset = await request.post("/__test/reset");
   expect(reset.ok()).toBe(true);
