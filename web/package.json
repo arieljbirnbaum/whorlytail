@@ -11,7 +11,7 @@
     "build": "vite build",
     "serve": "PORT=8443 ALLOWED_ORIGIN=https://127.0.0.1:8443 SERVER_NAME=whorlytail.test CERT=tests/cert.pem KEY=tests/key.pem STATIC_DIR=dist CONFIG_FILE=../harness/web/same-origin-config.json INVITE=dev-invite node ../harness/web/stub.mjs",
     "certificate": "openssl req -x509 -newkey rsa:2048 -nodes -keyout tests/key.pem -out tests/cert.pem -days 2 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1,DNS:localhost",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "vue-tsc --noEmit",
     "format": "biome format --write .",
     "check": "biome check .",
     "test": "node --experimental-strip-types --test tests/domain/*.test.ts tests/model/*.test.ts tests/protocol/*.test.ts tests/app/*.test.ts tests/receipt.test.ts",
@@ -22,8 +22,9 @@
     "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
     "@vitejs/plugin-vue": "^6.1.1",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vite": "^8.4.1",
+    "vue-tsc": "^3.4.1"
   },
   "dependencies": {
     "@tiptap/core": "^3.35.2",
