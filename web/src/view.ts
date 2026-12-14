@@ -1,6 +1,6 @@
 import { createApp, h, ref, type App as VueApp } from "vue";
 import type { DependencyEdge } from "./domain/dependencies.ts";
-import type { DoExperiments } from "./domain/do.ts";
+import { type DoExperiments, initialDoExperiments } from "./domain/do.ts";
 import type { GoalRecord, GoalState } from "./domain/goals.ts";
 import type { ParentLink } from "./domain/parents.ts";
 import type { PlanRecord } from "./domain/plans.ts";
@@ -10,8 +10,8 @@ import { IntentBus } from "./intent/bus.ts";
 import { PlanBoard } from "./scene/board.ts";
 import AuthPanel from "./shell/AuthPanel.vue";
 import DoExperimentsPanel from "./shell/DoExperimentsPanel.vue";
+import FocusBandsPanel from "./shell/FocusBandsPanel.vue";
 import PlansPanel from "./shell/PlansPanel.vue";
-import { DoScreenView } from "./view/do-screen.ts";
 import { EditorDock } from "./view/editor-dock.ts";
 import { FocusShell } from "./view/focus-shell.ts";
 
@@ -96,6 +96,29 @@ export function createView(document: Document): View {
       | null;
   } = { app: null, paint: null };
   const experimentsMount: { app: VueApp | null } = { app: null };
+  const focusBandsMount: {
+    app: VueApp | null;
+    paint:
+      | ((
+          goals: ReadonlyMap<string, GoalRecord>,
+          blocks: readonly DependencyEdge[],
+          parents: readonly ParentLink[],
+          tracks: readonly WireTrackRow[],
+          schedule: readonly SchedulePlacement[],
+          dues: readonly DueRow[],
+          timeZone: string,
+        ) => void)
+      | null;
+    setPlan: ((plan: string | null) => void) | null;
+    getExperiments: (() => DoExperiments) | null;
+    setExperiments: ((next: DoExperiments) => void) | null;
+  } = {
+    app: null,
+    paint: null,
+    setPlan: null,
+    getExperiments: null,
+    setExperiments: null,
+  };
   const planDetail = requiredElement(root, "plan-detail", HTMLElement);
   const planHeading = requiredElement(root, "plan-heading", HTMLElement);
   const planMode = requiredElement(root, "plan-mode", HTMLElement);
@@ -104,7 +127,6 @@ export function createView(document: Document): View {
   const goalForm = requiredElement(root, "goal-form", HTMLFormElement);
   const goalList = requiredElement(root, "goal-list", HTMLElement);
   const goalEmpty = requiredElement(root, "goal-empty", HTMLElement);
-  const nowAnchor = requiredElement(root, "do-now-anchor", HTMLElement);
   const experimentsPanel = requiredElement(
     root,
     "experiments-panel",
@@ -156,7 +178,6 @@ export function createView(document: Document): View {
     board,
   );
   const dock = new EditorDock(editorHost);
-  const goals = new DoScreenView(goalList, goalEmpty, nowAnchor);
 
   let selectedGoal: string | null = null;
   let lastGoals: ReadonlyMap<string, GoalRecord> = new Map();
@@ -323,16 +344,96 @@ export function createView(document: Document): View {
           instance.paint(listed, openPlan);
         };
       }
+      if (focusBandsMount.app === null) {
+        focusBandsMount.app = createApp(FocusBandsPanel, {
+          onEditGoal: (
+            plan: string,
+            goal: string,
+            title: string,
+            description: string,
+          ) => {
+            actions.editGoal(plan, goal, title, description);
+          },
+          onSetGoalState: (plan: string, goal: string, state: GoalState) => {
+            actions.setGoalState(plan, goal, state);
+          },
+          onRemoveGoal: (plan: string, goal: string) => {
+            actions.removeGoal(plan, goal);
+          },
+          onAddRequirement: (
+            plan: string,
+            blocker: string,
+            blocked: string,
+          ) => {
+            actions.addRequirement(plan, blocker, blocked);
+          },
+          onRemoveRequirement: (
+            plan: string,
+            blocker: string,
+            blocked: string,
+          ) => {
+            actions.removeRequirement(plan, blocker, blocked);
+          },
+          onSetParent: (plan: string, child: string, parent: string) => {
+            actions.setParent(plan, child, parent);
+          },
+          onUnsetParent: (plan: string, goal: string) => {
+            actions.unsetParent(plan, goal);
+          },
+        });
+        const instance = focusBandsMount.app.mount(goalList) as unknown as {
+          paint: (input: {
+            readonly goals: ReadonlyMap<string, GoalRecord>;
+            readonly blocks: readonly DependencyEdge[];
+            readonly parents: readonly ParentLink[];
+            readonly tracks: readonly WireTrackRow[];
+            readonly schedule: readonly SchedulePlacement[];
+            readonly dues: readonly DueRow[];
+            readonly timeZone: string;
+          }) => void;
+          setPlan: (plan: string | null) => void;
+          getExperiments: () => DoExperiments;
+          setExperiments: (next: DoExperiments) => void;
+        };
+        focusBandsMount.paint = (
+          goals,
+          blocks,
+          parents,
+          tracks,
+          schedule,
+          dues,
+          timeZone,
+        ) => {
+          instance.paint({
+            goals,
+            blocks,
+            parents,
+            tracks,
+            schedule,
+            dues,
+            timeZone,
+          });
+        };
+        focusBandsMount.setPlan = (plan) => {
+          instance.setPlan(plan);
+        };
+        focusBandsMount.getExperiments = () => instance.getExperiments();
+        focusBandsMount.setExperiments = (next) => {
+          instance.setExperiments(next);
+        };
+      }
       if (experimentsMount.app === null) {
         experimentsMount.app = createApp({
           setup() {
-            const experiments = ref<DoExperiments>(goals.getExperiments());
+            const experiments = ref<DoExperiments>(
+              focusBandsMount.getExperiments?.() ?? initialDoExperiments(),
+            );
             return () =>
               h(DoExperimentsPanel, {
                 modelValue: experiments.value,
                 "onUpdate:modelValue": (next: DoExperiments) => {
                   experiments.value = next;
-                  goals.setExperiments(next);
+                  focusBandsMount.setExperiments?.(next);
                 },
               });
           },
@@ -369,7 +470,6 @@ export function createView(document: Document): View {
         if (plan === undefined || emptyTrackTarget === null) return;
         actions.addCycle(plan, emptyTrackTarget, lastTimeZone);
       });
-      goals.bind(actions);
       dock.bind(actions);
     },
     setMode(mode) {
@@ -408,7 +508,7 @@ export function createView(document: Document): View {
       if (plan === null) {
         planDetail.setAttribute("hidden", "");
         delete planDetail.dataset.plan;
-        goals.setPlan(null);
+        focusBandsMount.setPlan?.(null);
         dock.setPlan(null);
         focus.setPlan(null);
         selectedGoal = null;
@@ -417,7 +517,7 @@ export function createView(document: Document): View {
       }
       planDetail.removeAttribute("hidden");
       planDetail.dataset.plan = plan.plan;
-      goals.setPlan(plan.plan);
+      focusBandsMount.setPlan?.(plan.plan);
       dock.setPlan(plan.plan);
       focus.setPlan(plan.plan);
       planHeading.textContent = plan.name;
@@ -426,10 +526,7 @@ export function createView(document: Document): View {
       const ready = phase === "ready";
       // Add-goal lives on tray chrome (Focus closed); hide when Focus open or not ready.
       setHidden(goalForm, !ready || focus.isOpen());
-      setHidden(
-        goalEmpty,
-        phase === "saving" || goalList.childElementCount > 0,
-      );
+      if (phase !== "ready") setHidden(goalEmpty, true);
       void ensureBoard();
     },
     paintGoals(listed, blocks, parents, tracks, schedule, dues, timeZone) {
@@ -437,15 +534,15 @@ export function createView(document: Document): View {
       lastSchedule = schedule;
       lastTracks = tracks;
       lastTimeZone = timeZone;
-      goals.paint({
-        goals: listed,
+      focusBandsMount.paint?.(
+        listed,
         blocks,
         parents,
         tracks,
         schedule,
         dues,
         timeZone,
-      });
+      );
       const blocking =
         !planSaving.hasAttribute("hidden") ||
         !planLoading.hasAttribute("hidden");
@@ -602,9 +699,7 @@ const shellHtml = `
       </div>
       <div class="focus-panel" id="focus-panel">
         <p class="empty" id="goal-empty">No goals yet.</p>
-        <div class="do" id="goal-list" aria-label="Focus">
-          <p class="do-anchor" id="do-now-anchor" hidden>Now</p>
-        </div>
+        <div class="do" id="goal-list" aria-label="Focus"></div>
         <aside class="editor-dock" id="editor-dock" aria-label="Goal editor"></aside>
       </div>
     </div>
