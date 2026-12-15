@@ -202,6 +202,8 @@ function ensureEditor(): Promise<void> {
       onUpdate: () => {
         if (suppress) return;
         description = editor.value?.getText({ blockSeparator: "\n" }) ?? "";
+        // Create mode keeps the draft local until title blur / Close.
+        if (editingGoalId.value === null) return;
         persistText();
       },
       editorProps: {

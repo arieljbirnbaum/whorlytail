@@ -337,7 +337,12 @@ async function addGoal(
   const modal = page.locator("#goal-edit-modal");
   await expect(modal).toBeVisible();
   await modal.getByLabel("Goal title").fill(title);
-  await modal.getByLabel("Goal title").blur();
+  if (description.length > 0) {
+    await modal.getByRole("textbox", { name: "Goal description" }).click();
+    await page.keyboard.type(description);
+  }
+  await modal.getByRole("button", { name: "Close" }).click();
+  await expect(modal).toBeHidden();
   await expect
     .poll(async () => {
       const next = await page
@@ -346,12 +351,6 @@ async function addGoal(
       return next === null ? 0 : Number(next);
     })
     .toBeGreaterThan(before);
-  if (description.length > 0) {
-    await modal.getByRole("textbox", { name: "Goal description" }).click();
-    await page.keyboard.type(description);
-  }
-  await modal.getByRole("button", { name: "Close" }).click();
-  await expect(modal).toBeHidden();
 }
 
 async function deleteDatabase(page: Page): Promise<void> {

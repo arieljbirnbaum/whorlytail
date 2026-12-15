@@ -211,7 +211,6 @@ async function addGoal(
   const modal = page.locator("#goal-edit-modal");
   await expect(modal).toBeVisible();
   await modal.getByLabel("Goal title").fill(title);
-  await modal.getByLabel("Goal title").blur();
   if (description.length > 0) {
     await modal.getByRole("textbox", { name: "Goal description" }).click();
     await page.keyboard.type(description);
