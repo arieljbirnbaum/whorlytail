@@ -347,7 +347,7 @@ async function addGoal(
     })
     .toBeGreaterThan(before);
   if (description.length > 0) {
-    await modal.getByLabel("Goal description").click();
+    await modal.getByRole("textbox", { name: "Goal description" }).click();
     await page.keyboard.type(description);
   }
   await modal.getByRole("button", { name: "Close" }).click();
