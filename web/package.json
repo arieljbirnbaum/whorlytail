@@ -14,7 +14,7 @@
     "typecheck": "vue-tsc --noEmit",
     "format": "biome format --write .",
     "check": "biome check .",
-    "test": "node --experimental-strip-types --test tests/domain/*.test.ts tests/model/*.test.ts tests/protocol/*.test.ts tests/app/*.test.ts tests/receipt.test.ts",
+    "test": "node --experimental-strip-types --test tests/domain/*.test.ts tests/model/*.test.ts tests/protocol/*.test.ts tests/app/*.test.ts tests/scene/*.test.ts tests/receipt.test.ts",
     "e2e": "playwright test"
   },
   "devDependencies": {
