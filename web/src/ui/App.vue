@@ -154,8 +154,9 @@ function onAddTrack(): void {
 function onAddCycle(): void {
   const open = planId.value;
   const track = emptyTrackTarget.value;
-  if (open === null || track === null) return;
-  actions.value?.addCycle(open, track, timeZone.value);
+  const zone = timeZone.value;
+  if (open === null || track === null || zone === null) return;
+  actions.value?.addCycle(open, track, zone);
 }
 
 function onCloseReview(): void {

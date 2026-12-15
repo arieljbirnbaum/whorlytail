@@ -38,7 +38,7 @@ export type UiModel = {
   readonly tracks: Ref<readonly WireTrackRow[]>;
   readonly schedule: Ref<readonly SchedulePlacement[]>;
   readonly dues: Ref<readonly DueRow[]>;
-  readonly timeZone: Ref<string>;
+  readonly timeZone: Ref<string | null>;
   readonly boardPaint: ComputedRef<BoardPaintInput | null>;
   readonly planReady: ComputedRef<boolean>;
   readonly emptyTrackTarget: ComputedRef<string | null>;
@@ -79,7 +79,7 @@ export function createUiModel(): UiModel {
   const tracks = ref<readonly WireTrackRow[]>([]);
   const schedule = ref<readonly SchedulePlacement[]>([]);
   const dues = ref<readonly DueRow[]>([]);
-  const timeZone = ref("UTC");
+  const timeZone = ref<string | null>(null);
 
   const planReady = computed(
     () => plan.value !== null && planPhase.value === "ready",
@@ -88,7 +88,8 @@ export function createUiModel(): UiModel {
   const goalCount = computed(() => goals.value.size);
 
   const boardPaint = computed((): BoardPaintInput | null => {
-    if (!planReady.value) return null;
+    const zone = timeZone.value;
+    if (!planReady.value || zone === null) return null;
     return {
       goals: goals.value,
       blocks: blocks.value,
@@ -96,7 +97,7 @@ export function createUiModel(): UiModel {
       tracks: tracks.value,
       schedule: schedule.value,
       dues: dues.value,
-      timeZone: timeZone.value,
+      timeZone: zone,
       nowMs: Date.now(),
     };
   });
@@ -145,6 +146,7 @@ export function createUiModel(): UiModel {
       tracks.value = [];
       schedule.value = [];
       dues.value = [];
+      timeZone.value = null;
       return;
     }
     focusOpen.value = loadFocusOpen(next.plan, browserFocusStorage());
