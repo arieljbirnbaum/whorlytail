@@ -346,7 +346,7 @@ export class ClientApp {
       this.view.setBacklogVersion(null);
       this.view.paintPlans([], null);
       this.view.showPlan(null, "ready");
-      this.view.paintGoals(new Map(), [], [], [], [], [], "UTC");
+      this.view.paintGoals(new Map(), [], [], [], [], [], null);
       return;
     }
     const selected = selectedPlan(session);

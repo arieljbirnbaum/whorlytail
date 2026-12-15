@@ -59,6 +59,6 @@ export type View = {
     tracks: readonly WireTrackRow[],
     schedule: readonly SchedulePlacement[],
     dues: readonly DueRow[],
-    timeZone: string,
+    timeZone: string | null,
   ): void;
 };
