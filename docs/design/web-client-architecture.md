@@ -24,10 +24,10 @@ Pixi and DOM share one intent bus and one plan model. Camera and tray live in th
 gesture juice (magnets, quest pulses, drag goal → cycle) stays one animation pipeline. DOM is
 for typed editing and form chrome, not for faking the spatial board.
 
-The Vite / TypeScript client stays the host. **Provisional (2026-12-13):** the **DOM shell**
-(auth, plan list, Focus band chrome, settings, Review forms, TipTap host element) moves to
-**Vue 3**. Pixi stays imperative. Seal Vue after enough dogfood iterations; reconsider Svelte
-only if concrete Vue pain appears. React and Flutter stay out.
+**Vue 3 Composition API** is the single app composition root (Vite/TS remains the toolchain).
+**Pixi** is one leaf component: imperative scene graph inside, no deep mirroring into Vue
+`ref`s. TipTap stays `@tiptap/core` on a Vue-owned host node. Seal Vue after enough dogfood
+iterations; reconsider Svelte only if concrete Vue pain appears. React and Flutter stay out.
 
 ## Backlog tray: Pixi scene layer
 
@@ -82,17 +82,20 @@ node; TipTap stays vanilla `@tiptap/core` for now).
 
 ## Locked
 
-- Pixi + DOM hybrid; Vite/TS host; Pixi owns calendar / tray / camera.
+- Pixi + DOM hybrid; **Vue 3 Composition API** app host; Pixi owns calendar / tray / camera
+  inside one board leaf.
+- Shared reactive UI model for shell / Focus / selection / Review; session stays data owner.
+- Intent port at the Pixi board boundary (no host mutation of Vue-owned row DOM).
 - Backlog tray in Pixi on the shared camera; Focus occludes that layer.
-- Focus = scannable bands + TipTap depth **dialog** (`@tiptap/core` on a DOM host).
+- Focus = scannable bands + TipTap depth **dialog** (`@tiptap/core` on a Vue-owned host).
 - TipTap minimal; no Lexical / full Notion chrome for alpha.
 - Visual structure (shell, empty states, palette, Review HUD): see
   [web-client-visual-structure.md](web-client-visual-structure.md).
 
 ## Provisional
 
-- **Vue 3** for DOM shell chrome (iterate; seal after dogfood). Svelte is the fallback only if
-  Vue shows concrete change-cost pain. No React / Flutter shell.
+- **Vue 3** sealed only after dogfood. Svelte is the fallback only if Vue shows concrete
+  change-cost pain. No React / Flutter shell.
 
 ## Out of scope here
 

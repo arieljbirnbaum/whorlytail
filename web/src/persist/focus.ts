@@ -1,11 +1,12 @@
 const prefix = "whorlytail.focusOpen.";
 
-type FocusStorage = {
+export type FocusStorage = {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
 };
 
-function defaultStorage(): FocusStorage | null {
+/** Browser localStorage when available; null in private mode or non-DOM hosts. */
+export function browserFocusStorage(): FocusStorage | null {
   try {
     return globalThis.localStorage;
   } catch {
@@ -13,12 +14,15 @@ function defaultStorage(): FocusStorage | null {
   }
 }
 
-/** Last-used Focus state per plan. Missing → Focus open (Do). */
+/**
+ * Last-used Focus state per plan.
+ * Unset → Focus closed (Plan calendar / tray first on a fresh plan).
+ */
 export function loadFocusOpen(
   plan: string,
-  storage: FocusStorage | null = defaultStorage(),
+  storage: FocusStorage | null,
 ): boolean {
-  if (storage === null) return true;
+  if (storage === null) return false;
   try {
     const raw = storage.getItem(prefix + plan);
     if (raw === "0") return false;
@@ -26,13 +30,13 @@ export function loadFocusOpen(
   } catch {
     /* private mode */
   }
-  return true;
+  return false;
 }
 
 export function saveFocusOpen(
   plan: string,
   open: boolean,
-  storage: FocusStorage | null = defaultStorage(),
+  storage: FocusStorage | null,
 ): void {
   if (storage === null) return;
   try {

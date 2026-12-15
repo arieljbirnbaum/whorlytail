@@ -1,54 +1,74 @@
 <script setup lang="ts">
 import {
   bandOrders,
-  type DoExperiments,
+  type BandOrder,
+  type DetailBudgetScale,
   detailBudgetScales,
+  type DoExperiments,
+  type FinishedParentPlacement,
   finishedParentPlacements,
+  type PastWindow,
   pastWindows,
 } from "../domain/do.ts";
 
 const experiments = defineModel<DoExperiments>({ required: true });
 
+function parseDetailBudget(value: string): DetailBudgetScale | null {
+  for (const candidate of detailBudgetScales) {
+    if (candidate === value) return candidate;
+  }
+  return null;
+}
+
+function parsePastWindow(value: string): PastWindow | null {
+  for (const candidate of pastWindows) {
+    if (candidate === value) return candidate;
+  }
+  return null;
+}
+
+function parseFinishedParent(value: string): FinishedParentPlacement | null {
+  for (const candidate of finishedParentPlacements) {
+    if (candidate === value) return candidate;
+  }
+  return null;
+}
+
+function parseBandOrder(value: string): BandOrder | null {
+  for (const candidate of bandOrders) {
+    if (candidate === value) return candidate;
+  }
+  return null;
+}
+
+function selectValue(event: Event): string {
+  const target = event.target;
+  if (!(target instanceof HTMLSelectElement)) return "";
+  return target.value;
+}
+
 function onDetailBudget(event: Event): void {
-  const value = (event.target as HTMLSelectElement).value;
-  if (!detailBudgetScales.includes(value as DoExperiments["detailBudget"]))
-    return;
-  experiments.value = {
-    ...experiments.value,
-    detailBudget: value as DoExperiments["detailBudget"],
-  };
+  const next = parseDetailBudget(selectValue(event));
+  if (next === null) return;
+  experiments.value = { ...experiments.value, detailBudget: next };
 }
 
 function onPastWindow(event: Event): void {
-  const value = (event.target as HTMLSelectElement).value;
-  if (!pastWindows.includes(value as DoExperiments["pastWindow"])) return;
-  experiments.value = {
-    ...experiments.value,
-    pastWindow: value as DoExperiments["pastWindow"],
-  };
+  const next = parsePastWindow(selectValue(event));
+  if (next === null) return;
+  experiments.value = { ...experiments.value, pastWindow: next };
 }
 
 function onFinishedParent(event: Event): void {
-  const value = (event.target as HTMLSelectElement).value;
-  if (
-    !finishedParentPlacements.includes(
-      value as DoExperiments["finishedParent"],
-    )
-  )
-    return;
-  experiments.value = {
-    ...experiments.value,
-    finishedParent: value as DoExperiments["finishedParent"],
-  };
+  const next = parseFinishedParent(selectValue(event));
+  if (next === null) return;
+  experiments.value = { ...experiments.value, finishedParent: next };
 }
 
 function onBandOrder(event: Event): void {
-  const value = (event.target as HTMLSelectElement).value;
-  if (!bandOrders.includes(value as DoExperiments["bandOrder"])) return;
-  experiments.value = {
-    ...experiments.value,
-    bandOrder: value as DoExperiments["bandOrder"],
-  };
+  const next = parseBandOrder(selectValue(event));
+  if (next === null) return;
+  experiments.value = { ...experiments.value, bandOrder: next };
 }
 </script>
 

@@ -18,8 +18,8 @@ function memoryStorage(): {
   };
 }
 
-test("loadFocusOpen defaults to open when unset", () => {
-  assert.equal(loadFocusOpen("plan/abc", memoryStorage()), true);
+test("loadFocusOpen defaults to closed when unset", () => {
+  assert.equal(loadFocusOpen("plan/abc", memoryStorage()), false);
 });
 
 test("saveFocusOpen round-trips closed and open", () => {
@@ -33,11 +33,17 @@ test("saveFocusOpen round-trips closed and open", () => {
 test("IntentBus delivers to subscribers", () => {
   const bus = new IntentBus();
   const seen: string[] = [];
-  const stopNow = bus.subscribe("jumpToNow", (intent) => {
-    seen.push(intent.kind);
+  const stopNow = bus.subscribe({
+    kind: "jumpToNow",
+    listener: (intent) => {
+      seen.push(intent.kind);
+    },
   });
-  const stopToggle = bus.subscribe("toggleFocus", (intent) => {
-    seen.push(intent.kind);
+  const stopToggle = bus.subscribe({
+    kind: "toggleFocus",
+    listener: (intent) => {
+      seen.push(intent.kind);
+    },
   });
   bus.publish({ kind: "jumpToNow" });
   bus.publish({ kind: "toggleFocus" });

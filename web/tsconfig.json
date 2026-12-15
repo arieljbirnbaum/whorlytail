@@ -24,5 +24,6 @@
     "vite.config.ts",
     "playwright.config.ts",
     "src/**/*.vue"
-  ]
+  ],
+  "exclude": ["legacy"]
 }
