@@ -56,7 +56,7 @@ export class ClientApp {
         this.workspace.openPlan(plan);
       },
       addGoal: (plan, title, description) => {
-        this.workspace.addGoal(plan, title, description);
+        return this.workspace.addGoal(plan, title, description);
       },
       editGoal: (plan, goal, title, description) => {
         this.workspace.editGoal(plan, goal, title, description);
@@ -78,6 +78,18 @@ export class ClientApp {
       },
       unsetParent: (plan, goal) => {
         this.workspace.unsetParent(plan, goal);
+      },
+      setSchedule: (plan, goal, cycle) => {
+        this.workspace.setSchedule(plan, goal, cycle);
+      },
+      unsetSchedule: (plan, goal) => {
+        this.workspace.unsetSchedule(plan, goal);
+      },
+      setDue: (plan, goal, due) => {
+        this.workspace.setDue(plan, goal, due);
+      },
+      unsetDue: (plan, goal) => {
+        this.workspace.unsetDue(plan, goal);
       },
       addTrack: (plan) => {
         this.workspace.addTrack(plan);

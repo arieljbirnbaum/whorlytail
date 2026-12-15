@@ -4,10 +4,12 @@ import AuthPanel from "../shell/AuthPanel.vue";
 import DoExperimentsPanel from "../shell/DoExperimentsPanel.vue";
 import EditorHost from "../shell/EditorHost.vue";
 import FocusPanel from "../shell/FocusPanel.vue";
+import GoalEditModal from "../shell/GoalEditModal.vue";
 import PlanBoardLeaf from "../shell/PlanBoardLeaf.vue";
 import PlanSetup from "../shell/PlanSetup.vue";
 import PlansMenu from "../shell/PlansMenu.vue";
 import ReviewPanel from "../shell/ReviewPanel.vue";
+import TrayChrome from "../shell/TrayChrome.vue";
 import type { SignUpInput } from "./contract.ts";
 import { intentBusKey, uiModelKey, viewActionsKey } from "./keys.ts";
 
@@ -41,9 +43,17 @@ const backlogVersion = model.backlogVersion;
 const focusOpen = model.focusOpen;
 const reviewCycle = model.reviewCycle;
 const selectedGoal = model.selectedGoal;
+const goalEdit = model.goalEdit;
+const trayDock = model.trayDock;
+const searchQuery = model.searchQuery;
+const searchFocusIndex = model.searchFocusIndex;
 const experiments = model.experiments;
 const goals = model.goals;
+const blocks = model.blocks;
+const parents = model.parents;
+const tracks = model.tracks;
 const schedule = model.schedule;
+const dues = model.dues;
 const timeZone = model.timeZone;
 const boardPaint = model.boardPaint;
 const boardEmptyCopy = model.boardEmptyCopy;
@@ -53,10 +63,15 @@ const showAddCycle = model.showAddCycle;
 const reviewHeading = model.reviewHeading;
 const emptyTrackTarget = model.emptyTrackTarget;
 const goalCount = model.goalCount;
+const searchMatches = model.searchMatches;
+const searchFocusGoal = model.searchFocusGoal;
 
 const passwordForm = useTemplateRef<HTMLFormElement>("passwordForm");
-const goalForm = useTemplateRef<HTMLFormElement>("goalForm");
+const boardLeaf = useTemplateRef<{
+  ensureGoalVisible: (goal: string) => void;
+} | null>("boardLeaf");
 const plansMenuOpen = ref(false);
+const searchOpen = ref(false);
 
 const actions = computed(() => actionsRef.value);
 const planId = computed(() => plan.value?.plan ?? null);
@@ -72,13 +87,22 @@ const noticeRole = computed(() => {
   if (noticeTone.value === "error") return "alert";
   return "status";
 });
-const showGoalForm = computed(() => model.planReady.value && !focusOpen.value);
+const showTrayChrome = computed(() => model.planReady.value && !focusOpen.value);
 const plansVersionAttr = computed(() =>
   plansVersion.value === null ? undefined : String(plansVersion.value),
 );
 const backlogVersionAttr = computed(() =>
   backlogVersion.value === null ? undefined : String(backlogVersion.value),
 );
+const zone = computed(() => timeZone.value);
+const searchMatchIndex = computed(() => {
+  const matches = searchMatches.value;
+  if (matches.length === 0) return 0;
+  return (
+    ((searchFocusIndex.value % matches.length) + matches.length) %
+    matches.length
+  );
+});
 
 watch(planVisible, (visible) => {
   if (!visible) plansMenuOpen.value = false;
@@ -86,6 +110,15 @@ watch(planVisible, (visible) => {
 
 watch(mode, (next) => {
   if (next !== "workspace") plansMenuOpen.value = false;
+});
+
+watch(focusOpen, (open) => {
+  if (open) searchOpen.value = false;
+});
+
+watch(searchFocusGoal, (goal) => {
+  if (goal === null) return;
+  boardLeaf.value?.ensureGoalVisible(goal);
 });
 
 function onLogIn(username: string, password: string): void {
@@ -134,15 +167,34 @@ function onToggleSettings(): void {
   settingsOpen.value = !settingsOpen.value;
 }
 
-function onAddGoal(event: Event): void {
-  event.preventDefault();
-  const form = goalForm.value;
-  const open = planId.value;
-  if (form === null || open === null) return;
-  const title = fieldValue(form, "title");
-  const description = fieldValue(form, "description");
-  form.reset();
-  actions.value?.addGoal(open, title, description);
+function onAddGoalFab(): void {
+  bus.publish({ kind: "openGoalEdit", goal: null });
+}
+
+function onToggleSearch(): void {
+  searchOpen.value = !searchOpen.value;
+  if (!searchOpen.value) model.setSearchQuery("");
+}
+
+function onSearchQuery(value: string): void {
+  model.setSearchQuery(value);
+}
+
+function onSearchPrev(): void {
+  model.stepSearch(-1);
+}
+
+function onSearchNext(): void {
+  model.stepSearch(1);
+}
+
+function onCloseGoalEdit(): void {
+  bus.publish({ kind: "closeGoalEdit" });
+}
+
+function onGoalCreated(goal: string): void {
+  model.selectedGoal.value = goal;
+  model.goalEdit.value = { kind: "edit", goal };
 }
 
 function onAddTrack(): void {
@@ -154,9 +206,9 @@ function onAddTrack(): void {
 function onAddCycle(): void {
   const open = planId.value;
   const track = emptyTrackTarget.value;
-  const zone = timeZone.value;
-  if (open === null || track === null || zone === null) return;
-  actions.value?.addCycle(open, track, zone);
+  const zoneValue = zone.value;
+  if (open === null || track === null || zoneValue === null) return;
+  actions.value?.addCycle(open, track, zoneValue);
 }
 
 function onCloseReview(): void {
@@ -312,8 +364,9 @@ function fieldValue(form: HTMLFormElement, name: string): string {
             <DoExperimentsPanel v-model="experiments" />
           </section>
 
-          <div class="scene-frame" data-tray-dock="bottom">
+          <div class="scene-frame" :data-tray-dock="trayDock">
             <PlanBoardLeaf
+              ref="boardLeaf"
               :bus="bus"
               :focus-open="focusOpen"
               :paint="boardPaint"
@@ -345,21 +398,35 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               </div>
             </PlanBoardLeaf>
 
-            <div class="tray-chrome" id="tray-chrome" :hidden="focusOpen">
-              <form
-                id="goal-form"
-                ref="goalForm"
-                aria-label="Add goal"
-                :hidden="!showGoalForm"
-                @submit="onAddGoal"
-              >
-                <label>Title <input name="title" /></label>
-                <label
-                  >Description <textarea name="description"></textarea
-                ></label>
-                <button type="submit" class="primary-act">Add goal</button>
-              </form>
-            </div>
+            <TrayChrome
+              v-if="showTrayChrome"
+              :dock="trayDock"
+              :search-query="searchQuery"
+              :match-count="searchMatches.length"
+              :match-index="searchMatchIndex"
+              :search-open="searchOpen"
+              @add-goal="onAddGoalFab"
+              @toggle-search="onToggleSearch"
+              @update:search-query="onSearchQuery"
+              @search-prev="onSearchPrev"
+              @search-next="onSearchNext"
+            />
+
+            <GoalEditModal
+              v-if="goalEdit !== null && planId !== null && zone !== null"
+              :target="goalEdit"
+              :plan="planId"
+              :time-zone="zone"
+              :goals="goals"
+              :blocks="blocks"
+              :parents="parents"
+              :tracks="tracks"
+              :schedule="schedule"
+              :dues="dues"
+              :actions="actions"
+              @close="onCloseGoalEdit"
+              @created="onGoalCreated"
+            />
 
             <FocusPanel v-show="focusOpen" :goal-count="goalCount">
               <EditorHost

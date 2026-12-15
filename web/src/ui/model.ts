@@ -12,7 +12,12 @@ import {
   saveFocusOpen,
 } from "../persist/focus.ts";
 import type { BoardPaintInput } from "../scene/board.ts";
+import { matchingGoalIds } from "../scene/tray-layout.ts";
 import type { NoticeTone, PlanPhase } from "./contract.ts";
+
+export type GoalEditTarget =
+  | { readonly kind: "create" }
+  | { readonly kind: "edit"; readonly goal: string };
 
 export type UiModel = {
   readonly mode: Ref<"auth" | "workspace">;
@@ -31,6 +36,10 @@ export type UiModel = {
   readonly focusOpen: Ref<boolean>;
   readonly reviewCycle: Ref<string | null>;
   readonly selectedGoal: Ref<string | null>;
+  readonly goalEdit: Ref<GoalEditTarget | null>;
+  readonly trayDock: Ref<"top" | "bottom">;
+  readonly searchQuery: Ref<string>;
+  readonly searchFocusIndex: Ref<number>;
   readonly experiments: Ref<DoExperiments>;
   readonly goals: Ref<ReadonlyMap<string, GoalRecord>>;
   readonly blocks: Ref<readonly DependencyEdge[]>;
@@ -48,11 +57,18 @@ export type UiModel = {
   readonly boardEmptyCopy: ComputedRef<string>;
   readonly reviewHeading: ComputedRef<string>;
   readonly goalCount: ComputedRef<number>;
+  readonly searchMatches: ComputedRef<readonly string[]>;
+  readonly searchFocusGoal: ComputedRef<string | null>;
   setOpenPlan(plan: PlanRecord | null, phase: PlanPhase | null): void;
   setFocusOpen(open: boolean): void;
   toggleFocus(): void;
   openReview(cycle: string): void;
   closeReview(): void;
+  openGoalEdit(goal: string | null): void;
+  closeGoalEdit(): void;
+  setTrayDock(dock: "top" | "bottom"): void;
+  setSearchQuery(query: string): void;
+  stepSearch(delta: number): void;
 };
 
 export function createUiModel(): UiModel {
@@ -72,6 +88,10 @@ export function createUiModel(): UiModel {
   const focusOpen = ref(false);
   const reviewCycle = ref<string | null>(null);
   const selectedGoal = ref<string | null>(null);
+  const goalEdit = ref<GoalEditTarget | null>(null);
+  const trayDock = ref<"top" | "bottom">("bottom");
+  const searchQuery = ref("");
+  const searchFocusIndex = ref(0);
   const experiments = ref<DoExperiments>(initialDoExperiments());
   const goals = ref<ReadonlyMap<string, GoalRecord>>(new Map());
   const blocks = ref<readonly DependencyEdge[]>([]);
@@ -87,6 +107,24 @@ export function createUiModel(): UiModel {
 
   const goalCount = computed(() => goals.value.size);
 
+  const searchMatches = computed((): readonly string[] =>
+    matchingGoalIds({
+      goals: goals.value,
+      schedule: schedule.value,
+      query: searchQuery.value,
+    }),
+  );
+
+  const searchFocusGoal = computed((): string | null => {
+    const matches = searchMatches.value;
+    if (matches.length === 0) return null;
+    const index =
+      ((searchFocusIndex.value % matches.length) + matches.length) %
+      matches.length;
+    const goal = matches[index];
+    return goal === undefined ? null : goal;
+  });
+
   const boardPaint = computed((): BoardPaintInput | null => {
     const zone = timeZone.value;
     if (!planReady.value || zone === null) return null;
@@ -99,6 +137,9 @@ export function createUiModel(): UiModel {
       dues: dues.value,
       timeZone: zone,
       nowMs: Date.now(),
+      searchQuery: searchQuery.value,
+      searchFocusGoal: searchFocusGoal.value,
+      selectedGoal: selectedGoal.value,
     };
   });
 
@@ -140,6 +181,9 @@ export function createUiModel(): UiModel {
       focusOpen.value = false;
       reviewCycle.value = null;
       selectedGoal.value = null;
+      goalEdit.value = null;
+      searchQuery.value = "";
+      searchFocusIndex.value = 0;
       goals.value = new Map();
       blocks.value = [];
       parents.value = [];
@@ -158,6 +202,7 @@ export function createUiModel(): UiModel {
     if (openId !== undefined) {
       saveFocusOpen(openId, open, browserFocusStorage());
     }
+    if (open) goalEdit.value = null;
   }
 
   function toggleFocus(): void {
@@ -170,6 +215,40 @@ export function createUiModel(): UiModel {
 
   function closeReview(): void {
     reviewCycle.value = null;
+  }
+
+  function openGoalEdit(goal: string | null): void {
+    if (goal === null) {
+      goalEdit.value = { kind: "create" };
+      selectedGoal.value = null;
+      return;
+    }
+    goalEdit.value = { kind: "edit", goal };
+    selectedGoal.value = goal;
+  }
+
+  function closeGoalEdit(): void {
+    goalEdit.value = null;
+  }
+
+  function setTrayDock(dock: "top" | "bottom"): void {
+    trayDock.value = dock;
+  }
+
+  function setSearchQuery(query: string): void {
+    searchQuery.value = query;
+    searchFocusIndex.value = 0;
+  }
+
+  function stepSearch(delta: number): void {
+    const matches = searchMatches.value;
+    if (matches.length === 0) {
+      searchFocusIndex.value = 0;
+      return;
+    }
+    searchFocusIndex.value =
+      (((searchFocusIndex.value + delta) % matches.length) + matches.length) %
+      matches.length;
   }
 
   return {
@@ -189,6 +268,10 @@ export function createUiModel(): UiModel {
     focusOpen,
     reviewCycle,
     selectedGoal,
+    goalEdit,
+    trayDock,
+    searchQuery,
+    searchFocusIndex,
     experiments,
     goals,
     blocks,
@@ -206,11 +289,18 @@ export function createUiModel(): UiModel {
     boardEmptyCopy,
     reviewHeading,
     goalCount,
+    searchMatches,
+    searchFocusGoal,
     setOpenPlan,
     setFocusOpen,
     toggleFocus,
     openReview,
     closeReview,
+    openGoalEdit,
+    closeGoalEdit,
+    setTrayDock,
+    setSearchQuery,
+    stepSearch,
   };
 }
 

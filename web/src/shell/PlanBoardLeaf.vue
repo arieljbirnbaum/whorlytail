@@ -48,6 +48,12 @@ onBeforeUnmount(() => {
   board?.destroy();
   board = null;
 });
+
+defineExpose({
+  ensureGoalVisible(goal: string): void {
+    board?.ensureGoalVisible(goal);
+  },
+});
 </script>
 
 <template>

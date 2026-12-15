@@ -190,7 +190,8 @@ async function closeFocusForPlanning(page: Page): Promise<void> {
   await expect(toggle).toBeVisible();
   if ((await toggle.getAttribute("aria-pressed")) === "true")
     await toggle.click();
-  await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
+  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 async function openFocus(page: Page): Promise<void> {
@@ -206,10 +207,17 @@ async function addGoal(
   description: string,
 ): Promise<void> {
   await closeFocusForPlanning(page);
-  const form = page.getByRole("form", { name: "Add goal" });
-  await form.getByLabel("Title").fill(title);
-  await form.getByLabel("Description").fill(description);
-  await form.getByRole("button", { name: "Add goal" }).click();
+  await page.locator("#add-goal-fab").click();
+  const modal = page.locator("#goal-edit-modal");
+  await expect(modal).toBeVisible();
+  await modal.getByLabel("Goal title").fill(title);
+  await modal.getByLabel("Goal title").blur();
+  if (description.length > 0) {
+    await modal.getByLabel("Goal description").click();
+    await page.keyboard.type(description);
+  }
+  await modal.getByRole("button", { name: "Close" }).click();
+  await expect(modal).toBeHidden();
   await expect.poll(async () => titles(page)).toContain(title);
   await openFocus(page);
 }

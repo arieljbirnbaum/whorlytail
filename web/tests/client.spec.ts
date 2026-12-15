@@ -41,7 +41,7 @@ test("signs up, adds a goal on Plan, and signs back in", async ({ page }) => {
   await expect(page.getByText("Signed in as ada")).toBeVisible();
   await page.getByRole("button", { name: "Home" }).click();
   await closeFocusForPlanning(page);
-  await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
+  await expect(page.locator("#add-goal-fab")).toBeVisible();
   await openFocus(page);
   await expect(page.locator("#goal-list")).toContainText("1 goal");
 });
@@ -178,11 +178,8 @@ test("sends working-data commands for one plan one at a time", async ({
     data: { writeDelayMs: 250, queryDelayMs: 0 },
   });
   await request.post("/__test/clear-log");
-  const form = page.getByRole("form", { name: "Add goal" });
-  await form.getByLabel("Title").fill("One");
-  await form.getByRole("button", { name: "Add goal" }).click();
-  await form.getByLabel("Title").fill("Two");
-  await form.getByRole("button", { name: "Add goal" }).click();
+  await addGoal(page, "One", "");
+  await addGoal(page, "Two", "");
   await expect(page.locator("#plan-detail")).toHaveAttribute(
     "data-backlog-version",
     "2",
@@ -204,7 +201,7 @@ test("signs up on a narrow screen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signUp(page, "ada");
   await createPlan(page, "Home");
-  await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
+  await expect(page.locator("#add-goal-fab")).toBeVisible();
 });
 
 test("keeps the workspace after a fast sign-up during boot session cleanup", async ({
@@ -315,7 +312,8 @@ async function closeFocusForPlanning(page: Page): Promise<void> {
   await expect(toggle).toBeVisible();
   if ((await toggle.getAttribute("aria-pressed")) === "true")
     await toggle.click();
-  await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
+  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 async function openFocus(page: Page): Promise<void> {
@@ -335,10 +333,11 @@ async function addGoal(
     .locator("#plan-detail")
     .getAttribute("data-backlog-version");
   const before = raw === null ? 0 : Number(raw);
-  const form = page.getByRole("form", { name: "Add goal" });
-  await form.getByLabel("Title").fill(title);
-  await form.getByLabel("Description").fill(description);
-  await form.getByRole("button", { name: "Add goal" }).click();
+  await page.locator("#add-goal-fab").click();
+  const modal = page.locator("#goal-edit-modal");
+  await expect(modal).toBeVisible();
+  await modal.getByLabel("Goal title").fill(title);
+  await modal.getByLabel("Goal title").blur();
   await expect
     .poll(async () => {
       const next = await page
@@ -347,6 +346,12 @@ async function addGoal(
       return next === null ? 0 : Number(next);
     })
     .toBeGreaterThan(before);
+  if (description.length > 0) {
+    await modal.getByLabel("Goal description").click();
+    await page.keyboard.type(description);
+  }
+  await modal.getByRole("button", { name: "Close" }).click();
+  await expect(modal).toBeHidden();
 }
 
 async function deleteDatabase(page: Page): Promise<void> {

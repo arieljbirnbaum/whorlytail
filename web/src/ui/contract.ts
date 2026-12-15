@@ -1,3 +1,4 @@
+import type { WireDateTime } from "../domain/datetime.ts";
 import type { DependencyEdge } from "../domain/dependencies.ts";
 import type { GoalRecord, GoalState } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
@@ -20,7 +21,7 @@ export type ViewActions = {
   changePassword(currentPassword: string, newPassword: string): void;
   createPlan(name: string): void;
   openPlan(plan: string): void;
-  addGoal(plan: string, title: string, description: string): void;
+  addGoal(plan: string, title: string, description: string): string;
   editGoal(
     plan: string,
     goal: string,
@@ -33,6 +34,10 @@ export type ViewActions = {
   removeRequirement(plan: string, blocker: string, blocked: string): void;
   setParent(plan: string, child: string, parent: string): void;
   unsetParent(plan: string, goal: string): void;
+  setSchedule(plan: string, goal: string, cycle: string): void;
+  unsetSchedule(plan: string, goal: string): void;
+  setDue(plan: string, goal: string, due: WireDateTime): void;
+  unsetDue(plan: string, goal: string): void;
   addTrack(plan: string): void;
   addCycle(plan: string, track: string, timeZone: string): void;
 };

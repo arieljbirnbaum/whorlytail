@@ -31,6 +31,19 @@ export function createView(document: Document): View {
     },
   });
   bus.subscribe({
+    kind: "openGoalEdit",
+    listener: (intent) => {
+      if (model.focusOpen.value) return;
+      model.openGoalEdit(intent.goal);
+    },
+  });
+  bus.subscribe({
+    kind: "closeGoalEdit",
+    listener: () => {
+      model.closeGoalEdit();
+    },
+  });
+  bus.subscribe({
     kind: "openCycleReview",
     listener: (intent) => {
       model.openReview(intent.cycle);
@@ -40,6 +53,12 @@ export function createView(document: Document): View {
     kind: "closeReview",
     listener: () => {
       model.closeReview();
+    },
+  });
+  bus.subscribe({
+    kind: "trayDock",
+    listener: (intent) => {
+      model.setTrayDock(intent.dock);
     },
   });
 
@@ -99,6 +118,10 @@ export function createView(document: Document): View {
       const selected = model.selectedGoal.value;
       if (selected !== null && !listed.has(selected)) {
         model.selectedGoal.value = null;
+      }
+      const edit = model.goalEdit.value;
+      if (edit !== null && edit.kind === "edit" && !listed.has(edit.goal)) {
+        model.closeGoalEdit();
       }
     },
   };

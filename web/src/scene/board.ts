@@ -19,6 +19,16 @@ import {
   scrollDeltaFromPixels,
   TRACK_MIN_WIDTH_PX,
 } from "./projection.ts";
+import {
+  clampComponentScrollX,
+  clampTrayScrollY,
+  layoutTrayGraph,
+  matchingGoalIds,
+  stackComponents,
+  TRAY_PAD,
+  type TrayGraphLayout,
+  trayContentHeight,
+} from "./tray-layout.ts";
 
 type PixiModule = typeof import("pixi.js");
 type Application = InstanceType<PixiModule["Application"]>;
@@ -33,6 +43,9 @@ export type BoardPaintInput = {
   readonly dues: readonly DueRow[];
   readonly timeZone: string;
   readonly nowMs: number;
+  readonly searchQuery: string;
+  readonly searchFocusGoal: string | null;
+  readonly selectedGoal: string | null;
 };
 
 const PAD_X = 12;
@@ -40,9 +53,12 @@ const PAD_Y = 10;
 const COLUMN_GAP = 6;
 const KEY_SCROLL_PX = 48;
 const PAGE_SCROLL_FRACTION = 0.85;
+const TRAY_FRACTION = 0.3;
+const TRAY_MAX_HEIGHT = 220;
+const TRAY_MIN_HEIGHT = 120;
 
 /**
- * Pixi calendar / chronometer leaf.
+ * Pixi calendar / chronometer leaf with backlog tray graph.
  * Scene graph stays imperative; Vue only owns the host element and inputs.
  */
 export class PlanBoard {
@@ -50,10 +66,15 @@ export class PlanBoard {
   private app: Application | null = null;
   private world: Container | null = null;
   private focusOpen = false;
+  private trayDock: "top" | "bottom" = "bottom";
+  private trayScrollY = 0;
+  private readonly componentScrollX = new Map<number, number>();
   private lastPaint: BoardPaintInput | null = null;
+  private lastTrayLayout: TrayGraphLayout | null = null;
   private hostObserver: ResizeObserver | null = null;
   private relayoutFrame = 0;
   private unsubJump: (() => void) | null = null;
+  private unsubDock: (() => void) | null = null;
   private camera: CalendarCamera = {
     viewedInstantMs: 0,
     trackOriginX: 0,
@@ -71,6 +92,22 @@ export class PlanBoard {
     const paint = this.lastPaint;
     if (paint === null) return;
     const width = Math.max(1, this.host.clientWidth);
+    const height = Math.max(1, this.host.clientHeight);
+    const tray = trayBand(this.trayDock, width, height);
+    const localY = event.offsetY;
+    const overTray = localY >= tray.top && localY <= tray.top + tray.height;
+
+    if (overTray) {
+      this.scrollTrayWheel({
+        event,
+        paint,
+        trayWidth: width,
+        trayHeight: tray.height,
+      });
+      this.paint(paint);
+      return;
+    }
+
     if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
       const deltaX = event.shiftKey ? event.deltaY : event.deltaX;
       this.camera = {
@@ -175,6 +212,14 @@ export class PlanBoard {
         this.paint(this.lastPaint);
       },
     });
+    this.unsubDock = this.bus.subscribe({
+      kind: "trayDock",
+      listener: (intent) => {
+        this.trayDock = intent.dock;
+        this.trayScrollY = 0;
+        if (this.lastPaint !== null) this.paint(this.lastPaint);
+      },
+    });
     window.addEventListener("resize", this.onResize);
     this.hostObserver = new ResizeObserver(() => {
       this.onResize();
@@ -186,6 +231,46 @@ export class PlanBoard {
   setFocusOpen(open: boolean): void {
     this.focusOpen = open;
     this.scheduleRelayout();
+  }
+
+  ensureGoalVisible(goal: string): void {
+    const paint = this.lastPaint;
+    const layout = this.lastTrayLayout;
+    if (paint === null || layout === null) return;
+    const height = Math.max(1, this.host.clientHeight);
+    const width = Math.max(1, this.host.clientWidth);
+    const tray = trayBand(this.trayDock, width, height);
+    const rects = stackComponents({
+      components: layout.components,
+      dock: this.trayDock,
+      trayTop: tray.top,
+      trayHeight: tray.height,
+      scrollY: this.trayScrollY,
+      scrollXByComponent: this.componentScrollX,
+    });
+    const rect = rects.find((row) => row.goal === goal);
+    if (rect === undefined) return;
+    const trayBottom = tray.top + tray.height;
+    let nextScroll = this.trayScrollY;
+    if (rect.y < tray.top + TRAY_PAD) {
+      const delta = tray.top + TRAY_PAD - rect.y;
+      nextScroll =
+        this.trayDock === "bottom"
+          ? this.trayScrollY - delta
+          : this.trayScrollY + delta;
+    } else if (rect.y + rect.height > trayBottom - TRAY_PAD) {
+      const delta = rect.y + rect.height - (trayBottom - TRAY_PAD);
+      nextScroll =
+        this.trayDock === "bottom"
+          ? this.trayScrollY + delta
+          : this.trayScrollY - delta;
+    }
+    this.trayScrollY = clampTrayScrollY({
+      scrollY: nextScroll,
+      contentHeight: trayContentHeight(layout.components),
+      trayHeight: tray.height,
+    });
+    this.paint(paint);
   }
 
   scheduleRelayout(): void {
@@ -227,6 +312,7 @@ export class PlanBoard {
     world.addChild(field);
 
     if (this.focusOpen) {
+      this.lastTrayLayout = null;
       this.paintChronometerStub(
         pixi,
         world,
@@ -238,17 +324,101 @@ export class PlanBoard {
       );
       return;
     }
-    this.paintCalendar(
+
+    const tray = trayBand(this.trayDock, width, height);
+    const calendarTop = this.trayDock === "top" ? tray.height : 0;
+    const calendarHeight = Math.max(1, height - tray.height);
+
+    this.paintCalendar({
       pixi,
       world,
       input,
       width,
-      height,
+      calendarTop,
+      calendarHeight,
       ink,
       marigold,
       quiet,
       surface,
-    );
+    });
+    this.paintTray({
+      pixi,
+      world,
+      input,
+      width,
+      trayTop: tray.top,
+      trayHeight: tray.height,
+      ink,
+      marigold,
+      quiet,
+      surface,
+    });
+  }
+
+  private scrollTrayWheel(input: {
+    readonly event: WheelEvent;
+    readonly paint: BoardPaintInput;
+    readonly trayWidth: number;
+    readonly trayHeight: number;
+  }): void {
+    const layout =
+      this.lastTrayLayout ??
+      layoutTrayGraph({
+        goals: input.paint.goals,
+        parents: input.paint.parents,
+        blocks: input.paint.blocks,
+        schedule: input.paint.schedule,
+      });
+    if (
+      input.event.shiftKey ||
+      Math.abs(input.event.deltaX) > Math.abs(input.event.deltaY)
+    ) {
+      const deltaX = input.event.shiftKey
+        ? input.event.deltaY
+        : input.event.deltaX;
+      const localY = input.event.offsetY;
+      const tray = trayBand(
+        this.trayDock,
+        input.trayWidth,
+        Math.max(1, this.host.clientHeight),
+      );
+      const rects = stackComponents({
+        components: layout.components,
+        dock: this.trayDock,
+        trayTop: tray.top,
+        trayHeight: tray.height,
+        scrollY: this.trayScrollY,
+        scrollXByComponent: this.componentScrollX,
+      });
+      const hit = rects.find(
+        (rect) =>
+          localY >= rect.y &&
+          localY <= rect.y + rect.height &&
+          input.event.offsetX >= rect.x &&
+          input.event.offsetX <= rect.x + rect.width,
+      );
+      let componentIndex = 0;
+      if (hit !== undefined) {
+        const found = layout.components.findIndex((component) =>
+          component.goals.includes(hit.goal),
+        );
+        if (found >= 0) componentIndex = found;
+      }
+      const component = layout.components[componentIndex];
+      if (component === undefined) return;
+      const next = clampComponentScrollX({
+        scrollX: (this.componentScrollX.get(componentIndex) ?? 0) + deltaX,
+        component,
+        trayWidth: input.trayWidth,
+      });
+      this.componentScrollX.set(componentIndex, next);
+      return;
+    }
+    this.trayScrollY = clampTrayScrollY({
+      scrollY: this.trayScrollY + input.event.deltaY,
+      contentHeight: trayContentHeight(layout.components),
+      trayHeight: input.trayHeight,
+    });
   }
 
   private scrollByPixels(input: {
@@ -311,18 +481,31 @@ export class PlanBoard {
     world.addChild(mark);
   }
 
-  private paintCalendar(
-    pixi: PixiModule,
-    world: Container,
-    input: BoardPaintInput,
-    width: number,
-    height: number,
-    ink: number,
-    marigold: number,
-    quiet: number,
-    surface: number,
-  ): void {
-    const tracks = input.tracks;
+  private paintCalendar(input: {
+    readonly pixi: PixiModule;
+    readonly world: Container;
+    readonly input: BoardPaintInput;
+    readonly width: number;
+    readonly calendarTop: number;
+    readonly calendarHeight: number;
+    readonly ink: number;
+    readonly marigold: number;
+    readonly quiet: number;
+    readonly surface: number;
+  }): void {
+    const {
+      pixi,
+      world,
+      input: paint,
+      width,
+      calendarTop,
+      calendarHeight,
+      ink,
+      marigold,
+      quiet,
+      surface,
+    } = input;
+    const tracks = paint.tracks;
     if (tracks.length === 0) {
       const label = new pixi.Text({
         text: "Calendar scene",
@@ -333,7 +516,7 @@ export class PlanBoard {
         },
       });
       label.x = 16;
-      label.y = height / 2 - 10;
+      label.y = calendarTop + calendarHeight / 2 - 10;
       world.addChild(label);
       return;
     }
@@ -360,15 +543,23 @@ export class PlanBoard {
       minColumnWidth: TRACK_MIN_WIDTH_PX,
       trackOriginX: this.camera.trackOriginX,
     });
-    const alignY = height / 2;
+    const alignY = calendarTop + calendarHeight / 2;
     const viewedInstantMs = this.camera.viewedInstantMs;
+    const viewportTop = calendarTop + PAD_Y;
+    const viewportBottom = calendarTop + calendarHeight - PAD_Y;
 
     for (const [index, track] of tracks.entries()) {
       const column = columns[index];
       if (column === undefined || !column.visible) continue;
       const colInner = Math.max(24, column.width - COLUMN_GAP);
       const well = new pixi.Graphics()
-        .roundRect(column.x, PAD_Y, colInner, height - PAD_Y * 2, 6)
+        .roundRect(
+          column.x,
+          viewportTop,
+          colInner,
+          Math.max(8, calendarHeight - PAD_Y * 2),
+          6,
+        )
         .fill({ color: surface, alpha: 0.92 });
       world.addChild(well);
 
@@ -377,8 +568,8 @@ export class PlanBoard {
         viewedInstantMs,
         alignY,
         pxPerMs: column.scale.pxPerMs,
-        viewportTop: PAD_Y,
-        viewportBottom: height - PAD_Y,
+        viewportTop,
+        viewportBottom,
       });
       for (const tick of labels) {
         const y = instantToY({
@@ -387,7 +578,7 @@ export class PlanBoard {
           alignY,
           pxPerMs: column.scale.pxPerMs,
         });
-        if (y < PAD_Y || y > height - PAD_Y) continue;
+        if (y < viewportTop || y > viewportBottom) continue;
         const rule = new pixi.Graphics()
           .rect(column.x + 4, y, colInner - 8, 1)
           .fill({ color: quiet, alpha: 0.18 });
@@ -422,8 +613,8 @@ export class PlanBoard {
         });
         const top = Math.min(y0, y1);
         const h = Math.max(14, Math.abs(y1 - y0));
-        if (top + h < PAD_Y || top > height - PAD_Y) continue;
-        const ended = bounds.endMs <= input.nowMs;
+        if (top + h < viewportTop || top > viewportBottom) continue;
+        const ended = bounds.endMs <= paint.nowMs;
         const cell = new pixi.Graphics()
           .roundRect(column.x + 10, top, colInner - 20, h, 4)
           .fill({ color: surface, alpha: ended ? 0.55 : 0.95 })
@@ -455,12 +646,12 @@ export class PlanBoard {
       }
 
       const nowY = instantToY({
-        instantMs: input.nowMs,
+        instantMs: paint.nowMs,
         viewedInstantMs,
         alignY,
         pxPerMs: column.scale.pxPerMs,
       });
-      if (nowY >= PAD_Y && nowY <= height - PAD_Y) {
+      if (nowY >= viewportTop && nowY <= viewportBottom) {
         const nowMark = new pixi.Graphics()
           .rect(column.x + 4, nowY - 1, colInner - 8, 2)
           .fill({ color: marigold, alpha: 0.95 });
@@ -485,6 +676,192 @@ export class PlanBoard {
     world.addChild(alignHint);
   }
 
+  private paintTray(input: {
+    readonly pixi: PixiModule;
+    readonly world: Container;
+    readonly input: BoardPaintInput;
+    readonly width: number;
+    readonly trayTop: number;
+    readonly trayHeight: number;
+    readonly ink: number;
+    readonly marigold: number;
+    readonly quiet: number;
+    readonly surface: number;
+  }): void {
+    const {
+      pixi,
+      world,
+      input: paint,
+      width,
+      trayTop,
+      trayHeight,
+      ink,
+      marigold,
+      quiet,
+      surface,
+    } = input;
+
+    const layout = layoutTrayGraph({
+      goals: paint.goals,
+      parents: paint.parents,
+      blocks: paint.blocks,
+      schedule: paint.schedule,
+    });
+    this.lastTrayLayout = layout;
+    this.trayScrollY = clampTrayScrollY({
+      scrollY: this.trayScrollY,
+      contentHeight: trayContentHeight(layout.components),
+      trayHeight,
+    });
+
+    const bg = new pixi.Graphics()
+      .rect(0, trayTop, width, trayHeight)
+      .fill({ color: surface, alpha: 0.94 });
+    world.addChild(bg);
+
+    const rimY =
+      this.trayDock === "bottom" ? trayTop : trayTop + trayHeight - 1;
+    const rim = new pixi.Graphics()
+      .rect(0, rimY, width, 1)
+      .fill({ color: ink, alpha: 0.12 });
+    world.addChild(rim);
+
+    const handleY =
+      this.trayDock === "bottom" ? trayTop + 6 : trayTop + trayHeight - 14;
+    const handle = new pixi.Graphics()
+      .roundRect(width / 2 - 28, handleY, 56, 8, 4)
+      .fill({ color: quiet, alpha: 0.55 });
+    handle.eventMode = "static";
+    handle.cursor = "pointer";
+    handle.on("pointertap", () => {
+      this.bus.publish({
+        kind: "trayDock",
+        dock: this.trayDock === "top" ? "bottom" : "top",
+      });
+    });
+    world.addChild(handle);
+
+    const matches = new Set(
+      matchingGoalIds({
+        goals: paint.goals,
+        schedule: paint.schedule,
+        query: paint.searchQuery,
+      }),
+    );
+
+    if (layout.components.length === 0) {
+      const empty = new pixi.Text({
+        text: "No goals yet — use + to add one.",
+        style: {
+          fontFamily: "Nunito, sans-serif",
+          fontSize: 13,
+          fill: quiet,
+        },
+      });
+      empty.x = TRAY_PAD;
+      empty.y =
+        this.trayDock === "bottom" ? trayTop + 28 : trayTop + trayHeight - 36;
+      world.addChild(empty);
+      return;
+    }
+
+    const clip = new pixi.Container();
+    clip.x = 0;
+    clip.y = trayTop;
+    const mask = new pixi.Graphics()
+      .rect(0, 0, width, trayHeight)
+      .fill({ color: 0xffffff });
+    clip.addChild(mask);
+    clip.mask = mask;
+    world.addChild(clip);
+
+    const rects = stackComponents({
+      components: layout.components,
+      dock: this.trayDock,
+      trayTop: 0,
+      trayHeight,
+      scrollY: this.trayScrollY,
+      scrollXByComponent: this.componentScrollX,
+    });
+
+    for (const component of layout.components) {
+      if (component.levelCount < 2) continue;
+      for (let level = 0; level < component.levelCount - 1; level += 1) {
+        const leftNodes = component.nodes.filter(
+          (node) => node.level === level,
+        );
+        const rightNodes = component.nodes.filter(
+          (node) => node.level === level + 1,
+        );
+        for (const child of rightNodes) {
+          const parentId = paint.parents.find(
+            (link) => link.child === child.goal,
+          )?.parent;
+          if (parentId === undefined) continue;
+          if (!leftNodes.some((node) => node.goal === parentId)) continue;
+          const from = rects.find((rect) => rect.goal === parentId);
+          const to = rects.find((rect) => rect.goal === child.goal);
+          if (from === undefined || to === undefined) continue;
+          const stem = new pixi.Graphics()
+            .moveTo(from.x + from.width, from.y + from.height / 2)
+            .lineTo(to.x, to.y + to.height / 2)
+            .stroke({ width: 1.5, color: quiet, alpha: 0.35 });
+          clip.addChild(stem);
+        }
+      }
+    }
+
+    for (const rect of rects) {
+      if (rect.y + rect.height < 0 || rect.y > trayHeight) continue;
+      const record = paint.goals.get(rect.goal);
+      const title =
+        record === undefined || record.title.trim().length === 0
+          ? shortId(rect.goal)
+          : record.title;
+      const isFocus = paint.searchFocusGoal === rect.goal;
+      const isMatch = matches.has(rect.goal);
+      const isSelected = paint.selectedGoal === rect.goal;
+      const strokeColor = isFocus || isSelected ? marigold : ink;
+      const strokeAlpha = isFocus
+        ? 0.95
+        : isMatch
+          ? 0.7
+          : isSelected
+            ? 0.8
+            : 0.2;
+      const chip = new pixi.Graphics()
+        .roundRect(rect.x, rect.y, rect.width, rect.height, 4)
+        .fill({
+          color: isMatch || isFocus ? marigold : surface,
+          alpha: isFocus ? 0.35 : isMatch ? 0.22 : 0.98,
+        })
+        .stroke({
+          width: isFocus || isSelected ? 2 : 1,
+          color: strokeColor,
+          alpha: strokeAlpha,
+        });
+      chip.eventMode = "static";
+      chip.cursor = "pointer";
+      const goalId = rect.goal;
+      chip.on("pointertap", () => {
+        this.bus.publish({ kind: "selectGoal", goal: goalId });
+        this.bus.publish({ kind: "openGoalEdit", goal: goalId });
+      });
+      clip.addChild(chip);
+      const label = new pixi.Text({
+        text: truncate(title, 16),
+        style: {
+          fontFamily: "Nunito, sans-serif",
+          fontSize: 12,
+          fill: ink,
+        },
+      });
+      label.x = rect.x + 8;
+      label.y = rect.y + 7;
+      clip.addChild(label);
+    }
+  }
+
   private resize(): void {
     const app = this.app;
     if (app === null) return;
@@ -500,6 +877,8 @@ export class PlanBoard {
     }
     this.unsubJump?.();
     this.unsubJump = null;
+    this.unsubDock?.();
+    this.unsubDock = null;
     this.hostObserver?.disconnect();
     this.hostObserver = null;
     window.removeEventListener("resize", this.onResize);
@@ -514,6 +893,21 @@ export class PlanBoard {
     this.pixi = null;
     this.world = null;
   }
+}
+
+function trayBand(
+  dock: "top" | "bottom",
+  _width: number,
+  height: number,
+): { readonly top: number; readonly height: number } {
+  const trayHeight = Math.min(
+    TRAY_MAX_HEIGHT,
+    Math.max(TRAY_MIN_HEIGHT, Math.floor(height * TRAY_FRACTION)),
+  );
+  return {
+    top: dock === "top" ? 0 : height - trayHeight,
+    height: trayHeight,
+  };
 }
 
 function cssHex(name: string): number {
@@ -532,4 +926,9 @@ function shortId(id: string): string {
   const slash = id.lastIndexOf("/");
   const tail = slash >= 0 ? id.slice(slash + 1) : id;
   return tail.slice(0, 8);
+}
+
+function truncate(value: string, max: number): string {
+  if (value.length <= max) return value;
+  return `${value.slice(0, max - 1)}…`;
 }
