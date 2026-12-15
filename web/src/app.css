@@ -37,11 +37,22 @@
   border: 0;
 }
 
-body {
+html,
+body,
+#app-root {
+  height: 100%;
   margin: 0;
-  min-height: 100vh;
+  overflow: hidden;
   background: var(--wt-ground);
   color: var(--wt-ink);
+}
+
+body {
+  min-height: 100%;
+}
+
+#app-root {
+  display: grid;
 }
 
 button,
@@ -107,13 +118,19 @@ select {
 }
 
 .shell {
-  min-height: 100vh;
+  height: 100dvh;
   display: grid;
-  grid-template-rows: auto auto 1fr;
+  grid-template:
+    "bar" auto
+    "notice" auto
+    "stage" minmax(0, 1fr)
+    / minmax(0, 1fr);
+  overflow: hidden;
   background: var(--wt-ground);
 }
 
 .bar {
+  grid-area: bar;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 0.75rem;
@@ -154,6 +171,7 @@ select {
 }
 
 .notice {
+  grid-area: notice;
   min-height: 1.15rem;
   margin: 0;
   padding: 0.3rem 0.85rem;
@@ -169,8 +187,23 @@ select {
 }
 
 .stage {
+  grid-area: stage;
   min-height: 0;
   position: relative;
+  overflow: hidden;
+}
+
+.shell[data-mode="auth"] .stage {
+  overflow: auto;
+}
+
+.stage > .auth {
+  min-height: 100%;
+}
+
+.stage > .workspace {
+  position: absolute;
+  inset: 0;
 }
 
 .auth {
@@ -226,8 +259,14 @@ label {
 }
 
 .workspace {
-  min-height: calc(100vh - 5.5rem);
+  overflow: hidden;
+}
+
+.workspace:has(> .plan-setup) {
   position: relative;
+  inset: auto;
+  height: 100%;
+  overflow: auto;
 }
 
 .plan-setup {
@@ -325,28 +364,56 @@ label {
 }
 
 .scene-host {
-  position: relative;
-  min-height: calc(100vh - 5.5rem);
+  position: absolute;
+  inset: 0;
+}
+
+.scene-host > .saving {
+  position: absolute;
+  z-index: 2;
+  top: 0.75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.35rem 0.75rem;
+  background: color-mix(in srgb, var(--wt-surface) 92%, transparent);
+  border-radius: 0.25rem;
 }
 
 .scene-frame {
-  position: relative;
-  min-height: calc(100vh - 5.5rem);
+  position: absolute;
+  inset: 0;
   display: grid;
+  overflow: hidden;
 }
 
-.shell[data-focus="closed"] .scene-frame {
-  grid-template-rows: minmax(18rem, 1fr) auto;
+/* Plan: calendar fills work area; tray docks to a rim of that area. */
+.shell[data-focus="closed"] .scene-frame[data-tray-dock="bottom"] {
+  grid-template:
+    "scene" minmax(0, 1fr)
+    "tray" auto
+    / minmax(0, 1fr);
+}
+
+.shell[data-focus="closed"] .scene-frame[data-tray-dock="top"] {
+  grid-template:
+    "tray" auto
+    "scene" minmax(0, 1fr)
+    / minmax(0, 1fr);
 }
 
 .shell[data-focus="open"] .scene-frame {
-  grid-template-columns: 4.5rem minmax(0, 1fr);
+  grid-template:
+    "chrono bands" minmax(0, 1fr)
+    / 4.5rem minmax(0, 1fr);
 }
 
 .plan-board {
+  grid-area: scene;
   position: relative;
   width: 100%;
-  min-height: 18rem;
+  min-width: 0;
+  min-height: 0;
   height: 100%;
   background:
     radial-gradient(
@@ -358,15 +425,16 @@ label {
   overflow: hidden;
 }
 
-.plan-board[data-mode="chronometer"] {
+.shell[data-focus="open"] .plan-board {
+  grid-area: chrono;
   width: 4.5rem;
-  min-height: 18rem;
-  justify-self: start;
+  justify-self: stretch;
 }
 
 .plan-board-canvas {
   display: block;
-  max-width: 100%;
+  width: 100%;
+  height: 100%;
 }
 
 .board-empty {
@@ -389,12 +457,23 @@ label {
 }
 
 .tray-chrome {
+  grid-area: tray;
   display: grid;
   gap: 0.5rem;
   justify-items: start;
+  align-content: start;
+  min-height: 0;
+  max-height: min(40dvh, 100%);
+  overflow: auto;
   padding: 0.75rem 1rem 1rem;
   background: color-mix(in srgb, var(--wt-surface) 88%, transparent);
   border-top: 1px solid color-mix(in srgb, var(--wt-ink) 8%, transparent);
+}
+
+.scene-frame[data-tray-dock="top"] .tray-chrome {
+  border-top: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--wt-ink) 8%, transparent);
+  align-content: end;
 }
 
 .tray-chrome form {
@@ -412,17 +491,17 @@ label {
 }
 
 .focus-hud {
+  grid-area: bands;
   display: grid;
   gap: 0.85rem;
   align-content: start;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
   padding: 1rem;
   background: color-mix(in srgb, var(--wt-surface) 94%, transparent);
-  min-height: 18rem;
   border-left: 1px solid color-mix(in srgb, var(--wt-ink) 8%, transparent);
-}
-
-.shell[data-focus="open"] .focus-hud {
-  grid-column: 2;
 }
 
 .editor-dock {
@@ -452,15 +531,18 @@ label {
 }
 
 .review-hud {
-  position: absolute;
+  /* Overlay the whole work area; do not create an extra grid track. */
+  grid-area: 1 / 1 / -1 / -1;
+  justify-self: end;
+  position: relative;
   z-index: 3;
-  top: 0;
-  right: 0;
-  bottom: 0;
   width: min(24rem, 100%);
+  height: 100%;
+  min-height: 0;
   display: grid;
   gap: 0.75rem;
   align-content: start;
+  overflow: auto;
   padding: 0.85rem 1rem 1.25rem;
   background: var(--wt-surface);
   border-left: 1px solid color-mix(in srgb, var(--wt-ink) 10%, transparent);

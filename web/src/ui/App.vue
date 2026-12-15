@@ -312,7 +312,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
             <DoExperimentsPanel v-model="experiments" />
           </section>
 
-          <div class="scene-frame">
+          <div class="scene-frame" data-tray-dock="bottom">
             <PlanBoardLeaf
               :bus="bus"
               :focus-open="focusOpen"
