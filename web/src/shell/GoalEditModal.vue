@@ -202,8 +202,8 @@ function ensureEditor(): Promise<void> {
       onUpdate: () => {
         if (suppress) return;
         description = editor.value?.getText({ blockSeparator: "\n" }) ?? "";
-        // Create mode keeps the draft local until title blur / Close.
-        if (editingGoalId.value === null) return;
+        // Create mode: draft stays local until Close (or structure CRUD).
+        if (props.target.kind === "create") return;
         persistText();
       },
       editorProps: {
@@ -240,6 +240,8 @@ function persistText(): void {
 }
 
 function onTitleBlur(): void {
+  // Create mode: one addGoal on Close with title+description together.
+  if (props.target.kind === "create") return;
   persistText();
 }
 
