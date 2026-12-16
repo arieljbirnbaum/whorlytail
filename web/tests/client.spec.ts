@@ -46,6 +46,41 @@ test("signs up, adds a goal on Plan, and signs back in", async ({ page }) => {
   await expect(page.locator("#goal-list")).toContainText("1 goal");
 });
 
+test("keeps the goal title when the edit modal closes after a description change", async ({
+  page,
+}) => {
+  await signUp(page, "ada");
+  await createPlan(page, "Home");
+  await addGoal(page, "Alpha", "First");
+  const plan = await page.locator("#plan-detail").getAttribute("data-plan");
+  expect(plan).not.toBeNull();
+  if (plan === null) return;
+  await closeFocusForPlanning(page);
+  await openGoalEdit(page, "Alpha");
+  const modal = page.locator("#goal-edit-modal");
+  await expect(modal.getByLabel("Goal title")).toHaveValue("Alpha");
+  const description = modal.getByRole("textbox", { name: "Goal description" });
+  await description.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("Changed");
+  await expect(modal.getByLabel("Goal title")).toHaveValue("Alpha");
+  await modal.getByRole("button", { name: "Close" }).click();
+  await expect(modal).toBeHidden();
+  await expect
+    .poll(async () => {
+      const listed = await queryGoals(page, plan);
+      const row = listed.find((goal) => goal.title === "Alpha");
+      return row === undefined ? null : row.description;
+    })
+    .toBe("Changed");
+  await expect
+    .poll(async () => {
+      const listed = await queryGoals(page, plan);
+      return listed.map((goal) => goal.title).sort();
+    })
+    .toEqual(["Alpha"]);
+});
+
 test("changes the password and rejects the old one", async ({ page }) => {
   await signUp(page, "ada");
   await page.getByRole("button", { name: "Change password" }).click();
@@ -351,6 +386,89 @@ async function addGoal(
       return next === null ? 0 : Number(next);
     })
     .toBeGreaterThan(before);
+}
+
+async function openGoalEdit(page: Page, title: string): Promise<void> {
+  const opened = await page.evaluate((wantedTitle) => {
+    const root = document.querySelector("#app-root");
+    if (root === null) return false;
+    const app = Reflect.get(root, "__vue_app__");
+    if (app === null || typeof app !== "object") return false;
+    const context = Reflect.get(app, "_context");
+    if (context === null || typeof context !== "object") return false;
+    const provides = Reflect.get(context, "provides");
+    if (provides === null || typeof provides !== "object") return false;
+    for (const key of Reflect.ownKeys(provides)) {
+      const value: unknown = Reflect.get(provides, key);
+      if (value === null || typeof value !== "object") continue;
+      if (!("openGoalEdit" in value) || !("goals" in value)) continue;
+      const openGoalEdit = Reflect.get(value, "openGoalEdit");
+      const goalsRef = Reflect.get(value, "goals");
+      if (typeof openGoalEdit !== "function") continue;
+      if (goalsRef === null || typeof goalsRef !== "object") continue;
+      const goals = Reflect.get(goalsRef, "value");
+      if (!(goals instanceof Map)) continue;
+      for (const [goalId, record] of goals) {
+        if (typeof goalId !== "string") continue;
+        if (record === null || typeof record !== "object") continue;
+        const recordTitle = Reflect.get(record, "title");
+        if (recordTitle !== wantedTitle) continue;
+        openGoalEdit(goalId);
+        return true;
+      }
+    }
+    return false;
+  }, title);
+  expect(opened).toBe(true);
+  await expect(page.locator("#goal-edit-modal")).toBeVisible();
+}
+
+type ListedGoal = {
+  readonly goal: string;
+  readonly title: string;
+  readonly description: string;
+};
+
+async function queryGoals(
+  page: Page,
+  plan: string,
+): Promise<readonly ListedGoal[]> {
+  const body: unknown = await page.evaluate(async (planId) => {
+    const response = await fetch("/query", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ plan: { plan: planId, query: "goals" } }),
+    });
+    return response.json();
+  }, plan);
+  if (
+    body === null ||
+    typeof body !== "object" ||
+    !("result" in body) ||
+    !Array.isArray(body.result)
+  )
+    return [];
+  const rows: ListedGoal[] = [];
+  for (const entry of body.result) {
+    if (
+      entry === null ||
+      typeof entry !== "object" ||
+      !("goal" in entry) ||
+      !("title" in entry) ||
+      !("description" in entry) ||
+      typeof entry.goal !== "string" ||
+      typeof entry.title !== "string" ||
+      typeof entry.description !== "string"
+    )
+      continue;
+    rows.push({
+      goal: entry.goal,
+      title: entry.title,
+      description: entry.description,
+    });
+  }
+  return rows;
 }
 
 async function deleteDatabase(page: Page): Promise<void> {

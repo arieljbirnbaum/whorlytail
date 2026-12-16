@@ -40,9 +40,9 @@ const emit = defineEmits<{
   created: [goal: string];
 }>();
 
-const titleInput = useTemplateRef<HTMLInputElement>("titleInput");
 const bodyHost = useTemplateRef<HTMLElement>("bodyHost");
 const editor = ref<Editor | null>(null);
+const title = ref("");
 let editorReady: Promise<void> | null = null;
 let suppress = false;
 let description = "";
@@ -131,7 +131,7 @@ watch(
     suppress = true;
     if (target.kind === "create") {
       description = "";
-      if (titleInput.value !== null) titleInput.value.value = "";
+      title.value = "";
       destroyEditor();
       void ensureEditor().then(() => {
         editor.value?.commands.setContent(descriptionDocument(""), {
@@ -143,9 +143,7 @@ watch(
     }
     const found = props.goals.get(target.goal);
     description = found === undefined ? "" : found.description;
-    if (titleInput.value !== null) {
-      titleInput.value.value = found === undefined ? "" : found.title;
-    }
+    title.value = found === undefined ? "" : found.title;
     void ensureEditor().then(() => {
       editor.value?.commands.setContent(
         descriptionDocument(description),
@@ -163,9 +161,7 @@ watch(
     if (next === null || props.target.kind === "create") return;
     if (suppress) return;
     suppress = true;
-    if (titleInput.value !== null && titleInput.value.value !== next.title) {
-      titleInput.value.value = next.title;
-    }
+    if (title.value !== next.title) title.value = next.title;
     if (description !== next.description) {
       description = next.description;
       editor.value?.commands.setContent(descriptionDocument(next.description), {
@@ -226,17 +222,17 @@ function destroyEditor(): void {
 
 function persistText(): void {
   if (props.actions === null) return;
-  const title = titleInput.value?.value ?? "";
+  const nextTitle = title.value;
   const body = editor.value?.getText({ blockSeparator: "\n" }) ?? description;
   const existing = editingGoalId.value;
   if (existing === null) {
-    if (title.trim().length === 0 && body.trim().length === 0) return;
-    const created = props.actions.addGoal(props.plan, title, body);
+    if (nextTitle.trim().length === 0 && body.trim().length === 0) return;
+    const created = props.actions.addGoal(props.plan, nextTitle, body);
     draftGoalId.value = created;
     emit("created", created);
     return;
   }
-  props.actions.editGoal(props.plan, existing, title, body);
+  props.actions.editGoal(props.plan, existing, nextTitle, body);
 }
 
 function onTitleBlur(): void {
@@ -352,9 +348,9 @@ function ensurePersistedGoal(): string | null {
   if (props.actions === null) return null;
   const existing = editingGoalId.value;
   if (existing !== null) return existing;
-  const title = titleInput.value?.value ?? "";
+  const nextTitle = title.value;
   const body = editor.value?.getText({ blockSeparator: "\n" }) ?? description;
-  const created = props.actions.addGoal(props.plan, title, body);
+  const created = props.actions.addGoal(props.plan, nextTitle, body);
   draftGoalId.value = created;
   emit("created", created);
   return created;
@@ -459,10 +455,10 @@ function toDatetimeLocalValue(ms: number, timeZone: string): string {
         <label
           >Title
           <input
-            ref="titleInput"
             id="goal-edit-title-input"
             name="title"
             aria-label="Goal title"
+            v-model="title"
             @blur="onTitleBlur"
         /></label>
 
