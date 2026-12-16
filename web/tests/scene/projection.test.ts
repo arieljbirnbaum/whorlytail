@@ -1,0 +1,217 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { WireTrackRow } from "../../src/domain/tracks.ts";
+import {
+  applyScrollDelta,
+  centeredTrackIndex,
+  clampTrackOriginX,
+  instantToY,
+  jumpCameraToNow,
+  layoutTrackColumns,
+  RHYTHM_HEIGHT_PX,
+  scalesForTracks,
+  scrollDeltaFromPixels,
+  TRACK_MIN_WIDTH_PX,
+  trackRhythmMs,
+} from "../../src/scene/projection.ts";
+
+const DAY = 24 * 60 * 60 * 1000;
+const WEEK = 7 * DAY;
+
+function fixedInterval(
+  startMs: number,
+  endMs: number,
+): WireTrackRow["cycles"][number]["interval"] {
+  return {
+    startTime: {
+      fixed: { instant: new Date(startMs).toISOString(), timeZone: "UTC" },
+    },
+    endTime: {
+      fixed: { instant: new Date(endMs).toISOString(), timeZone: "UTC" },
+    },
+  };
+}
+
+test("track rhythm uses median cycle duration", () => {
+  const track: WireTrackRow = {
+    track: "t/week",
+    cycles: [
+      { cycle: "c/a", interval: fixedInterval(0, WEEK) },
+      { cycle: "c/b", interval: fixedInterval(WEEK, WEEK + 2 * WEEK) },
+      { cycle: "c/c", interval: fixedInterval(3 * WEEK, 3 * WEEK + WEEK) },
+    ],
+  };
+  assert.equal(trackRhythmMs(track, 0), WEEK);
+});
+
+test("empty tracks fall back to coarser-to-finer hierarchy", () => {
+  const empty: WireTrackRow = { track: "t/empty", cycles: [] };
+  assert.equal(trackRhythmMs(empty, 0), WEEK);
+  assert.equal(trackRhythmMs(empty, 1), DAY);
+  assert.equal(trackRhythmMs(empty, 2), 6 * 60 * 60 * 1000);
+});
+
+test("equal rhythm spans share height across tracks with different scales", () => {
+  const tracks: WireTrackRow[] = [
+    {
+      track: "t/coarse",
+      cycles: [{ cycle: "c/w", interval: fixedInterval(0, WEEK) }],
+    },
+    {
+      track: "t/fine",
+      cycles: [{ cycle: "c/d", interval: fixedInterval(0, DAY) }],
+    },
+  ];
+  const scales = scalesForTracks({
+    tracks,
+    rhythmHeightPx: RHYTHM_HEIGHT_PX,
+  });
+  const coarse = scales[0];
+  const fine = scales[1];
+  if (coarse === undefined || fine === undefined) {
+    assert.fail("expected two scales");
+  }
+  const weekHeight = WEEK * coarse.pxPerMs;
+  const dayHeight = DAY * fine.pxPerMs;
+  assert.ok(Math.abs(weekHeight - dayHeight) < 0.001);
+  assert.ok(fine.pxPerMs > coarse.pxPerMs);
+});
+
+test("viewed instant maps to the shared align line on every track", () => {
+  const scales = scalesForTracks({
+    tracks: [
+      {
+        track: "t/a",
+        cycles: [{ cycle: "c/a", interval: fixedInterval(0, WEEK) }],
+      },
+      {
+        track: "t/b",
+        cycles: [{ cycle: "c/b", interval: fixedInterval(0, DAY) }],
+      },
+    ],
+    rhythmHeightPx: RHYTHM_HEIGHT_PX,
+  });
+  const viewed = 1_700_000_000_000;
+  const alignY = 240;
+  for (const scale of scales) {
+    const y = instantToY({
+      instantMs: viewed,
+      viewedInstantMs: viewed,
+      alignY,
+      pxPerMs: scale.pxPerMs,
+    });
+    assert.equal(y, alignY);
+  }
+});
+
+test("shared Δt scroll moves tracks at different pixel speeds", () => {
+  const scales = scalesForTracks({
+    tracks: [
+      {
+        track: "t/a",
+        cycles: [{ cycle: "c/a", interval: fixedInterval(0, WEEK) }],
+      },
+      {
+        track: "t/b",
+        cycles: [{ cycle: "c/b", interval: fixedInterval(0, DAY) }],
+      },
+    ],
+    rhythmHeightPx: RHYTHM_HEIGHT_PX,
+  });
+  const coarse = scales[0];
+  const fine = scales[1];
+  if (coarse === undefined || fine === undefined) {
+    assert.fail("expected two scales");
+  }
+  const delta = scrollDeltaFromPixels({
+    deltaYPx: 96,
+    centeredPxPerMs: coarse.pxPerMs,
+  });
+  const next = applyScrollDelta({
+    camera: { viewedInstantMs: 0, trackOriginX: 0 },
+    delta,
+  });
+  assert.ok(Math.abs(next.viewedInstantMs - WEEK) < 1);
+  const alignY = 200;
+  const coarseShift = instantToY({
+    instantMs: 0,
+    viewedInstantMs: next.viewedInstantMs,
+    alignY,
+    pxPerMs: coarse.pxPerMs,
+  });
+  const fineShift = instantToY({
+    instantMs: 0,
+    viewedInstantMs: next.viewedInstantMs,
+    alignY,
+    pxPerMs: fine.pxPerMs,
+  });
+  assert.ok(Math.abs(coarseShift - (alignY - 96)) < 0.001);
+  assert.ok(Math.abs(fineShift - (alignY - 96 * (WEEK / DAY))) < 0.001);
+});
+
+test("jump to now recenters the viewed instant", () => {
+  const jumped = jumpCameraToNow({
+    camera: { viewedInstantMs: 1000, trackOriginX: 40 },
+    nowMs: 5000,
+  });
+  assert.equal(jumped.viewedInstantMs, 5000);
+  assert.equal(jumped.trackOriginX, 40);
+});
+
+test("viewport may show a subset of tracks", () => {
+  const scales = scalesForTracks({
+    tracks: [
+      { track: "t/0", cycles: [] },
+      { track: "t/1", cycles: [] },
+      { track: "t/2", cycles: [] },
+      { track: "t/3", cycles: [] },
+      { track: "t/4", cycles: [] },
+    ],
+    rhythmHeightPx: RHYTHM_HEIGHT_PX,
+  });
+  const narrow = layoutTrackColumns({
+    scales,
+    viewportWidth: 320,
+    padX: 12,
+    minColumnWidth: TRACK_MIN_WIDTH_PX,
+    trackOriginX: 0,
+  });
+  const visibleCount = narrow.filter((column) => column.visible).length;
+  assert.ok(visibleCount < scales.length);
+  assert.ok(visibleCount >= 1);
+
+  const origin = clampTrackOriginX({
+    trackOriginX: 10_000,
+    trackCount: scales.length,
+    viewportWidth: 320,
+    padX: 12,
+    minColumnWidth: TRACK_MIN_WIDTH_PX,
+  });
+  const scrolled = layoutTrackColumns({
+    scales,
+    viewportWidth: 320,
+    padX: 12,
+    minColumnWidth: TRACK_MIN_WIDTH_PX,
+    trackOriginX: origin,
+  });
+  assert.ok(scrolled.some((column) => column.visible));
+});
+
+test("centered track is the column nearest viewport center", () => {
+  const scales = scalesForTracks({
+    tracks: [
+      { track: "t/0", cycles: [] },
+      { track: "t/1", cycles: [] },
+      { track: "t/2", cycles: [] },
+    ],
+    rhythmHeightPx: RHYTHM_HEIGHT_PX,
+  });
+  const columns = layoutTrackColumns({
+    scales,
+    viewportWidth: 600,
+    padX: 0,
+    minColumnWidth: 100,
+    trackOriginX: 0,
+  });
+  assert.equal(centeredTrackIndex({ columns, viewportWidth: 600 }), 1);
+});
