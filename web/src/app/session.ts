@@ -287,14 +287,16 @@ export function addGoal(
   plan: string,
   title: string,
   description: string,
-): void {
+): string {
+  const goal = goalUri(plan, newId());
   enqueueBacklog(session, sink, plan, {
     kind: "setGoal",
     idempotencyKey: newId(),
-    goal: goalUri(plan, newId()),
+    goal,
     title,
     description,
   });
+  return goal;
 }
 
 export function editGoal(

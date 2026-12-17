@@ -188,7 +188,7 @@ test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {
     "data-mode",
     "calendar",
   );
-  await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
+  await expect(page.locator("#add-goal-fab")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add track" })).toBeVisible();
   await page.getByRole("button", { name: "Add track" }).click();
   await expect(page.getByRole("button", { name: "Add track" })).toBeHidden();
@@ -211,7 +211,7 @@ test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {
     "data-mode",
     "chronometer",
   );
-  await expect(page.getByRole("form", { name: "Add goal" })).toBeHidden();
+  await expect(page.locator("#add-goal-fab")).toBeHidden();
   await expect
     .poll(async () => {
       return board.evaluate((host) => {
@@ -246,7 +246,7 @@ async function closeFocusForPlanning(page: Page): Promise<void> {
   if ((await toggle.getAttribute("aria-pressed")) === "true")
     await toggle.click();
   await expect(page.locator("#plan-mode")).toHaveText("Plan");
-  await expect(page.getByRole("form", { name: "Add goal" })).toBeVisible();
+  await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 async function openFocus(page: Page): Promise<void> {
@@ -266,10 +266,16 @@ async function addGoal(
     .locator("#plan-detail")
     .getAttribute("data-backlog-version");
   const before = raw === null ? 0 : Number(raw);
-  const form = page.getByRole("form", { name: "Add goal" });
-  await form.getByLabel("Title").fill(title);
-  await form.getByLabel("Description").fill(description);
-  await form.getByRole("button", { name: "Add goal" }).click();
+  await page.locator("#add-goal-fab").click();
+  const modal = page.locator("#goal-edit-modal");
+  await expect(modal).toBeVisible();
+  await modal.getByLabel("Goal title").fill(title);
+  if (description.length > 0) {
+    await modal.getByRole("textbox", { name: "Goal description" }).click();
+    await page.keyboard.type(description);
+  }
+  await modal.getByRole("button", { name: "Close" }).click();
+  await expect(modal).toBeHidden();
   await expect
     .poll(async () => {
       const next = await page

@@ -7,6 +7,8 @@ export type Intent =
   | { readonly kind: "setFocus"; readonly open: boolean }
   | { readonly kind: "jumpToNow" }
   | { readonly kind: "selectGoal"; readonly goal: string | null }
+  | { readonly kind: "openGoalEdit"; readonly goal: string | null }
+  | { readonly kind: "closeGoalEdit" }
   | { readonly kind: "openCycleReview"; readonly cycle: string }
   | { readonly kind: "closeReview" }
   | { readonly kind: "trayDock"; readonly dock: "top" | "bottom" };
@@ -21,6 +23,12 @@ type JumpToNowListener = (
 type SelectGoalListener = (
   intent: Extract<Intent, { kind: "selectGoal" }>,
 ) => void;
+type OpenGoalEditListener = (
+  intent: Extract<Intent, { kind: "openGoalEdit" }>,
+) => void;
+type CloseGoalEditListener = (
+  intent: Extract<Intent, { kind: "closeGoalEdit" }>,
+) => void;
 type OpenCycleReviewListener = (
   intent: Extract<Intent, { kind: "openCycleReview" }>,
 ) => void;
@@ -34,6 +42,8 @@ export type IntentSubscription =
   | { readonly kind: "setFocus"; readonly listener: SetFocusListener }
   | { readonly kind: "jumpToNow"; readonly listener: JumpToNowListener }
   | { readonly kind: "selectGoal"; readonly listener: SelectGoalListener }
+  | { readonly kind: "openGoalEdit"; readonly listener: OpenGoalEditListener }
+  | { readonly kind: "closeGoalEdit"; readonly listener: CloseGoalEditListener }
   | {
       readonly kind: "openCycleReview";
       readonly listener: OpenCycleReviewListener;
@@ -46,6 +56,8 @@ export class IntentBus {
   private readonly setFocus = new Set<SetFocusListener>();
   private readonly jumpToNow = new Set<JumpToNowListener>();
   private readonly selectGoal = new Set<SelectGoalListener>();
+  private readonly openGoalEdit = new Set<OpenGoalEditListener>();
+  private readonly closeGoalEdit = new Set<CloseGoalEditListener>();
   private readonly openCycleReview = new Set<OpenCycleReviewListener>();
   private readonly closeReview = new Set<CloseReviewListener>();
   private readonly trayDock = new Set<TrayDockListener>();
@@ -63,6 +75,12 @@ export class IntentBus {
       })
       .with({ kind: "selectGoal" }, (narrowed) => {
         for (const listener of this.selectGoal) listener(narrowed);
+      })
+      .with({ kind: "openGoalEdit" }, (narrowed) => {
+        for (const listener of this.openGoalEdit) listener(narrowed);
+      })
+      .with({ kind: "closeGoalEdit" }, (narrowed) => {
+        for (const listener of this.closeGoalEdit) listener(narrowed);
       })
       .with({ kind: "openCycleReview" }, (narrowed) => {
         for (const listener of this.openCycleReview) listener(narrowed);
@@ -89,6 +107,12 @@ export class IntentBus {
       )
       .with({ kind: "selectGoal" }, ({ listener }) =>
         addListener(this.selectGoal, listener),
+      )
+      .with({ kind: "openGoalEdit" }, ({ listener }) =>
+        addListener(this.openGoalEdit, listener),
+      )
+      .with({ kind: "closeGoalEdit" }, ({ listener }) =>
+        addListener(this.closeGoalEdit, listener),
       )
       .with({ kind: "openCycleReview" }, ({ listener }) =>
         addListener(this.openCycleReview, listener),

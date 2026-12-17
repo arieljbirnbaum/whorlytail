@@ -1,0 +1,351 @@
+import type { DependencyEdge } from "../domain/dependencies.ts";
+import type { GoalRecord } from "../domain/goals.ts";
+import type { ParentLink } from "../domain/parents.ts";
+import type { SchedulePlacement } from "../domain/schedule.ts";
+
+export const TRAY_NODE_WIDTH = 128;
+export const TRAY_NODE_HEIGHT = 30;
+export const TRAY_LEVEL_GAP = 28;
+export const TRAY_ROW_GAP = 8;
+export const TRAY_COMPONENT_GAP = 18;
+export const TRAY_PAD = 12;
+
+export type TrayNodeLayout = {
+  readonly goal: string;
+  readonly level: number;
+  readonly row: number;
+};
+
+export type TrayComponentLayout = {
+  readonly goals: readonly string[];
+  readonly nodes: readonly TrayNodeLayout[];
+  readonly levelCount: number;
+  readonly rowCount: number;
+};
+
+export type TrayGraphLayout = {
+  readonly components: readonly TrayComponentLayout[];
+};
+
+export type TrayNodeRect = {
+  readonly goal: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
+/**
+ * Unscheduled goals as connected components (parents + blocks).
+ * Comprises ancestry is left→right; components stack for vertical scroll.
+ */
+export function layoutTrayGraph(input: {
+  readonly goals: ReadonlyMap<string, GoalRecord>;
+  readonly parents: readonly ParentLink[];
+  readonly blocks: readonly DependencyEdge[];
+  readonly schedule: readonly SchedulePlacement[];
+}): TrayGraphLayout {
+  const scheduled = new Set(input.schedule.map((row) => row.goal));
+  const trayIds: string[] = [];
+  for (const id of input.goals.keys()) {
+    if (!scheduled.has(id)) trayIds.push(id);
+  }
+  trayIds.sort((left, right) => compareGoalTitles(left, right, input.goals));
+
+  if (trayIds.length === 0) {
+    return { components: [] };
+  }
+
+  const traySet = new Set(trayIds);
+  const adjacency = buildAdjacency({
+    traySet,
+    parents: input.parents,
+    blocks: input.blocks,
+  });
+  const components = connectedComponents(trayIds, adjacency);
+  const parentOf = new Map(
+    input.parents
+      .filter((link) => traySet.has(link.child))
+      .map((link) => [link.child, link.parent] as const),
+  );
+
+  const laid = components.map((memberIds) =>
+    layoutComponent({
+      memberIds,
+      parentOf,
+      goals: input.goals,
+    }),
+  );
+
+  laid.sort((left, right) => {
+    const leftKey = componentSortKey(left, input.goals);
+    const rightKey = componentSortKey(right, input.goals);
+    return leftKey.localeCompare(rightKey);
+  });
+
+  return { components: laid };
+}
+
+export function componentPixelSize(component: TrayComponentLayout): {
+  readonly width: number;
+  readonly height: number;
+} {
+  const width =
+    component.levelCount * TRAY_NODE_WIDTH +
+    Math.max(0, component.levelCount - 1) * TRAY_LEVEL_GAP;
+  const height =
+    component.rowCount * TRAY_NODE_HEIGHT +
+    Math.max(0, component.rowCount - 1) * TRAY_ROW_GAP;
+  return { width, height };
+}
+
+export function stackHeight(
+  components: readonly TrayComponentLayout[],
+): number {
+  if (components.length === 0) return 0;
+  let total = 0;
+  for (const [index, component] of components.entries()) {
+    total += componentPixelSize(component).height;
+    if (index + 1 < components.length) total += TRAY_COMPONENT_GAP;
+  }
+  return total;
+}
+
+export function stackComponents(input: {
+  readonly components: readonly TrayComponentLayout[];
+  readonly dock: "top" | "bottom";
+  readonly trayTop: number;
+  readonly trayHeight: number;
+  readonly scrollY: number;
+  readonly scrollXByComponent: ReadonlyMap<number, number>;
+}): readonly TrayNodeRect[] {
+  const height = stackHeight(input.components);
+  const contentTop =
+    input.dock === "bottom"
+      ? input.trayTop + TRAY_PAD - input.scrollY
+      : input.trayTop + input.trayHeight - TRAY_PAD - height + input.scrollY;
+
+  const rects: TrayNodeRect[] = [];
+  let cursor = 0;
+  for (const [index, component] of input.components.entries()) {
+    const size = componentPixelSize(component);
+    const scrollX = input.scrollXByComponent.get(index) ?? 0;
+    const componentTop = contentTop + cursor;
+    for (const node of component.nodes) {
+      rects.push({
+        goal: node.goal,
+        x: TRAY_PAD + node.level * (TRAY_NODE_WIDTH + TRAY_LEVEL_GAP) - scrollX,
+        y: componentTop + node.row * (TRAY_NODE_HEIGHT + TRAY_ROW_GAP),
+        width: TRAY_NODE_WIDTH,
+        height: TRAY_NODE_HEIGHT,
+      });
+    }
+    cursor += size.height + TRAY_COMPONENT_GAP;
+  }
+  return rects;
+}
+
+export function trayContentHeight(
+  components: readonly TrayComponentLayout[],
+): number {
+  if (components.length === 0) return 0;
+  return stackHeight(components) + TRAY_PAD * 2;
+}
+
+export function clampTrayScrollY(input: {
+  readonly scrollY: number;
+  readonly contentHeight: number;
+  readonly trayHeight: number;
+}): number {
+  const maxScroll = Math.max(0, input.contentHeight - input.trayHeight);
+  if (input.scrollY < 0) return 0;
+  if (input.scrollY > maxScroll) return maxScroll;
+  return input.scrollY;
+}
+
+export function clampComponentScrollX(input: {
+  readonly scrollX: number;
+  readonly component: TrayComponentLayout;
+  readonly trayWidth: number;
+}): number {
+  const contentWidth = componentPixelSize(input.component).width + TRAY_PAD * 2;
+  const maxScroll = Math.max(0, contentWidth - input.trayWidth);
+  if (input.scrollX < 0) return 0;
+  if (input.scrollX > maxScroll) return maxScroll;
+  return input.scrollX;
+}
+
+export function matchingGoalIds(input: {
+  readonly goals: ReadonlyMap<string, GoalRecord>;
+  readonly schedule: readonly SchedulePlacement[];
+  readonly query: string;
+}): readonly string[] {
+  const needle = input.query.trim().toLowerCase();
+  if (needle.length === 0) return [];
+  const scheduled = new Set(input.schedule.map((row) => row.goal));
+  const matches: string[] = [];
+  for (const [id, record] of input.goals) {
+    if (scheduled.has(id)) continue;
+    const title = record.title.toLowerCase();
+    const description = record.description.toLowerCase();
+    if (title.includes(needle) || description.includes(needle)) {
+      matches.push(id);
+    }
+  }
+  matches.sort((left, right) => compareGoalTitles(left, right, input.goals));
+  return matches;
+}
+
+function layoutComponent(input: {
+  readonly memberIds: readonly string[];
+  readonly parentOf: ReadonlyMap<string, string>;
+  readonly goals: ReadonlyMap<string, GoalRecord>;
+}): TrayComponentLayout {
+  const memberSet = new Set(input.memberIds);
+  const depthByGoal = new Map<string, number>();
+  for (const id of input.memberIds) {
+    depthByGoal.set(
+      id,
+      ancestryDepth({
+        goal: id,
+        memberSet,
+        parentOf: input.parentOf,
+        seen: new Set(),
+      }),
+    );
+  }
+
+  const byLevel = new Map<number, string[]>();
+  let maxLevel = 0;
+  for (const id of input.memberIds) {
+    const level = depthByGoal.get(id) ?? 0;
+    maxLevel = Math.max(maxLevel, level);
+    const bucket = byLevel.get(level);
+    if (bucket === undefined) byLevel.set(level, [id]);
+    else bucket.push(id);
+  }
+
+  const nodes: TrayNodeLayout[] = [];
+  let maxRow = 0;
+  for (let level = 0; level <= maxLevel; level += 1) {
+    const bucket = byLevel.get(level);
+    if (bucket === undefined) continue;
+    bucket.sort((left, right) => {
+      const leftParent = input.parentOf.get(left) ?? "";
+      const rightParent = input.parentOf.get(right) ?? "";
+      if (leftParent !== rightParent)
+        return leftParent.localeCompare(rightParent);
+      return compareGoalTitles(left, right, input.goals);
+    });
+    for (const [row, goal] of bucket.entries()) {
+      maxRow = Math.max(maxRow, row);
+      nodes.push({ goal, level, row });
+    }
+  }
+
+  return {
+    goals: input.memberIds,
+    nodes,
+    levelCount: maxLevel + 1,
+    rowCount: maxRow + 1,
+  };
+}
+
+function ancestryDepth(input: {
+  readonly goal: string;
+  readonly memberSet: ReadonlySet<string>;
+  readonly parentOf: ReadonlyMap<string, string>;
+  readonly seen: Set<string>;
+}): number {
+  if (input.seen.has(input.goal)) return 0;
+  input.seen.add(input.goal);
+  const parent = input.parentOf.get(input.goal);
+  if (parent === undefined || !input.memberSet.has(parent)) return 0;
+  return (
+    1 +
+    ancestryDepth({
+      goal: parent,
+      memberSet: input.memberSet,
+      parentOf: input.parentOf,
+      seen: input.seen,
+    })
+  );
+}
+
+function buildAdjacency(input: {
+  readonly traySet: ReadonlySet<string>;
+  readonly parents: readonly ParentLink[];
+  readonly blocks: readonly DependencyEdge[];
+}): Map<string, Set<string>> {
+  const adjacency = new Map<string, Set<string>>();
+  for (const id of input.traySet) adjacency.set(id, new Set());
+
+  const link = (left: string, right: string): void => {
+    if (!input.traySet.has(left) || !input.traySet.has(right)) return;
+    adjacency.get(left)?.add(right);
+    adjacency.get(right)?.add(left);
+  };
+
+  for (const edge of input.parents) link(edge.child, edge.parent);
+  for (const edge of input.blocks) link(edge.blocker, edge.blocked);
+  return adjacency;
+}
+
+function connectedComponents(
+  ids: readonly string[],
+  adjacency: ReadonlyMap<string, ReadonlySet<string>>,
+): readonly (readonly string[])[] {
+  const remaining = new Set(ids);
+  const components: string[][] = [];
+  for (const start of ids) {
+    if (!remaining.has(start)) continue;
+    const stack = [start];
+    remaining.delete(start);
+    const members: string[] = [];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (current === undefined) break;
+      members.push(current);
+      const neighbors = adjacency.get(current);
+      if (neighbors === undefined) continue;
+      for (const next of neighbors) {
+        if (!remaining.has(next)) continue;
+        remaining.delete(next);
+        stack.push(next);
+      }
+    }
+    members.sort((left, right) => left.localeCompare(right));
+    components.push(members);
+  }
+  return components;
+}
+
+function componentSortKey(
+  component: TrayComponentLayout,
+  goals: ReadonlyMap<string, GoalRecord>,
+): string {
+  const roots = component.nodes
+    .filter((node) => node.level === 0)
+    .map((node) => node.goal);
+  const sample = roots.length > 0 ? roots : [...component.goals];
+  sample.sort((left, right) => compareGoalTitles(left, right, goals));
+  const first = sample[0];
+  if (first === undefined) return "";
+  const record = goals.get(first);
+  const title = record === undefined ? first : record.title;
+  return `${title}\0${first}`;
+}
+
+function compareGoalTitles(
+  left: string,
+  right: string,
+  goals: ReadonlyMap<string, GoalRecord>,
+): number {
+  const leftRecord = goals.get(left);
+  const rightRecord = goals.get(right);
+  const leftTitle = leftRecord === undefined ? left : leftRecord.title;
+  const rightTitle = rightRecord === undefined ? right : rightRecord.title;
+  const byTitle = leftTitle.localeCompare(rightTitle);
+  if (byTitle !== 0) return byTitle;
+  return left.localeCompare(right);
+}
