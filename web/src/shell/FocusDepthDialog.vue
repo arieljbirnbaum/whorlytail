@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import type { Editor, JSONContent } from "@tiptap/core";
-import { computed, onBeforeUnmount, useTemplateRef, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import type { GoalRecord } from "../domain/goals.ts";
 import type { ViewActions } from "../ui/contract.ts";
 
@@ -15,12 +23,13 @@ const emit = defineEmits<{
   close: [];
 }>();
 
-const titleInput = useTemplateRef<HTMLInputElement>("titleInput");
 const bodyHost = useTemplateRef<HTMLElement>("bodyHost");
+const title = ref("");
 let editor: Editor | null = null;
 let editorReady: Promise<void> | null = null;
 let suppress = false;
 let description = "";
+let boundGoalId: string | null = null;
 
 const selected = computed((): GoalRecord | null => {
   const record = props.goals.get(props.goalId);
@@ -28,48 +37,53 @@ const selected = computed((): GoalRecord | null => {
   return record;
 });
 
-watch(
-  selected,
-  (record) => {
-    if (record === null) {
-      destroyEditor();
-      description = "";
-      emit("close");
-      return;
-    }
-    description = record.description;
-    suppress = true;
-    if (titleInput.value !== null) titleInput.value.value = record.title;
-    void ensureEditor().then(() => {
-      editor?.commands.setContent(descriptionDocument(record.description), {
-        emitUpdate: false,
-      });
-      suppress = false;
-    });
-  },
-  { flush: "post", immediate: true },
-);
+onMounted(() => {
+  void syncFromRecord(true);
+});
 
 watch(
   () => props.goalId,
   () => {
-    const record = props.goals.get(props.goalId);
-    if (record === undefined) return;
-    description = record.description;
-    suppress = true;
-    if (titleInput.value !== null) titleInput.value.value = record.title;
-    void ensureEditor().then(() => {
-      editor?.commands.setContent(descriptionDocument(record.description), {
-        emitUpdate: false,
-      });
-      suppress = false;
-    });
+    void syncFromRecord(true);
   },
 );
+
+watch(selected, (record) => {
+  if (record === null) {
+    destroyEditor();
+    title.value = "";
+    description = "";
+    boundGoalId = null;
+    emit("close");
+    return;
+  }
+  if (boundGoalId === record.id) {
+    if (title.value !== record.title) title.value = record.title;
+    return;
+  }
+  void syncFromRecord(false);
+});
 
 onBeforeUnmount(() => {
   destroyEditor();
 });
+
+async function syncFromRecord(forceEditor: boolean): Promise<void> {
+  const record = selected.value;
+  if (record === null) return;
+  boundGoalId = record.id;
+  title.value = record.title;
+  description = record.description;
+  await nextTick();
+  suppress = true;
+  await ensureEditor();
+  if (forceEditor || editor !== null) {
+    editor?.commands.setContent(descriptionDocument(record.description), {
+      emitUpdate: false,
+    });
+  }
+  suppress = false;
+}
 
 function ensureEditor(): Promise<void> {
   if (editor !== null) return Promise.resolve();
@@ -85,7 +99,7 @@ function ensureEditor(): Promise<void> {
     editor = new TipTapEditor({
       element: host,
       extensions: [StarterKit.configure({ heading: false, codeBlock: false })],
-      content: "",
+      content: descriptionDocument(description),
       onUpdate: () => {
         if (suppress) return;
         description = editor?.getText({ blockSeparator: "\n" }) ?? "";
@@ -113,9 +127,8 @@ function publish(): void {
   if (props.actions === null) return;
   const record = selected.value;
   if (record === null) return;
-  const title = titleInput.value?.value ?? record.title;
   const body = editor?.getText({ blockSeparator: "\n" }) ?? description;
-  props.actions.editGoal(props.plan, props.goalId, title, body);
+  props.actions.editGoal(props.plan, props.goalId, title.value, body);
 }
 
 function onTitleBlur(): void {
@@ -169,9 +182,9 @@ function descriptionDocument(text: string): JSONContent {
         <label
           >Title
           <input
-            ref="titleInput"
             class="editor-dock-title"
             aria-label="Depth title"
+            v-model="title"
             @blur="onTitleBlur"
         /></label>
         <label
