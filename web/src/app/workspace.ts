@@ -1,6 +1,7 @@
 import type { WireDateTime } from "../domain/datetime.ts";
 import type { GoalState } from "../domain/goals.ts";
 import { visibleTracks } from "../protocol/index.ts";
+import type { PuntGoalInput } from "../ui/contract.ts";
 import { defaultCycleInterval } from "./default-cycle.ts";
 import {
   addCycle,
@@ -10,6 +11,7 @@ import {
   editGoal,
   enqueuePlanCreation,
   loadPlan,
+  puntGoal,
   removeGoal,
   removeRequirement,
   type Session,
@@ -45,6 +47,7 @@ export type WorkspaceHandle = {
   unsetDue(plan: string, goal: string): void;
   addTrack(plan: string): void;
   addCycle(plan: string, track: string, timeZone: string): void;
+  puntGoal(plan: string, input: PuntGoalInput): void;
 };
 
 export class Workspace implements WorkspaceHandle {
@@ -142,6 +145,10 @@ export class Workspace implements WorkspaceHandle {
       defaultCycleInterval(timeZone),
     );
   }
+
+  puntGoal(plan: string, input: PuntGoalInput): void {
+    puntGoal(this.session, this.sink, plan, input);
+  }
 }
 
 export class IdleWorkspace implements WorkspaceHandle {
@@ -183,4 +190,6 @@ export class IdleWorkspace implements WorkspaceHandle {
   addTrack(_plan: string): void {}
 
   addCycle(_plan: string, _track: string, _timeZone: string): void {}
+
+  puntGoal(_plan: string, _input: PuntGoalInput): void {}
 }

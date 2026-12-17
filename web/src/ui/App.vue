@@ -2,7 +2,6 @@
 import { computed, inject, ref, useTemplateRef, watch } from "vue";
 import AuthPanel from "../shell/AuthPanel.vue";
 import DoExperimentsPanel from "../shell/DoExperimentsPanel.vue";
-import EditorHost from "../shell/EditorHost.vue";
 import FocusPanel from "../shell/FocusPanel.vue";
 import GoalEditModal from "../shell/GoalEditModal.vue";
 import PlanBoardLeaf from "../shell/PlanBoardLeaf.vue";
@@ -62,7 +61,6 @@ const showAddTrack = model.showAddTrack;
 const showAddCycle = model.showAddCycle;
 const reviewHeading = model.reviewHeading;
 const emptyTrackTarget = model.emptyTrackTarget;
-const goalCount = model.goalCount;
 const searchMatches = model.searchMatches;
 const searchFocusGoal = model.searchFocusGoal;
 
@@ -428,14 +426,23 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               @created="onGoalCreated"
             />
 
-            <FocusPanel v-show="focusOpen" :goal-count="goalCount">
-              <EditorHost
-                :plan="planId"
-                :goal-id="selectedGoal"
-                :goals="goals"
-                :actions="actions"
-              />
-            </FocusPanel>
+            <FocusPanel
+              v-show="focusOpen"
+              :plan="planId"
+              :open="focusOpen"
+              :goals="goals"
+              :blocks="blocks"
+              :parents="parents"
+              :tracks="tracks"
+              :schedule="schedule"
+              :dues="dues"
+              :time-zone="zone"
+              :experiments="experiments"
+              :selected-goal="selectedGoal"
+              :bus="bus"
+              :actions="actions"
+              @update:selected-goal="selectedGoal = $event"
+            />
 
             <ReviewPanel
               :cycle="reviewCycle"

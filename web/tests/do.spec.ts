@@ -16,7 +16,7 @@ test.beforeEach(async ({ page, request }) => {
   await waitForSignedOutShell(page);
 });
 
-test.skip("paints Do bands for ready, blocked, and finished goals", async ({
+test("paints Do bands for ready, blocked, and finished goals", async ({
   page,
 }) => {
   await signUp(page, "ada");
@@ -24,19 +24,32 @@ test.skip("paints Do bands for ready, blocked, and finished goals", async ({
   await addGoal(page, "Ready", "Start now");
   await addGoal(page, "Blocked", "Needs Ready");
   await addGoal(page, "Done", "Finished");
-  const ready = await articleWithTitle(page, "Ready");
-  const blocked = await articleWithTitle(page, "Blocked");
-  const done = await articleWithTitle(page, "Done");
-  await blocked.getByLabel("Required goal").selectOption({ label: "Ready" });
-  await blocked.getByRole("button", { name: "Add requirement" }).click();
-  await expect(blocked).toHaveAttribute("data-blocked", "true");
-  await done.getByLabel("State").selectOption("completed");
+  await closeFocusForPlanning(page);
+  await openGoalEdit(page, "Blocked");
+  const modal = page.locator("#goal-edit-modal");
+  await modal.getByLabel("Add blocker").selectOption({ label: "Ready" });
+  await modal.getByRole("button", { name: "Close" }).click();
+  await expect(modal).toBeHidden();
+  await openGoalEdit(page, "Done");
+  await page
+    .locator("#goal-edit-modal")
+    .getByLabel("Goal status")
+    .selectOption("completed");
+  await page
+    .locator("#goal-edit-modal")
+    .getByRole("button", { name: "Close" })
+    .click();
+  await expect(page.locator("#goal-edit-modal")).toBeHidden();
 
   await openFocus(page);
   await expect(page.locator("#plan-mode")).toHaveText("Focus");
-  await expect(page.locator("#do-now-anchor")).toBeVisible();
+  await expect(page.locator("#do-now-anchor")).toBeAttached();
+  const ready = await articleWithTitle(page, "Ready");
+  const blocked = await articleWithTitle(page, "Blocked");
+  const done = await articleWithTitle(page, "Done");
   await expect(ready).toHaveAttribute("data-band", "now");
   await expect(blocked).toHaveAttribute("data-band", "next");
+  await expect(blocked).toHaveAttribute("data-blocked", "true");
   await expect(done).toHaveAttribute("data-band", "past");
   await expect(page.locator('.do-band[data-band="past"]')).toContainText(
     "Past",
@@ -47,7 +60,7 @@ test.skip("paints Do bands for ready, blocked, and finished goals", async ({
   );
 });
 
-test.skip("marks current-cycle prominence after schedule seeding", async ({
+test("marks current-cycle prominence after schedule seeding", async ({
   page,
   request,
 }) => {
@@ -286,14 +299,49 @@ async function addGoal(
     .toBeGreaterThan(before);
 }
 
+async function openGoalEdit(page: Page, title: string): Promise<void> {
+  const opened = await page.evaluate((wantedTitle) => {
+    const root = document.querySelector("#app-root");
+    if (root === null) return false;
+    const app = Reflect.get(root, "__vue_app__");
+    if (app === null || typeof app !== "object") return false;
+    const context = Reflect.get(app, "_context");
+    if (context === null || typeof context !== "object") return false;
+    const provides = Reflect.get(context, "provides");
+    if (provides === null || typeof provides !== "object") return false;
+    for (const key of Reflect.ownKeys(provides)) {
+      const value: unknown = Reflect.get(provides, key);
+      if (value === null || typeof value !== "object") continue;
+      if (!("openGoalEdit" in value) || !("goals" in value)) continue;
+      const openGoalEdit = Reflect.get(value, "openGoalEdit");
+      const goalsRef = Reflect.get(value, "goals");
+      if (typeof openGoalEdit !== "function") continue;
+      if (goalsRef === null || typeof goalsRef !== "object") continue;
+      const goals = Reflect.get(goalsRef, "value");
+      if (!(goals instanceof Map)) continue;
+      for (const [goalId, record] of goals) {
+        if (typeof goalId !== "string") continue;
+        if (record === null || typeof record !== "object") continue;
+        const recordTitle = Reflect.get(record, "title");
+        if (recordTitle !== wantedTitle) continue;
+        openGoalEdit(goalId);
+        return true;
+      }
+    }
+    return false;
+  }, title);
+  expect(opened).toBe(true);
+  await expect(page.locator("#goal-edit-modal")).toBeVisible();
+}
+
 async function articleWithTitle(page: Page, title: string): Promise<Locator> {
   await openFocus(page);
-  const articles = page.locator("#goal-list article.goal");
+  const articles = page.locator("#goal-list article[data-goal]");
   await expect.poll(async () => titles(page)).toContain(title);
   const count = await articles.count();
   for (let index = 0; index < count; index += 1) {
     const candidate = articles.nth(index);
-    if ((await candidate.getByLabel("Title").inputValue()) === title) {
+    if ((await candidate.locator(".focus-row-title").textContent()) === title) {
       const id = await candidate.getAttribute("data-goal");
       if (id === null) throw new Error(`missing goal id for ${title}`);
       return page.locator(`#goal-list article[data-goal="${id}"]`);
@@ -304,10 +352,10 @@ async function articleWithTitle(page: Page, title: string): Promise<Locator> {
 
 async function titles(page: Page): Promise<string[]> {
   return page
-    .locator("#goal-list article.goal .goal-title")
+    .locator("#goal-list article[data-goal] .focus-row-title")
     .evaluateAll((elements) =>
       elements.map((element) =>
-        element instanceof HTMLInputElement ? element.value : "",
+        element instanceof HTMLElement ? element.textContent : "",
       ),
     );
 }

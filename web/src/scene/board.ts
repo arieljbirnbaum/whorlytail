@@ -1,4 +1,5 @@
 import type { DependencyEdge } from "../domain/dependencies.ts";
+import { chronometerWells } from "../domain/focus.ts";
 import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
@@ -313,15 +314,7 @@ export class PlanBoard {
 
     if (this.focusOpen) {
       this.lastTrayLayout = null;
-      this.paintChronometerStub(
-        pixi,
-        world,
-        input,
-        width,
-        height,
-        marigold,
-        quiet,
-      );
+      this.paintChronometer(pixi, world, input, width, height, marigold, quiet);
       return;
     }
 
@@ -455,7 +448,7 @@ export class PlanBoard {
     });
   }
 
-  private paintChronometerStub(
+  private paintChronometer(
     pixi: PixiModule,
     world: Container,
     input: BoardPaintInput,
@@ -464,21 +457,60 @@ export class PlanBoard {
     marigold: number,
     quiet: number,
   ): void {
-    const label = new pixi.Text({
-      text: input.tracks.length === 0 ? "—" : "now",
-      style: {
-        fontFamily: "Nunito, sans-serif",
-        fontSize: 11,
-        fill: quiet,
-      },
+    const wells = chronometerWells({
+      tracks: input.tracks,
+      nowMs: input.nowMs,
     });
-    label.x = 6;
-    label.y = 8;
-    world.addChild(label);
-    const mark = new pixi.Graphics()
-      .rect(4, height / 2 - 1, Math.max(4, width - 8), 2)
-      .fill({ color: marigold });
-    world.addChild(mark);
+    if (wells.length === 0) {
+      const label = new pixi.Text({
+        text: "—",
+        style: {
+          fontFamily: "Nunito, sans-serif",
+          fontSize: 11,
+          fill: quiet,
+        },
+      });
+      label.x = 6;
+      label.y = 8;
+      world.addChild(label);
+      return;
+    }
+
+    const pad = 6;
+    const gap = 4;
+    const innerWidth = Math.max(8, width - pad * 2);
+    const wellHeight = Math.max(
+      28,
+      (height - pad * 2 - gap * (wells.length - 1)) / wells.length,
+    );
+
+    for (const [index, well] of wells.entries()) {
+      const y = pad + index * (wellHeight + gap);
+      const frame = new pixi.Graphics()
+        .roundRect(pad, y, innerWidth, wellHeight, 4)
+        .fill({ color: quiet, alpha: 0.12 });
+      world.addChild(frame);
+
+      if (well.elapsedFraction !== null) {
+        const fillHeight = Math.max(2, wellHeight * well.elapsedFraction);
+        const fill = new pixi.Graphics()
+          .roundRect(
+            pad,
+            y + wellHeight - fillHeight,
+            innerWidth,
+            fillHeight,
+            4,
+          )
+          .fill({ color: marigold, alpha: 0.85 });
+        world.addChild(fill);
+      }
+
+      const nowY = y + wellHeight / 2;
+      const mark = new pixi.Graphics()
+        .rect(pad + 1, nowY - 1, Math.max(4, innerWidth - 2), 2)
+        .fill({ color: marigold });
+      world.addChild(mark);
+    }
   }
 
   private paintCalendar(input: {

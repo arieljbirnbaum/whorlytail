@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  chronometerWells,
+  focusNeighbors,
+  nextCycleForPunt,
+  reviewableCycles,
+} from "../../src/domain/focus.ts";
+import type { GoalRecord } from "../../src/domain/goals.ts";
+import type { WireTrackRow } from "../../src/domain/tracks.ts";
+
+const nowMs = Date.parse("2026-12-12T12:00:00.000Z");
+
+const tracks: readonly WireTrackRow[] = [
+  {
+    track: "track-1",
+    cycles: [
+      {
+        cycle: "cycle-past",
+        interval: {
+          startTime: {
+            fixed: { instant: "2026-12-01T00:00:00.000Z", timeZone: "UTC" },
+          },
+          endTime: {
+            fixed: { instant: "2026-12-08T00:00:00.000Z", timeZone: "UTC" },
+          },
+        },
+      },
+      {
+        cycle: "cycle-now",
+        interval: {
+          startTime: {
+            fixed: { instant: "2026-12-08T00:00:00.000Z", timeZone: "UTC" },
+          },
+          endTime: {
+            fixed: { instant: "2026-12-15T00:00:00.000Z", timeZone: "UTC" },
+          },
+        },
+      },
+      {
+        cycle: "cycle-next",
+        interval: {
+          startTime: {
+            fixed: { instant: "2026-12-15T00:00:00.000Z", timeZone: "UTC" },
+          },
+          endTime: {
+            fixed: { instant: "2026-12-22T00:00:00.000Z", timeZone: "UTC" },
+          },
+        },
+      },
+    ],
+  },
+];
+
+test("chronometer wells fill elapsed fraction for the current cycle", () => {
+  const wells = chronometerWells({ tracks, nowMs });
+  assert.equal(wells.length, 1);
+  const well = wells[0];
+  assert.ok(well !== undefined);
+  assert.equal(well.cycle, "cycle-now");
+  assert.ok(well.elapsedFraction !== null);
+  assert.ok(well.elapsedFraction > 0.5);
+  assert.ok(well.elapsedFraction < 0.7);
+});
+
+test("reviewable cycles are ended cycles newest-first", () => {
+  const goals = new Map<string, GoalRecord>([
+    [
+      "goal-a",
+      {
+        id: "goal-a",
+        title: "A",
+        description: "",
+        state: "needsAction",
+      },
+    ],
+  ]);
+  const found = reviewableCycles({
+    tracks,
+    schedule: [{ goal: "goal-a", cycle: "cycle-past" }],
+    goals,
+    nowMs,
+  });
+  assert.equal(found.length, 1);
+  assert.equal(found[0]?.cycle, "cycle-past");
+  assert.equal(found[0]?.unfinishedCount, 1);
+});
+
+test("nextCycleForPunt prefers the next future cycle", () => {
+  assert.equal(
+    nextCycleForPunt({
+      tracks,
+      nowMs,
+      fromCycle: "cycle-now",
+    }),
+    "cycle-next",
+  );
+});
+
+test("focusNeighbors lists blockers parents and children", () => {
+  const goals = new Map<string, GoalRecord>([
+    ["a", { id: "a", title: "A", description: "", state: "needsAction" }],
+    ["b", { id: "b", title: "B", description: "", state: "needsAction" }],
+    ["c", { id: "c", title: "C", description: "", state: "needsAction" }],
+  ]);
+  const neighbors = focusNeighbors({
+    goal: "b",
+    goals,
+    blocks: [{ blocker: "a", blocked: "b" }],
+    parents: [{ child: "b", parent: "c" }],
+  });
+  assert.deepEqual(
+    neighbors.map((item) => `${item.kind}:${item.goal}`),
+    ["blockedBy:a", "parent:c"],
+  );
+});
