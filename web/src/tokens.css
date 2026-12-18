@@ -1,4 +1,5 @@
-/* Soft stone + marigold working palette (visual-structure lock). */
+/* Soft stone + marigold working palette (visual-structure lock).
+   Red family = urgency / tension only — not routine chrome. */
 :root {
   --wt-ground: #e8e6e1;
   --wt-surface: #f7f6f3;
@@ -6,10 +7,18 @@
   --wt-ink: #161213;
   --wt-marigold: #f2a93b;
   --wt-urgency: #e8232a;
-  --wt-red: #e8232a;
+
+  /* Plan context tints for interleaved multi-plan tracks (not rust). */
+  --wt-plan-tint-0: #6b7c93;
+  --wt-plan-tint-1: #6f8f71;
+  --wt-plan-tint-2: #8a6f8f;
+  --wt-plan-tint-3: #b49a6a;
+
+  /* Brand aliases kept for illustrations / legacy site parity. */
+  --wt-red: var(--wt-urgency);
   --wt-rust: #a3161b;
-  --wt-warm-white: #e8e6e1;
-  --wt-cream: #f7f6f3;
+  --wt-warm-white: var(--wt-ground);
+  --wt-cream: var(--wt-surface);
   --wt-tail-tip: #2a1b19;
   --wt-wood: #f7cb87;
 }

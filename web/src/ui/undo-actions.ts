@@ -1,0 +1,429 @@
+import type { WireDateTime } from "../domain/datetime.ts";
+import type { DependencyEdge } from "../domain/dependencies.ts";
+import type { GoalRecord, GoalState } from "../domain/goals.ts";
+import type { ParentLink } from "../domain/parents.ts";
+import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
+import type { UndoStack } from "../domain/undo.ts";
+import type { PuntGoalInput, ViewActions } from "./contract.ts";
+
+const COALESCE_MS = 500;
+
+export type UndoSnapshot = {
+  readonly goal: (id: string) => GoalRecord | null;
+  readonly parentOf: (child: string) => string | null;
+  readonly scheduleOf: (goal: string) => string | null;
+  readonly dueOf: (goal: string) => WireDateTime | null;
+  readonly edgesTouching: (goal: string) => readonly DependencyEdge[];
+};
+
+export type UndoHint = (label: string) => void;
+
+/** Wrap workspace mutations so successful local acts land on the undo stack. */
+export function wrapViewActionsForUndo(input: {
+  readonly actions: ViewActions;
+  readonly stack: UndoStack;
+  readonly snapshot: UndoSnapshot;
+  readonly hint: UndoHint;
+}): ViewActions {
+  const { actions, stack, snapshot, hint } = input;
+  let applyingHistory = false;
+
+  function runHistory(run: () => void): void {
+    applyingHistory = true;
+    try {
+      run();
+    } finally {
+      applyingHistory = false;
+    }
+  }
+
+  function push(entry: {
+    readonly label: string;
+    readonly undo: () => void;
+    readonly redo: () => void;
+  }): void {
+    if (applyingHistory) return;
+    stack.push({
+      label: entry.label,
+      undo: () => {
+        runHistory(entry.undo);
+      },
+      redo: () => {
+        runHistory(entry.redo);
+      },
+    });
+  }
+
+  function pushCoalesced(
+    key: string,
+    entry: {
+      readonly label: string;
+      readonly undo: () => void;
+      readonly redo: () => void;
+    },
+  ): void {
+    if (applyingHistory) return;
+    stack.pushCoalesced({
+      key,
+      windowMs: COALESCE_MS,
+      entry: {
+        label: entry.label,
+        undo: () => {
+          runHistory(entry.undo);
+        },
+        redo: () => {
+          runHistory(entry.redo);
+        },
+      },
+    });
+  }
+
+  return {
+    logIn: (username, password) => {
+      stack.clear();
+      actions.logIn(username, password);
+    },
+    signUp: (signUpInput) => {
+      stack.clear();
+      actions.signUp(signUpInput);
+    },
+    logOut: () => {
+      stack.clear();
+      actions.logOut();
+    },
+    changePassword: (currentPassword, newPassword) => {
+      actions.changePassword(currentPassword, newPassword);
+    },
+    createPlan: (name) => {
+      stack.clear();
+      actions.createPlan(name);
+    },
+    openPlan: (plan) => {
+      stack.clear();
+      actions.openPlan(plan);
+    },
+    addGoal: (plan, title, description) => {
+      const goal = actions.addGoal(plan, title, description);
+      if (goal.length === 0) return goal;
+      push({
+        label: "Add goal",
+        undo: () => {
+          actions.removeGoal(plan, goal);
+        },
+        redo: () => {
+          actions.putGoal(plan, goal, title, description);
+        },
+      });
+      return goal;
+    },
+    editGoal: (plan, goal, title, description) => {
+      const prior = snapshot.goal(goal);
+      if (prior === null) {
+        actions.editGoal(plan, goal, title, description);
+        return;
+      }
+      if (prior.title === title && prior.description === description) return;
+      const beforeTitle = prior.title;
+      const beforeDescription = prior.description;
+      actions.editGoal(plan, goal, title, description);
+      pushCoalesced(`editGoal:${plan}:${goal}`, {
+        label: "Edit goal",
+        undo: () => {
+          actions.editGoal(plan, goal, beforeTitle, beforeDescription);
+        },
+        redo: () => {
+          actions.editGoal(plan, goal, title, description);
+        },
+      });
+    },
+    putGoal: (plan, goal, title, description) => {
+      actions.putGoal(plan, goal, title, description);
+    },
+    setGoalState: (plan, goal, state) => {
+      const prior = snapshot.goal(goal);
+      if (prior === null || prior.state === state) {
+        actions.setGoalState(plan, goal, state);
+        return;
+      }
+      const before = prior.state;
+      actions.setGoalState(plan, goal, state);
+      push({
+        label: "Set goal state",
+        undo: () => {
+          actions.setGoalState(plan, goal, before);
+        },
+        redo: () => {
+          actions.setGoalState(plan, goal, state);
+        },
+      });
+    },
+    removeGoal: (plan, goal) => {
+      const prior = snapshot.goal(goal);
+      if (prior === null) {
+        actions.removeGoal(plan, goal);
+        return;
+      }
+      const restore = captureGoalGraph(snapshot, prior);
+      actions.removeGoal(plan, goal);
+      if (applyingHistory) return;
+      push({
+        label: "Remove goal",
+        undo: () => {
+          restoreGoalGraph(actions, plan, restore);
+        },
+        redo: () => {
+          actions.removeGoal(plan, goal);
+        },
+      });
+      hint("Removed");
+    },
+    addRequirement: (plan, blocker, blocked) => {
+      actions.addRequirement(plan, blocker, blocked);
+      push({
+        label: "Add dependency",
+        undo: () => {
+          actions.removeRequirement(plan, blocker, blocked);
+        },
+        redo: () => {
+          actions.addRequirement(plan, blocker, blocked);
+        },
+      });
+    },
+    removeRequirement: (plan, blocker, blocked) => {
+      actions.removeRequirement(plan, blocker, blocked);
+      push({
+        label: "Remove dependency",
+        undo: () => {
+          actions.addRequirement(plan, blocker, blocked);
+        },
+        redo: () => {
+          actions.removeRequirement(plan, blocker, blocked);
+        },
+      });
+    },
+    setParent: (plan, child, parent) => {
+      const before = snapshot.parentOf(child);
+      actions.setParent(plan, child, parent);
+      push({
+        label: "Set parent",
+        undo: () => {
+          if (before === null) actions.unsetParent(plan, child);
+          else actions.setParent(plan, child, before);
+        },
+        redo: () => {
+          actions.setParent(plan, child, parent);
+        },
+      });
+    },
+    unsetParent: (plan, goal) => {
+      const before = snapshot.parentOf(goal);
+      actions.unsetParent(plan, goal);
+      if (before === null) return;
+      push({
+        label: "Unset parent",
+        undo: () => {
+          actions.setParent(plan, goal, before);
+        },
+        redo: () => {
+          actions.unsetParent(plan, goal);
+        },
+      });
+    },
+    setSchedule: (plan, goal, cycle) => {
+      const before = snapshot.scheduleOf(goal);
+      actions.setSchedule(plan, goal, cycle);
+      if (applyingHistory) return;
+      push({
+        label: "Schedule",
+        undo: () => {
+          if (before === null) actions.unsetSchedule(plan, goal);
+          else actions.setSchedule(plan, goal, before);
+        },
+        redo: () => {
+          actions.setSchedule(plan, goal, cycle);
+        },
+      });
+      hint("Scheduled");
+    },
+    unsetSchedule: (plan, goal) => {
+      const before = snapshot.scheduleOf(goal);
+      actions.unsetSchedule(plan, goal);
+      if (before === null || applyingHistory) return;
+      push({
+        label: "Unschedule",
+        undo: () => {
+          actions.setSchedule(plan, goal, before);
+        },
+        redo: () => {
+          actions.unsetSchedule(plan, goal);
+        },
+      });
+      hint("Unscheduled");
+    },
+    setDue: (plan, goal, due) => {
+      const before = snapshot.dueOf(goal);
+      actions.setDue(plan, goal, due);
+      push({
+        label: "Set due",
+        undo: () => {
+          if (before === null) actions.unsetDue(plan, goal);
+          else actions.setDue(plan, goal, before);
+        },
+        redo: () => {
+          actions.setDue(plan, goal, due);
+        },
+      });
+    },
+    unsetDue: (plan, goal) => {
+      const before = snapshot.dueOf(goal);
+      actions.unsetDue(plan, goal);
+      if (before === null) return;
+      push({
+        label: "Unset due",
+        undo: () => {
+          actions.setDue(plan, goal, before);
+        },
+        redo: () => {
+          actions.unsetDue(plan, goal);
+        },
+      });
+    },
+    addTrack: (plan) => {
+      actions.addTrack(plan);
+    },
+    addCycle: (plan, track, timeZone) => {
+      actions.addCycle(plan, track, timeZone);
+    },
+    puntGoal: (plan, puntInput) => {
+      const prior = snapshot.goal(puntInput.cancelGoal);
+      const beforeState: GoalState | null = prior === null ? null : prior.state;
+      const beforeSchedule = snapshot.scheduleOf(puntInput.cancelGoal);
+      const beforeDue = snapshot.dueOf(puntInput.cancelGoal);
+      const deferred = actions.puntGoal(plan, puntInput);
+      if (deferred.length === 0 || applyingHistory) return deferred;
+      push({
+        label: "Punt",
+        undo: () => {
+          actions.removeGoal(plan, deferred);
+          if (beforeState !== null) {
+            actions.setGoalState(plan, puntInput.cancelGoal, beforeState);
+          }
+          if (beforeSchedule !== null) {
+            actions.setSchedule(plan, puntInput.cancelGoal, beforeSchedule);
+          }
+          if (beforeDue !== null) {
+            actions.setDue(plan, puntInput.cancelGoal, beforeDue);
+          }
+        },
+        redo: () => {
+          replayPunt(actions, plan, deferred, puntInput);
+        },
+      });
+      hint("Punted");
+      return deferred;
+    },
+  };
+}
+
+type GoalGraphSnapshot = {
+  readonly goal: GoalRecord;
+  readonly parent: string | null;
+  readonly schedule: string | null;
+  readonly due: WireDateTime | null;
+  readonly edges: readonly DependencyEdge[];
+};
+
+function captureGoalGraph(
+  snapshot: UndoSnapshot,
+  goal: GoalRecord,
+): GoalGraphSnapshot {
+  return {
+    goal,
+    parent: snapshot.parentOf(goal.id),
+    schedule: snapshot.scheduleOf(goal.id),
+    due: snapshot.dueOf(goal.id),
+    edges: snapshot.edgesTouching(goal.id),
+  };
+}
+
+function restoreGoalGraph(
+  actions: ViewActions,
+  plan: string,
+  restore: GoalGraphSnapshot,
+): void {
+  actions.putGoal(
+    plan,
+    restore.goal.id,
+    restore.goal.title,
+    restore.goal.description,
+  );
+  actions.setGoalState(plan, restore.goal.id, restore.goal.state);
+  if (restore.parent !== null) {
+    actions.setParent(plan, restore.goal.id, restore.parent);
+  }
+  if (restore.schedule !== null) {
+    actions.setSchedule(plan, restore.goal.id, restore.schedule);
+  }
+  if (restore.due !== null) {
+    actions.setDue(plan, restore.goal.id, restore.due);
+  }
+  for (const edge of restore.edges) {
+    actions.addRequirement(plan, edge.blocker, edge.blocked);
+  }
+}
+
+function replayPunt(
+  actions: ViewActions,
+  plan: string,
+  deferred: string,
+  puntInput: PuntGoalInput,
+): void {
+  actions.putGoal(
+    plan,
+    deferred,
+    puntInput.deferredTitle,
+    puntInput.deferredDescription,
+  );
+  if (puntInput.link !== null) {
+    actions.addRequirement(plan, puntInput.link.blocker, deferred);
+  }
+  if (puntInput.cycle !== null) {
+    actions.setSchedule(plan, deferred, puntInput.cycle);
+  }
+  if (puntInput.due !== null) {
+    actions.setDue(plan, deferred, puntInput.due);
+  }
+  actions.setGoalState(plan, puntInput.cancelGoal, "cancelled");
+}
+
+/** Snapshot helpers shared by the Vue model. */
+export function undoSnapshotFromMaps(input: {
+  readonly goals: ReadonlyMap<string, GoalRecord>;
+  readonly parents: readonly ParentLink[];
+  readonly blocks: readonly DependencyEdge[];
+  readonly schedule: readonly SchedulePlacement[];
+  readonly dues: readonly DueRow[];
+}): UndoSnapshot {
+  return {
+    goal: (id) => {
+      const found = input.goals.get(id);
+      return found === undefined ? null : found;
+    },
+    parentOf: (child) => {
+      const link = input.parents.find((row) => row.child === child);
+      return link === undefined ? null : link.parent;
+    },
+    scheduleOf: (goal) => {
+      const row = input.schedule.find((item) => item.goal === goal);
+      return row === undefined ? null : row.cycle;
+    },
+    dueOf: (goal) => {
+      const row = input.dues.find((item) => item.goal === goal);
+      return row === undefined ? null : row.due;
+    },
+    edgesTouching: (goal) =>
+      input.blocks.filter(
+        (edge) => edge.blocker === goal || edge.blocked === goal,
+      ),
+  };
+}

@@ -172,6 +172,34 @@ select {
   font-size: 0.9rem;
 }
 
+button.quiet-history {
+  color: var(--wt-quiet);
+  border-color: color-mix(in srgb, var(--wt-quiet) 28%, transparent);
+  font-size: 0.85rem;
+  min-height: 2rem;
+  padding: 0.3rem 0.55rem;
+}
+
+button.quiet-history:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+@media (max-width: 720px) {
+  button.quiet-history {
+    /* Shortcuts remain; chrome stays quiet when narrow. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
 .notice {
   grid-area: notice;
   min-height: 1.15rem;

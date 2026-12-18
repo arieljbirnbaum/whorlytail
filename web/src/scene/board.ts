@@ -308,7 +308,6 @@ export class PlanBoard {
     const quiet = cssHex("--wt-quiet");
     const surface = cssHex("--wt-surface");
     const urgency = cssHex("--wt-urgency");
-
     const field = new pixi.Graphics()
       .rect(0, 0, width, height)
       .fill({ color: ground });
@@ -489,9 +488,10 @@ export class PlanBoard {
 
     for (const [index, well] of wells.entries()) {
       const y = pad + index * (wellHeight + gap);
+      const tint = planTintAt(index);
       const frame = new pixi.Graphics()
         .roundRect(pad, y, innerWidth, wellHeight, 4)
-        .fill({ color: quiet, alpha: 0.12 });
+        .fill({ color: tint, alpha: 0.14 });
       world.addChild(frame);
 
       if (well.elapsedFraction !== null) {
@@ -589,6 +589,7 @@ export class PlanBoard {
       const column = columns[index];
       if (column === undefined || !column.visible) continue;
       const colInner = Math.max(24, column.width - COLUMN_GAP);
+      const tint = planTintAt(index);
       const well = new pixi.Graphics()
         .roundRect(
           column.x,
@@ -597,8 +598,19 @@ export class PlanBoard {
           Math.max(8, calendarHeight - PAD_Y * 2),
           6,
         )
-        .fill({ color: surface, alpha: 0.92 });
+        .fill({ color: surface, alpha: 0.9 })
+        .stroke({ width: 2, color: tint, alpha: 0.28 });
       world.addChild(well);
+      const tintWash = new pixi.Graphics()
+        .roundRect(
+          column.x,
+          viewportTop,
+          colInner,
+          Math.max(8, calendarHeight - PAD_Y * 2),
+          6,
+        )
+        .fill({ color: tint, alpha: 0.08 });
+      world.addChild(tintWash);
 
       const labels = rhythmLabels({
         rhythmMs: column.scale.rhythmMs,
@@ -958,6 +970,18 @@ function cssHex(name: string): number {
     throw new Error(`${name} is not a 6-digit hex color`);
   }
   return Number.parseInt(digits, 16);
+}
+
+function planTintAt(index: number): number {
+  const names = [
+    "--wt-plan-tint-0",
+    "--wt-plan-tint-1",
+    "--wt-plan-tint-2",
+    "--wt-plan-tint-3",
+  ] as const;
+  const name = names[index % names.length];
+  if (name === undefined) return cssHex("--wt-plan-tint-0");
+  return cssHex(name);
 }
 
 function shortId(id: string): string {

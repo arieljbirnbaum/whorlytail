@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, ref, useTemplateRef, watch } from "vue";
+import { computed, inject, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { nextCycleForPunt } from "../domain/focus.ts";
 import type { GoalState } from "../domain/goals.ts";
 import AuthPanel from "../shell/AuthPanel.vue";
@@ -67,6 +67,8 @@ const reviewHeading = model.reviewHeading;
 const emptyTrackTarget = model.emptyTrackTarget;
 const searchMatches = model.searchMatches;
 const searchFocusGoal = model.searchFocusGoal;
+const canUndo = model.canUndo;
+const canRedo = model.canRedo;
 
 const passwordForm = useTemplateRef<HTMLFormElement>("passwordForm");
 const boardLeaf = useTemplateRef<{
@@ -164,6 +166,40 @@ function onToggleFocus(): void {
 function onJumpNow(): void {
   bus.publish({ kind: "jumpToNow" });
 }
+
+function onUndo(): void {
+  model.undo();
+}
+
+function onRedo(): void {
+  model.redo();
+}
+
+function onHistoryKey(event: KeyboardEvent): void {
+  if (mode.value !== "workspace") return;
+  const meta = event.metaKey || event.ctrlKey;
+  if (!meta || event.altKey) return;
+  const key = event.key.toLowerCase();
+  if (key === "z" && !event.shiftKey) {
+    if (!canUndo.value) return;
+    event.preventDefault();
+    model.undo();
+    return;
+  }
+  if ((key === "z" && event.shiftKey) || key === "y") {
+    if (!canRedo.value) return;
+    event.preventDefault();
+    model.redo();
+  }
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", onHistoryKey);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onHistoryKey);
+});
 
 function onToggleSettings(): void {
   settingsOpen.value = !settingsOpen.value;
@@ -303,6 +339,24 @@ function fieldValue(form: HTMLFormElement, name: string): string {
           </button>
           <button type="button" id="jump-now" class="ghost" @click="onJumpNow">
             Jump to now
+          </button>
+          <button
+            type="button"
+            id="undo"
+            class="ghost quiet-history"
+            :disabled="!canUndo"
+            @click="onUndo"
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            id="redo"
+            class="ghost quiet-history"
+            :disabled="!canRedo"
+            @click="onRedo"
+          >
+            Redo
           </button>
           <button
             type="button"

@@ -112,6 +112,36 @@ export function withFinishedCycle(
   return { cycles, goalOutcomes: notes.goalOutcomes };
 }
 
+export function withUnfinishedCycle(
+  notes: ReviewPlanNotes,
+  cycle: string,
+): ReviewPlanNotes {
+  const prior = cycleNotesOf(notes, cycle);
+  if (!prior.finished) return notes;
+  const cycles = new Map(notes.cycles);
+  cycles.set(cycle, {
+    outcome: prior.outcome,
+    remarks: prior.remarks,
+    finished: false,
+  });
+  return { cycles, goalOutcomes: notes.goalOutcomes };
+}
+
+export function withRemarksPopped(
+  notes: ReviewPlanNotes,
+  cycle: string,
+): ReviewPlanNotes {
+  const prior = cycleNotesOf(notes, cycle);
+  if (prior.remarks.length === 0) return notes;
+  const cycles = new Map(notes.cycles);
+  cycles.set(cycle, {
+    outcome: prior.outcome,
+    remarks: prior.remarks.slice(0, -1),
+    finished: prior.finished,
+  });
+  return { cycles, goalOutcomes: notes.goalOutcomes };
+}
+
 export function finishedCycleIds(notes: ReviewPlanNotes): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const [cycle, row] of notes.cycles) {

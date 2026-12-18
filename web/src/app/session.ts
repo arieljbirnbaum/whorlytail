@@ -65,6 +65,8 @@ export type SessionSink = {
   readonly changed: () => void;
   readonly notice: (text: string, tone: "error" | "info" | "clear") => void;
   readonly ended: (failure: Failure) => void;
+  /** Server refused a pending backlog command — drop optimistic undo entries. */
+  readonly backlogRefused: () => void;
 };
 
 export type LoadedBacklog = {
@@ -310,6 +312,18 @@ export function editGoal(
   const current = visibleGoal(session, plan, goal);
   if (current === undefined) return;
   if (current.title === title && current.description === description) return;
+  putGoal(session, sink, plan, goal, title, description);
+}
+
+/** Upsert goal fields for a known id (undo restore / same-id rewrite). */
+export function putGoal(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  goal: string,
+  title: string,
+  description: string,
+): void {
   enqueueBacklog(session, sink, plan, {
     kind: "setGoal",
     idempotencyKey: newId(),
@@ -594,7 +608,7 @@ export function puntGoal(
     readonly due: WireDateTime | null;
     readonly cancelGoal: string;
   },
-): void {
+): string {
   const deferredGoal = goalUri(plan, newId());
   const placement =
     input.cycle === null ? null : { goal: deferredGoal, cycle: input.cycle };
@@ -619,6 +633,7 @@ export function puntGoal(
       cancelGoal: input.cancelGoal,
     }),
   );
+  return deferredGoal;
 }
 
 export function paintedPlans(session: Session) {
@@ -949,6 +964,7 @@ async function runBacklog(session: Session, sink: SessionSink): Promise<void> {
           mismatches = 0;
           loaded.backlog = dropPendingHead(backlog);
           sink.changed();
+          sink.backlogRefused();
           sink.notice(messageFor(failure), "error");
           return false;
         },

@@ -12,7 +12,7 @@
   color-scheme: light;
   font-family: "Nunito", sans-serif;
   font-size: 16px;
-  background: var(--wt-warm-white);
+  background: var(--wt-ground);
   color: var(--wt-ink);
 }
 
@@ -22,7 +22,7 @@
 
 body {
   min-height: 100vh;
-  background: var(--wt-warm-white);
+  background: var(--wt-ground);
   color: var(--wt-ink);
 }
 
@@ -42,7 +42,7 @@ main {
 .empty,
 .when,
 label {
-  color: var(--wt-rust);
+  color: var(--wt-quiet);
 }
 
 .lede {
@@ -51,5 +51,5 @@ label {
 }
 
 a {
-  color: var(--wt-rust);
+  color: var(--wt-quiet);
 }

@@ -6,16 +6,21 @@ import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { PlanRecord } from "../domain/plans.ts";
 import {
+  cycleNotesOf,
   emptyReviewPlanNotes,
   finishedCycleIds,
+  goalOutcomeOf,
   type ReviewPlanNotes,
   withAppendedRemark,
   withCycleOutcome,
   withFinishedCycle,
   withGoalOutcome,
+  withRemarksPopped,
+  withUnfinishedCycle,
 } from "../domain/review.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
+import { UndoStack } from "../domain/undo.ts";
 import {
   browserFocusStorage,
   loadFocusOpen,
@@ -76,6 +81,9 @@ export type UiModel = {
   readonly goalCount: ComputedRef<number>;
   readonly searchMatches: ComputedRef<readonly string[]>;
   readonly searchFocusGoal: ComputedRef<string | null>;
+  readonly undoStack: UndoStack;
+  readonly canUndo: ComputedRef<boolean>;
+  readonly canRedo: ComputedRef<boolean>;
   setOpenPlan(plan: PlanRecord | null, phase: PlanPhase | null): void;
   setFocusOpen(open: boolean): void;
   toggleFocus(): void;
@@ -90,6 +98,10 @@ export type UiModel = {
   setTrayDock(dock: "top" | "bottom"): void;
   setSearchQuery(query: string): void;
   stepSearch(delta: number): void;
+  undo(): void;
+  redo(): void;
+  clearUndoHistory(): void;
+  flashUndoHint(label: string): void;
 };
 
 export function createUiModel(): UiModel {
@@ -122,6 +134,24 @@ export function createUiModel(): UiModel {
   const schedule = ref<readonly SchedulePlacement[]>([]);
   const dues = ref<readonly DueRow[]>([]);
   const timeZone = ref<string | null>(null);
+  const undoStack = new UndoStack();
+  const undoEpoch = ref(0);
+  let reviewingHistory = false;
+  let hintTimer: ReturnType<typeof setTimeout> | null = null;
+
+  undoStack.subscribe(() => {
+    undoEpoch.value += 1;
+  });
+
+  const canUndo = computed(() => {
+    void undoEpoch.value;
+    return undoStack.canUndo();
+  });
+
+  const canRedo = computed(() => {
+    void undoEpoch.value;
+    return undoStack.canRedo();
+  });
 
   const planReady = computed(
     () => plan.value !== null && planPhase.value === "ready",
@@ -217,6 +247,9 @@ export function createUiModel(): UiModel {
   }
 
   function setOpenPlan(next: PlanRecord | null, phase: PlanPhase | null): void {
+    const previousId = plan.value?.plan ?? null;
+    const nextId = next?.plan ?? null;
+    if (previousId !== nextId) undoStack.clear();
     plan.value = next;
     planPhase.value = phase;
     if (next === null) {
@@ -262,13 +295,65 @@ export function createUiModel(): UiModel {
   }
 
   function setCycleOutcome(cycle: string, outcome: string): void {
+    const before = cycleNotesOf(reviewNotes.value, cycle).outcome;
+    if (before === outcome) return;
     reviewNotes.value = withCycleOutcome(reviewNotes.value, cycle, outcome);
     persistReviewNotes();
+    if (reviewingHistory) return;
+    undoStack.pushCoalesced({
+      key: `cycleOutcome:${cycle}`,
+      windowMs: 500,
+      entry: {
+        label: "Cycle outcome",
+        undo: () => {
+          reviewingHistory = true;
+          try {
+            setCycleOutcome(cycle, before);
+          } finally {
+            reviewingHistory = false;
+          }
+        },
+        redo: () => {
+          reviewingHistory = true;
+          try {
+            setCycleOutcome(cycle, outcome);
+          } finally {
+            reviewingHistory = false;
+          }
+        },
+      },
+    });
   }
 
   function setGoalOutcome(goal: string, outcome: string): void {
+    const before = goalOutcomeOf(reviewNotes.value, goal);
+    if (before === outcome) return;
     reviewNotes.value = withGoalOutcome(reviewNotes.value, goal, outcome);
     persistReviewNotes();
+    if (reviewingHistory) return;
+    undoStack.pushCoalesced({
+      key: `goalOutcome:${goal}`,
+      windowMs: 500,
+      entry: {
+        label: "Goal outcome",
+        undo: () => {
+          reviewingHistory = true;
+          try {
+            setGoalOutcome(goal, before);
+          } finally {
+            reviewingHistory = false;
+          }
+        },
+        redo: () => {
+          reviewingHistory = true;
+          try {
+            setGoalOutcome(goal, outcome);
+          } finally {
+            reviewingHistory = false;
+          }
+        },
+      },
+    });
   }
 
   function appendCycleRemark(cycle: string, text: string, atMs: number): void {
@@ -279,11 +364,55 @@ export function createUiModel(): UiModel {
       text: trimmed,
     });
     persistReviewNotes();
+    if (reviewingHistory) return;
+    undoStack.push({
+      label: "Cycle remark",
+      undo: () => {
+        reviewingHistory = true;
+        try {
+          reviewNotes.value = withRemarksPopped(reviewNotes.value, cycle);
+          persistReviewNotes();
+        } finally {
+          reviewingHistory = false;
+        }
+      },
+      redo: () => {
+        reviewingHistory = true;
+        try {
+          appendCycleRemark(cycle, trimmed, atMs);
+        } finally {
+          reviewingHistory = false;
+        }
+      },
+    });
   }
 
   function finishCycle(cycle: string): void {
+    const prior = cycleNotesOf(reviewNotes.value, cycle);
+    if (prior.finished) return;
     reviewNotes.value = withFinishedCycle(reviewNotes.value, cycle);
     persistReviewNotes();
+    if (reviewingHistory) return;
+    undoStack.push({
+      label: "Finish cycle",
+      undo: () => {
+        reviewingHistory = true;
+        try {
+          reviewNotes.value = withUnfinishedCycle(reviewNotes.value, cycle);
+          persistReviewNotes();
+        } finally {
+          reviewingHistory = false;
+        }
+      },
+      redo: () => {
+        reviewingHistory = true;
+        try {
+          finishCycle(cycle);
+        } finally {
+          reviewingHistory = false;
+        }
+      },
+    });
   }
 
   function openGoalEdit(goal: string | null): void {
@@ -318,6 +447,31 @@ export function createUiModel(): UiModel {
     searchFocusIndex.value =
       (((searchFocusIndex.value + delta) % matches.length) + matches.length) %
       matches.length;
+  }
+
+  function undo(): void {
+    undoStack.undo();
+  }
+
+  function redo(): void {
+    undoStack.redo();
+  }
+
+  function clearUndoHistory(): void {
+    undoStack.clear();
+  }
+
+  function flashUndoHint(label: string): void {
+    noticeText.value = `${label} · Undo`;
+    noticeTone.value = "info";
+    if (hintTimer !== null) clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => {
+      hintTimer = null;
+      if (noticeText.value === `${label} · Undo`) {
+        noticeText.value = "";
+        noticeTone.value = "clear";
+      }
+    }, 2800);
   }
 
   return {
@@ -362,6 +516,9 @@ export function createUiModel(): UiModel {
     goalCount,
     searchMatches,
     searchFocusGoal,
+    undoStack,
+    canUndo,
+    canRedo,
     setOpenPlan,
     setFocusOpen,
     toggleFocus,
@@ -376,6 +533,10 @@ export function createUiModel(): UiModel {
     setTrayDock,
     setSearchQuery,
     stepSearch,
+    undo,
+    redo,
+    clearUndoHistory,
+    flashUndoHint,
   };
 }
 

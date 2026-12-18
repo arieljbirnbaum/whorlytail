@@ -4,6 +4,7 @@ import App from "./ui/App.vue";
 import type { View, ViewActions } from "./ui/contract.ts";
 import { intentBusKey, uiModelKey, viewActionsKey } from "./ui/keys.ts";
 import { createUiModel } from "./ui/model.ts";
+import { wrapViewActionsForUndo } from "./ui/undo-actions.ts";
 
 export type { SignUpInput, View, ViewActions } from "./ui/contract.ts";
 
@@ -74,7 +75,35 @@ export function createView(document: Document): View {
 
   return {
     bind(actions) {
-      actionsRef.value = actions;
+      actionsRef.value = wrapViewActionsForUndo({
+        actions,
+        stack: model.undoStack,
+        snapshot: {
+          goal: (id) => {
+            const found = model.goals.value.get(id);
+            return found === undefined ? null : found;
+          },
+          parentOf: (child) => {
+            const link = model.parents.value.find((row) => row.child === child);
+            return link === undefined ? null : link.parent;
+          },
+          scheduleOf: (goal) => {
+            const row = model.schedule.value.find((item) => item.goal === goal);
+            return row === undefined ? null : row.cycle;
+          },
+          dueOf: (goal) => {
+            const row = model.dues.value.find((item) => item.goal === goal);
+            return row === undefined ? null : row.due;
+          },
+          edgesTouching: (goal) =>
+            model.blocks.value.filter(
+              (edge) => edge.blocker === goal || edge.blocked === goal,
+            ),
+        },
+        hint: (label) => {
+          model.flashUndoHint(label);
+        },
+      });
     },
     setMode(mode) {
       model.mode.value = mode;
@@ -89,6 +118,9 @@ export function createView(document: Document): View {
     },
     clearAuthFields() {
       model.authClearToken.value += 1;
+    },
+    clearUndoHistory() {
+      model.clearUndoHistory();
     },
     setPlansVersion(version) {
       model.plansVersion.value = version;
