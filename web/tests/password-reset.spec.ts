@@ -1,9 +1,21 @@
-import { expect, type Page, test } from "@playwright/test";
+import {
+  type APIRequestContext,
+  expect,
+  type Page,
+  test,
+} from "@playwright/test";
+import { z } from "zod";
 
 const invite = "test-invite";
 const password = "long-enough-password";
 const nextPassword = "another-long-password";
 const zone = "Europe/Berlin";
+
+const stubMailMessageSchema = z.object({
+  kind: z.string(),
+  token: z.string(),
+});
+const stubMailSchema = z.array(stubMailMessageSchema);
 
 test.beforeEach(async ({ page, request }) => {
   const reset = await request.post("/__test/reset");
@@ -27,12 +39,7 @@ test("verifies email and resets password from the auth screen", async ({
   await security.getByRole("button", { name: "Send confirmation" }).click();
   await expect(page.locator("#notice")).toContainText("confirmation link");
 
-  const mail = await request.get("/__test/mail");
-  expect(mail.ok()).toBe(true);
-  const messages = (await mail.json()) as ReadonlyArray<{
-    kind: string;
-    token: string;
-  }>;
+  const messages = await readStubMail(request);
   const verify = messages.find((item) => item.kind === "verifyEmail");
   expect(verify).toBeDefined();
   if (verify === undefined) return;
@@ -51,12 +58,7 @@ test("verifies email and resets password from the auth screen", async ({
     .click();
   await expect(page.locator("#notice")).toContainText("verified email");
 
-  const resetMail = await request.get("/__test/mail");
-  expect(resetMail.ok()).toBe(true);
-  const resetMessages = (await resetMail.json()) as ReadonlyArray<{
-    kind: string;
-    token: string;
-  }>;
+  const resetMessages = await readStubMail(request);
   const reset = resetMessages.find((item) => item.kind === "passwordReset");
   expect(reset).toBeDefined();
   if (reset === undefined) return;
@@ -90,6 +92,14 @@ test("verifies email and resets password from the auth screen", async ({
     .click();
   await expect(page.getByText("Signed in as ada")).toBeVisible();
 });
+
+async function readStubMail(
+  request: APIRequestContext,
+): Promise<ReadonlyArray<z.infer<typeof stubMailMessageSchema>>> {
+  const response = await request.get("/__test/mail");
+  expect(response.ok()).toBe(true);
+  return stubMailSchema.parse(await response.json());
+}
 
 async function signUp(page: Page, username: string): Promise<void> {
   await page

@@ -66,7 +66,7 @@ differ. Fixture scripts (`issue-invite.sh`, `delete-account.sh`, …) read
 `SSH_*`, `SERVICE_USER`, `ENV_FILE`, and `BINARY_PATH` from the environment; they
 do not hard-code paths.
 
-Live layout on `bluepine` (as of AIL-104):
+Live layout on `bluepine`:
 
 | Variable | Value |
 | --- | --- |
@@ -96,7 +96,7 @@ service user must not be able to read production data or `/etc/whorlytail/server
 ## Cloudflare and DNS (operator)
 
 These steps change live DNS and Pages. Do them only with explicit approval.
-As of AIL-104 they are already applied on the `ailurid.app` zone and the
+They are already applied on the `ailurid.app` zone and the
 `bluepine-whorlytail` tunnel; re-check before changing anything.
 
 | Host | Record / route |
