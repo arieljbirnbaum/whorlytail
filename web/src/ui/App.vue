@@ -498,7 +498,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
           <form
             id="password-form"
             ref="passwordForm"
-            aria-labelledby="password-title"
+            aria-label="Change password"
             @submit="onPasswordSubmit"
           >
             <label
