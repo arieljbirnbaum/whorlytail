@@ -73,7 +73,7 @@ function onBandOrder(event: Event): void {
 </script>
 
 <template>
-  <h3>Experiments</h3>
+  <h3>Developer experiments</h3>
   <form class="experiments-form" aria-label="Do experiments" @submit.prevent>
     <label
       >Detail budget

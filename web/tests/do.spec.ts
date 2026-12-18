@@ -170,9 +170,11 @@ test("marks current-cycle prominence after schedule seeding", async ({
   );
 });
 
-test("settings experiments panel stays hidden until opened", async ({
+test("settings experiments stay behind the dev flag until opened", async ({
   page,
 }) => {
+  await page.goto("/app/?dev=1");
+  await waitForSignedOutShell(page);
   await signUp(page, "ada");
   await createPlan(page, "Home");
   await addGoal(page, "Alpha", "First");
@@ -191,6 +193,16 @@ test("settings experiments panel stays hidden until opened", async ({
       .getByRole("form", { name: "Do experiments" })
       .getByLabel("Detail budget"),
   ).toHaveValue("oneGoalThenSignpost");
+
+  await page.goto("/app/");
+  await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("form", { name: "Do experiments" })).toHaveCount(
+    0,
+  );
+  await expect(page.locator("#experiments-panel")).toContainText(
+    "Nothing to tune",
+  );
 });
 
 test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {

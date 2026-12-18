@@ -19,8 +19,9 @@ import {
 import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
-import type { GoalEditTarget } from "../ui/model.ts";
 import type { ViewActions } from "../ui/contract.ts";
+import { cyclePlaceLabel, goalStateLabel } from "../ui/labels.ts";
+import type { GoalEditTarget } from "../ui/model.ts";
 
 const props = defineProps<{
   target: GoalEditTarget;
@@ -117,7 +118,11 @@ const cycleOptions = computed((): readonly { id: string; label: string }[] => {
     for (const cycle of track.cycles) {
       rows.push({
         id: cycle.cycle,
-        label: `${shortId(track.track)} · ${shortId(cycle.cycle)}`,
+        label: cyclePlaceLabel({
+          tracks: props.tracks,
+          cycle: cycle.cycle,
+          timeZone: props.timeZone,
+        }),
       });
     }
   }
@@ -594,7 +599,7 @@ function toDatetimeLocalValue(ms: number, timeZone: string): string {
               :key="state"
               :value="state"
             >
-              {{ state }}
+              {{ goalStateLabel(state) }}
             </option>
           </select>
         </label>

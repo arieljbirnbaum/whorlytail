@@ -3,8 +3,8 @@ import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
 
-export const TRAY_NODE_WIDTH = 128;
-export const TRAY_NODE_HEIGHT = 30;
+export const TRAY_NODE_WIDTH = 216;
+export const TRAY_NODE_HEIGHT = 34;
 export const TRAY_LEVEL_GAP = 28;
 export const TRAY_ROW_GAP = 8;
 export const TRAY_COMPONENT_GAP = 18;
@@ -99,16 +99,11 @@ export function componentPixelSize(component: TrayComponentLayout): {
   return { width, height };
 }
 
-export function stackHeight(
-  components: readonly TrayComponentLayout[],
-): number {
-  if (components.length === 0) return 0;
-  let total = 0;
-  for (const [index, component] of components.entries()) {
-    total += componentPixelSize(component).height;
-    if (index + 1 < components.length) total += TRAY_COMPONENT_GAP;
-  }
-  return total;
+export function stackHeight(input: {
+  readonly components: readonly TrayComponentLayout[];
+  readonly trayWidth: number;
+}): number {
+  return blockMetrics(input.components, input.trayWidth).height;
 }
 
 export function stackComponents(input: {
@@ -118,38 +113,142 @@ export function stackComponents(input: {
   readonly trayHeight: number;
   readonly scrollY: number;
   readonly scrollXByComponent: ReadonlyMap<number, number>;
+  readonly trayWidth: number;
 }): readonly TrayNodeRect[] {
-  const height = stackHeight(input.components);
+  const metrics = blockMetrics(input.components, input.trayWidth);
   const contentTop =
     input.dock === "bottom"
       ? input.trayTop + TRAY_PAD - input.scrollY
-      : input.trayTop + input.trayHeight - TRAY_PAD - height + input.scrollY;
+      : input.trayTop +
+        input.trayHeight -
+        TRAY_PAD -
+        metrics.height +
+        input.scrollY;
 
   const rects: TrayNodeRect[] = [];
-  let cursor = 0;
-  for (const [index, component] of input.components.entries()) {
-    const size = componentPixelSize(component);
-    const scrollX = input.scrollXByComponent.get(index) ?? 0;
-    const componentTop = contentTop + cursor;
-    for (const node of component.nodes) {
+  const chip = trayChipWidth(input.trayWidth);
+  const columns = flowColumnCount(input.trayWidth);
+  for (const block of metrics.blocks) {
+    const originY = contentTop + block.top;
+    if (block.kind === "flow") {
+      for (const [offset, item] of block.items.entries()) {
+        const node = item.component.nodes[0];
+        if (node === undefined) continue;
+        const column = offset % columns;
+        const row = Math.floor(offset / columns);
+        const scrollX = input.scrollXByComponent.get(item.index) ?? 0;
+        rects.push({
+          goal: node.goal,
+          x: TRAY_PAD + column * (chip + TRAY_ROW_GAP) - scrollX,
+          y: originY + row * (TRAY_NODE_HEIGHT + TRAY_ROW_GAP),
+          width: chip,
+          height: TRAY_NODE_HEIGHT,
+        });
+      }
+      continue;
+    }
+    const scrollX = input.scrollXByComponent.get(block.index) ?? 0;
+    for (const node of block.component.nodes) {
       rects.push({
         goal: node.goal,
         x: TRAY_PAD + node.level * (TRAY_NODE_WIDTH + TRAY_LEVEL_GAP) - scrollX,
-        y: componentTop + node.row * (TRAY_NODE_HEIGHT + TRAY_ROW_GAP),
+        y: originY + node.row * (TRAY_NODE_HEIGHT + TRAY_ROW_GAP),
         width: TRAY_NODE_WIDTH,
         height: TRAY_NODE_HEIGHT,
       });
     }
-    cursor += size.height + TRAY_COMPONENT_GAP;
   }
   return rects;
 }
 
-export function trayContentHeight(
+export function trayContentHeight(input: {
+  readonly components: readonly TrayComponentLayout[];
+  readonly trayWidth: number;
+}): number {
+  if (input.components.length === 0) return 0;
+  return stackHeight(input) + TRAY_PAD * 2;
+}
+
+type FlowItem = {
+  readonly index: number;
+  readonly component: TrayComponentLayout;
+};
+
+type BlockMetric =
+  | {
+      readonly kind: "flow";
+      readonly top: number;
+      readonly height: number;
+      readonly items: readonly FlowItem[];
+    }
+  | {
+      readonly kind: "graph";
+      readonly top: number;
+      readonly height: number;
+      readonly index: number;
+      readonly component: TrayComponentLayout;
+    };
+
+function blockMetrics(
   components: readonly TrayComponentLayout[],
-): number {
-  if (components.length === 0) return 0;
-  return stackHeight(components) + TRAY_PAD * 2;
+  trayWidth: number,
+): { readonly height: number; readonly blocks: readonly BlockMetric[] } {
+  const columns = flowColumnCount(trayWidth);
+  const blocks: BlockMetric[] = [];
+  let cursor = 0;
+  let pending: FlowItem[] = [];
+
+  const flush = (): void => {
+    if (pending.length === 0) return;
+    const rows = Math.ceil(pending.length / columns);
+    const height =
+      rows * TRAY_NODE_HEIGHT + Math.max(0, rows - 1) * TRAY_ROW_GAP;
+    if (cursor > 0) cursor += TRAY_COMPONENT_GAP;
+    blocks.push({
+      kind: "flow",
+      top: cursor,
+      height,
+      items: pending,
+    });
+    cursor += height;
+    pending = [];
+  };
+
+  for (const [index, component] of components.entries()) {
+    if (isTraySingleton(component)) {
+      pending.push({ index, component });
+      continue;
+    }
+    flush();
+    const height = componentPixelSize(component).height;
+    if (cursor > 0) cursor += TRAY_COMPONENT_GAP;
+    blocks.push({
+      kind: "graph",
+      top: cursor,
+      height,
+      index,
+      component,
+    });
+    cursor += height;
+  }
+  flush();
+  return { height: cursor, blocks };
+}
+
+function isTraySingleton(component: TrayComponentLayout): boolean {
+  return component.levelCount === 1 && component.nodes.length <= 1;
+}
+
+function trayChipWidth(trayWidth: number): number {
+  const available = Math.max(1, trayWidth - TRAY_PAD * 2);
+  return Math.min(TRAY_NODE_WIDTH, available);
+}
+
+function flowColumnCount(trayWidth: number): number {
+  const chip = trayChipWidth(trayWidth);
+  const available = Math.max(chip, trayWidth - TRAY_PAD * 2);
+  const stride = chip + TRAY_ROW_GAP;
+  return Math.max(1, Math.floor((available + TRAY_ROW_GAP) / stride));
 }
 
 export function clampTrayScrollY(input: {

@@ -18,7 +18,7 @@ test("verifies email and resets password from the auth screen", async ({
   request,
 }) => {
   await signUp(page, "ada");
-  await page.getByRole("button", { name: "Change password" }).click();
+  await page.getByRole("button", { name: "Account" }).click();
   const security = page.locator("#password-panel");
   await expect(security).toBeVisible();
   await security

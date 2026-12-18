@@ -31,6 +31,7 @@ import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import type { IntentBus } from "../intent/bus.ts";
 import type { ViewActions } from "../ui/contract.ts";
+import { cyclePlaceLabel } from "../ui/labels.ts";
 import FocusBandSection from "./FocusBandSection.vue";
 import FocusCycleRow from "./FocusCycleRow.vue";
 import FocusDepthDialog from "./FocusDepthDialog.vue";
@@ -326,6 +327,16 @@ function neighborBackHop(): void {
   emit("update:selectedGoal", previous);
 }
 
+function cycleRowLabel(cycle: string): string {
+  const zone = props.timeZone;
+  if (zone === null) return "Cycle";
+  return cyclePlaceLabel({
+    tracks: props.tracks,
+    cycle,
+    timeZone: zone,
+  });
+}
+
 function openReview(cycle: string): void {
   props.bus.publish({ kind: "openCycleReview", cycle });
 }
@@ -373,6 +384,7 @@ const overdueRows = computed((): readonly {
               v-for="entry in ubCycles"
               :key="entry.cycle"
               :entry="entry"
+              :label="cycleRowLabel(entry.cycle)"
               @open-review="openReview(entry.cycle)"
             />
             <FocusGoalRow

@@ -5,6 +5,7 @@ import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import type { IntentBus } from "../intent/bus.ts";
+import { cycleSpanLabel, trackLabel } from "../ui/labels.ts";
 import {
   applyScrollDelta,
   type CalendarCamera,
@@ -249,6 +250,7 @@ export class PlanBoard {
       trayHeight: tray.height,
       scrollY: this.trayScrollY,
       scrollXByComponent: this.componentScrollX,
+      trayWidth: width,
     });
     const rect = rects.find((row) => row.goal === goal);
     if (rect === undefined) return;
@@ -269,7 +271,10 @@ export class PlanBoard {
     }
     this.trayScrollY = clampTrayScrollY({
       scrollY: nextScroll,
-      contentHeight: trayContentHeight(layout.components),
+      contentHeight: trayContentHeight({
+        components: layout.components,
+        trayWidth: width,
+      }),
       trayHeight: tray.height,
     });
     this.paint(paint);
@@ -384,6 +389,7 @@ export class PlanBoard {
         trayHeight: tray.height,
         scrollY: this.trayScrollY,
         scrollXByComponent: this.componentScrollX,
+        trayWidth: input.trayWidth,
       });
       const hit = rects.find(
         (rect) =>
@@ -411,7 +417,10 @@ export class PlanBoard {
     }
     this.trayScrollY = clampTrayScrollY({
       scrollY: this.trayScrollY + input.event.deltaY,
-      contentHeight: trayContentHeight(layout.components),
+      contentHeight: trayContentHeight({
+        components: layout.components,
+        trayWidth: input.trayWidth,
+      }),
       trayHeight: input.trayHeight,
     });
   }
@@ -478,16 +487,18 @@ export class PlanBoard {
       return;
     }
 
+    const caption = 26;
     const pad = 6;
     const gap = 4;
     const innerWidth = Math.max(8, width - pad * 2);
     const wellHeight = Math.max(
       28,
-      (height - pad * 2 - gap * (wells.length - 1)) / wells.length,
+      (height - caption - pad * 2 - gap * Math.max(0, wells.length - 1)) /
+        Math.max(1, wells.length),
     );
 
     for (const [index, well] of wells.entries()) {
-      const y = pad + index * (wellHeight + gap);
+      const y = caption + pad + index * (wellHeight + gap);
       const tint = planTintAt(index);
       const frame = new pixi.Graphics()
         .roundRect(pad, y, innerWidth, wellHeight, 4)
@@ -513,6 +524,21 @@ export class PlanBoard {
         .rect(pad + 1, nowY - 1, Math.max(4, innerWidth - 2), 2)
         .fill({ color: marigold });
       world.addChild(mark);
+
+      if (innerWidth >= 24) {
+        const indexLabel = new pixi.Text({
+          text: String(index + 1),
+          style: {
+            fontFamily: "Nunito, sans-serif",
+            fontSize: 11,
+            fontWeight: "700",
+            fill: quiet,
+          },
+        });
+        indexLabel.x = pad + 4;
+        indexLabel.y = y + 3;
+        world.addChild(indexLabel);
+      }
     }
   }
 
@@ -645,6 +671,19 @@ export class PlanBoard {
         world.addChild(tickLabel);
       }
 
+      const nowY = instantToY({
+        instantMs: paint.nowMs,
+        viewedInstantMs,
+        alignY,
+        pxPerMs: column.scale.pxPerMs,
+      });
+      if (nowY >= viewportTop && nowY <= viewportBottom) {
+        const nowMark = new pixi.Graphics()
+          .rect(column.x + 4, nowY - 1, colInner - 8, 2)
+          .fill({ color: marigold, alpha: 0.95 });
+        world.addChild(nowMark);
+      }
+
       for (const cycle of track.cycles) {
         const bounds = cycleBoundsMs(cycle);
         if (bounds === null) continue;
@@ -664,65 +703,175 @@ export class PlanBoard {
         const h = Math.max(14, Math.abs(y1 - y0));
         if (top + h < viewportTop || top > viewportBottom) continue;
         const ended = bounds.endMs <= paint.nowMs;
+        const current =
+          bounds.startMs <= paint.nowMs && paint.nowMs < bounds.endMs;
         const cycleId = cycle.cycle;
         const reviewable = paint.reviewableCycles.has(cycleId);
+        const occupants = occupantsInCycle({
+          cycle: cycleId,
+          schedule: paint.schedule,
+          goals: paint.goals,
+        });
+        const span = cycleSpanLabel({
+          startMs: bounds.startMs,
+          endMs: bounds.endMs,
+          timeZone: paint.timeZone,
+        });
+        const heading = span;
+        const group = new pixi.Container();
+        group.eventMode = "static";
+        group.cursor = "pointer";
         const cell = new pixi.Graphics()
-          .roundRect(column.x + 10, top, colInner - 20, h, 4)
-          .fill({ color: surface, alpha: ended ? 0.55 : 0.95 })
+          .roundRect(column.x + 10, top, colInner - 20, h, 6)
+          .fill({ color: surface, alpha: ended ? 0.62 : 0.96 })
           .stroke({
-            width: reviewable ? 2 : 1.5,
-            color: reviewable ? urgency : ended ? marigold : ink,
-            alpha: reviewable ? 0.95 : ended ? 0.55 : 0.28,
+            width: reviewable || current ? 2.5 : 1.5,
+            color: reviewable
+              ? urgency
+              : current
+                ? marigold
+                : ended
+                  ? quiet
+                  : ink,
+            alpha: reviewable ? 0.95 : current ? 0.9 : ended ? 0.45 : 0.28,
           });
-        cell.eventMode = "static";
-        cell.cursor = "pointer";
-        if (ended) {
-          cell.on("pointertap", () => {
+        group.addChild(cell);
+        group.on("pointertap", () => {
+          if (ended) {
             this.bus.publish({ kind: "openCycleReview", cycle: cycleId });
-          });
-        }
-        world.addChild(cell);
+            return;
+          }
+          this.bus.publish({ kind: "inspectCycle", cycle: cycleId });
+        });
+        const labelX = Math.max(column.x + 18, 14);
+        const innerTextWidth = Math.max(48, colInner - 40);
+        const labelY = Math.max(
+          top + 10,
+          Math.min(viewportTop + 36, top + h - 18),
+        );
         const cellLabel = new pixi.Text({
-          text: shortId(cycle.cycle),
+          text: fitLine(heading, innerTextWidth),
           style: {
             fontFamily: "Nunito, sans-serif",
-            fontSize: 11,
-            fill: quiet,
+            fontSize: 13,
+            fontWeight: "700",
+            fill: ink,
           },
         });
-        cellLabel.x = column.x + 16;
-        cellLabel.y = top + 4;
-        world.addChild(cellLabel);
+        cellLabel.x = labelX;
+        cellLabel.y = labelY;
+        group.addChild(cellLabel);
+        const lineHeight = 18;
+        let lineY = labelY + 22;
+        const bottomLimit = top + h - 8;
+        let shown = 0;
+        for (const occupant of occupants) {
+          if (lineY + lineHeight > bottomLimit) break;
+          const chip = new pixi.Graphics()
+            .roundRect(labelX - 4, lineY - 1, innerTextWidth, lineHeight - 2, 4)
+            .fill({ color: marigold, alpha: 0.2 });
+          chip.eventMode = "static";
+          chip.cursor = "pointer";
+          const goalId = occupant.id;
+          chip.on("pointertap", (event) => {
+            event.stopPropagation();
+            this.bus.publish({ kind: "selectGoal", goal: goalId });
+            this.bus.publish({ kind: "openGoalEdit", goal: goalId });
+          });
+          group.addChild(chip);
+          const line = new pixi.Text({
+            text: fitLine(occupant.title, innerTextWidth - 8),
+            style: {
+              fontFamily: "Nunito, sans-serif",
+              fontSize: 12,
+              fill: ink,
+            },
+          });
+          line.x = labelX;
+          line.y = lineY;
+          group.addChild(line);
+          lineY += lineHeight;
+          shown += 1;
+        }
+        if (occupants.length > shown && lineY + 14 <= bottomLimit) {
+          const more = new pixi.Text({
+            text: `+${String(occupants.length - shown)} more`,
+            style: {
+              fontFamily: "Nunito, sans-serif",
+              fontSize: 11,
+              fill: quiet,
+            },
+          });
+          more.x = labelX;
+          more.y = lineY;
+          group.addChild(more);
+        } else if (occupants.length === 0 && labelY + 34 <= top + h) {
+          const empty = new pixi.Text({
+            text: "No goals yet",
+            style: {
+              fontFamily: "Nunito, sans-serif",
+              fontSize: 12,
+              fill: quiet,
+            },
+          });
+          empty.x = labelX;
+          empty.y = labelY + 18;
+          group.addChild(empty);
+        }
+        world.addChild(group);
       }
 
-      const nowY = instantToY({
-        instantMs: paint.nowMs,
-        viewedInstantMs,
-        alignY,
-        pxPerMs: column.scale.pxPerMs,
+      const headerX = Math.max(column.x + 8, 8);
+      const header = new pixi.Graphics()
+        .roundRect(
+          headerX,
+          viewportTop + 6,
+          Math.max(72, Math.min(colInner - 16, 148)),
+          22,
+          6,
+        )
+        .fill({ color: surface, alpha: 0.96 })
+        .stroke({ width: 1, color: tint, alpha: 0.4 });
+      world.addChild(header);
+      const headerText = new pixi.Text({
+        text: trackLabel(index),
+        style: {
+          fontFamily: "Nunito, sans-serif",
+          fontSize: 12,
+          fontWeight: "700",
+          fill: ink,
+        },
       });
-      if (nowY >= viewportTop && nowY <= viewportBottom) {
-        const nowMark = new pixi.Graphics()
-          .rect(column.x + 4, nowY - 1, colInner - 8, 2)
-          .fill({ color: marigold, alpha: 0.95 });
-        world.addChild(nowMark);
-      }
+      headerText.x = headerX + 8;
+      headerText.y = viewportTop + 9;
+      world.addChild(headerText);
     }
 
     const align = new pixi.Graphics()
       .rect(PAD_X, alignY - 1, Math.max(4, width - PAD_X * 2), 2)
       .fill({ color: quiet, alpha: 0.45 });
     world.addChild(align);
+    const viewedX = Math.max(18, width - 86);
+    const viewedY = Math.min(
+      Math.max(alignY - 22, viewportTop + 8),
+      viewportBottom - 22,
+    );
+    const viewedPill = new pixi.Graphics()
+      .roundRect(viewedX - 8, viewedY - 3, 64, 18, 9)
+      .fill({ color: surface, alpha: 0.96 })
+      .stroke({ width: 1, color: quiet, alpha: 0.35 });
+    world.addChild(viewedPill);
     const alignHint = new pixi.Text({
-      text: "viewed",
+      text: "Viewed",
       style: {
         fontFamily: "Nunito, sans-serif",
-        fontSize: 10,
-        fill: quiet,
+        fontSize: 11,
+        fontWeight: "700",
+        fill: ink,
       },
     });
-    alignHint.x = PAD_X + 4;
-    alignHint.y = alignY - 14;
+    alignHint.x = viewedX;
+    alignHint.y = viewedY;
     world.addChild(alignHint);
   }
 
@@ -760,7 +909,10 @@ export class PlanBoard {
     this.lastTrayLayout = layout;
     this.trayScrollY = clampTrayScrollY({
       scrollY: this.trayScrollY,
-      contentHeight: trayContentHeight(layout.components),
+      contentHeight: trayContentHeight({
+        components: layout.components,
+        trayWidth: width,
+      }),
       trayHeight,
     });
 
@@ -832,6 +984,7 @@ export class PlanBoard {
       trayHeight,
       scrollY: this.trayScrollY,
       scrollXByComponent: this.componentScrollX,
+      trayWidth: width,
     });
 
     for (const component of layout.components) {
@@ -899,15 +1052,15 @@ export class PlanBoard {
       });
       clip.addChild(chip);
       const label = new pixi.Text({
-        text: truncate(title, 16),
+        text: truncate(title, charsForWidth(rect.width)),
         style: {
           fontFamily: "Nunito, sans-serif",
-          fontSize: 12,
+          fontSize: 13,
           fill: ink,
         },
       });
-      label.x = rect.x + 8;
-      label.y = rect.y + 7;
+      label.x = rect.x + 10;
+      label.y = rect.y + 8;
       clip.addChild(label);
     }
   }
@@ -982,6 +1135,33 @@ function planTintAt(index: number): number {
   const name = names[index % names.length];
   if (name === undefined) return cssHex("--wt-plan-tint-0");
   return cssHex(name);
+}
+
+function occupantsInCycle(input: {
+  readonly cycle: string;
+  readonly schedule: readonly SchedulePlacement[];
+  readonly goals: ReadonlyMap<string, GoalRecord>;
+}): readonly { readonly id: string; readonly title: string }[] {
+  const rows: { readonly id: string; readonly title: string }[] = [];
+  for (const placement of input.schedule) {
+    if (placement.cycle !== input.cycle) continue;
+    const record = input.goals.get(placement.goal);
+    const title =
+      record === undefined || record.title.trim().length === 0
+        ? "Untitled goal"
+        : record.title;
+    rows.push({ id: placement.goal, title });
+  }
+  rows.sort((left, right) => left.title.localeCompare(right.title));
+  return rows;
+}
+
+function fitLine(value: string, width: number): string {
+  return truncate(value, charsForWidth(width));
+}
+
+function charsForWidth(width: number): number {
+  return Math.max(10, Math.floor((width - 16) / 7));
 }
 
 function shortId(id: string): string {

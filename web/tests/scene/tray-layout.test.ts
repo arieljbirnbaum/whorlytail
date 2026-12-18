@@ -97,6 +97,7 @@ test("bottom dock stacks from the calendar-facing top rim", () => {
     trayHeight: 160,
     scrollY: 0,
     scrollXByComponent: new Map(),
+    trayWidth: 800,
   });
   assert.equal(rects.length, 1);
   assert.equal(rects[0]?.y, 412);
@@ -110,7 +111,10 @@ test("top dock hugs the calendar-facing bottom rim", () => {
     blocks: [],
     schedule: [],
   });
-  const height = stackHeight(layout.components);
+  const height = stackHeight({
+    components: layout.components,
+    trayWidth: 800,
+  });
   const trayTop = 0;
   const trayHeight = 160;
   const rects = stackComponents({
@@ -120,9 +124,45 @@ test("top dock hugs the calendar-facing bottom rim", () => {
     trayHeight,
     scrollY: 0,
     scrollXByComponent: new Map(),
+    trayWidth: 800,
   });
   assert.equal(rects.length, 1);
   assert.equal(rects[0]?.y, trayTop + trayHeight - 12 - height);
+});
+
+test("singleton tray goals share a row when the tray is wide", () => {
+  const goals = new Map([
+    ["g/a", goal("g/a", "Alpha")],
+    ["g/b", goal("g/b", "Bravo")],
+  ]);
+  const layout = layoutTrayGraph({
+    goals,
+    parents: [],
+    blocks: [],
+    schedule: [],
+  });
+  const rects = stackComponents({
+    components: layout.components,
+    dock: "bottom",
+    trayTop: 0,
+    trayHeight: 200,
+    scrollY: 0,
+    scrollXByComponent: new Map(),
+    trayWidth: 800,
+  });
+  assert.equal(rects.length, 2);
+  assert.equal(rects[0]?.y, rects[1]?.y);
+  assert.notEqual(rects[0]?.x, rects[1]?.x);
+  const narrow = stackComponents({
+    components: layout.components,
+    dock: "bottom",
+    trayTop: 0,
+    trayHeight: 200,
+    scrollY: 0,
+    scrollXByComponent: new Map(),
+    trayWidth: 180,
+  });
+  assert.notEqual(narrow[0]?.y, narrow[1]?.y);
 });
 
 test("search matches unscheduled titles", () => {

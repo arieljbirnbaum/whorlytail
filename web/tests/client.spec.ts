@@ -91,7 +91,7 @@ test("keeps the goal title when the edit modal closes after a description change
 
 test("changes the password and rejects the old one", async ({ page }) => {
   await signUp(page, "ada");
-  await page.getByRole("button", { name: "Change password" }).click();
+  await page.getByRole("button", { name: "Account" }).click();
   const form = page.getByRole("form", { name: "Change password" });
   await form.getByLabel("Current password").fill(password);
   await form.getByLabel("New password").fill(nextPassword);

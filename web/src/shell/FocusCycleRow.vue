@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { shortId, type ReviewableCycle } from "../domain/focus.ts";
+import type { ReviewableCycle } from "../domain/focus.ts";
 
 defineProps<{
   entry: ReviewableCycle;
+  label: string;
 }>();
 
 const emit = defineEmits<{
@@ -19,7 +20,7 @@ const emit = defineEmits<{
   >
     <div class="focus-row-main">
       <p class="focus-cycle-label">
-        Review · {{ shortId(entry.cycle) }}
+        Review · {{ label }}
         <span class="focus-cycle-meta">
           · {{ entry.unfinishedCount }} unfinished
         </span>
