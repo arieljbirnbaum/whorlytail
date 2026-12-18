@@ -117,7 +117,7 @@ Overlap and `startTime < endTime` are decided on resolved instants.
 
 **Kind name.** Today’s live wire uses the top-level key `"backlog"` for plan-scoped data
 (goals, blocks, parents), because that was all a plan database held. Lean’s container is `Plan`
-(tracks + backlog + schedule). With no external clients yet, this epic **renames** that kind to
+(tracks + backlog + schedule). With no external clients yet, this slice **renames** that kind to
 `"plan"` when tracks/schedule/dues land (same object shape: `plan` URI, `query` / `command`,
 `version`, `idempotencyKey`). The old key is not kept as an alias.
 
@@ -443,10 +443,11 @@ Do eng consumes this sync; it is not this sketch.
 ## Day-0 differential
 
 Reference interpreter + differential suite coverage for the alpha Plan subset (tracks, cycles,
-schedule, dues, refusals) is a **day-0 requirement** of this epic, not a trailing nice-to-have.
+schedule, dues, refusals) is a **day-0 requirement** for tracks/cycles support, not a trailing nice-to-have.
 Without it, the Lean `Plan` / `Track` / `Cycle` inventory in [spec-conformance.md](spec-conformance.md)
 stays a gap while the server invents behaviour. Core keeps an abstract id so the differential path
-can use indices. Tracked as AIL-123; it runs with AIL-121 / AIL-122, not after alpha.
+can use indices. That differential coverage remains open and lands with the Plan domain and the
+server wire/RPC/persistence slice, not after alpha.
 
 ## Out of scope for this sketch
 

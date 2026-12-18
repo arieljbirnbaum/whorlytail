@@ -14,13 +14,14 @@ where
 import Control.Exception (onException)
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.UUID.Types qualified as UUID
-import Database.SQLite.Simple (Connection, execute_, withConnection)
+import Database.SQLite.Simple (Connection, withConnection)
 import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((<.>), (</>))
 import Whorlytail.Accounts.Db (AccountsDb, planIsOwnedBy)
 import Whorlytail.Accounts.Db qualified as Accounts
 import Whorlytail.Accounts.Session (Session, sessionAccount)
 import Whorlytail.Accounts.Types (AccountId (..), DeleteAccountRejection, PlanId (..), RowsDeleted, Username)
+import Whorlytail.Sqlite (prepareConnection)
 import Whorlytail.Tenant.Erasure (TenantDataOutcome, eraseSetAside, nothingSetAside, restoreDirectory, setDirectoryAside)
 import Whorlytail.Tenant.Migrations (MigrationError, migrate)
 
@@ -41,7 +42,7 @@ withPlanDb accounts tenantsDir session planId action = do
     else do
       createDirectoryIfMissing False (accountDir tenantsDir owner)
       withConnection (planPath tenantsDir owner planId) $ \conn -> do
-        execute_ conn "PRAGMA foreign_keys = ON"
+        prepareConnection conn
         migrated <- migrate conn
         case migrated of
           Left err -> pure (Left (PlanMigrationFailed err))
