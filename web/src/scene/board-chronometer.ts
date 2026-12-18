@@ -1,8 +1,12 @@
 import { chronometerWells } from "../domain/focus.ts";
-import { type BoardPaintInput, planTintAt } from "./board-paint-helpers.ts";
+import {
+  type BoardPaintInput,
+  type PixiContainer,
+  type PixiModule,
+  planTintAt,
+} from "./board-paint-helpers.ts";
 
-type PixiModule = typeof import("pixi.js");
-type Container = InstanceType<PixiModule["Container"]>;
+type Container = PixiContainer;
 
 export function paintChronometerLayer(input: {
   readonly pixi: PixiModule;

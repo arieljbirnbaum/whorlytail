@@ -7,6 +7,8 @@ import {
   occupantsInCycle,
   PAD_X,
   PAD_Y,
+  type PixiContainer,
+  type PixiModule,
   planTintAt,
 } from "./board-paint-helpers.ts";
 import {
@@ -21,8 +23,7 @@ import {
   TRACK_MIN_WIDTH_PX,
 } from "./projection.ts";
 
-type PixiModule = typeof import("pixi.js");
-type Container = InstanceType<PixiModule["Container"]>;
+type Container = PixiContainer;
 
 export function paintCalendarLayer(input: {
   readonly camera: CalendarCamera;

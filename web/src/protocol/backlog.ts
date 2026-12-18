@@ -27,11 +27,7 @@ import {
 import { uniqueOn, versionSchema } from "../json.ts";
 import { mergeGoalRecords } from "../model/backlog.ts";
 import { postJson } from "../transport.ts";
-import {
-  parseVersioned,
-  parseWriteAccepted,
-  type WriteRpcResult,
-} from "./account.ts";
+import { parseWriteAccepted, type WriteRpcResult } from "./account.ts";
 import type { Failure } from "./failure.ts";
 import { asFailure, type CallResult, decodeTransport } from "./result.ts";
 
@@ -127,13 +123,37 @@ export type GoalsRead =
 export type GoalsQueryFailure = Failure;
 export type GoalsQueryResult = CallResult<GoalsRead, GoalsQueryFailure>;
 
-export function parseGoalsRead(body: unknown): GoalsRead {
-  const read = parseVersioned(body);
-  if (read.kind === "unmodified")
-    return { kind: "unmodified", version: read.version };
-  const goals = parseGoalList(read.result);
-  if (goals === null) throw new Error("unreadable goal list");
-  return { kind: "snapshot", version: read.version, goals };
+function versionedEnvelope(body: unknown):
+  | { readonly kind: "unmodified"; readonly version: number }
+  | {
+      readonly kind: "snapshot";
+      readonly version: number;
+      readonly result: unknown;
+    }
+  | null {
+  const envelope = z
+    .union([
+      z.strictObject({ unmodified: z.null(), version: versionSchema }),
+      z.strictObject({ version: versionSchema, result: z.unknown() }),
+    ])
+    .safeParse(body);
+  if (!envelope.success) return null;
+  if ("unmodified" in envelope.data)
+    return { kind: "unmodified", version: envelope.data.version };
+  return {
+    kind: "snapshot",
+    version: envelope.data.version,
+    result: envelope.data.result,
+  };
+}
+
+export function parseGoalsRead(body: unknown): GoalsRead | null {
+  const envelope = versionedEnvelope(body);
+  if (envelope === null) return null;
+  if (envelope.kind === "unmodified") return envelope;
+  const goals = parseGoalList(envelope.result);
+  if (goals === null) return null;
+  return { kind: "snapshot", version: envelope.version, goals };
 }
 
 export async function queryGoals(
@@ -141,7 +161,11 @@ export async function queryGoals(
   plan: string,
   version: number | null,
 ): Promise<GoalsQueryResult> {
-  return queryPlanSlice(apiOrigin, plan, version, "goals", parseGoalsRead);
+  return queryPlanSlice(apiOrigin, plan, version, "goals", (body) => {
+    const read = parseGoalsRead(body);
+    if (read === null) throw new Error("unreadable goal list");
+    return read;
+  });
 }
 
 export async function backlogRpc(
@@ -450,30 +474,6 @@ export async function queryDues(
     if (read === null) throw new Error("unreadable due list");
     return read;
   });
-}
-
-function versionedEnvelope(body: unknown):
-  | { readonly kind: "unmodified"; readonly version: number }
-  | {
-      readonly kind: "snapshot";
-      readonly version: number;
-      readonly result: unknown;
-    }
-  | null {
-  const envelope = z
-    .union([
-      z.strictObject({ unmodified: z.null(), version: versionSchema }),
-      z.strictObject({ version: versionSchema, result: z.unknown() }),
-    ])
-    .safeParse(body);
-  if (!envelope.success) return null;
-  if ("unmodified" in envelope.data)
-    return { kind: "unmodified", version: envelope.data.version };
-  return {
-    kind: "snapshot",
-    version: envelope.data.version,
-    result: envelope.data.result,
-  };
 }
 
 function encodeCommandFields(

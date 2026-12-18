@@ -2,6 +2,8 @@ import type { IntentBus } from "../intent/bus.ts";
 import {
   type BoardPaintInput,
   charsForWidth,
+  type PixiContainer,
+  type PixiModule,
   shortId,
   truncate,
 } from "./board-paint-helpers.ts";
@@ -15,8 +17,7 @@ import {
   trayContentHeight,
 } from "./tray-layout.ts";
 
-type PixiModule = typeof import("pixi.js");
-type Container = InstanceType<PixiModule["Container"]>;
+type Container = PixiContainer;
 
 export function paintTrayLayer(input: {
   readonly trayDock: "top" | "bottom";

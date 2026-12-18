@@ -1,137 +1,47 @@
-import { match } from "ts-pattern";
 import {
   applyBacklogMutation,
   type BacklogData,
   type BacklogMutation,
 } from "../domain/backlog.ts";
-import type { WireDateTime } from "../domain/datetime.ts";
 import type { DependencyEdge } from "../domain/dependencies.ts";
-import type { GoalRecord, GoalState } from "../domain/goals.ts";
+import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
-import type { CycleInterval, WireTrackRow } from "../domain/tracks.ts";
+import type { WireTrackRow } from "../domain/tracks.ts";
 import {
   type Backlog,
   emptyBacklogState,
   replaceBacklogState,
 } from "../model/backlog.ts";
 
-export type BacklogCommand =
-  | {
-      readonly kind: "setGoal";
-      readonly idempotencyKey: string;
-      readonly goal: string;
-      readonly title: string;
-      readonly description: string;
-    }
-  | {
-      readonly kind: "setState";
-      readonly idempotencyKey: string;
-      readonly goal: string;
-      readonly state: GoalState;
-    }
-  | {
-      readonly kind: "removeGoal";
-      readonly idempotencyKey: string;
-      readonly goal: string;
-    }
-  | {
-      readonly kind: "addDependencyEdge";
-      readonly idempotencyKey: string;
-      readonly edge: DependencyEdge;
-    }
-  | {
-      readonly kind: "removeDependencyEdge";
-      readonly idempotencyKey: string;
-      readonly edge: DependencyEdge;
-    }
-  | {
-      readonly kind: "setParent";
-      readonly idempotencyKey: string;
-      readonly link: ParentLink;
-    }
-  | {
-      readonly kind: "unsetParent";
-      readonly idempotencyKey: string;
-      readonly goal: string;
-    }
-  | {
-      readonly kind: "addTrack";
-      readonly idempotencyKey: string;
-      readonly track: string;
-      readonly index: number;
-    }
-  | {
-      readonly kind: "removeTrack";
-      readonly idempotencyKey: string;
-      readonly track: string;
-    }
-  | {
-      readonly kind: "moveTrack";
-      readonly idempotencyKey: string;
-      readonly track: string;
-      readonly index: number;
-    }
-  | {
-      readonly kind: "addCycle";
-      readonly idempotencyKey: string;
-      readonly track: string;
-      readonly cycle: string;
-      readonly interval: CycleInterval;
-    }
-  | {
-      readonly kind: "removeCycle";
-      readonly idempotencyKey: string;
-      readonly cycle: string;
-    }
-  | {
-      readonly kind: "setCycleInterval";
-      readonly idempotencyKey: string;
-      readonly cycle: string;
-      readonly interval: CycleInterval;
-    }
-  | {
-      readonly kind: "moveCycle";
-      readonly idempotencyKey: string;
-      readonly cycle: string;
-      readonly track: string;
-    }
-  | {
-      readonly kind: "setSchedule";
-      readonly idempotencyKey: string;
-      readonly placement: SchedulePlacement;
-    }
-  | {
-      readonly kind: "unsetSchedule";
-      readonly idempotencyKey: string;
-      readonly goal: string;
-    }
-  | {
-      readonly kind: "setDue";
-      readonly idempotencyKey: string;
-      readonly goal: string;
-      readonly due: WireDateTime;
-    }
-  | {
-      readonly kind: "unsetDue";
-      readonly idempotencyKey: string;
-      readonly goal: string;
-    }
-  | {
-      readonly kind: "bulk";
-      readonly idempotencyKey: string;
-      readonly commands: readonly BacklogMutation[];
-    };
+export type BacklogCommand = {
+  readonly idempotencyKey: string;
+  readonly mutation: BacklogMutation;
+};
 
-export type DependencyCommand = Extract<
-  BacklogCommand,
-  { kind: "addDependencyEdge" | "removeDependencyEdge" }
->;
+export type DependencyCommand = {
+  readonly idempotencyKey: string;
+  readonly mutation: Extract<
+    BacklogMutation,
+    { kind: "addDependencyEdge" | "removeDependencyEdge" }
+  >;
+};
 
-export type ParentCommand = Extract<
-  BacklogCommand,
-  { kind: "setParent" | "unsetParent" }
->;
+export type ParentCommand = {
+  readonly idempotencyKey: string;
+  readonly mutation: Extract<
+    BacklogMutation,
+    { kind: "setParent" | "unsetParent" }
+  >;
+};
+
+export type GoalCommand = {
+  readonly idempotencyKey: string;
+  readonly mutation: Extract<
+    BacklogMutation,
+    { kind: "setGoal" | "setState" | "removeGoal" }
+  >;
+};
 
 export interface BacklogSync {
   readonly version: number;
@@ -170,111 +80,17 @@ export function backlogState(sync: BacklogSync): Backlog {
   };
 }
 
-export function mutationFromCommand(command: BacklogCommand): BacklogMutation {
-  return match(command)
-    .with({ kind: "setGoal" }, (setGoal) => ({
-      kind: "setGoal" as const,
-      goal: setGoal.goal,
-      title: setGoal.title,
-      description: setGoal.description,
-    }))
-    .with({ kind: "setState" }, (setState) => ({
-      kind: "setState" as const,
-      goal: setState.goal,
-      state: setState.state,
-    }))
-    .with({ kind: "removeGoal" }, (remove) => ({
-      kind: "removeGoal" as const,
-      goal: remove.goal,
-    }))
-    .with({ kind: "addDependencyEdge" }, (add) => ({
-      kind: "addDependencyEdge" as const,
-      edge: add.edge,
-    }))
-    .with({ kind: "removeDependencyEdge" }, (remove) => ({
-      kind: "removeDependencyEdge" as const,
-      edge: remove.edge,
-    }))
-    .with({ kind: "setParent" }, (setParent) => ({
-      kind: "setParent" as const,
-      link: setParent.link,
-    }))
-    .with({ kind: "unsetParent" }, (unset) => ({
-      kind: "unsetParent" as const,
-      goal: unset.goal,
-    }))
-    .with({ kind: "addTrack" }, (add) => ({
-      kind: "addTrack" as const,
-      track: add.track,
-      index: add.index,
-    }))
-    .with({ kind: "removeTrack" }, (remove) => ({
-      kind: "removeTrack" as const,
-      track: remove.track,
-    }))
-    .with({ kind: "moveTrack" }, (move) => ({
-      kind: "moveTrack" as const,
-      track: move.track,
-      index: move.index,
-    }))
-    .with({ kind: "addCycle" }, (add) => ({
-      kind: "addCycle" as const,
-      track: add.track,
-      cycle: add.cycle,
-      interval: add.interval,
-    }))
-    .with({ kind: "removeCycle" }, (remove) => ({
-      kind: "removeCycle" as const,
-      cycle: remove.cycle,
-    }))
-    .with({ kind: "setCycleInterval" }, (setInterval) => ({
-      kind: "setCycleInterval" as const,
-      cycle: setInterval.cycle,
-      interval: setInterval.interval,
-    }))
-    .with({ kind: "moveCycle" }, (move) => ({
-      kind: "moveCycle" as const,
-      cycle: move.cycle,
-      track: move.track,
-    }))
-    .with({ kind: "setSchedule" }, (set) => ({
-      kind: "setSchedule" as const,
-      placement: set.placement,
-    }))
-    .with({ kind: "unsetSchedule" }, (unset) => ({
-      kind: "unsetSchedule" as const,
-      goal: unset.goal,
-    }))
-    .with({ kind: "setDue" }, (set) => ({
-      kind: "setDue" as const,
-      goal: set.goal,
-      due: set.due,
-    }))
-    .with({ kind: "unsetDue" }, (unset) => ({
-      kind: "unsetDue" as const,
-      goal: unset.goal,
-    }))
-    .with({ kind: "bulk" }, (bulk) => ({
-      kind: "bulk" as const,
-      commands: bulk.commands,
-    }))
-    .exhaustive();
-}
-
 export function applyBacklogCommand(
   data: BacklogData,
   command: BacklogCommand,
 ): BacklogData {
-  return applyBacklogMutation(data, mutationFromCommand(command));
+  return applyBacklogMutation(data, command.mutation);
 }
 
 /** Goal-map-only apply for callers that ignore blocks and parents. */
 export function applyGoalCommand(
   goals: ReadonlyMap<string, GoalRecord>,
-  command: Extract<
-    BacklogCommand,
-    { kind: "setGoal" | "setState" | "removeGoal" }
-  >,
+  command: GoalCommand,
 ): ReadonlyMap<string, GoalRecord> {
   return applyBacklogCommand(
     {

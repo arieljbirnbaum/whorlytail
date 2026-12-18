@@ -6,6 +6,8 @@ import {
   type BoardPaintInput,
   cssHex,
   PAD_X,
+  type PixiContainer,
+  type PixiModule,
   trayBand,
 } from "./board-paint-helpers.ts";
 import { paintTrayLayer } from "./board-tray.ts";
@@ -33,9 +35,8 @@ import {
 
 export type { BoardPaintInput } from "./board-paint-helpers.ts";
 
-type PixiModule = typeof import("pixi.js");
 type Application = InstanceType<PixiModule["Application"]>;
-type Container = InstanceType<PixiModule["Container"]>;
+type Container = PixiContainer;
 
 const KEY_SCROLL_PX = 48;
 const PAGE_SCROLL_FRACTION = 0.85;

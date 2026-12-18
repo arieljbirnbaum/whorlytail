@@ -262,11 +262,13 @@ export function addGoal(
 ): string {
   const goal = goalUri(plan, newId());
   enqueueBacklog(session, sink, plan, {
-    kind: "setGoal",
     idempotencyKey: newId(),
-    goal,
-    title,
-    description,
+    mutation: {
+      kind: "setGoal",
+      goal,
+      title,
+      description,
+    },
   });
   return goal;
 }
@@ -295,11 +297,13 @@ export function putGoal(
   description: string,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "setGoal",
     idempotencyKey: newId(),
-    goal,
-    title,
-    description,
+    mutation: {
+      kind: "setGoal",
+      goal,
+      title,
+      description,
+    },
   });
 }
 
@@ -313,10 +317,12 @@ export function setGoalState(
   const current = visibleGoal(session, plan, goal);
   if (current === undefined || current.state === state) return;
   enqueueBacklog(session, sink, plan, {
-    kind: "setState",
     idempotencyKey: newId(),
-    goal,
-    state,
+    mutation: {
+      kind: "setState",
+      goal,
+      state,
+    },
   });
 }
 
@@ -328,9 +334,11 @@ export function removeGoal(
 ): void {
   if (visibleGoal(session, plan, goal) === undefined) return;
   enqueueBacklog(session, sink, plan, {
-    kind: "removeGoal",
     idempotencyKey: newId(),
-    goal,
+    mutation: {
+      kind: "removeGoal",
+      goal,
+    },
   });
 }
 
@@ -342,9 +350,11 @@ export function addRequirement(
   blocked: string,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "addDependencyEdge",
     idempotencyKey: newId(),
-    edge: { blocker, blocked },
+    mutation: {
+      kind: "addDependencyEdge",
+      edge: { blocker, blocked },
+    },
   });
 }
 
@@ -356,9 +366,11 @@ export function removeRequirement(
   blocked: string,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "removeDependencyEdge",
     idempotencyKey: newId(),
-    edge: { blocker, blocked },
+    mutation: {
+      kind: "removeDependencyEdge",
+      edge: { blocker, blocked },
+    },
   });
 }
 
@@ -370,9 +382,11 @@ export function setParent(
   parent: string,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "setParent",
     idempotencyKey: newId(),
-    link: { child, parent },
+    mutation: {
+      kind: "setParent",
+      link: { child, parent },
+    },
   });
 }
 
@@ -383,9 +397,11 @@ export function unsetParent(
   goal: string,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "unsetParent",
     idempotencyKey: newId(),
-    goal,
+    mutation: {
+      kind: "unsetParent",
+      goal,
+    },
   });
 }
 
@@ -401,10 +417,12 @@ export function addTrack(
     return null;
   const track = trackUri(plan, newId());
   enqueueBacklog(session, sink, plan, {
-    kind: "addTrack",
     idempotencyKey: newId(),
-    track,
-    index,
+    mutation: {
+      kind: "addTrack",
+      track,
+      index,
+    },
   });
   return track;
 }
@@ -416,9 +434,11 @@ export function removeTrack(
   track: string,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "removeTrack",
     idempotencyKey: newId(),
-    track,
+    mutation: {
+      kind: "removeTrack",
+      track,
+    },
   });
 }
 
@@ -430,10 +450,12 @@ export function moveTrack(
   index: number,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "moveTrack",
     idempotencyKey: newId(),
-    track,
-    index,
+    mutation: {
+      kind: "moveTrack",
+      track,
+      index,
+    },
   });
 }
 
@@ -445,11 +467,13 @@ export function addCycle(
   interval: CycleInterval,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "addCycle",
     idempotencyKey: newId(),
-    track,
-    cycle: cycleUri(plan, newId()),
-    interval,
+    mutation: {
+      kind: "addCycle",
+      track,
+      cycle: cycleUri(plan, newId()),
+      interval,
+    },
   });
 }
 
@@ -460,9 +484,11 @@ export function removeCycle(
   cycle: string,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "removeCycle",
     idempotencyKey: newId(),
-    cycle,
+    mutation: {
+      kind: "removeCycle",
+      cycle,
+    },
   });
 }
 
@@ -474,10 +500,12 @@ export function setCycleInterval(
   interval: CycleInterval,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "setCycleInterval",
     idempotencyKey: newId(),
-    cycle,
-    interval,
+    mutation: {
+      kind: "setCycleInterval",
+      cycle,
+      interval,
+    },
   });
 }
 
@@ -489,10 +517,12 @@ export function moveCycle(
   track: string,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "moveCycle",
     idempotencyKey: newId(),
-    cycle,
-    track,
+    mutation: {
+      kind: "moveCycle",
+      cycle,
+      track,
+    },
   });
 }
 
@@ -503,9 +533,11 @@ export function setSchedule(
   placement: SchedulePlacement,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "setSchedule",
     idempotencyKey: newId(),
-    placement,
+    mutation: {
+      kind: "setSchedule",
+      placement,
+    },
   });
 }
 
@@ -516,9 +548,11 @@ export function unsetSchedule(
   goal: string,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "unsetSchedule",
     idempotencyKey: newId(),
-    goal,
+    mutation: {
+      kind: "unsetSchedule",
+      goal,
+    },
   });
 }
 
@@ -530,10 +564,12 @@ export function setDue(
   due: WireDateTime,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "setDue",
     idempotencyKey: newId(),
-    goal,
-    due,
+    mutation: {
+      kind: "setDue",
+      goal,
+      due,
+    },
   });
 }
 
@@ -544,9 +580,11 @@ export function unsetDue(
   goal: string,
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "unsetDue",
     idempotencyKey: newId(),
-    goal,
+    mutation: {
+      kind: "unsetDue",
+      goal,
+    },
   });
 }
 
@@ -557,9 +595,11 @@ export function enqueueBulk(
   commands: readonly BacklogMutation[],
 ): void {
   enqueueBacklog(session, sink, plan, {
-    kind: "bulk",
     idempotencyKey: newId(),
-    commands,
+    mutation: {
+      kind: "bulk",
+      commands,
+    },
   });
 }
 

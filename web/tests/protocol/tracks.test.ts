@@ -204,22 +204,16 @@ test("pending track and schedule commands overlay the confirmed snapshot", () =>
     dues: [],
     pending: [
       {
-        kind: "addCycle",
         idempotencyKey: "c1",
-        track,
-        cycle,
-        interval,
+        mutation: { kind: "addCycle", track, cycle, interval },
       },
       {
-        kind: "setSchedule",
         idempotencyKey: "s1",
-        placement: { goal, cycle },
+        mutation: { kind: "setSchedule", placement: { goal, cycle } },
       },
       {
-        kind: "setDue",
         idempotencyKey: "d1",
-        goal,
-        due: wallDue,
+        mutation: { kind: "setDue", goal, due: wallDue },
       },
     ],
   };
@@ -244,7 +238,9 @@ test("removing a cycle clears placements that pointed at it", () => {
       { goal: `${goal}-other`, cycle: `${cycle}-kept` },
     ],
     dues: [{ goal, due: wallDue }],
-    pending: [{ kind: "removeCycle", idempotencyKey: "r", cycle }],
+    pending: [
+      { idempotencyKey: "r", mutation: { kind: "removeCycle", cycle } },
+    ],
   };
   const taken = takeBacklog(sync, 5);
   assert.deepEqual(taken.tracks, [{ track, cycles: [] }]);
@@ -274,7 +270,7 @@ test("removing a goal clears its schedule and due", () => {
       schedule: [{ goal, cycle }],
       dues: [{ goal, due: wallDue }],
     },
-    { kind: "removeGoal", idempotencyKey: "r", goal },
+    { idempotencyKey: "r", mutation: { kind: "removeGoal", goal } },
   );
   assert.equal(next.goals.has(goal), false);
   assert.deepEqual(next.schedule, []);
@@ -349,7 +345,9 @@ test("a bulk punt sequence overlays create, schedule, and cancel", () => {
     tracks: [{ track, cycles: [{ cycle, interval }] }],
     schedule: [],
     dues: [],
-    pending: [{ kind: "bulk", idempotencyKey: "punt-1", commands: steps }],
+    pending: [
+      { idempotencyKey: "punt-1", mutation: { kind: "bulk", commands: steps } },
+    ],
   };
   const taken = takeBacklog(sync, 7);
   assert.equal(taken.goals.get(deferred)?.title, "Later");

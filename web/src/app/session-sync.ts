@@ -23,7 +23,6 @@ import { receipt } from "../receipt.ts";
 import {
   backlogState,
   dropPendingHead,
-  mutationFromCommand,
   replaceBacklog,
   takeBacklog,
 } from "../sync/backlog.ts";
@@ -186,7 +185,7 @@ async function runBacklog(session: Session, sink: SessionSink): Promise<void> {
       plan,
       {
         idempotencyKey: command.idempotencyKey,
-        mutation: mutationFromCommand(command),
+        mutation: command.mutation,
       },
       version,
     );
