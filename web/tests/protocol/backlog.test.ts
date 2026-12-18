@@ -5,17 +5,10 @@ import type { GoalRecord } from "../../src/domain/goals.ts";
 import type { ParentLink } from "../../src/domain/parents.ts";
 import { parseStoredBacklog } from "../../src/persist.ts";
 import {
-  addDependencyEdgeBody,
-  applyDependencyCommand,
-  applyGoalCommand,
-  type BacklogSync,
   blocksQuery,
-  type DependencyCommand,
   decideBacklogPair,
-  dropPendingHead,
-  emptyBacklog,
+  encodeCommand,
   endpoint,
-  overlayGoals,
   parentsQuery,
   parseAccepted,
   parseBlockList,
@@ -24,14 +17,20 @@ import {
   parseGoalsRead,
   parseParentList,
   parseParentsRead,
-  removeDependencyEdgeBody,
+} from "../../src/protocol/index.ts";
+import {
+  applyDependencyCommand,
+  applyGoalCommand,
+  type BacklogSync,
+  type DependencyCommand,
+  dropPendingHead,
+  emptyBacklog,
+  overlayGoals,
   replaceBacklog,
-  setParentBody,
   takeBacklog,
-  unsetParentBody,
   visibleBlocks,
   visibleParents,
-} from "../../src/protocol/index.ts";
+} from "../../src/sync/backlog.ts";
 
 const plan =
   "whorlytail://ada@whorlytail.test/plan/00000000-0000-4000-8000-000000000001";
@@ -121,40 +120,66 @@ test("keeps dependency fields off a goal record", () => {
 });
 
 test("sends add and remove dependency with an idempotency key and the planned version", () => {
-  assert.deepEqual(addDependencyEdgeBody(edgeBody("edge-1", 4)), {
-    plan: {
+  assert.deepEqual(
+    encodeCommand({
       plan,
-      command: "addDependencyEdge",
-      edge: { blocker: "goal-b", blocked: "goal-a" },
       idempotencyKey: "edge-1",
       version: 4,
+      mutation: {
+        kind: "addDependencyEdge",
+        edge: { blocker: "goal-b", blocked: "goal-a" },
+      },
+    }),
+    {
+      plan: {
+        plan,
+        command: "addDependencyEdge",
+        edge: { blocker: "goal-b", blocked: "goal-a" },
+        idempotencyKey: "edge-1",
+        version: 4,
+      },
     },
-  });
-  assert.deepEqual(removeDependencyEdgeBody(edgeBody("edge-2", 5)), {
-    plan: {
+  );
+  assert.deepEqual(
+    encodeCommand({
       plan,
-      command: "removeDependencyEdge",
-      edge: { blocker: "goal-b", blocked: "goal-a" },
       idempotencyKey: "edge-2",
       version: 5,
+      mutation: {
+        kind: "removeDependencyEdge",
+        edge: { blocker: "goal-b", blocked: "goal-a" },
+      },
+    }),
+    {
+      plan: {
+        plan,
+        command: "removeDependencyEdge",
+        edge: { blocker: "goal-b", blocked: "goal-a" },
+        idempotencyKey: "edge-2",
+        version: 5,
+      },
     },
-  });
+  );
 });
 
 test("applying one dependency command twice stores a single edge", () => {
   const add: DependencyCommand = {
-    kind: "addDependencyEdge",
     idempotencyKey: "edge-1",
-    edge: { blocker: "goal-b", blocked: "goal-a" },
+    mutation: {
+      kind: "addDependencyEdge",
+      edge: { blocker: "goal-b", blocked: "goal-a" },
+    },
   };
   const once = applyDependencyCommand([], add);
   const twice = applyDependencyCommand(once, add);
   assert.deepEqual(once, [edge("goal-b", "goal-a")]);
   assert.equal(twice, once);
   const remove: DependencyCommand = {
-    kind: "removeDependencyEdge",
     idempotencyKey: "edge-2",
-    edge: { blocker: "goal-b", blocked: "goal-a" },
+    mutation: {
+      kind: "removeDependencyEdge",
+      edge: { blocker: "goal-b", blocked: "goal-a" },
+    },
   };
   const gone = applyDependencyCommand(twice, remove);
   assert.deepEqual(gone, []);
@@ -164,25 +189,31 @@ test("applying one dependency command twice stores a single edge", () => {
 test("an added edge keeps stored objects and sorts by blocker then blocked", () => {
   const kept = edge("goal-b", "goal-a");
   const added = applyDependencyCommand([kept], {
-    kind: "addDependencyEdge",
     idempotencyKey: "k",
-    edge: { blocker: "goal-a", blocked: "goal-c" },
+    mutation: {
+      kind: "addDependencyEdge",
+      edge: { blocker: "goal-a", blocked: "goal-c" },
+    },
   });
   assert.equal(added[1], kept);
   assert.deepEqual(added, [edge("goal-a", "goal-c"), kept]);
   const removingOther = applyDependencyCommand(added, {
-    kind: "removeDependencyEdge",
     idempotencyKey: "m",
-    edge: { blocker: "goal-z", blocked: "goal-y" },
+    mutation: {
+      kind: "removeDependencyEdge",
+      edge: { blocker: "goal-z", blocked: "goal-y" },
+    },
   });
   assert.equal(removingOther, added);
 });
 
 test("accepting a dependency stores the edge and leaves the goal map in place", () => {
   const add: DependencyCommand = {
-    kind: "addDependencyEdge",
     idempotencyKey: "edge-1",
-    edge: { blocker: goalB.id, blocked: goalA.id },
+    mutation: {
+      kind: "addDependencyEdge",
+      edge: { blocker: goalB.id, blocked: goalA.id },
+    },
   };
   const model: BacklogSync = {
     version: 4,
@@ -214,9 +245,11 @@ test("accepting a dependency stores the edge and leaves the goal map in place", 
       dues: [],
       pending: [
         {
-          kind: "removeDependencyEdge",
           idempotencyKey: "edge-2",
-          edge: { blocker: goalB.id, blocked: goalA.id },
+          mutation: {
+            kind: "removeDependencyEdge",
+            edge: { blocker: goalB.id, blocked: goalA.id },
+          },
         },
       ],
     },
@@ -230,9 +263,11 @@ test("accepting a dependency stores the edge and leaves the goal map in place", 
 test("a stale replacement keeps the pending dependency and its idempotency key", () => {
   const kept = edge("goal-b", "goal-a");
   const command: DependencyCommand = {
-    kind: "addDependencyEdge",
     idempotencyKey: "edge-1",
-    edge: { blocker: "goal-c", blocked: "goal-a" },
+    mutation: {
+      kind: "addDependencyEdge",
+      edge: { blocker: "goal-c", blocked: "goal-a" },
+    },
   };
   const added = edge("goal-a", "goal-d");
   const replaced = replaceBacklog(
@@ -270,11 +305,14 @@ test("a stale replacement keeps the pending dependency and its idempotency key",
   assert.equal(findEdge(replaced.blocks, "goal-b", "goal-a"), kept);
   assert.equal(findEdge(replaced.blocks, "goal-a", "goal-d"), added);
   assert.deepEqual(
-    addDependencyEdgeBody({
+    encodeCommand({
       plan,
-      edge: command.edge,
       idempotencyKey: command.idempotencyKey,
       version: replaced.version,
+      mutation: {
+        kind: "addDependencyEdge",
+        edge: command.mutation.edge,
+      },
     }),
     {
       plan: {
@@ -291,9 +329,11 @@ test("a stale replacement keeps the pending dependency and its idempotency key",
 test("a refused dependency leaves the version and the confirmed edges", () => {
   const blocks = [edge("goal-b", "goal-a")];
   const second: DependencyCommand = {
-    kind: "removeDependencyEdge",
     idempotencyKey: "edge-8",
-    edge: { blocker: "goal-b", blocked: "goal-a" },
+    mutation: {
+      kind: "removeDependencyEdge",
+      edge: { blocker: "goal-b", blocked: "goal-a" },
+    },
   };
   const dropped = dropPendingHead({
     version: 4,
@@ -305,9 +345,11 @@ test("a refused dependency leaves the version and the confirmed edges", () => {
     dues: [],
     pending: [
       {
-        kind: "addDependencyEdge",
         idempotencyKey: "edge-9",
-        edge: { blocker: "goal-a", blocked: "goal-b" },
+        mutation: {
+          kind: "addDependencyEdge",
+          edge: { blocker: "goal-a", blocked: "goal-b" },
+        },
       },
       second,
     ],
@@ -332,7 +374,12 @@ test("removing a goal drops edges that touch it, and changing state leaves those
       tracks: [],
       schedule: [],
       dues: [],
-      pending: [{ kind: "removeGoal", idempotencyKey: "r", goal: goalA.id }],
+      pending: [
+        {
+          idempotencyKey: "r",
+          mutation: { kind: "removeGoal", goal: goalA.id },
+        },
+      ],
     },
     4,
   );
@@ -351,10 +398,8 @@ test("removing a goal drops edges that touch it, and changing state leaves those
       dues: [],
       pending: [
         {
-          kind: "setState",
           idempotencyKey: "s",
-          goal: goalA.id,
-          state: "completed",
+          mutation: { kind: "setState", goal: goalA.id, state: "completed" },
         },
       ],
     },
@@ -376,17 +421,17 @@ test("pending dependency edits show on top of the confirmed edges", () => {
     dues: [],
     pending: [
       {
-        kind: "setGoal",
         idempotencyKey: "s",
-        goal: goalA.id,
-        title: "Renamed",
-        description: "",
+        mutation: {
+          kind: "setGoal",
+          goal: goalA.id,
+          title: "Renamed",
+          description: "",
+        },
       },
       {
-        kind: "setState",
         idempotencyKey: "t",
-        goal: goalA.id,
-        state: "completed",
+        mutation: { kind: "setState", goal: goalA.id, state: "completed" },
       },
     ],
   };
@@ -406,16 +451,20 @@ test("pending dependency edits show on top of the confirmed edges", () => {
     dues: [],
     pending: [
       {
-        kind: "removeDependencyEdge",
         idempotencyKey: "r",
-        edge: { blocker: "goal-b", blocked: "goal-a" },
+        mutation: {
+          kind: "removeDependencyEdge",
+          edge: { blocker: "goal-b", blocked: "goal-a" },
+        },
       },
       {
-        kind: "addDependencyEdge",
         idempotencyKey: "a",
-        edge: { blocker: "goal-c", blocked: "goal-a" },
+        mutation: {
+          kind: "addDependencyEdge",
+          edge: { blocker: "goal-c", blocked: "goal-a" },
+        },
       },
-      { kind: "removeGoal", idempotencyKey: "g", goal: "goal-a" },
+      { idempotencyKey: "g", mutation: { kind: "removeGoal", goal: "goal-a" } },
     ],
   };
   assert.deepEqual(visibleBlocks(editing), []);
@@ -522,11 +571,13 @@ test("overlay changes only the goal a command touches", () => {
     [],
     [
       {
-        kind: "setGoal",
         idempotencyKey: "k",
-        goal: goalA.id,
-        title: "Renamed",
-        description: "more",
+        mutation: {
+          kind: "setGoal",
+          goal: goalA.id,
+          title: "Renamed",
+          description: "more",
+        },
       },
     ],
   );
@@ -540,33 +591,30 @@ test("overlay changes only the goal a command touches", () => {
 
 test("a new goal starts as needs action and removal drops only that goal", () => {
   const created = applyGoalCommand(new Map(), {
-    kind: "setGoal",
     idempotencyKey: "k",
-    goal: goalA.id,
-    title: "Alpha",
-    description: "",
+    mutation: {
+      kind: "setGoal",
+      goal: goalA.id,
+      title: "Alpha",
+      description: "",
+    },
   });
   assert.equal(created.get(goalA.id)?.state, "needsAction");
   const withState = applyGoalCommand(created, {
-    kind: "setState",
     idempotencyKey: "s",
-    goal: goalA.id,
-    state: "completed",
+    mutation: { kind: "setState", goal: goalA.id, state: "completed" },
   });
   assert.equal(withState.get(goalA.id)?.state, "completed");
   assert.equal(
     applyGoalCommand(withState, {
-      kind: "setState",
       idempotencyKey: "m",
-      goal: "missing",
-      state: "cancelled",
+      mutation: { kind: "setState", goal: "missing", state: "cancelled" },
     }),
     withState,
   );
   const removed = applyGoalCommand(withState, {
-    kind: "removeGoal",
     idempotencyKey: "r",
-    goal: goalA.id,
+    mutation: { kind: "removeGoal", goal: goalA.id },
   });
   assert.equal(removed.has(goalA.id), false);
 });
@@ -582,11 +630,13 @@ test("taking an acceptance applies the head command and a past receipt does not 
     dues: [],
     pending: [
       {
-        kind: "setGoal",
         idempotencyKey: "k",
-        goal: goalA.id,
-        title: "Alpha",
-        description: "",
+        mutation: {
+          kind: "setGoal",
+          goal: goalA.id,
+          title: "Alpha",
+          description: "",
+        },
       },
     ],
   };
@@ -627,14 +677,14 @@ test("a matching conditional read is unmodified and a miss keeps the snapshot", 
     version: 8,
     goals: [],
   });
-  assert.throws(() => parseGoalsRead({ version: 7 }));
-  assert.throws(() => parseGoalsRead({ version: -1, result: [] }));
+  assert.equal(parseGoalsRead({ version: 7 }), null);
+  assert.equal(parseGoalsRead({ version: -1, result: [] }), null);
   assert.equal(endpoint("", "/rpc"), "/rpc");
   assert.equal(
     endpoint("https://api.example/", "/query"),
     "https://api.example/query",
   );
-  assert.throws(() => parseGoalsRead({ version: 7, unexpected: true }));
+  assert.equal(parseGoalsRead({ version: 7, unexpected: true }), null);
   assert.throws(() => parseAccepted({ accepted: null, unexpected: true }));
   assert.equal(
     parseGoalList([
@@ -812,11 +862,14 @@ test("rejects a parents payload that is not a distinct list of links", () => {
 
 test("setParent and unsetParent bodies match the live wire", () => {
   assert.deepEqual(
-    setParentBody({
+    encodeCommand({
       plan,
-      link: { child: "goal-a", parent: "goal-b" },
       idempotencyKey: "p1",
       version: 3,
+      mutation: {
+        kind: "setParent",
+        link: { child: "goal-a", parent: "goal-b" },
+      },
     }),
     {
       plan: {
@@ -830,11 +883,11 @@ test("setParent and unsetParent bodies match the live wire", () => {
     },
   );
   assert.deepEqual(
-    unsetParentBody({
+    encodeCommand({
       plan,
-      goal: "goal-a",
       idempotencyKey: "p2",
       version: 4,
+      mutation: { kind: "unsetParent", goal: "goal-a" },
     }),
     {
       plan: {
@@ -862,9 +915,11 @@ test("setParent adds the dependency edge and the parent link", () => {
     dues: [],
     pending: [
       {
-        kind: "setParent",
         idempotencyKey: "p1",
-        link: { child: goalA.id, parent: goalB.id },
+        mutation: {
+          kind: "setParent",
+          link: { child: goalA.id, parent: goalB.id },
+        },
       },
     ],
   };
@@ -892,9 +947,11 @@ test("removing a dependency that carried a parent drops that parent link", () =>
     dues: [],
     pending: [
       {
-        kind: "removeDependencyEdge",
         idempotencyKey: "r1",
-        edge: { blocker: goalA.id, blocked: goalB.id },
+        mutation: {
+          kind: "removeDependencyEdge",
+          edge: { blocker: goalA.id, blocked: goalB.id },
+        },
       },
     ],
   };
@@ -917,7 +974,12 @@ test("unsetParent keeps the dependency edge", () => {
     tracks: [],
     schedule: [],
     dues: [],
-    pending: [{ kind: "unsetParent", idempotencyKey: "u1", goal: goalA.id }],
+    pending: [
+      {
+        idempotencyKey: "u1",
+        mutation: { kind: "unsetParent", goal: goalA.id },
+      },
+    ],
   };
   const taken = takeBacklog(model, 6);
   assert.equal(taken.blocks[0], edgeAB);
@@ -939,7 +1001,9 @@ test("removing a goal drops parent links that touch it", () => {
     tracks: [],
     schedule: [],
     dues: [],
-    pending: [{ kind: "removeGoal", idempotencyKey: "r", goal: goalA.id }],
+    pending: [
+      { idempotencyKey: "r", mutation: { kind: "removeGoal", goal: goalA.id } },
+    ],
   };
   const taken = takeBacklog(model, 4);
   assert.deepEqual(taken.blocks, []);
@@ -989,13 +1053,4 @@ function findEdge(
   return edges.find(
     (item) => item.blocker === blocker && item.blocked === blocked,
   );
-}
-
-function edgeBody(idempotencyKey: string, version: number) {
-  return {
-    plan,
-    edge: { blocker: "goal-b", blocked: "goal-a" },
-    idempotencyKey,
-    version,
-  };
 }

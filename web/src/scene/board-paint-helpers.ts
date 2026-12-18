@@ -1,0 +1,106 @@
+import type { DependencyEdge } from "../domain/dependencies.ts";
+import type { GoalRecord } from "../domain/goals.ts";
+import type { ParentLink } from "../domain/parents.ts";
+import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
+import type { WireTrackRow } from "../domain/tracks.ts";
+
+export type BoardPaintInput = {
+  readonly goals: ReadonlyMap<string, GoalRecord>;
+  readonly blocks: readonly DependencyEdge[];
+  readonly parents: readonly ParentLink[];
+  readonly tracks: readonly WireTrackRow[];
+  readonly schedule: readonly SchedulePlacement[];
+  readonly dues: readonly DueRow[];
+  readonly timeZone: string;
+  readonly nowMs: number;
+  readonly searchQuery: string;
+  readonly searchFocusGoal: string | null;
+  readonly selectedGoal: string | null;
+  readonly reviewableCycles: ReadonlySet<string>;
+};
+
+export const PAD_X = 12;
+export const PAD_Y = 10;
+export const COLUMN_GAP = 6;
+export const TRAY_FRACTION = 0.3;
+export const TRAY_MAX_HEIGHT = 220;
+export const TRAY_MIN_HEIGHT = 120;
+
+export function trayBand(
+  dock: "top" | "bottom",
+  height: number,
+): { readonly top: number; readonly height: number } {
+  const trayHeight = Math.min(
+    TRAY_MAX_HEIGHT,
+    Math.max(TRAY_MIN_HEIGHT, Math.floor(height * TRAY_FRACTION)),
+  );
+  return {
+    top: dock === "top" ? 0 : height - trayHeight,
+    height: trayHeight,
+  };
+}
+
+export function cssHex(name: string): number {
+  const raw = getComputedStyle(document.documentElement)
+    .getPropertyValue(name)
+    .trim();
+  const match = /^#([\da-fA-F]{6})$/.exec(raw);
+  const digits = match?.[1];
+  if (digits === undefined) {
+    throw new Error(`${name} is not a 6-digit hex color`);
+  }
+  return Number.parseInt(digits, 16);
+}
+
+export function planTintAt(index: number): number {
+  const names = [
+    "--wt-plan-tint-0",
+    "--wt-plan-tint-1",
+    "--wt-plan-tint-2",
+    "--wt-plan-tint-3",
+  ] as const;
+  const name = names[index % names.length];
+  if (name === undefined) return cssHex("--wt-plan-tint-0");
+  return cssHex(name);
+}
+
+export function occupantsInCycle(input: {
+  readonly cycle: string;
+  readonly schedule: readonly SchedulePlacement[];
+  readonly goals: ReadonlyMap<string, GoalRecord>;
+}): readonly { readonly id: string; readonly title: string }[] {
+  const rows: { readonly id: string; readonly title: string }[] = [];
+  for (const placement of input.schedule) {
+    if (placement.cycle !== input.cycle) continue;
+    const record = input.goals.get(placement.goal);
+    const title =
+      record === undefined || record.title.trim().length === 0
+        ? "Untitled goal"
+        : record.title;
+    rows.push({ id: placement.goal, title });
+  }
+  rows.sort((left, right) => left.title.localeCompare(right.title));
+  return rows;
+}
+
+export function fitLine(value: string, width: number): string {
+  return truncate(value, charsForWidth(width));
+}
+
+export function charsForWidth(width: number): number {
+  return Math.max(10, Math.floor((width - 16) / 7));
+}
+
+export function shortId(id: string): string {
+  const slash = id.lastIndexOf("/");
+  const tail = slash >= 0 ? id.slice(slash + 1) : id;
+  return tail.slice(0, 8);
+}
+
+export function truncate(value: string, max: number): string {
+  if (value.length <= max) return value;
+  return `${value.slice(0, max - 1)}…`;
+}
+
+export type PixiModule = typeof import("pixi.js");
+export type PixiContainer = InstanceType<PixiModule["Container"]>;

@@ -5,8 +5,8 @@ import type { DependencyEdge } from "../../src/domain/dependencies.ts";
 import { parseStoredAccount, parseStoredBacklog } from "../../src/persist.ts";
 import {
   classifyFailure,
+  encodeCommand,
   type Failure,
-  removeDependencyEdgeBody,
 } from "../../src/protocol/index.ts";
 
 const plan =
@@ -21,11 +21,14 @@ test("a replay after 412 keeps the idempotency key and uses the server version",
   assert.deepEqual(failure, { kind: "versionMismatch", version: 7 });
   if (failure.kind !== "versionMismatch") return;
   assert.deepEqual(
-    removeDependencyEdgeBody({
+    encodeCommand({
       plan,
-      edge: { blocker: "goal-b", blocked: "goal-a" },
       idempotencyKey: "edge-2",
       version: 5,
+      mutation: {
+        kind: "removeDependencyEdge",
+        edge: { blocker: "goal-b", blocked: "goal-a" },
+      },
     }),
     {
       plan: {

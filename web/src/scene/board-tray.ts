@@ -1,0 +1,210 @@
+import type { IntentBus } from "../intent/bus.ts";
+import {
+  type BoardPaintInput,
+  charsForWidth,
+  type PixiContainer,
+  type PixiModule,
+  shortId,
+  truncate,
+} from "./board-paint-helpers.ts";
+import {
+  clampTrayScrollY,
+  layoutTrayGraph,
+  matchingGoalIds,
+  stackComponents,
+  TRAY_PAD,
+  type TrayGraphLayout,
+  trayContentHeight,
+} from "./tray-layout.ts";
+
+type Container = PixiContainer;
+
+export function paintTrayLayer(input: {
+  readonly trayDock: "top" | "bottom";
+  readonly trayScrollY: number;
+  readonly componentScrollX: ReadonlyMap<number, number>;
+  readonly bus: IntentBus;
+  readonly pixi: PixiModule;
+  readonly world: Container;
+  readonly paint: BoardPaintInput;
+  readonly width: number;
+  readonly trayTop: number;
+  readonly trayHeight: number;
+  readonly ink: number;
+  readonly marigold: number;
+  readonly quiet: number;
+  readonly surface: number;
+}): {
+  readonly trayScrollY: number;
+  readonly lastTrayLayout: TrayGraphLayout;
+} {
+  const {
+    trayDock,
+    bus,
+    pixi,
+    world,
+    paint,
+    width,
+    trayTop,
+    trayHeight,
+    ink,
+    marigold,
+    quiet,
+    surface,
+  } = input;
+
+  const layout = layoutTrayGraph({
+    goals: paint.goals,
+    parents: paint.parents,
+    blocks: paint.blocks,
+    schedule: paint.schedule,
+  });
+  const lastTrayLayout = layout;
+  const trayScrollY = clampTrayScrollY({
+    scrollY: input.trayScrollY,
+    contentHeight: trayContentHeight({
+      components: layout.components,
+      trayWidth: width,
+    }),
+    trayHeight,
+  });
+
+  const bg = new pixi.Graphics()
+    .rect(0, trayTop, width, trayHeight)
+    .fill({ color: surface, alpha: 0.94 });
+  world.addChild(bg);
+
+  const rimY = trayDock === "bottom" ? trayTop : trayTop + trayHeight - 1;
+  const rim = new pixi.Graphics()
+    .rect(0, rimY, width, 1)
+    .fill({ color: ink, alpha: 0.12 });
+  world.addChild(rim);
+
+  const handleY =
+    trayDock === "bottom" ? trayTop + 6 : trayTop + trayHeight - 14;
+  const handle = new pixi.Graphics()
+    .roundRect(width / 2 - 28, handleY, 56, 8, 4)
+    .fill({ color: quiet, alpha: 0.55 });
+  handle.eventMode = "static";
+  handle.cursor = "pointer";
+  handle.on("pointertap", () => {
+    bus.publish({
+      kind: "trayDock",
+      dock: trayDock === "top" ? "bottom" : "top",
+    });
+  });
+  world.addChild(handle);
+
+  const matches = new Set(
+    matchingGoalIds({
+      goals: paint.goals,
+      schedule: paint.schedule,
+      query: paint.searchQuery,
+    }),
+  );
+
+  if (layout.components.length === 0) {
+    const empty = new pixi.Text({
+      text: "No goals yet — use + to add one.",
+      style: {
+        fontFamily: "Nunito, sans-serif",
+        fontSize: 13,
+        fill: quiet,
+      },
+    });
+    empty.x = TRAY_PAD;
+    empty.y = trayDock === "bottom" ? trayTop + 28 : trayTop + trayHeight - 36;
+    world.addChild(empty);
+    return { trayScrollY, lastTrayLayout };
+  }
+
+  const clip = new pixi.Container();
+  clip.x = 0;
+  clip.y = trayTop;
+  const mask = new pixi.Graphics()
+    .rect(0, 0, width, trayHeight)
+    .fill({ color: 0xffffff });
+  clip.addChild(mask);
+  clip.mask = mask;
+  world.addChild(clip);
+
+  const rects = stackComponents({
+    components: layout.components,
+    dock: trayDock,
+    trayTop: 0,
+    trayHeight,
+    scrollY: trayScrollY,
+    scrollXByComponent: input.componentScrollX,
+    trayWidth: width,
+  });
+
+  for (const component of layout.components) {
+    if (component.levelCount < 2) continue;
+    for (let level = 0; level < component.levelCount - 1; level += 1) {
+      const leftNodes = component.nodes.filter((node) => node.level === level);
+      const rightNodes = component.nodes.filter(
+        (node) => node.level === level + 1,
+      );
+      for (const child of rightNodes) {
+        const parentId = paint.parents.find(
+          (link) => link.child === child.goal,
+        )?.parent;
+        if (parentId === undefined) continue;
+        if (!leftNodes.some((node) => node.goal === parentId)) continue;
+        const from = rects.find((rect) => rect.goal === parentId);
+        const to = rects.find((rect) => rect.goal === child.goal);
+        if (from === undefined || to === undefined) continue;
+        const stem = new pixi.Graphics()
+          .moveTo(from.x + from.width, from.y + from.height / 2)
+          .lineTo(to.x, to.y + to.height / 2)
+          .stroke({ width: 1.5, color: quiet, alpha: 0.35 });
+        clip.addChild(stem);
+      }
+    }
+  }
+
+  for (const rect of rects) {
+    if (rect.y + rect.height < 0 || rect.y > trayHeight) continue;
+    const record = paint.goals.get(rect.goal);
+    const title =
+      record === undefined || record.title.trim().length === 0
+        ? shortId(rect.goal)
+        : record.title;
+    const isFocus = paint.searchFocusGoal === rect.goal;
+    const isMatch = matches.has(rect.goal);
+    const isSelected = paint.selectedGoal === rect.goal;
+    const strokeColor = isFocus || isSelected ? marigold : ink;
+    const strokeAlpha = isFocus ? 0.95 : isMatch ? 0.7 : isSelected ? 0.8 : 0.2;
+    const chip = new pixi.Graphics()
+      .roundRect(rect.x, rect.y, rect.width, rect.height, 4)
+      .fill({
+        color: isMatch || isFocus ? marigold : surface,
+        alpha: isFocus ? 0.35 : isMatch ? 0.22 : 0.98,
+      })
+      .stroke({
+        width: isFocus || isSelected ? 2 : 1,
+        color: strokeColor,
+        alpha: strokeAlpha,
+      });
+    chip.eventMode = "static";
+    chip.cursor = "pointer";
+    const goalId = rect.goal;
+    chip.on("pointertap", () => {
+      bus.publish({ kind: "selectGoal", goal: goalId });
+      bus.publish({ kind: "openGoalEdit", goal: goalId });
+    });
+    clip.addChild(chip);
+    const label = new pixi.Text({
+      text: truncate(title, charsForWidth(rect.width)),
+      style: {
+        fontFamily: "Nunito, sans-serif",
+        fontSize: 13,
+        fill: ink,
+      },
+    });
+    label.x = rect.x + 10;
+    label.y = rect.y + 8;
+    clip.addChild(label);
+  }
+  return { trayScrollY, lastTrayLayout };
+}

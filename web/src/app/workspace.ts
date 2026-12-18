@@ -1,7 +1,7 @@
 import type { WireDateTime } from "../domain/datetime.ts";
 import type { GoalState } from "../domain/goals.ts";
 import type { CycleInterval } from "../domain/tracks.ts";
-import { visibleTracks } from "../protocol/index.ts";
+import { visibleTracks } from "../sync/backlog.ts";
 import type { PuntGoalInput } from "../ui/contract.ts";
 import { defaultCycleInterval } from "./default-cycle.ts";
 import {
