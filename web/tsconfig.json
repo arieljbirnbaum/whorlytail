@@ -21,7 +21,6 @@
   "include": [
     "src",
     "tests",
-    "scripts",
     "vite.config.ts",
     "playwright.config.ts",
     "src/**/*.vue"

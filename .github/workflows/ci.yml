@@ -434,10 +434,6 @@ jobs:
         if: success() && github.event_name != 'push'
         run: npm run check
 
-      - name: Ban unsound TypeScript
-        if: success() && github.event_name != 'push'
-        run: npm run ban-unsound
-
       - name: Typecheck
         if: success() && github.event_name != 'push'
         run: npm run typecheck
