@@ -45,6 +45,28 @@ rateLimits:
     perAccount:
       attempts: 10
       per: "15m"
+  requestPasswordReset:
+    perClient:
+      attempts: 5
+      per: "1h"
+    perUsername:
+      attempts: 5
+      per: "1h"
+  completePasswordReset:
+    perClient:
+      attempts: 10
+      per: "15m"
+  verifyEmail:
+    perClient:
+      attempts: 20
+      per: "1h"
+  requestEmailChange:
+    perClient:
+      attempts: 5
+      per: "1h"
+    perAccount:
+      attempts: 5
+      per: "1h"
   # What each limiter remembers at most. When it is full the keys closest to a full bucket are forgotten.
   maxTrackedKeys: 20000
 
@@ -54,3 +76,18 @@ rateLimits:
 passwordHashing:
   maxConcurrent: 2
   maxQueued: 8
+
+# Outbound mail for email verification and password reset. The SMTP password is only
+# WHORLYTAIL_SMTP_PASSWORD in the process environment (never in this file). Production uses
+# Cloudflare Email Sending; local and CI can set delivery.kind to log.
+mail:
+  fromAddress: "noreply@whorlytail.ailurid.app"
+  fromName: "Whorlytail"
+  appOrigin: "https://whorlytail.ailurid.app"
+  emailVerificationLifetime: "24h"
+  passwordResetLifetime: "1h"
+  delivery:
+    kind: smtp
+    host: "smtp.mx.cloudflare.net"
+    port: 465
+    username: "api_token"

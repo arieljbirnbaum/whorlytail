@@ -26,6 +26,15 @@ module Whorlytail.Accounts.Types
     SetPlanTimeZoneRejection (..),
     ClearPlanTimeZoneRejection (..),
     DeleteAccountRejection (..),
+    Email (..),
+    emailText,
+    EmailRejection (..),
+    checkEmail,
+    renderEmailRejection,
+    RequestEmailChangeRejection (..),
+    VerifyEmailRejection (..),
+    CompletePasswordResetRejection (..),
+    AccountEmail (..),
     RowsDeleted (..),
   )
 where
@@ -36,6 +45,13 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.UUID.Types (UUID)
 import Data.Word (Word32)
+import Whorlytail.Email
+  ( Email (..),
+    EmailRejection (..),
+    checkEmail,
+    emailText,
+    renderEmailRejection,
+  )
 import Whorlytail.Time.Zone (ZoneName)
 
 newtype AccountId = AccountId Int64
@@ -130,6 +146,23 @@ data RenamePlanRejection = UnknownPlan
 data ChangePasswordRejection
   = CurrentPasswordWrong
   | NewPasswordRejected PasswordRejection
+  deriving (Eq, Show)
+
+data RequestEmailChangeRejection
+  = EmailAddressRejected EmailRejection
+  | EmailAddressTaken
+  deriving (Eq, Show)
+
+data VerifyEmailRejection = EmailTokenInvalid
+  deriving (Eq, Show)
+
+data CompletePasswordResetRejection
+  = ResetTokenInvalid
+  | ResetPasswordRejected PasswordRejection
+  deriving (Eq, Show)
+
+-- What the profile query shows for email: only a verified address, or nothing.
+data AccountEmail = AccountEmail Email
   deriving (Eq, Show)
 
 data SetAccountTimeZoneRejection = AccountTimeZoneInvalid

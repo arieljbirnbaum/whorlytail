@@ -50,8 +50,8 @@ An operator who can run the server binary as the service user can reset a locked
 `whorlytail-server reset-password USERNAME`. The new password is read from stdin (never from
 arguments), checked with the same length rule, hashed with `hashPassword`, and stored with
 `Accounts.Db.setPasswordEndingSessions`, which ends every session of the account and starts none
-(there is no caller to receive a token). A self-serve reset for users is not built yet; accounts have
-no email today, so that path needs a separate design.
+(there is no caller to receive a token). Users with a verified email can reset without an operator;
+see [password-reset.md](password-reset.md).
 
 A new password, at sign-up, in `changePassword`, and in `reset-password`, has at least 8 and at most
 255 characters, counted as Unicode code points (so eight emoji are enough and 255 accented letters

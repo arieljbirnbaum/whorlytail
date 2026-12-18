@@ -28,6 +28,13 @@ module Whorlytail.Accounts.Db
     setPlanTimeZoneOn,
     planIsOwnedBy,
     deleteAccount,
+    lookupVerifiedEmail,
+    lookupAccountEmail,
+    accountIdForVerifiedEmail,
+    beginEmailVerification,
+    consumeEmailVerification,
+    beginPasswordReset,
+    consumePasswordReset,
     WriteEffect (..),
     WorkingResult (..),
     commitWorkingCommand,
@@ -351,13 +358,121 @@ listPlansAt db (AccountId owner) =
         ]
       )
 
-readAccount :: AccountsDb -> AccountId -> IO (Maybe (Username, ZoneName, Int64))
+readAccount :: AccountsDb -> AccountId -> IO (Maybe (Username, ZoneName, Maybe AccountEmail, Int64))
 readAccount db (AccountId owner) =
   withAccounts db $ \conn -> do
-    rows <- query conn "SELECT username, time_zone, revision FROM accounts WHERE id = ?" (Only owner)
+    rows <-
+      query
+        conn
+        "SELECT username, time_zone, email, email_verified_at, revision FROM accounts WHERE id = ?"
+        (Only owner)
     pure $ case rows of
-      [(name, ZoneColumn zone, revision)] -> Just (Username name, zone, revision)
+      [(name, ZoneColumn zone, email, verifiedAt :: Maybe Int64, revision)] ->
+        Just (Username name, zone, verifiedEmail email verifiedAt, revision)
       _ -> Nothing
+
+verifiedEmail :: Maybe Text -> Maybe Int64 -> Maybe AccountEmail
+verifiedEmail (Just address) (Just _) = Just (AccountEmail (Email address))
+verifiedEmail _ _ = Nothing
+
+lookupVerifiedEmail :: AccountsDb -> AccountId -> IO (Maybe Email)
+lookupVerifiedEmail db (AccountId owner) =
+  withAccounts db $ \conn -> do
+    rows <-
+      query
+        conn
+        "SELECT email FROM accounts WHERE id = ? AND email IS NOT NULL AND email_verified_at IS NOT NULL"
+        (Only owner)
+    pure $ case rows of
+      [Only address] -> Just (Email address)
+      _ -> Nothing
+
+lookupAccountEmail :: AccountsDb -> AccountId -> IO (Maybe AccountEmail)
+lookupAccountEmail db account =
+  fmap (fmap AccountEmail) (lookupVerifiedEmail db account)
+
+accountIdForVerifiedEmail :: AccountsDb -> Email -> IO (Maybe AccountId)
+accountIdForVerifiedEmail db (Email address) =
+  withAccounts db $ \conn -> do
+    rows <-
+      query
+        conn
+        "SELECT id FROM accounts WHERE email = ? AND email_verified_at IS NOT NULL"
+        (Only address)
+    pure $ case rows of
+      [Only accountId] -> Just (AccountId accountId)
+      _ -> Nothing
+
+-- Replaces any unused verification tokens for the account and stores a new one.
+beginEmailVerification :: AccountsDb -> AccountId -> Email -> TokenHash -> UTCTime -> UTCTime -> IO ()
+beginEmailVerification db (AccountId owner) (Email address) (TokenHash tokenHash) now expires =
+  withAccounts db $ \conn -> withImmediateTransaction conn $ do
+    execute conn "DELETE FROM email_verifications WHERE account_id = ?" (Only owner)
+    execute
+      conn
+      "INSERT INTO email_verifications (token_hash, account_id, email, created_at, expires_at) VALUES (?, ?, ?, ?, ?)"
+      (tokenHash, owner, address, InstantColumn now, InstantColumn expires)
+
+-- Marks the address verified when the token is still valid. Refuses when another account already
+-- holds that verified address.
+consumeEmailVerification :: AccountsDb -> TokenHash -> UTCTime -> IO (Either VerifyEmailRejection AccountId)
+consumeEmailVerification db (TokenHash tokenHash) now =
+  withAccounts db $ \conn -> withImmediateTransaction conn $ do
+    rows <-
+      query
+        conn
+        "SELECT account_id, email, expires_at FROM email_verifications WHERE token_hash = ?"
+        (Only tokenHash)
+    case rows of
+      [(accountId, address :: Text, InstantColumn expires)]
+        | expires > now -> do
+            taken <-
+              query
+                conn
+                "SELECT id FROM accounts WHERE email = ? AND email_verified_at IS NOT NULL AND id <> ?"
+                (address, accountId)
+            case taken :: [Only Int64] of
+              _ : _ -> pure (Left EmailTokenInvalid)
+              [] -> do
+                execute
+                  conn
+                  "UPDATE accounts SET email = ?, email_verified_at = ? WHERE id = ?"
+                  (address, InstantColumn now, accountId)
+                execute conn "DELETE FROM email_verifications WHERE account_id = ?" (Only accountId)
+                pure (Right (AccountId accountId))
+        | otherwise -> do
+            execute conn "DELETE FROM email_verifications WHERE token_hash = ?" (Only tokenHash)
+            pure (Left EmailTokenInvalid)
+      _ -> pure (Left EmailTokenInvalid)
+
+beginPasswordReset :: AccountsDb -> AccountId -> TokenHash -> UTCTime -> UTCTime -> IO ()
+beginPasswordReset db (AccountId owner) (TokenHash tokenHash) now expires =
+  withAccounts db $ \conn -> withImmediateTransaction conn $ do
+    execute conn "DELETE FROM password_resets WHERE account_id = ?" (Only owner)
+    execute
+      conn
+      "INSERT INTO password_resets (token_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)"
+      (tokenHash, owner, InstantColumn now, InstantColumn expires)
+
+-- Returns the account when the token is valid, deletes the token, and leaves the password change
+-- to the caller so hashing stays outside the accounts transaction.
+consumePasswordReset :: AccountsDb -> TokenHash -> UTCTime -> IO (Either CompletePasswordResetRejection AccountId)
+consumePasswordReset db (TokenHash tokenHash) now =
+  withAccounts db $ \conn -> withImmediateTransaction conn $ do
+    rows <-
+      query
+        conn
+        "SELECT account_id, expires_at FROM password_resets WHERE token_hash = ?"
+        (Only tokenHash)
+    case rows of
+      [(accountId, InstantColumn expires)]
+        | expires > now -> do
+            execute conn "DELETE FROM password_resets WHERE token_hash = ?" (Only tokenHash)
+            pure (Right (AccountId accountId))
+        | otherwise -> do
+            execute conn "DELETE FROM password_resets WHERE token_hash = ?" (Only tokenHash)
+            pure (Left ResetTokenInvalid)
+      _ -> pure (Left ResetTokenInvalid)
 
 finishAccountWrite :: Connection -> AccountId -> IO (Either rejection WriteEffect) -> IO (Either rejection ())
 finishAccountWrite conn owner action = action >>= \case

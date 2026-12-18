@@ -41,7 +41,15 @@ import Whorlytail.Accounts.Types
 import Whorlytail.Api.Handlers (Env (..))
 import Whorlytail.Api.RateLimit (RateLimits, newRateLimits)
 import Whorlytail.Api.Refusals (RefusalLog, newRefusalLog)
-import Whorlytail.Config (AllowedOrigins (..), RateLimit (..), RateLimitConfig (..), ServerName (..))
+import Whorlytail.Config
+  ( AllowedOrigins (..),
+    MailDelivery (..),
+    MailFileSettings (..),
+    RateLimit (..),
+    RateLimitConfig (..),
+    ServerName (..),
+  )
+import Whorlytail.Mail (MailIdentity (..), OutboundMessage, newLogMailer)
 import Whorlytail.Tenant.Db (PlanDb, withPlanDb)
 import Whorlytail.Time.Zone (ZoneName, parseZoneName)
 
@@ -55,7 +63,8 @@ data TestServer = TestServer
     testLimits :: RateLimits,
     testRefusals :: RefusalLog,
     -- The lines the server wrote about refused requests, oldest first
-    testRefusalLines :: IORef [Text]
+    testRefusalLines :: IORef [Text],
+    testMailSink :: IORef [OutboundMessage]
   }
 
 generousLimits :: RateLimitConfig
@@ -66,10 +75,35 @@ generousLimits =
       signUpPerClient = plenty,
       changePasswordPerClient = plenty,
       changePasswordPerAccount = plenty,
+      requestPasswordResetPerClient = plenty,
+      requestPasswordResetPerUsername = plenty,
+      completePasswordResetPerClient = plenty,
+      verifyEmailPerClient = plenty,
+      requestEmailChangePerClient = plenty,
+      requestEmailChangePerAccount = plenty,
       maxTrackedKeys = 1000
     }
   where
     plenty = RateLimit {allowedAttempts = 100000, window = 3600}
+
+testMailSettings :: MailFileSettings
+testMailSettings =
+  MailFileSettings
+    { mailFromAddress = Email "noreply@whorlytail.test",
+      mailFromName = "Whorlytail",
+      mailAppOrigin = "https://whorlytail.test",
+      emailVerificationLifetime = 86400,
+      passwordResetLifetime = 3600,
+      mailDelivery = MailDeliveryLog
+    }
+
+testMailIdentity :: MailIdentity
+testMailIdentity =
+  MailIdentity
+    { identityFromAddress = mailFromAddress testMailSettings,
+      identityFromName = mailFromName testMailSettings,
+      identityAppOrigin = mailAppOrigin testMailSettings
+    }
 
 -- The server as the tests mean to call it, with this server's database, clock and a hasher
 testEnv :: TestServer -> AllowedOrigins -> Env
@@ -83,6 +117,9 @@ testEnv testServer origins =
       passwordHasher = testHasher testServer,
       rateLimits = testLimits testServer,
       refusals = testRefusals testServer,
+      mailer = newLogMailer (testMailSink testServer),
+      mailIdentity = testMailIdentity,
+      mailSettings = testMailSettings,
       clock = testClock testServer
     }
 
@@ -117,8 +154,9 @@ withTestServer action = withSystemTempDirectory "whorlytail-test" $ \dir -> do
   hasher <- newPasswordHasher HashingLimits {maxConcurrent = 2, maxQueued = 8} >>= either (assertFailure . show) pure
   limits <- newRateLimits generousLimits
   written <- newIORef []
+  mail <- newIORef []
   refusalLog <- newRefusalLog (\line -> atomicModifyIORef' written (\earlier -> (earlier <> [line], ()))) refusalReportInterval testStart
-  action (TestServer accounts tenantsDir time hasher limits refusalLog written)
+  action (TestServer accounts tenantsDir time hasher limits refusalLog written mail)
 
 issueInvite :: TestServer -> IO Text
 issueInvite server = do

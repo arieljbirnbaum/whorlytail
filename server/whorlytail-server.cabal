@@ -53,7 +53,9 @@ library
     Whorlytail.Api.Uri
     Whorlytail.BacklogCommand
     Whorlytail.Config
+    Whorlytail.Email
     Whorlytail.Json
+    Whorlytail.Mail
     Whorlytail.Server
     Whorlytail.Tenant.BacklogStore
     Whorlytail.Tenant.Db
@@ -79,10 +81,12 @@ library
     filepath,
     http-types,
     iproute ^>=1.7.15,
+    mime-mail,
     network,
     ram,
     servant,
     servant-server,
+    smtp-mail ^>=0.5.1,
     sqlite-simple,
     stm,
     text,
@@ -137,6 +141,7 @@ test-suite whorlytail-server-test
     Whorlytail.Tenant.BacklogStoreSpec
     Whorlytail.TestAccounts
     Whorlytail.UriSpec
+    Whorlytail.UserPasswordResetSpec
     Whorlytail.WireSpec
 
   build-depends:

@@ -22,9 +22,9 @@ ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-# Loopback only: a reverse proxy on this host is the way in.
-IPAddressDeny=any
-IPAddressAllow=localhost
+# Inbound stays on loopback because the process binds 127.0.0.1 (cloudflared on this host
+# is the way in). Do not set IPAddressDeny/Allow: those filters apply to egress too and
+# would block DNS and SMTP to smtp.mx.cloudflare.net.
 MemoryMax=512M
 
 ProtectKernelTunables=yes

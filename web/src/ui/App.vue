@@ -33,6 +33,7 @@ const mode = model.mode;
 const noticeText = model.noticeText;
 const noticeTone = model.noticeTone;
 const who = model.who;
+const verifiedEmail = model.verifiedEmail;
 const authClearToken = model.authClearToken;
 const passwordOpen = model.passwordOpen;
 const settingsOpen = model.settingsOpen;
@@ -72,11 +73,14 @@ const canUndo = model.canUndo;
 const canRedo = model.canRedo;
 
 const passwordForm = useTemplateRef<HTMLFormElement>("passwordForm");
+const emailForm = useTemplateRef<HTMLFormElement>("emailForm");
 const boardLeaf = useTemplateRef<{
   ensureGoalVisible: (goal: string) => void;
 } | null>("boardLeaf");
 const plansMenuOpen = ref(false);
 const searchOpen = ref(false);
+const authQuery = new URLSearchParams(window.location.search);
+const resetToken = ref(authQuery.get("reset"));
 const tracksOpen = ref(false);
 
 const actions = computed(() => actionsRef.value);
@@ -152,6 +156,15 @@ function onSignUp(input: SignUpInput): void {
   actions.value?.signUp(input);
 }
 
+function onRequestPasswordReset(username: string): void {
+  actions.value?.requestPasswordReset(username);
+}
+
+function onCompletePasswordReset(token: string, newPassword: string): void {
+  actions.value?.completePasswordReset(token, newPassword);
+  resetToken.value = null;
+}
+
 function onLogOut(): void {
   actions.value?.logOut();
 }
@@ -168,6 +181,13 @@ function onPasswordSubmit(event: Event): void {
     fieldValue(form, "currentPassword"),
     fieldValue(form, "newPassword"),
   );
+}
+
+function onEmailSubmit(event: Event): void {
+  event.preventDefault();
+  const form = emailForm.value;
+  if (form === null) return;
+  actions.value?.requestEmailChange(fieldValue(form, "email"));
 }
 
 function onOpenPlan(next: string): void {
@@ -431,8 +451,11 @@ function fieldValue(form: HTMLFormElement, name: string): string {
         <h1 class="auth-brand">Whorlytail</h1>
         <AuthPanel
           :key="authClearToken"
+          :reset-token="resetToken"
           @log-in="onLogIn"
           @sign-up="onSignUp"
+          @request-password-reset="onRequestPasswordReset"
+          @complete-password-reset="onCompletePasswordReset"
         />
       </div>
 
@@ -447,11 +470,35 @@ function fieldValue(form: HTMLFormElement, name: string): string {
           id="password-panel"
           :hidden="!passwordOpen"
         >
-          <h2 id="password-title">Change password</h2>
+          <h2 id="password-title">Account security</h2>
+          <p class="password-copy">
+            <template v-if="verifiedEmail !== null"
+              >Verified email: {{ verifiedEmail }}</template
+            >
+            <template v-else
+              >Add a verified email to unlock self-serve password reset.</template
+            >
+          </p>
+          <form
+            id="email-form"
+            ref="emailForm"
+            aria-label="Email address"
+            @submit="onEmailSubmit"
+          >
+            <label
+              >Email
+              <input
+                name="email"
+                type="email"
+                autocomplete="email"
+                required
+            /></label>
+            <button type="submit">Send confirmation</button>
+          </form>
           <form
             id="password-form"
             ref="passwordForm"
-            aria-labelledby="password-title"
+            aria-label="Change password"
             @submit="onPasswordSubmit"
           >
             <label

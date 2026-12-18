@@ -96,6 +96,26 @@ migrations =
         \  idempotency_key TEXT NOT NULL,\
         \  revision INTEGER NOT NULL,\
         \  PRIMARY KEY (account_id, idempotency_key))"
+      ],
+    -- Verified email for self-serve password reset, plus one-time tokens for verify and reset.
+    unconditionally
+      [ "ALTER TABLE accounts ADD COLUMN email TEXT",
+        "ALTER TABLE accounts ADD COLUMN email_verified_at INTEGER",
+        "CREATE UNIQUE INDEX accounts_verified_email ON accounts (email) \
+        \WHERE email IS NOT NULL AND email_verified_at IS NOT NULL",
+        "CREATE TABLE email_verifications (\
+        \  token_hash BLOB PRIMARY KEY,\
+        \  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,\
+        \  email TEXT NOT NULL,\
+        \  created_at INTEGER NOT NULL,\
+        \  expires_at INTEGER NOT NULL)",
+        "CREATE INDEX email_verifications_by_account ON email_verifications (account_id)",
+        "CREATE TABLE password_resets (\
+        \  token_hash BLOB PRIMARY KEY,\
+        \  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,\
+        \  created_at INTEGER NOT NULL,\
+        \  expires_at INTEGER NOT NULL)",
+        "CREATE INDEX password_resets_by_account ON password_resets (account_id)"
       ]
   ]
 

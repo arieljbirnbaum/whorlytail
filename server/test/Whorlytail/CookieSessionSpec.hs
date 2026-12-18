@@ -2,7 +2,7 @@
 
 module Whorlytail.CookieSessionSpec (tests) where
 
-import Data.Aeson (Value (Object), decode, encode, object, (.=))
+import Data.Aeson (Value (Null, Object), decode, encode, object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
@@ -194,7 +194,7 @@ cookieAuthenticates = withApp $ \app testServer -> do
   (token, _) <- signUpBearer testServer "ada"
   query <- post app "/query" [fromSite, cookieOf token] profileQuery
   status query @?= 200
-  bodyOf query @?= Just (object ["version" .= (0 :: Int), "result" .= object ["username" .= ("ada" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])
+  bodyOf query @?= Just (object ["version" .= (0 :: Int), "result" .= object ["username" .= ("ada" :: Text), "timeZone" .= ("Europe/Berlin" :: Text), "email" .= Null]])
   command <- post app "/rpc" [fromSite, cookieOf token] (object ["profile" .= object ["command" .= ("setTimeZone" :: Text), "timeZone" .= ("Asia/Tokyo" :: Text), "idempotencyKey" .= ("cookie-zone" :: Text), "version" .= (0 :: Int)]])
   status command @?= 200
 

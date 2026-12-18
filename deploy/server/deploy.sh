@@ -17,6 +17,13 @@ fi
 binary=$1
 expected=$2
 here=$(cd "$(dirname "$0")" && pwd)
+# Optional override so preview can install deploy/preview/config.yaml (log mail, preview
+# appOrigin) instead of this directory's production config.yaml.
+config_source=${WHORLYTAIL_CONFIG_SOURCE:-$here/config.yaml}
+if [ ! -f "$config_source" ]; then
+  echo "deploy.sh: config source $config_source is missing" >&2
+  exit 2
+fi
 
 # The key material stays in the identity file. It is never written to the host's env file.
 unset SSH_PRIVATE_KEY
@@ -245,7 +252,7 @@ ssh_common=(
 scp "${ssh_common[@]}" -P "$SSH_PORT" -q "$binary" "$target:/tmp/whorlytail-server.new"
 scp "${ssh_common[@]}" -P "$SSH_PORT" -q "$work/whorlytail-server.service" "$target:/tmp/whorlytail-server.service"
 scp "${ssh_common[@]}" -P "$SSH_PORT" -q "$work/server.env" "$target:/tmp/whorlytail-server.env"
-scp "${ssh_common[@]}" -P "$SSH_PORT" -q "$here/config.yaml" "$target:/tmp/whorlytail-config.yaml"
+scp "${ssh_common[@]}" -P "$SSH_PORT" -q "$config_source" "$target:/tmp/whorlytail-config.yaml"
 scp "${ssh_common[@]}" -P "$SSH_PORT" -q "$here/refuse-old-schema-with-accounts.py" "$target:/tmp/whorlytail-refuse-old-schema.py"
 scp "${ssh_common[@]}" -P "$SSH_PORT" -q "$work/deploy.vars" "$target:/tmp/whorlytail-deploy.vars"
 

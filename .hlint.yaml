@@ -1,7 +1,9 @@
 # Layering of whorlytail-server. Each rule names the only modules allowed to import the module on its left.
 #
-#   Config            imports nothing internal
-#   Accounts.*        imports only Accounts.*
+#   Config            imports only Email (and nothing else internal)
+#   Email             leaf shared by Accounts, Config and Mail
+#   Accounts.*        imports only Accounts.* and Email
+#   Mail              imports only Email
 #   Wire              imports only core (Wire.Backlog / Wire.Command)
 #   Json              imports Wire and core
 #   BacklogCommand    imports Wire, Json and core

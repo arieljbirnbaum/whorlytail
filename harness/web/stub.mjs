@@ -51,6 +51,9 @@ function freshState() {
     invites,
     accounts: new Map(),
     sessions: new Map(),
+    emailVerifications: new Map(),
+    passwordResets: new Map(),
+    mail: [],
     arm: null,
     writeDelayMs: 0,
     queryDelayMs: 0,
@@ -77,6 +80,15 @@ async function handle(req, res, arrivedMs) {
   }
   if (req.method === "POST" && path === "/__test/clear-log") {
     state.log = [];
+    sendJson(res, 200, { cleared: true });
+    return;
+  }
+  if (req.method === "GET" && path === "/__test/mail") {
+    sendJson(res, 200, state.mail);
+    return;
+  }
+  if (req.method === "POST" && path === "/__test/clear-mail") {
+    state.mail = [];
     sendJson(res, 200, { cleared: true });
     return;
   }
@@ -264,6 +276,18 @@ function accountCommand(req, fields, finish) {
     logIn(fields, finish);
     return;
   }
+  if (fields.command === "requestPasswordReset") {
+    requestPasswordReset(fields, finish);
+    return;
+  }
+  if (fields.command === "completePasswordReset") {
+    completePasswordReset(fields, finish);
+    return;
+  }
+  if (fields.command === "verifyEmail") {
+    verifyEmail(fields, finish);
+    return;
+  }
   finish(400, { error: { malformedRequest: "unknown account command" } });
 }
 
@@ -310,6 +334,7 @@ function signUp(fields, finish) {
   state.accounts.set(username, {
     password,
     timeZone,
+    email: null,
     revision: 0,
     receipts: new Map(),
     plans: new Map(),
@@ -349,6 +374,10 @@ async function rpc(req, username, kind, finish) {
   }
   if (kind.name === "profile" && kind.fields.command === "changePassword") {
     changePassword(username, kind.fields, finish);
+    return;
+  }
+  if (kind.name === "profile" && kind.fields.command === "requestEmailChange") {
+    requestEmailChange(username, kind.fields, finish);
     return;
   }
   if (kind.name === "plans" && kind.fields.command === "createPlan") {
@@ -397,6 +426,138 @@ function changePassword(username, fields, finish) {
     { accepted: null },
     { "set-cookie": sessionCookie(startSession(username), sessionMaxAge) },
   );
+}
+
+function requestEmailChange(username, fields, finish) {
+  const account = state.accounts.get(username);
+  if (account === undefined) {
+    finish(401, { error: { unauthorized: {} } });
+    return;
+  }
+  if (typeof fields.email !== "string") {
+    finish(400, { error: { malformedRequest: "requestEmailChange" } });
+    return;
+  }
+  const email = normalizeEmail(fields.email);
+  if (email === null) {
+    finish(422, { rejected: "emailMalformed" });
+    return;
+  }
+  for (const [otherName, other] of state.accounts) {
+    if (otherName !== username && other.email === email) {
+      finish(409, { rejected: "emailAddressTaken" });
+      return;
+    }
+  }
+  if (account.email === email) {
+    finish(200, { accepted: null });
+    return;
+  }
+  for (const [token, pending] of state.emailVerifications) {
+    if (pending.username === username) state.emailVerifications.delete(token);
+  }
+  const token = randomBytes(24).toString("base64url");
+  state.emailVerifications.set(token, { username, email });
+  state.mail.push({
+    kind: "verifyEmail",
+    to: email,
+    subject: "Confirm your Whorlytail email",
+    token,
+  });
+  finish(200, { accepted: null });
+}
+
+function verifyEmail(fields, finish) {
+  if (typeof fields.token !== "string") {
+    finish(400, { error: { malformedRequest: "verifyEmail" } });
+    return;
+  }
+  const pending = state.emailVerifications.get(fields.token);
+  if (pending === undefined) {
+    finish(422, { rejected: "emailTokenInvalid" });
+    return;
+  }
+  state.emailVerifications.delete(fields.token);
+  const account = state.accounts.get(pending.username);
+  if (account === undefined) {
+    finish(422, { rejected: "emailTokenInvalid" });
+    return;
+  }
+  for (const other of state.accounts.values()) {
+    if (other !== account && other.email === pending.email) {
+      finish(422, { rejected: "emailTokenInvalid" });
+      return;
+    }
+  }
+  account.email = pending.email;
+  finish(200, { accepted: null });
+}
+
+function requestPasswordReset(fields, finish) {
+  if (typeof fields.username !== "string") {
+    finish(400, { error: { malformedRequest: "requestPasswordReset" } });
+    return;
+  }
+  const account = state.accounts.get(fields.username);
+  if (account !== undefined && typeof account.email === "string") {
+    for (const [token, pending] of state.passwordResets) {
+      if (pending.username === fields.username)
+        state.passwordResets.delete(token);
+    }
+    const token = randomBytes(24).toString("base64url");
+    state.passwordResets.set(token, { username: fields.username });
+    state.mail.push({
+      kind: "passwordReset",
+      to: account.email,
+      subject: "Reset your Whorlytail password",
+      token,
+    });
+  }
+  finish(200, { accepted: null });
+}
+
+function completePasswordReset(fields, finish) {
+  if (typeof fields.token !== "string" || typeof fields.newPassword !== "string") {
+    finish(400, { error: { malformedRequest: "completePasswordReset" } });
+    return;
+  }
+  const length = [...fields.newPassword].length;
+  if (length < 8) {
+    finish(422, { rejected: "passwordTooShort" });
+    return;
+  }
+  if (length > 255) {
+    finish(422, { rejected: "passwordTooLong" });
+    return;
+  }
+  const pending = state.passwordResets.get(fields.token);
+  if (pending === undefined) {
+    finish(422, { rejected: "resetTokenInvalid" });
+    return;
+  }
+  state.passwordResets.delete(fields.token);
+  const account = state.accounts.get(pending.username);
+  if (account === undefined) {
+    finish(422, { rejected: "resetTokenInvalid" });
+    return;
+  }
+  account.password = fields.newPassword;
+  clearSessions(pending.username);
+  finish(200, { accepted: null });
+}
+
+function normalizeEmail(raw) {
+  const trimmed = raw.trim();
+  if (trimmed.length > 254) return null;
+  const at = trimmed.indexOf("@");
+  if (at <= 0 || at !== trimmed.lastIndexOf("@")) return null;
+  const local = trimmed.slice(0, at);
+  const domain = trimmed.slice(at + 1).toLowerCase();
+  if (local.length === 0 || domain.length === 0 || !domain.includes("."))
+    return null;
+  if (/[\s\x00-\x1f]/.test(trimmed) || /[^\x20-\x7e]/.test(trimmed))
+    return null;
+  return `${local}@${domain}`;
 }
 
 function createPlan(username, fields, finish) {
@@ -518,7 +679,14 @@ async function query(username, kind, finish) {
       finish(400, { error: { malformedRequest: "version" } });
       return;
     }
-    const result = { username, timeZone: account.timeZone };
+    const result = {
+      username,
+      timeZone: account.timeZone,
+      email:
+        typeof account.email === "string"
+          ? { address: account.email, verified: true }
+          : null,
+    };
     finish(200, readBody(requested.version, account.revision, result));
     return;
   }

@@ -44,6 +44,7 @@ export type UiModel = {
   readonly noticeText: Ref<string>;
   readonly noticeTone: Ref<NoticeTone>;
   readonly who: Ref<string | null>;
+  readonly verifiedEmail: Ref<string | null>;
   readonly authClearToken: Ref<number>;
   readonly passwordOpen: Ref<boolean>;
   readonly settingsOpen: Ref<boolean>;
@@ -109,6 +110,7 @@ export function createUiModel(): UiModel {
   const noticeText = ref("");
   const noticeTone = ref<NoticeTone>("clear");
   const who = ref<string | null>(null);
+  const verifiedEmail = ref<string | null>(null);
   const authClearToken = ref(0);
   const passwordOpen = ref(false);
   const settingsOpen = ref(false);
@@ -479,6 +481,7 @@ export function createUiModel(): UiModel {
     noticeText,
     noticeTone,
     who,
+    verifiedEmail,
     authClearToken,
     passwordOpen,
     settingsOpen,

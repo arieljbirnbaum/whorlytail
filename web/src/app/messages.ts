@@ -65,6 +65,16 @@ export function refusalMessage(rejection: Rejection): string {
     return "That plan id is already in use.";
   if (rejection.code === "currentPasswordWrong")
     return "The current password does not match.";
+  if (rejection.code === "emailMalformed")
+    return "That email address is not usable.";
+  if (rejection.code === "emailTooLong")
+    return "That email address is too long.";
+  if (rejection.code === "emailAddressTaken")
+    return "That email address is already used on another account.";
+  if (rejection.code === "emailTokenInvalid")
+    return "That email confirmation link is not valid.";
+  if (rejection.code === "resetTokenInvalid")
+    return "That password reset link is not valid.";
   return "The server refused that change. The local edit was dropped.";
 }
 

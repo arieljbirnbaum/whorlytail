@@ -261,6 +261,16 @@ button.quiet-history:disabled {
     grid-template-columns: 1fr 1fr;
     width: min(100%, 44rem);
   }
+
+  .auth-stack[data-auth-mode="reset"] {
+    grid-template-columns: 1fr;
+    width: min(100%, 22rem);
+    justify-items: stretch;
+  }
+
+  .auth-reset-request {
+    grid-column: 1 / -1;
+  }
 }
 
 .auth-card {
@@ -274,6 +284,17 @@ button.quiet-history:disabled {
 .auth-card h2 {
   margin: 0;
   font-size: 1.05rem;
+}
+
+.auth-copy,
+.password-copy {
+  margin: 0;
+  color: var(--wt-quiet);
+  font-size: 0.9rem;
+}
+
+.auth-secondary {
+  justify-self: start;
 }
 
 form {
