@@ -90,6 +90,24 @@ test("a missing goal on a dependency command keeps its explanation", () => {
   );
 });
 
+test("a non-object failure body is rejected", () => {
+  assert.throws(
+    () => classifyFailure(400, [], null),
+    /failure body is not an object/,
+  );
+  assert.throws(
+    () => classifyFailure(400, null, null),
+    /failure body is not an object/,
+  );
+});
+
+test("a non-object rejection payload is rejected", () => {
+  assert.throws(
+    () => classifyFailure(422, { rejected: 42 }, null),
+    /rejection is not an object/,
+  );
+});
+
 test("a malformed cycle witness stays unreadable", () => {
   assert.equal(
     classifyFailure(
