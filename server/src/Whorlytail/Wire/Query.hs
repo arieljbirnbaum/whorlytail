@@ -34,6 +34,7 @@ data WireBacklogQuery
   | WireTracks
   | WireSchedule
   | WireDues
+  | WireSnapshot
   deriving stock (Eq, Show)
   deriving (ToJSON) via Autodocodec WireBacklogQuery
 
@@ -48,7 +49,8 @@ backlogQueryTagCodec =
            (WireParents, "parents"),
            (WireTracks, "tracks"),
            (WireSchedule, "schedule"),
-           (WireDues, "dues")
+           (WireDues, "dues"),
+           (WireSnapshot, "snapshot")
          ]
 
 instance HasCodec WireBacklogQuery where

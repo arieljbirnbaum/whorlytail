@@ -31,28 +31,8 @@ import { parseWriteAccepted, type WriteRpcResult } from "./account.ts";
 import type { Failure } from "./failure.ts";
 import { asFailure, type CallResult, decodeTransport } from "./result.ts";
 
-export function goalsQuery(plan: string, version: number | null): unknown {
-  return planQuery(plan, "goals", version);
-}
-
-export function blocksQuery(plan: string, version: number | null): unknown {
-  return planQuery(plan, "blocks", version);
-}
-
-export function parentsQuery(plan: string, version: number | null): unknown {
-  return planQuery(plan, "parents", version);
-}
-
-export function tracksQuery(plan: string, version: number | null): unknown {
-  return planQuery(plan, "tracks", version);
-}
-
-export function scheduleQuery(plan: string, version: number | null): unknown {
-  return planQuery(plan, "schedule", version);
-}
-
-export function duesQuery(plan: string, version: number | null): unknown {
-  return planQuery(plan, "dues", version);
+export function snapshotQuery(plan: string, version: number | null): unknown {
+  return planQuery(plan, "snapshot", version);
 }
 
 function planQuery(
@@ -63,20 +43,6 @@ function planQuery(
   const body: Record<string, unknown> = { plan, query };
   if (version !== null) body.version = version;
   return { plan: body };
-}
-
-async function queryPlanSlice<TRead>(
-  apiOrigin: string,
-  plan: string,
-  version: number | null,
-  query: string,
-  parse: (body: unknown) => TRead,
-): Promise<CallResult<TRead, Failure>> {
-  return decodeTransport(
-    await postJson(apiOrigin, "/query", planQuery(plan, query, version)),
-    parse,
-    asFailure,
-  );
 }
 
 export const wireGoalSchema = z.strictObject({
@@ -91,6 +57,15 @@ export type WireGoal = z.infer<typeof wireGoalSchema>;
 export const wireGoalListSchema = z
   .array(wireGoalSchema)
   .refine(uniqueOn<WireGoal, "goal">("goal"));
+
+const planSnapshotSchema = z.strictObject({
+  goals: wireGoalListSchema,
+  blocks: dependencyEdgeListSchema,
+  parents: parentLinkListSchema,
+  tracks: wireTrackListSchema,
+  schedule: schedulePlacementListSchema,
+  dues: dueRowListSchema,
+});
 
 export function parseGoalList(value: unknown): readonly WireGoal[] | null {
   const parsed = wireGoalListSchema.safeParse(value);
@@ -111,17 +86,6 @@ export function recordsFromWire(
   }
   return records;
 }
-
-export type GoalsRead =
-  | { readonly kind: "unmodified"; readonly version: number }
-  | {
-      readonly kind: "snapshot";
-      readonly version: number;
-      readonly goals: readonly WireGoal[];
-    };
-
-export type GoalsQueryFailure = Failure;
-export type GoalsQueryResult = CallResult<GoalsRead, GoalsQueryFailure>;
 
 function versionedEnvelope(body: unknown):
   | { readonly kind: "unmodified"; readonly version: number }
@@ -145,27 +109,6 @@ function versionedEnvelope(body: unknown):
     version: envelope.data.version,
     result: envelope.data.result,
   };
-}
-
-export function parseGoalsRead(body: unknown): GoalsRead | null {
-  const envelope = versionedEnvelope(body);
-  if (envelope === null) return null;
-  if (envelope.kind === "unmodified") return envelope;
-  const goals = parseGoalList(envelope.result);
-  if (goals === null) return null;
-  return { kind: "snapshot", version: envelope.version, goals };
-}
-
-export async function queryGoals(
-  apiOrigin: string,
-  plan: string,
-  version: number | null,
-): Promise<GoalsQueryResult> {
-  return queryPlanSlice(apiOrigin, plan, version, "goals", (body) => {
-    const read = parseGoalsRead(body);
-    if (read === null) throw new Error("unreadable goal list");
-    return read;
-  });
 }
 
 export async function backlogRpc(
@@ -200,226 +143,67 @@ export function parseBlockList(
   return parsed.success ? parsed.data : null;
 }
 
-export type BlocksRead =
-  | { readonly kind: "unmodified"; readonly version: number }
-  | {
-      readonly kind: "snapshot";
-      readonly version: number;
-      readonly blocks: readonly DependencyEdge[];
-    };
-
-export type BlocksQueryFailure = Failure;
-export type BlocksQueryResult = CallResult<BlocksRead, BlocksQueryFailure>;
-
 export function parseParentList(value: unknown): readonly ParentLink[] | null {
   const parsed = parentLinkListSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
 
-export type ParentsRead =
+export type PlanSnapshot = {
+  readonly goals: readonly WireGoal[];
+  readonly blocks: readonly DependencyEdge[];
+  readonly parents: readonly ParentLink[];
+  readonly tracks: readonly WireTrackRow[];
+  readonly schedule: readonly SchedulePlacement[];
+  readonly dues: readonly DueRow[];
+};
+
+export type PlanSnapshotRead =
   | { readonly kind: "unmodified"; readonly version: number }
   | {
       readonly kind: "snapshot";
       readonly version: number;
-      readonly parents: readonly ParentLink[];
+      readonly snapshot: PlanSnapshot;
     };
 
-export type ParentsQueryFailure = Failure;
-export type ParentsQueryResult = CallResult<ParentsRead, ParentsQueryFailure>;
-
-export type TracksRead =
-  | { readonly kind: "unmodified"; readonly version: number }
-  | {
-      readonly kind: "snapshot";
-      readonly version: number;
-      readonly tracks: readonly WireTrackRow[];
-    };
-
-export type TracksQueryFailure = Failure;
-export type TracksQueryResult = CallResult<TracksRead, TracksQueryFailure>;
-
-export type ScheduleRead =
-  | { readonly kind: "unmodified"; readonly version: number }
-  | {
-      readonly kind: "snapshot";
-      readonly version: number;
-      readonly schedule: readonly SchedulePlacement[];
-    };
-
-export type ScheduleQueryFailure = Failure;
-export type ScheduleQueryResult = CallResult<
-  ScheduleRead,
-  ScheduleQueryFailure
+export type PlanSnapshotQueryFailure = Failure;
+export type PlanSnapshotQueryResult = CallResult<
+  PlanSnapshotRead,
+  PlanSnapshotQueryFailure
 >;
 
-export type DuesRead =
-  | { readonly kind: "unmodified"; readonly version: number }
-  | {
-      readonly kind: "snapshot";
-      readonly version: number;
-      readonly dues: readonly DueRow[];
-    };
+export function parsePlanSnapshot(value: unknown): PlanSnapshot | null {
+  const parsed = planSnapshotSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
 
-export type DuesQueryFailure = Failure;
-export type DuesQueryResult = CallResult<DuesRead, DuesQueryFailure>;
+export function parsePlanSnapshotRead(body: unknown): PlanSnapshotRead | null {
+  const envelope = versionedEnvelope(body);
+  if (envelope === null) return null;
+  if (envelope.kind === "unmodified") return envelope;
+  const snapshot = parsePlanSnapshot(envelope.result);
+  if (snapshot === null) return null;
+  return { kind: "snapshot", version: envelope.version, snapshot };
+}
 
-export type BacklogPairDecision =
-  | { readonly kind: "keep"; readonly version: number }
-  | {
-      readonly kind: "replace";
-      readonly version: number;
-      readonly goals: readonly WireGoal[];
-      readonly blocks: readonly DependencyEdge[];
-      readonly parents: readonly ParentLink[];
-      readonly tracks: readonly WireTrackRow[];
-      readonly schedule: readonly SchedulePlacement[];
-      readonly dues: readonly DueRow[];
-    }
-  | { readonly kind: "retry" }
-  | { readonly kind: "fail"; readonly notice: string };
-
-const backlogDesyncNotice =
-  "The server confirmed a backlog this tab does not have.";
-const blocksDesyncNotice =
-  "The server confirmed a block list this tab does not have.";
-const parentsDesyncNotice =
-  "The server confirmed a parent list this tab does not have.";
-const tracksDesyncNotice =
-  "The server confirmed a track list this tab does not have.";
-const scheduleDesyncNotice =
-  "The server confirmed a schedule this tab does not have.";
-const duesDesyncNotice =
-  "The server confirmed a due list this tab does not have.";
-
-type VersionedSlice =
-  | { readonly kind: "unmodified"; readonly version: number }
-  | { readonly kind: "snapshot"; readonly version: number };
-
-/**
- * Combine goals, blocks, parents, tracks, schedule, and dues reads that share one plan log.
- * Matching snapshots replace local state. Matching unmodified keeps it.
- * Mixed shapes or disagreeing versions ask the caller to refetch without a version.
- */
-export function decideBacklogPair(input: {
-  readonly localVersion: number;
-  readonly goals: GoalsRead;
-  readonly blocks: BlocksRead;
-  readonly parents: ParentsRead;
-  readonly tracks: TracksRead;
-  readonly schedule: ScheduleRead;
-  readonly dues: DuesRead;
-}): BacklogPairDecision {
-  const slices: readonly {
-    readonly read: VersionedSlice;
-    readonly notice: string;
-  }[] = [
-    { read: input.goals, notice: backlogDesyncNotice },
-    { read: input.blocks, notice: blocksDesyncNotice },
-    { read: input.parents, notice: parentsDesyncNotice },
-    { read: input.tracks, notice: tracksDesyncNotice },
-    { read: input.schedule, notice: scheduleDesyncNotice },
-    { read: input.dues, notice: duesDesyncNotice },
-  ];
-  const allUnmodified = slices.every(
-    (slice) => slice.read.kind === "unmodified",
+export async function queryPlanSnapshot(
+  apiOrigin: string,
+  plan: string,
+  version: number | null,
+): Promise<PlanSnapshotQueryResult> {
+  return decodeTransport(
+    await postJson(apiOrigin, "/query", snapshotQuery(plan, version)),
+    (body) => {
+      const read = parsePlanSnapshotRead(body);
+      if (read === null) throw new Error("unreadable plan snapshot");
+      return read;
+    },
+    asFailure,
   );
-  if (allUnmodified) {
-    for (const slice of slices) {
-      if (slice.read.version !== input.localVersion)
-        return { kind: "fail", notice: slice.notice };
-    }
-    return { kind: "keep", version: input.localVersion };
-  }
-  const allSnapshots = slices.every((slice) => slice.read.kind === "snapshot");
-  if (!allSnapshots) return { kind: "retry" };
-  const version = input.goals.version;
-  for (const slice of slices) {
-    if (slice.read.version !== version) return { kind: "retry" };
-  }
-  if (input.goals.kind !== "snapshot") return { kind: "retry" };
-  if (input.blocks.kind !== "snapshot") return { kind: "retry" };
-  if (input.parents.kind !== "snapshot") return { kind: "retry" };
-  if (input.tracks.kind !== "snapshot") return { kind: "retry" };
-  if (input.schedule.kind !== "snapshot") return { kind: "retry" };
-  if (input.dues.kind !== "snapshot") return { kind: "retry" };
-  return {
-    kind: "replace",
-    version,
-    goals: input.goals.goals,
-    blocks: input.blocks.blocks,
-    parents: input.parents.parents,
-    tracks: input.tracks.tracks,
-    schedule: input.schedule.schedule,
-    dues: input.dues.dues,
-  };
-}
-
-export function parseBlocksRead(body: unknown): BlocksRead | null {
-  const envelope = versionedEnvelope(body);
-  if (envelope === null) return null;
-  if (envelope.kind === "unmodified") return envelope;
-  const blocks = parseBlockList(envelope.result);
-  if (blocks === null) return null;
-  return { kind: "snapshot", version: envelope.version, blocks };
-}
-
-export async function queryBlocks(
-  apiOrigin: string,
-  plan: string,
-  version: number | null,
-): Promise<BlocksQueryResult> {
-  return queryPlanSlice(apiOrigin, plan, version, "blocks", (body) => {
-    const read = parseBlocksRead(body);
-    if (read === null) throw new Error("unreadable block list");
-    return read;
-  });
-}
-
-export function parseParentsRead(body: unknown): ParentsRead | null {
-  const envelope = versionedEnvelope(body);
-  if (envelope === null) return null;
-  if (envelope.kind === "unmodified") return envelope;
-  const parents = parseParentList(envelope.result);
-  if (parents === null) return null;
-  return { kind: "snapshot", version: envelope.version, parents };
-}
-
-export async function queryParents(
-  apiOrigin: string,
-  plan: string,
-  version: number | null,
-): Promise<ParentsQueryResult> {
-  return queryPlanSlice(apiOrigin, plan, version, "parents", (body) => {
-    const read = parseParentsRead(body);
-    if (read === null) throw new Error("unreadable parent list");
-    return read;
-  });
 }
 
 export function parseTrackList(value: unknown): readonly WireTrackRow[] | null {
   const parsed = wireTrackListSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
-}
-
-export function parseTracksRead(body: unknown): TracksRead | null {
-  const envelope = versionedEnvelope(body);
-  if (envelope === null) return null;
-  if (envelope.kind === "unmodified") return envelope;
-  const tracks = parseTrackList(envelope.result);
-  if (tracks === null) return null;
-  return { kind: "snapshot", version: envelope.version, tracks };
-}
-
-export async function queryTracks(
-  apiOrigin: string,
-  plan: string,
-  version: number | null,
-): Promise<TracksQueryResult> {
-  return queryPlanSlice(apiOrigin, plan, version, "tracks", (body) => {
-    const read = parseTracksRead(body);
-    if (read === null) throw new Error("unreadable track list");
-    return read;
-  });
 }
 
 export function parseScheduleList(
@@ -429,51 +213,9 @@ export function parseScheduleList(
   return parsed.success ? parsed.data : null;
 }
 
-export function parseScheduleRead(body: unknown): ScheduleRead | null {
-  const envelope = versionedEnvelope(body);
-  if (envelope === null) return null;
-  if (envelope.kind === "unmodified") return envelope;
-  const schedule = parseScheduleList(envelope.result);
-  if (schedule === null) return null;
-  return { kind: "snapshot", version: envelope.version, schedule };
-}
-
-export async function querySchedule(
-  apiOrigin: string,
-  plan: string,
-  version: number | null,
-): Promise<ScheduleQueryResult> {
-  return queryPlanSlice(apiOrigin, plan, version, "schedule", (body) => {
-    const read = parseScheduleRead(body);
-    if (read === null) throw new Error("unreadable schedule");
-    return read;
-  });
-}
-
 export function parseDueList(value: unknown): readonly DueRow[] | null {
   const parsed = dueRowListSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
-}
-
-export function parseDuesRead(body: unknown): DuesRead | null {
-  const envelope = versionedEnvelope(body);
-  if (envelope === null) return null;
-  if (envelope.kind === "unmodified") return envelope;
-  const dues = parseDueList(envelope.result);
-  if (dues === null) return null;
-  return { kind: "snapshot", version: envelope.version, dues };
-}
-
-export async function queryDues(
-  apiOrigin: string,
-  plan: string,
-  version: number | null,
-): Promise<DuesQueryResult> {
-  return queryPlanSlice(apiOrigin, plan, version, "dues", (body) => {
-    const read = parseDuesRead(body);
-    if (read === null) throw new Error("unreadable due list");
-    return read;
-  });
 }
 
 function encodeCommandFields(

@@ -72,7 +72,8 @@
     { "query": "parents" },
     { "query": "tracks" },
     { "query": "schedule" },
-    { "query": "dues" }
+    { "query": "dues" },
+    { "query": "snapshot" }
   ],
   "BacklogCommand": [
     {

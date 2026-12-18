@@ -180,7 +180,7 @@ export async function hydrateSession(
   if (session.disposed || !listed) return;
   const loaded = session.loaded;
   if (loaded === null) return;
-  await pullBacklog(session, sink, loaded, loaded.backlog.version, false);
+  await pullBacklog(session, sink, loaded, loaded.backlog.version);
 }
 
 export function enqueuePlanCreation(
@@ -250,7 +250,7 @@ export async function loadPlan(
   await persistAccount(session, sink, plan);
   if (session.disposed || session.loaded !== loaded) return;
   sink.changed();
-  await pullBacklog(session, sink, loaded, loaded.backlog.version, false);
+  await pullBacklog(session, sink, loaded, loaded.backlog.version);
 }
 
 export function addGoal(

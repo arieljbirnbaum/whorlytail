@@ -3,18 +3,12 @@ import { encodeBacklog } from "../persist.ts";
 import {
   backlogRpc,
   createPlanRpc,
-  decideBacklogPair,
   dropPlanHead,
   type Failure,
   hasConfirmedPlan,
   plansState,
-  queryBlocks,
-  queryDues,
-  queryGoals,
-  queryParents,
+  queryPlanSnapshot,
   queryPlans,
-  querySchedule,
-  queryTracks,
   recordsFromWire,
   replacePlans,
   takePlan,
@@ -113,13 +107,7 @@ async function runPlans(session: Session, sink: SessionSink): Promise<void> {
         sink.changed();
         const loaded = loadedFor(session, command.plan);
         if (loaded !== null && hasConfirmedPlan(session.plans, command.plan)) {
-          await pullBacklog(
-            session,
-            sink,
-            loaded,
-            loaded.backlog.version,
-            false,
-          );
+          await pullBacklog(session, sink, loaded, loaded.backlog.version);
         }
         return false;
       })
@@ -205,7 +193,7 @@ async function runBacklog(session: Session, sink: SessionSink): Promise<void> {
             );
             return true;
           }
-          return !(await pullBacklog(session, sink, loaded, null, false));
+          return !(await pullBacklog(session, sink, loaded, null));
         }
         mismatches = 0;
         if (session.disposed || session.loaded !== loaded) return true;
@@ -230,7 +218,7 @@ async function runBacklog(session: Session, sink: SessionSink): Promise<void> {
             );
             return true;
           }
-          return !(await pullBacklog(session, sink, loaded, null, false));
+          return !(await pullBacklog(session, sink, loaded, null));
         },
       )
       .with(
@@ -301,106 +289,58 @@ export async function pullBacklog(
   sink: SessionSink,
   loaded: LoadedBacklog,
   version: number | null,
-  retried: boolean,
 ): Promise<boolean> {
   if (session.disposed || session.loaded !== loaded) return false;
   const plan = loaded.plan;
   const origin = session.config.apiOrigin;
-  const [
-    goalsResult,
-    blocksResult,
-    parentsResult,
-    tracksResult,
-    scheduleResult,
-    duesResult,
-  ] = await Promise.all([
-    queryGoals(origin, plan, version),
-    queryBlocks(origin, plan, version),
-    queryParents(origin, plan, version),
-    queryTracks(origin, plan, version),
-    querySchedule(origin, plan, version),
-    queryDues(origin, plan, version),
-  ]);
+  const read = await queryPlanSnapshot(origin, plan, version);
   if (session.disposed || session.loaded !== loaded) return false;
-  const slices = [
-    goalsResult,
-    blocksResult,
-    parentsResult,
-    tracksResult,
-    scheduleResult,
-    duesResult,
-  ];
-  for (const slice of slices) {
-    if (slice.kind !== "failure") continue;
-    if (slice.failure.kind === "planNotFound") {
+  if (read.kind === "failure") {
+    if (read.failure.kind === "planNotFound") {
       if (session.loaded === loaded) session.loaded = null;
       await persistAccount(session, sink, null);
       if (session.disposed) return false;
       sink.changed();
-      sink.notice(messageFor(slice.failure), "error");
+      sink.notice(messageFor(read.failure), "error");
       return false;
     }
-    if (ended(slice.failure)) sink.ended(slice.failure);
-    else sink.notice(messageFor(slice.failure), "error");
+    if (ended(read.failure)) sink.ended(read.failure);
+    else sink.notice(messageFor(read.failure), "error");
     return false;
   }
-  if (goalsResult.kind !== "ok") return false;
-  if (blocksResult.kind !== "ok") return false;
-  if (parentsResult.kind !== "ok") return false;
-  if (tracksResult.kind !== "ok") return false;
-  if (scheduleResult.kind !== "ok") return false;
-  if (duesResult.kind !== "ok") return false;
   const backlog = loaded.backlog;
-  const decision = decideBacklogPair({
-    localVersion: backlog.version,
-    goals: goalsResult.value,
-    blocks: blocksResult.value,
-    parents: parentsResult.value,
-    tracks: tracksResult.value,
-    schedule: scheduleResult.value,
-    dues: duesResult.value,
-  });
-  return match(decision)
-    .with({ kind: "keep" }, async () => {
-      await persistBacklog(session, sink, loaded);
-      if (session.disposed || session.loaded !== loaded) return false;
-      loaded.goalsEditable = true;
-      sink.changed();
-      return true;
-    })
-    .with({ kind: "replace" }, async (snapshot) => {
-      if (session.disposed || session.loaded !== loaded) return false;
-      loaded.backlog = replaceBacklog(
-        backlog,
-        snapshot.version,
-        recordsFromWire(snapshot.goals),
-        snapshot.blocks,
-        snapshot.parents,
-        snapshot.tracks,
-        snapshot.schedule,
-        snapshot.dues,
+  const value = read.value;
+  if (value.kind === "unmodified") {
+    if (value.version !== backlog.version) {
+      sink.notice(
+        "The server confirmed a plan this tab does not have.",
+        "error",
       );
-      await persistBacklog(session, sink, loaded);
-      if (session.disposed || session.loaded !== loaded) return false;
-      loaded.goalsEditable = true;
-      sink.changed();
-      return true;
-    })
-    .with({ kind: "retry" }, async () => {
-      if (retried) {
-        sink.notice(
-          "The server confirmed a plan slice this tab does not have.",
-          "error",
-        );
-        return false;
-      }
-      return pullBacklog(session, sink, loaded, null, true);
-    })
-    .with({ kind: "fail" }, async ({ notice }) => {
-      sink.notice(notice, "error");
       return false;
-    })
-    .exhaustive();
+    }
+    await persistBacklog(session, sink, loaded);
+    if (session.disposed || session.loaded !== loaded) return false;
+    loaded.goalsEditable = true;
+    sink.changed();
+    return true;
+  }
+  if (session.disposed || session.loaded !== loaded) return false;
+  const snapshot = value.snapshot;
+  loaded.backlog = replaceBacklog(
+    backlog,
+    value.version,
+    recordsFromWire(snapshot.goals),
+    snapshot.blocks,
+    snapshot.parents,
+    snapshot.tracks,
+    snapshot.schedule,
+    snapshot.dues,
+  );
+  await persistBacklog(session, sink, loaded);
+  if (session.disposed || session.loaded !== loaded) return false;
+  loaded.goalsEditable = true;
+  sink.changed();
+  return true;
 }
 
 export async function persistAccount(

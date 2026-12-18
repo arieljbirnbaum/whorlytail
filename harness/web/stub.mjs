@@ -665,7 +665,8 @@ async function query(username, kind, finish) {
       kind.fields.query === "parents" ||
       kind.fields.query === "tracks" ||
       kind.fields.query === "schedule" ||
-      kind.fields.query === "dues")
+      kind.fields.query === "dues" ||
+      kind.fields.query === "snapshot")
   ) {
     await delay(state.queryDelayMs);
   }
@@ -735,17 +736,14 @@ async function query(username, kind, finish) {
       finish(400, { error: { malformedRequest: "version" } });
       return;
     }
-    const goals = [...located.plan.goals.entries()]
-      .map(([goal, record]) => ({
-        goal,
-        state: record.state,
-        title: record.title,
-        description: record.description,
-      }))
-      .sort((left, right) =>
-        left.goal < right.goal ? -1 : left.goal > right.goal ? 1 : 0,
-      );
-    finish(200, readBody(requested.version, located.plan.version, goals));
+    finish(
+      200,
+      readBody(
+        requested.version,
+        located.plan.version,
+        encodeGoalList(located.plan.goals),
+      ),
+    );
     return;
   }
   if (kind.name === "plan" && kind.fields.query === "blocks") {
@@ -870,6 +868,34 @@ async function query(username, kind, finish) {
         located.plan.version,
         encodeDueList(located.plan.dues),
       ),
+    );
+    return;
+  }
+  if (kind.name === "plan" && kind.fields.query === "snapshot") {
+    const located = locatePlan(username, kind.fields.plan);
+    if (located.kind === "malformed") {
+      finish(400, { error: { malformedRequest: "snapshot" } });
+      return;
+    }
+    if (located.kind === "missing") {
+      finish(404, { error: { planNotFound: kind.fields.plan } });
+      return;
+    }
+    const requested = requestedVersion(kind.fields);
+    if (!requested.ok) {
+      finish(400, { error: { malformedRequest: "version" } });
+      return;
+    }
+    finish(
+      200,
+      readBody(requested.version, located.plan.version, {
+        goals: encodeGoalList(located.plan.goals),
+        blocks: encodeBlockList(located.plan.blocks),
+        parents: encodeParentList(located.plan.parents),
+        tracks: encodeTrackList(located.plan),
+        schedule: encodeScheduleList(located.plan.schedule),
+        dues: encodeDueList(located.plan.dues),
+      }),
     );
     return;
   }
@@ -1260,6 +1286,19 @@ function applyPlanStructureCommand(planUri, plan, fields) {
     return { kind: "applied" };
   }
   return { kind: "malformed", message: "command" };
+}
+
+function encodeGoalList(goals) {
+  return [...goals.entries()]
+    .map(([goal, record]) => ({
+      goal,
+      state: record.state,
+      title: record.title,
+      description: record.description,
+    }))
+    .sort((left, right) =>
+      left.goal < right.goal ? -1 : left.goal > right.goal ? 1 : 0,
+    );
 }
 
 function encodeTrackList(plan) {

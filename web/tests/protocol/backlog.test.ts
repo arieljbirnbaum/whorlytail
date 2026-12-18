@@ -5,18 +5,16 @@ import type { GoalRecord } from "../../src/domain/goals.ts";
 import type { ParentLink } from "../../src/domain/parents.ts";
 import { parseStoredBacklog } from "../../src/persist.ts";
 import {
-  blocksQuery,
-  decideBacklogPair,
   encodeCommand,
   endpoint,
-  parentsQuery,
+  type PlanSnapshot,
   parseAccepted,
   parseBlockList,
-  parseBlocksRead,
   parseGoalList,
-  parseGoalsRead,
   parseParentList,
-  parseParentsRead,
+  parsePlanSnapshot,
+  parsePlanSnapshotRead,
+  snapshotQuery,
 } from "../../src/protocol/index.ts";
 import {
   applyDependencyCommand,
@@ -47,46 +45,7 @@ const goalB: GoalRecord = {
   description: "",
 };
 
-test("decodes a blocks query in wire order, and a version match is unmodified", () => {
-  assert.deepEqual(blocksQuery(plan, null), {
-    plan: { plan, query: "blocks" },
-  });
-  assert.deepEqual(blocksQuery(plan, 7), {
-    plan: { plan, query: "blocks", version: 7 },
-  });
-  assert.deepEqual(parseBlocksRead({ unmodified: null, version: 7 }), {
-    kind: "unmodified",
-    version: 7,
-  });
-  assert.deepEqual(parseBlocksRead({ version: 8, result: [] }), {
-    kind: "snapshot",
-    version: 8,
-    blocks: [],
-  });
-  assert.deepEqual(
-    parseBlocksRead({
-      version: 8,
-      result: [
-        { blocker: "goal-b", blocked: "goal-a" },
-        { blocker: "goal-a", blocked: "goal-c" },
-      ],
-    }),
-    {
-      kind: "snapshot",
-      version: 8,
-      blocks: [
-        { blocker: "goal-b", blocked: "goal-a" },
-        { blocker: "goal-a", blocked: "goal-c" },
-      ],
-    },
-  );
-});
-
 test("rejects a blocks payload that is not a distinct list of edges", () => {
-  assert.equal(parseBlocksRead({ version: -1, result: [] }), null);
-  assert.equal(parseBlocksRead({ version: 7 }), null);
-  assert.equal(parseBlocksRead({ version: 7, unexpected: true }), null);
-  assert.equal(parseBlocksRead({ version: 7, result: null }), null);
   assert.equal(
     parseBlockList([
       { blocker: "goal-b", blocked: "goal-a", unexpected: true },
@@ -667,24 +626,12 @@ test("taking an acceptance applies the head command and a past receipt does not 
   assert.equal(emptyBacklog().version, 0);
 });
 
-test("a matching conditional read is unmodified and a miss keeps the snapshot", () => {
-  assert.deepEqual(parseGoalsRead({ unmodified: null, version: 7 }), {
-    kind: "unmodified",
-    version: 7,
-  });
-  assert.deepEqual(parseGoalsRead({ version: 8, result: [] }), {
-    kind: "snapshot",
-    version: 8,
-    goals: [],
-  });
-  assert.equal(parseGoalsRead({ version: 7 }), null);
-  assert.equal(parseGoalsRead({ version: -1, result: [] }), null);
+test("endpoint joins origins and rejects unreadable accepted envelopes", () => {
   assert.equal(endpoint("", "/rpc"), "/rpc");
   assert.equal(
     endpoint("https://api.example/", "/query"),
     "https://api.example/query",
   );
-  assert.equal(parseGoalsRead({ version: 7, unexpected: true }), null);
   assert.throws(() => parseAccepted({ accepted: null, unexpected: true }));
   assert.equal(
     parseGoalList([
@@ -700,152 +647,53 @@ test("a matching conditional read is unmodified and a miss keeps the snapshot", 
   );
 });
 
-test("matching goals, blocks, and parents snapshots replace local state", () => {
-  const goals = [
-    {
-      goal: goalA.id,
-      state: goalA.state,
-      title: goalA.title,
-      description: goalA.description,
-    },
-  ] as const;
-  const blocks = [edge(goalB.id, goalA.id)];
-  assert.deepEqual(
-    decideBacklogPair({
-      localVersion: 3,
-      goals: { kind: "snapshot", version: 8, goals },
-      blocks: { kind: "snapshot", version: 8, blocks },
-      parents: { kind: "snapshot", version: 8, parents: [] },
-      tracks: { kind: "snapshot", version: 8, tracks: [] },
-      schedule: { kind: "snapshot", version: 8, schedule: [] },
-      dues: { kind: "snapshot", version: 8, dues: [] },
-    }),
-    {
-      kind: "replace",
-      version: 8,
-      goals,
-      blocks,
+test("decodes a plan snapshot query and closed PlanSnapshot body", () => {
+  assert.deepEqual(snapshotQuery(plan, null), {
+    plan: { plan, query: "snapshot" },
+  });
+  assert.deepEqual(snapshotQuery(plan, 7), {
+    plan: { plan, query: "snapshot", version: 7 },
+  });
+  assert.deepEqual(parsePlanSnapshotRead({ unmodified: null, version: 7 }), {
+    kind: "unmodified",
+    version: 7,
+  });
+  const body: PlanSnapshot = {
+    goals: [
+      {
+        goal: goalA.id,
+        state: goalA.state,
+        title: goalA.title,
+        description: goalA.description,
+      },
+    ],
+    blocks: [{ blocker: goalA.id, blocked: goalB.id }],
+    parents: [],
+    tracks: [],
+    schedule: [],
+    dues: [],
+  };
+  assert.deepEqual(parsePlanSnapshot(body), body);
+  assert.deepEqual(parsePlanSnapshotRead({ version: 8, result: body }), {
+    kind: "snapshot",
+    version: 8,
+    snapshot: body,
+  });
+  assert.equal(
+    parsePlanSnapshot({
+      goals: [],
+      blocks: [],
       parents: [],
       tracks: [],
       schedule: [],
       dues: [],
-    },
-  );
-});
-
-test("matching unmodified goals, blocks, and parents keep local state", () => {
-  assert.deepEqual(
-    decideBacklogPair({
-      localVersion: 7,
-      goals: { kind: "unmodified", version: 7 },
-      blocks: { kind: "unmodified", version: 7 },
-      parents: { kind: "unmodified", version: 7 },
-      tracks: { kind: "unmodified", version: 7 },
-      schedule: { kind: "unmodified", version: 7 },
-      dues: { kind: "unmodified", version: 7 },
+      extra: true,
     }),
-    { kind: "keep", version: 7 },
-  );
-});
-
-test("disagreeing goals and blocks versions ask for a retry", () => {
-  assert.deepEqual(
-    decideBacklogPair({
-      localVersion: 0,
-      goals: { kind: "snapshot", version: 8, goals: [] },
-      blocks: { kind: "snapshot", version: 9, blocks: [] },
-      parents: { kind: "snapshot", version: 8, parents: [] },
-      tracks: { kind: "snapshot", version: 8, tracks: [] },
-      schedule: { kind: "snapshot", version: 8, schedule: [] },
-      dues: { kind: "snapshot", version: 8, dues: [] },
-    }),
-    { kind: "retry" },
-  );
-});
-
-test("an unexpected blocks snapshot beside unmodified goals asks for a retry", () => {
-  assert.deepEqual(
-    decideBacklogPair({
-      localVersion: 7,
-      goals: { kind: "unmodified", version: 7 },
-      blocks: { kind: "snapshot", version: 8, blocks: [] },
-      parents: { kind: "unmodified", version: 7 },
-      tracks: { kind: "unmodified", version: 7 },
-      schedule: { kind: "unmodified", version: 7 },
-      dues: { kind: "unmodified", version: 7 },
-    }),
-    { kind: "retry" },
-  );
-});
-
-test("unmodified blocks beside a goals snapshot ask for a retry", () => {
-  assert.deepEqual(
-    decideBacklogPair({
-      localVersion: 4,
-      goals: { kind: "snapshot", version: 5, goals: [] },
-      blocks: { kind: "unmodified", version: 4 },
-      parents: { kind: "snapshot", version: 5, parents: [] },
-      tracks: { kind: "snapshot", version: 5, tracks: [] },
-      schedule: { kind: "snapshot", version: 5, schedule: [] },
-      dues: { kind: "snapshot", version: 5, dues: [] },
-    }),
-    { kind: "retry" },
-  );
-});
-
-test("an unmodified goals confirmation for the wrong local version fails", () => {
-  const decision = decideBacklogPair({
-    localVersion: 3,
-    goals: { kind: "unmodified", version: 7 },
-    blocks: { kind: "unmodified", version: 7 },
-    parents: { kind: "unmodified", version: 7 },
-    tracks: { kind: "unmodified", version: 7 },
-    schedule: { kind: "unmodified", version: 7 },
-    dues: { kind: "unmodified", version: 7 },
-  });
-  assert.equal(decision.kind, "fail");
-});
-
-test("decodes a parents query in wire order, and a version match is unmodified", () => {
-  assert.deepEqual(parentsQuery(plan, null), {
-    plan: { plan, query: "parents" },
-  });
-  assert.deepEqual(parentsQuery(plan, 7), {
-    plan: { plan, query: "parents", version: 7 },
-  });
-  assert.deepEqual(parseParentsRead({ unmodified: null, version: 7 }), {
-    kind: "unmodified",
-    version: 7,
-  });
-  assert.deepEqual(parseParentsRead({ version: 8, result: [] }), {
-    kind: "snapshot",
-    version: 8,
-    parents: [],
-  });
-  assert.deepEqual(
-    parseParentsRead({
-      version: 8,
-      result: [
-        { child: "goal-a", parent: "goal-b" },
-        { child: "goal-c", parent: "goal-d" },
-      ],
-    }),
-    {
-      kind: "snapshot",
-      version: 8,
-      parents: [
-        { child: "goal-a", parent: "goal-b" },
-        { child: "goal-c", parent: "goal-d" },
-      ],
-    },
+    null,
   );
 });
 
 test("rejects a parents payload that is not a distinct list of links", () => {
-  assert.equal(parseParentsRead({ version: -1, result: [] }), null);
-  assert.equal(parseParentsRead({ version: 7 }), null);
-  assert.equal(parseParentsRead({ version: 7, unexpected: true }), null);
-  assert.equal(parseParentsRead({ version: 7, result: null }), null);
   assert.equal(
     parseParentList([{ child: "goal-a", parent: "goal-b", unexpected: true }]),
     null,
@@ -1024,21 +872,6 @@ test("a stored backlog round-trips its parents", () => {
   });
   assert.ok(stored);
   assert.deepEqual(stored.parents, [{ child: "goal-a", parent: "goal-b" }]);
-});
-
-test("an unexpected parents snapshot beside unmodified goals asks for a retry", () => {
-  assert.deepEqual(
-    decideBacklogPair({
-      localVersion: 7,
-      goals: { kind: "unmodified", version: 7 },
-      blocks: { kind: "unmodified", version: 7 },
-      parents: { kind: "snapshot", version: 8, parents: [] },
-      tracks: { kind: "unmodified", version: 7 },
-      schedule: { kind: "unmodified", version: 7 },
-      dues: { kind: "unmodified", version: 7 },
-    }),
-    { kind: "retry" },
-  );
 });
 
 function edge(blocker: string, blocked: string): DependencyEdge {

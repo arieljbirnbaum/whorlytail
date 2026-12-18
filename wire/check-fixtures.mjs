@@ -203,7 +203,30 @@ async function validateProtocolBuilders() {
     {
       kind: "plan",
       schema: "BacklogQueryEnvelope",
-      body: backlog.goalsQuery(
+      body: {
+        plan: {
+          plan: "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
+          query: "goals",
+        },
+      },
+      mode: "query",
+    },
+    {
+      kind: "plan",
+      schema: "BacklogQueryEnvelope",
+      body: {
+        plan: {
+          plan: "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
+          query: "goals",
+          version: 2,
+        },
+      },
+      mode: "query",
+    },
+    {
+      kind: "plan",
+      schema: "BacklogQueryEnvelope",
+      body: backlog.snapshotQuery(
         "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
         null,
       ),
@@ -212,7 +235,7 @@ async function validateProtocolBuilders() {
     {
       kind: "plan",
       schema: "BacklogQueryEnvelope",
-      body: backlog.goalsQuery(
+      body: backlog.snapshotQuery(
         "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
         2,
       ),
