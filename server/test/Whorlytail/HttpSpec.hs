@@ -2,6 +2,9 @@
 
 module Whorlytail.HttpSpec (tests) where
 
+import Control.Concurrent (forkIO)
+import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
+import Control.Monad (forM_, replicateM)
 import Data.Aeson (Value (..), decode, encode, object, withObject, (.:), (.=))
 import Data.Aeson.Types (Parser, parseMaybe)
 import Data.Aeson.Key (Key)
@@ -60,7 +63,8 @@ tests =
       testCase "an expired session is 401 sessionExpired, distinct from an unknown token" expiredSessionIsTyped,
       testCase "use over HTTP slides the expiry, and idleness ends it" useSlidesExpiryOverHttp,
       testCase "changing the password ends the other sessions and rotates the caller's" changePasswordEndsSessions,
-      testCase "passwords have 8 to 255 characters, counted as code points" passwordPolicy
+      testCase "passwords have 8 to 255 characters, counted as code points" passwordPolicy,
+      testCase "concurrent plan queries against one plan do not fail with SQLITE_BUSY" concurrentPlanQueriesDoNotBusy
     ]
 
 queryAuthBeforeBody :: IO ()
@@ -699,6 +703,27 @@ passwordPolicy = withAppAndServer $ \app testServer -> do
   jsonEq (tooShort PasswordTooLong) long
   fine <- changeTo (replicated 255 'y')
   statusCode (simpleStatus fine) @?= 200
+
+concurrentPlanQueriesDoNotBusy :: IO ()
+concurrentPlanQueriesDoNotBusy = withAppAndServer $ \app testServer -> do
+  (token, session) <- signUpBearer testServer "ada"
+  plan <- newPlan testServer session 1
+  let auth = jsonHeaders <> bearerHeader token
+      context = UriContext (Username "ada") (ServerName "whorlytail.test")
+      planUri = renderPlanUri context plan
+      tags = ["goals", "blocks", "parents", "tracks", "schedule", "dues"] :: [Text]
+      body tag = encode (object ["plan" .= object ["plan" .= planUri, "query" .= tag]])
+  finished <- newEmptyMVar
+  forM_ (tags <> tags) $ \tag ->
+    forkIO $ do
+      response <- expect app methodPost "/query" auth (body tag)
+      putMVar finished (statusCode (simpleStatus response), simpleBody response)
+  results <- replicateM (length tags * 2) (takeMVar finished)
+  forM_ results $ \(code, bodyBytes) -> do
+    code @?= 200
+    case decode bodyBytes of
+      Just value -> assertBool ("unexpected body " <> show value) (has "version" value)
+      Nothing -> assertFailure ("expected JSON, got " <> show bodyBytes)
 
 day :: NominalDiffTime
 day = 86400

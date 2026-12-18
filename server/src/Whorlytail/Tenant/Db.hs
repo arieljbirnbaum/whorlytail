@@ -41,6 +41,8 @@ withPlanDb accounts tenantsDir session planId action = do
     else do
       createDirectoryIfMissing False (accountDir tenantsDir owner)
       withConnection (planPath tenantsDir owner planId) $ \conn -> do
+        execute_ conn "PRAGMA journal_mode = WAL"
+        execute_ conn "PRAGMA busy_timeout = 5000"
         execute_ conn "PRAGMA foreign_keys = ON"
         migrated <- migrate conn
         case migrated of

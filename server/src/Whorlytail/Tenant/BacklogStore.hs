@@ -30,6 +30,7 @@ import Database.SQLite.Simple
     query,
     query_,
     withImmediateTransaction,
+    withTransaction,
   )
 import Whorlytail.BacklogCommand
   ( BacklogCommand,
@@ -81,7 +82,7 @@ snapshotInterval :: Int64
 snapshotInterval = 100
 
 loadPlan :: PlanDb -> IO (Either LoadError LoadedPlan)
-loadPlan tenant = withImmediateTransaction (planConnection tenant) (loadFromSnapshot (planConnection tenant))
+loadPlan tenant = withTransaction (planConnection tenant) (loadFromSnapshot (planConnection tenant))
 
 executeCommand :: PlanDb -> Text -> Int64 -> BacklogCommand r -> IO (Either LoadError (StoredCommand r))
 executeCommand tenant key expected command =

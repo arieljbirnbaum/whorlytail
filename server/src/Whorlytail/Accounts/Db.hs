@@ -85,6 +85,7 @@ openAccountsDb path = do
 withAccounts :: AccountsDb -> (Connection -> IO a) -> IO a
 withAccounts (AccountsDb path) action =
   withConnection path $ \conn -> do
+    execute_ conn "PRAGMA busy_timeout = 5000"
     execute_ conn "PRAGMA foreign_keys = ON"
     action conn
 
