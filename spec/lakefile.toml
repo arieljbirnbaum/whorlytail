@@ -5,7 +5,7 @@ defaultTargets = ["WhorlytailSpec", "WhorlytailReference", "whorlytail-ref"]
 [[lean_lib]]
 name = "WhorlytailSpec"
 
-# Runs the spec on concrete carriers; see WhorlytailReference/Domain.lean.
+# Thin interpreter over WhorlytailSpec on concrete carriers; see WhorlytailReference/Domain.lean.
 [[lean_lib]]
 name = "WhorlytailReference"
 roots = ["WhorlytailReference", "WhorlytailReference.Examples"]
