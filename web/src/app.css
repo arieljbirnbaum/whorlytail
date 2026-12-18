@@ -131,6 +131,7 @@ select {
 
 .bar {
   grid-area: bar;
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 0.75rem;
@@ -138,7 +139,8 @@ select {
   padding: 0.45rem 0.85rem;
   background: color-mix(in srgb, var(--wt-surface) 92%, transparent);
   border-bottom: 1px solid color-mix(in srgb, var(--wt-ink) 8%, transparent);
-  z-index: 5;
+  /* Above scene HUD / Pixi; stay below fixed depth dialog (z-index 8). */
+  z-index: 7;
 }
 
 .brand {

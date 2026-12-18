@@ -18,7 +18,7 @@ import ReviewGoalRow from "./ReviewGoalRow.vue";
 const SETTLE_MS = 420;
 
 const props = defineProps<{
-  cycle: string | null;
+  cycle: string;
   heading: string;
   plan: string | null;
   goals: ReadonlyMap<string, GoalRecord>;
@@ -41,26 +41,19 @@ const seating = ref(false);
 const remarkDraft = ref("");
 let settleTimer: ReturnType<typeof setTimeout> | undefined;
 
-const meta = computed(() => {
-  if (props.cycle === null) return null;
-  return findCycleMeta({ tracks: props.tracks, cycle: props.cycle });
-});
+const meta = computed(() =>
+  findCycleMeta({ tracks: props.tracks, cycle: props.cycle }),
+);
 
-const cycleNotes = computed(() => {
-  if (props.cycle === null) {
-    return { outcome: "", remarks: [], finished: false };
-  }
-  return cycleNotesOf(props.notes, props.cycle);
-});
+const cycleNotes = computed(() => cycleNotesOf(props.notes, props.cycle));
 
-const occupants = computed((): readonly GoalRecord[] => {
-  if (props.cycle === null) return [];
-  return occupantsForCycle({
+const occupants = computed((): readonly GoalRecord[] =>
+  occupantsForCycle({
     cycle: props.cycle,
     schedule: props.schedule,
     goals: props.goals,
-  });
-});
+  }),
+);
 
 const buckets = computed(() => reviewBuckets(occupants.value));
 
@@ -104,20 +97,18 @@ function onClose(): void {
 }
 
 function onCycleOutcome(event: Event): void {
-  if (props.cycle === null) return;
   const field = event.target;
   if (!(field instanceof HTMLTextAreaElement)) return;
   emit("update:cycleOutcome", props.cycle, field.value);
 }
 
 function onAppendRemark(): void {
-  if (props.cycle === null) return;
   emit("appendRemark", props.cycle, remarkDraft.value);
   remarkDraft.value = "";
 }
 
 async function onFinishCycle(): Promise<void> {
-  if (props.cycle === null || !finishReady.value || seating.value) return;
+  if (!finishReady.value || seating.value) return;
   const cycle = props.cycle;
   emit("finish", cycle);
   seating.value = true;
@@ -185,11 +176,10 @@ function playClack(): void {
 
 <template>
   <section
-    v-show="cycle !== null"
     class="review-hud"
     :class="{ 'review-hud-seating': seating }"
     id="review-panel"
-    :data-cycle="cycle ?? undefined"
+    :data-cycle="cycle"
     :data-plan="plan ?? undefined"
     :data-finished="cycleNotes.finished ? 'true' : undefined"
     aria-labelledby="review-heading"

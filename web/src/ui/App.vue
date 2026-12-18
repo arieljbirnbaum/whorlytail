@@ -494,6 +494,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
             />
 
             <ReviewPanel
+              v-if="reviewCycle !== null"
               :cycle="reviewCycle"
               :heading="reviewHeading"
               :plan="planId"
