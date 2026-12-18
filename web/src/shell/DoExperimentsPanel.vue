@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import {
-  bandOrders,
   type BandOrder,
+  bandOrders,
   type DetailBudgetScale,
-  detailBudgetScales,
   type DoExperiments,
+  detailBudgetScales,
   type FinishedParentPlacement,
   finishedParentPlacements,
   type PastWindow,

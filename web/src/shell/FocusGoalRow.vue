@@ -84,8 +84,8 @@ function onMenuPointer(event: PointerEvent): void {
   if (!(target instanceof Node)) return;
   const panel = menuPanel.value;
   const button = moreButton.value;
-  if (panel !== null && panel.contains(target)) return;
-  if (button !== null && button.contains(target)) return;
+  if (panel?.contains(target)) return;
+  if (button?.contains(target)) return;
   emit("update:menuOpen", false);
 }
 
@@ -121,6 +121,7 @@ function onOpenDepth(event: Event): void {
 </script>
 
 <template>
+  <!-- biome-ignore lint/a11y/useKeyWithClickEvents: row hosts nested controls; selection is mouse-driven -->
   <article
     class="focus-row"
     :class="{ 'focus-row-selected': selected }"

@@ -7,13 +7,7 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": [
-      "**",
-      "!**/package-lock.json",
-      "!**/dist",
-      "!**/.vscode",
-      "!**/*.vue"
-    ]
+    "includes": ["**", "!**/package-lock.json", "!**/dist", "!**/.vscode"]
   },
   "formatter": {
     "enabled": true,
@@ -38,5 +32,8 @@
         "organizeImports": "on"
       }
     }
+  },
+  "html": {
+    "experimentalFullSupportEnabled": true
   }
 }

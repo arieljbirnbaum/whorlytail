@@ -3,7 +3,7 @@ import type { CycleInterval } from "../domain/tracks.ts";
 /** Rough week around now so the calendar has a current cycle to paint. */
 export function defaultCycleInterval(
   timeZone: string,
-  nowMs = Date.now(),
+  nowMs: number,
 ): CycleInterval {
   const day = 24 * 60 * 60 * 1000;
   return {

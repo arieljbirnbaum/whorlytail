@@ -467,14 +467,10 @@ function toDatetimeLocalValue(ms: number, timeZone: string): string {
             @blur="onTitleBlur"
         /></label>
 
-        <div class="goal-edit-description">
-          <span id="goal-edit-description-label">Description</span>
-          <div
-            ref="bodyHost"
-            class="goal-edit-body-host"
-            aria-labelledby="goal-edit-description-label"
-          ></div>
-        </div>
+        <fieldset class="goal-edit-description">
+          <legend>Description</legend>
+          <div ref="bodyHost" class="goal-edit-body-host"></div>
+        </fieldset>
 
         <label
           >Parent

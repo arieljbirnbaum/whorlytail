@@ -434,6 +434,10 @@ jobs:
         if: success() && github.event_name != 'push'
         run: npm run check
 
+      - name: TypeScript standards
+        if: success() && github.event_name != 'push'
+        run: npm run lint:standards
+
       - name: Typecheck
         if: success() && github.event_name != 'push'
         run: npm run typecheck

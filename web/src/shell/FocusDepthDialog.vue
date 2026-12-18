@@ -140,11 +140,6 @@ function onClose(): void {
   emit("close");
 }
 
-function onBackdrop(event: MouseEvent): void {
-  if (event.target !== event.currentTarget) return;
-  onClose();
-}
-
 function descriptionDocument(text: string): JSONContent {
   const lines = text.length === 0 ? [""] : text.split("\n");
   return {
@@ -159,19 +154,20 @@ function descriptionDocument(text: string): JSONContent {
 </script>
 
 <template>
-  <div
-    class="focus-depth-backdrop"
-    id="focus-depth-dialog"
-    role="presentation"
-    @click="onBackdrop"
-  >
+  <div class="focus-depth-backdrop" id="focus-depth-dialog">
+    <button
+      type="button"
+      class="focus-depth-dismiss"
+      tabindex="-1"
+      aria-hidden="true"
+      @click="onClose"
+    ></button>
     <aside
       class="focus-depth-panel editor-dock"
       id="editor-dock"
       role="dialog"
       aria-modal="true"
       aria-label="Goal depth"
-      @click.stop
     >
       <header class="focus-depth-header">
         <h2>Depth</h2>
@@ -187,14 +183,10 @@ function descriptionDocument(text: string): JSONContent {
             v-model="title"
             @blur="onTitleBlur"
         /></label>
-        <label
-          >Description
-          <div
-            ref="bodyHost"
-            class="editor-dock-body"
-            aria-label="Depth description"
-          ></div>
-        </label>
+        <fieldset class="editor-dock-description">
+          <legend>Description</legend>
+          <div ref="bodyHost" class="editor-dock-body"></div>
+        </fieldset>
       </template>
     </aside>
   </div>

@@ -23,7 +23,7 @@ function onSearchInput(event: Event): void {
 </script>
 
 <template>
-  <div
+  <section
     class="tray-floating"
     id="tray-chrome"
     :data-tray-dock="dock"
@@ -52,11 +52,10 @@ function onSearchInput(event: Event): void {
       </button>
     </div>
 
-    <div
+    <search
       v-if="searchOpen"
       class="tray-search"
       id="tray-search"
-      role="search"
     >
       <label
         >Find
@@ -90,6 +89,6 @@ function onSearchInput(event: Event): void {
       >
         Next
       </button>
-    </div>
-  </div>
+    </search>
+  </section>
 </template>

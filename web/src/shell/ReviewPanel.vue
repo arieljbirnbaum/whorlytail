@@ -6,9 +6,9 @@ import {
   cycleNotesOf,
   findCycleMeta,
   occupantsForCycle,
+  type ReviewPlanNotes,
   reviewBuckets,
   unfinishedCount,
-  type ReviewPlanNotes,
 } from "../domain/review.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";

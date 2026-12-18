@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import {
-  goalStates,
-  isGoalState,
   type GoalRecord,
   type GoalState,
+  goalStates,
+  isGoalState,
 } from "../domain/goals.ts";
 import { goalOutcomeOf, type ReviewPlanNotes } from "../domain/review.ts";
 
-const props = defineProps<{
+defineProps<{
   goal: GoalRecord;
   bucket: "unfinished" | "finished";
   notes: ReviewPlanNotes;
