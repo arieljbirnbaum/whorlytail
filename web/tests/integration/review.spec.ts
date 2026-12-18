@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
+import { resetHarness } from "../helpers/harness.ts";
 
-const invite = "test-invite";
+let invite = "";
 const password = "long-enough-password";
 const zone = "Europe/Berlin";
 
 test.beforeEach(async ({ page, request }) => {
-  const reset = await request.post("/__test/reset");
-  expect(reset.ok()).toBe(true);
+  invite = await resetHarness(request);
   await page.context().clearCookies();
   await page.goto("/app/");
   await waitForSignedOutShell(page);
@@ -132,7 +132,9 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   expect(completeDone.ok()).toBe(true);
 
   await page.reload();
-  await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await expect(page.getByText("Signed in as ada")).toBeVisible({
+    timeout: 60_000,
+  });
   await openFocus(page);
 
   const ub = page.locator('.do-band[data-band="ub"]');
@@ -189,7 +191,9 @@ async function signUp(page: Page, username: string): Promise<void> {
   await form.getByLabel("Password").fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
-  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible();
+  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible({
+    timeout: 60_000,
+  });
 }
 
 async function createPlan(page: Page, name: string): Promise<void> {

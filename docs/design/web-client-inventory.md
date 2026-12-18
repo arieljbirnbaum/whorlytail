@@ -62,19 +62,24 @@ is the variable the server deploy already uses. `WHORLYTAIL_API_ORIGIN` is only 
 - `sessionExpired` (401), rate-limit refusals (429 and 503, using `Retry-After` when the browser
   exposes it), and 403 `originNotAllowed` each show their own message. A wrong password stays
   distinct from a session that ended.
-- Tests use `harness/web/stub.mjs`, a local stand-in for this slice. Playwright runs the slice in
-  Chromium, Firefox, and WebKit. Nothing here is deployed, and the live API is not part of the run.
+- Fault-injection browser tests use `harness/web/stub.mjs` (armed errors, write/query delays,
+  out-of-band mutate). Happy-path Playwright flows run against the real `whorlytail-server`
+  (`delivery.kind: log`) through `harness/web/integration-front.mjs`.
 
 Local trial, from `web/`, after `npm ci` and `npm run certificate`:
 
 - `WHORLYTAIL_WEB_BASE=/app/ npm run build` then `npm run serve`, and open
   `https://127.0.0.1:8443/app/`. The invite printed by the stub is `dev-invite`. The certificate is
-  local.
+  local. The stub covers fault-injection cases only; full account and plan flows need the real
+  server (below).
 - Or `npm run dev-api` in one shell and `npm run dev` in another. The dev server is
   `https://127.0.0.1:5173/app/` and proxies `/rpc` and `/query`.
+- Against the real server: build `exe:whorlytail-server`, set `WHORLYTAIL_SERVER` to that binary,
+  then `npm run e2e:integration`. The HTTPS front boots the server with
+  `harness/web/integration-config.yaml` and serves `dist`.
 
-`npm test` is the in-memory model. `npm run e2e` builds the client and runs the browsers against
-the stub.
+`npm test` is the in-memory model. `npm run e2e` runs fault-injection browsers against the stub.
+`npm run e2e:integration` runs the happy-path suite against the Haskell server.
 
 ## Designed and not in this client
 

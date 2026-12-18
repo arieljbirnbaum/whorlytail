@@ -9,7 +9,7 @@ const origin = `https://127.0.0.1:${port}`;
 const clientAlreadyBuilt = process.env.PLAYWRIGHT_CLIENT_BUILT === "1";
 
 export default defineConfig({
-  testDir: "tests",
+  testDir: "tests/fault",
   testMatch: "*.spec.ts",
   fullyParallel: false,
   workers: 1,

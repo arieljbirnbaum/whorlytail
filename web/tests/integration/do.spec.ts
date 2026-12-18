@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { resetHarness } from "../helpers/harness.ts";
 
-const invite = "test-invite";
+let invite = "";
 const password = "long-enough-password";
 const zone = "Europe/Berlin";
 
 test.beforeEach(async ({ page, request }) => {
-  const reset = await request.post("/__test/reset");
-  expect(reset.ok()).toBe(true);
+  invite = await resetHarness(request);
   await page.context().clearCookies();
   await page.goto("/app/");
   await waitForSignedOutShell(page);
@@ -155,7 +155,9 @@ test("marks current-cycle prominence after schedule seeding", async ({
   }
   await request.post("/__test/clear-log");
   await page.reload();
-  await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await expect(page.getByText("Signed in as ada")).toBeVisible({
+    timeout: 60_000,
+  });
   await openFocus(page);
   await expect
     .poll(async () =>
@@ -199,7 +201,9 @@ test("settings experiments stay behind the dev flag until opened", async ({
   ).toHaveValue("oneGoalThenSignpost");
 
   await page.goto("/app/");
-  await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await expect(page.getByText("Signed in as ada")).toBeVisible({
+    timeout: 60_000,
+  });
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("form", { name: "Do experiments" })).toHaveCount(
     0,
@@ -259,7 +263,9 @@ async function signUp(page: Page, username: string): Promise<void> {
   await form.getByLabel("Password").fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
-  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible();
+  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible({
+    timeout: 60_000,
+  });
 }
 
 async function createPlan(page: Page, name: string): Promise<void> {
