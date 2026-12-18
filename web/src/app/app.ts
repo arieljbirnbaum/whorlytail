@@ -1,5 +1,6 @@
 import { match } from "ts-pattern";
 import { sweepServerCaches } from "../persist.ts";
+import type { Profile } from "../protocol/index.ts";
 import {
   type ClientConfig,
   changePasswordBody,
@@ -29,7 +30,6 @@ import {
   type SessionSink,
   selectedPlan,
 } from "./session.ts";
-import type { Profile } from "../protocol/index.ts";
 import { IdleWorkspace, Workspace, type WorkspaceHandle } from "./workspace.ts";
 
 export class ClientApp {
@@ -305,7 +305,10 @@ export class ClientApp {
         .with({ kind: "ok" }, () => true)
         .exhaustive();
       if (!ok) return;
-      this.view.setNotice("Password updated. Log in with the new password.", "info");
+      this.view.setNotice(
+        "Password updated. Log in with the new password.",
+        "info",
+      );
       const url = new URL(window.location.href);
       url.searchParams.delete("reset");
       window.history.replaceState({}, "", url.toString());
@@ -355,10 +358,7 @@ export class ClientApp {
       .with({ kind: "ok" }, () => true)
       .exhaustive();
     if (!ok) return;
-    this.view.setNotice(
-      "Check that inbox for a confirmation link.",
-      "info",
-    );
+    this.view.setNotice("Check that inbox for a confirmation link.", "info");
   }
 
   private async changePassword(
@@ -406,10 +406,7 @@ export class ClientApp {
     }
     return match(result.value)
       .with({ kind: "unmodified" }, () => {
-        this.view.setNotice(
-          "The server sent an unreadable profile.",
-          "error",
-        );
+        this.view.setNotice("The server sent an unreadable profile.", "error");
         return null;
       })
       .with({ kind: "snapshot" }, ({ profile }) => profile)

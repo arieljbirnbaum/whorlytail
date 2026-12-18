@@ -21,7 +21,9 @@ test("verifies email and resets password from the auth screen", async ({
   await page.getByRole("button", { name: "Change password" }).click();
   const security = page.locator("#password-panel");
   await expect(security).toBeVisible();
-  await security.getByRole("textbox", { name: "Email" }).fill("ada@example.com");
+  await security
+    .getByRole("textbox", { name: "Email" })
+    .fill("ada@example.com");
   await security.getByRole("button", { name: "Send confirmation" }).click();
   await expect(page.locator("#notice")).toContainText("confirmation link");
 
@@ -74,21 +76,42 @@ test("verifies email and resets password from the auth screen", async ({
     .click();
   await expect(page.locator("#notice")).toContainText("Password updated");
 
-  await page.getByRole("form", { name: "Log in" }).getByLabel("Username").fill("ada");
+  await page
+    .getByRole("form", { name: "Log in" })
+    .getByLabel("Username")
+    .fill("ada");
   await page
     .getByRole("form", { name: "Log in" })
     .getByLabel("Password")
     .fill(nextPassword);
-  await page.getByRole("form", { name: "Log in" }).getByRole("button", { name: "Log in" }).click();
+  await page
+    .getByRole("form", { name: "Log in" })
+    .getByRole("button", { name: "Log in" })
+    .click();
   await expect(page.getByText("Signed in as ada")).toBeVisible();
 });
 
 async function signUp(page: Page, username: string): Promise<void> {
-  await page.getByRole("form", { name: "Sign up" }).getByLabel("Invite code").fill(invite);
-  await page.getByRole("form", { name: "Sign up" }).getByLabel("Username").fill(username);
-  await page.getByRole("form", { name: "Sign up" }).getByLabel("Password").fill(password);
-  await page.getByRole("form", { name: "Sign up" }).getByLabel("Time zone").fill(zone);
-  await page.getByRole("form", { name: "Sign up" }).getByRole("button", { name: "Sign up" }).click();
+  await page
+    .getByRole("form", { name: "Sign up" })
+    .getByLabel("Invite code")
+    .fill(invite);
+  await page
+    .getByRole("form", { name: "Sign up" })
+    .getByLabel("Username")
+    .fill(username);
+  await page
+    .getByRole("form", { name: "Sign up" })
+    .getByLabel("Password")
+    .fill(password);
+  await page
+    .getByRole("form", { name: "Sign up" })
+    .getByLabel("Time zone")
+    .fill(zone);
+  await page
+    .getByRole("form", { name: "Sign up" })
+    .getByRole("button", { name: "Sign up" })
+    .click();
   await expect(page.getByText(`Signed in as ${username}`)).toBeVisible();
 }
 

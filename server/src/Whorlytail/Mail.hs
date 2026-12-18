@@ -20,7 +20,7 @@ import Network.Mail.Mime (Address (..), simpleMail')
 import Network.Mail.SMTP (sendMailWithLoginTLS')
 import Network.Socket (PortNumber)
 import System.IO (hPutStrLn, stderr)
-import Whorlytail.Accounts.Types (Email (..), emailText)
+import Whorlytail.Email (Email (..), emailText)
 
 data OutboundMessage = OutboundMessage
   { messageTo :: Email,

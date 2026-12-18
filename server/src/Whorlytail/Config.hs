@@ -43,7 +43,7 @@ import Network.Socket (PortNumber)
 import Network.Wai.Handler.Warp (Port)
 import System.Environment (lookupEnv)
 import Text.Read (readMaybe)
-import Whorlytail.Accounts.Types (Email (..), checkEmail)
+import Whorlytail.Email (Email (..), checkEmail)
 import Whorlytail.Mail (MailIdentity (..))
 
 data Config = Config
