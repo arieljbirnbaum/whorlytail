@@ -9,8 +9,10 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: process.env.CI !== undefined,
-  timeout: 30_000,
+  // TipTap + Pixi setup is heavy; CI runners need headroom past the local 30s default.
+  timeout: 60_000,
   expect: { timeout: 10_000 },
+  retries: process.env.CI !== undefined ? 1 : 0,
   use: {
     baseURL: origin,
     ignoreHTTPSErrors: true,

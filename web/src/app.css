@@ -131,6 +131,7 @@ select {
 
 .bar {
   grid-area: bar;
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 0.75rem;
@@ -138,7 +139,8 @@ select {
   padding: 0.45rem 0.85rem;
   background: color-mix(in srgb, var(--wt-surface) 92%, transparent);
   border-bottom: 1px solid color-mix(in srgb, var(--wt-ink) 8%, transparent);
-  z-index: 5;
+  /* Above scene HUD / Pixi; stay below fixed depth dialog (z-index 8). */
+  z-index: 7;
 }
 
 .brand {
@@ -920,7 +922,7 @@ label {
   justify-self: end;
   position: relative;
   z-index: 3;
-  width: min(24rem, 100%);
+  width: min(26rem, 100%);
   height: 100%;
   min-height: 0;
   display: grid;
@@ -932,31 +934,192 @@ label {
   border-left: 1px solid color-mix(in srgb, var(--wt-ink) 10%, transparent);
   box-shadow: -0.5rem 0 1.5rem
     color-mix(in srgb, var(--wt-ink) 10%, transparent);
+  transform: translateX(0);
+  opacity: 1;
+  transition:
+    transform 0.4s ease,
+    opacity 0.4s ease;
+}
+
+.review-hud-seating {
+  transform: translateX(1.25rem);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .review-toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 0.75rem;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
+}
+
+.review-heading-block {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
 }
 
 .review-toolbar h3 {
   margin: 0;
 }
 
+.review-meta {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--wt-quiet);
+}
+
+.review-body {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.review-finished-banner {
+  margin: 0;
+  padding: 0.35rem 0.55rem;
+  border-radius: 0.3rem;
+  background: color-mix(in srgb, var(--wt-marigold) 22%, transparent);
+  color: var(--wt-ink);
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.review-cycle-outcome,
+.review-goal-outcome,
+.review-remark-compose label {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--wt-quiet);
+}
+
+.review-cycle-outcome textarea,
+.review-goal-outcome textarea,
+.review-remark-compose textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 2.5rem;
+  font: inherit;
+  color: var(--wt-ink);
+  background: var(--wt-ground);
+  border: 1px solid color-mix(in srgb, var(--wt-ink) 16%, transparent);
+  border-radius: 0.3rem;
+  padding: 0.4rem 0.5rem;
+}
+
 .review-bucket {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.review-bucket h4,
+.review-remarks h4 {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--wt-quiet);
+}
+
+.review-bucket[data-bucket="unfinished"] h4 {
+  color: var(--wt-ink);
+}
+
+.review-rows {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.review-row {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.55rem 0.65rem;
+  background: var(--wt-ground);
+  border: 1px solid color-mix(in srgb, var(--wt-ink) 10%, transparent);
+  border-radius: 0.35rem;
+}
+
+.review-row-unfinished {
+  border-color: color-mix(in srgb, var(--wt-ink) 22%, transparent);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--wt-ink) 6%, transparent);
+}
+
+.review-row-finished {
+  opacity: 0.78;
+}
+
+.review-row-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.review-row-state {
+  margin: 0;
+}
+
+.review-row-state select {
+  width: auto;
+  min-width: 7.5rem;
+  font-size: 0.85rem;
+  padding: 0.25rem 0.4rem;
+}
+
+.review-row-title {
+  margin: 0;
+  font-weight: 650;
+  color: var(--wt-ink);
+  overflow-wrap: anywhere;
+}
+
+.review-remarks {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.review-remark-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
   display: grid;
   gap: 0.35rem;
 }
 
-.review-bucket h4 {
-  margin: 0;
+.review-remark-list li {
+  font-size: 0.9rem;
+  color: var(--wt-ink);
+}
+
+.review-remark-list time {
+  display: block;
+  font-size: 0.75rem;
   color: var(--wt-quiet);
 }
 
-.review-bucket ul {
+.review-remark-compose {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.review-finish-row {
+  display: grid;
+  gap: 0.35rem;
+  padding-top: 0.25rem;
+}
+
+.review-finish-hint,
+.review-finish-done {
   margin: 0;
-  padding-left: 1.1rem;
+  font-size: 0.8rem;
+  color: var(--wt-quiet);
+}
+
+#review-finish:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }

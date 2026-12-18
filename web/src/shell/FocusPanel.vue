@@ -55,6 +55,7 @@ const props = defineProps<{
   timeZone: string | null;
   experiments: DoExperiments;
   selectedGoal: string | null;
+  finishedCycles: ReadonlySet<string>;
   bus: IntentBus;
   actions: ViewActions | null;
 }>();
@@ -97,6 +98,7 @@ const ubCycles = computed((): readonly ReviewableCycle[] =>
     schedule: props.schedule,
     goals: props.goals,
     nowMs: Date.now(),
+    finishedCycles: props.finishedCycles,
   }),
 );
 

@@ -1,0 +1,208 @@
+import { resolveInstantMs } from "./datetime.ts";
+import { type GoalRecord, type GoalState, isFinished } from "./goals.ts";
+import type { SchedulePlacement } from "./schedule.ts";
+import type { WireCycleRow, WireTrackRow } from "./tracks.ts";
+
+export type CycleRemark = {
+  readonly atMs: number;
+  readonly text: string;
+};
+
+export type ReviewCycleNotes = {
+  readonly outcome: string;
+  readonly remarks: readonly CycleRemark[];
+  readonly finished: boolean;
+};
+
+export type ReviewPlanNotes = {
+  readonly cycles: ReadonlyMap<string, ReviewCycleNotes>;
+  readonly goalOutcomes: ReadonlyMap<string, string>;
+};
+
+export type ReviewBucketGoal = {
+  readonly goal: GoalRecord;
+  readonly kind: "finished" | "unfinished";
+};
+
+export type ReviewCycleMeta = {
+  readonly track: string;
+  readonly cycle: WireCycleRow;
+  readonly startMs: number | null;
+  readonly endMs: number | null;
+};
+
+export function emptyReviewPlanNotes(): ReviewPlanNotes {
+  return {
+    cycles: new Map(),
+    goalOutcomes: new Map(),
+  };
+}
+
+export function cycleNotesOf(
+  notes: ReviewPlanNotes,
+  cycle: string,
+): ReviewCycleNotes {
+  const existing = notes.cycles.get(cycle);
+  if (existing !== undefined) return existing;
+  return { outcome: "", remarks: [], finished: false };
+}
+
+export function goalOutcomeOf(notes: ReviewPlanNotes, goal: string): string {
+  const existing = notes.goalOutcomes.get(goal);
+  return existing === undefined ? "" : existing;
+}
+
+export function withCycleOutcome(
+  notes: ReviewPlanNotes,
+  cycle: string,
+  outcome: string,
+): ReviewPlanNotes {
+  const prior = cycleNotesOf(notes, cycle);
+  if (prior.outcome === outcome) return notes;
+  const cycles = new Map(notes.cycles);
+  cycles.set(cycle, {
+    outcome,
+    remarks: prior.remarks,
+    finished: prior.finished,
+  });
+  return { cycles, goalOutcomes: notes.goalOutcomes };
+}
+
+export function withGoalOutcome(
+  notes: ReviewPlanNotes,
+  goal: string,
+  outcome: string,
+): ReviewPlanNotes {
+  const prior = notes.goalOutcomes.get(goal);
+  if (prior === outcome) return notes;
+  if (prior === undefined && outcome.length === 0) return notes;
+  const goalOutcomes = new Map(notes.goalOutcomes);
+  if (outcome.length === 0) goalOutcomes.delete(goal);
+  else goalOutcomes.set(goal, outcome);
+  return { cycles: notes.cycles, goalOutcomes };
+}
+
+export function withAppendedRemark(
+  notes: ReviewPlanNotes,
+  cycle: string,
+  remark: CycleRemark,
+): ReviewPlanNotes {
+  const prior = cycleNotesOf(notes, cycle);
+  const cycles = new Map(notes.cycles);
+  cycles.set(cycle, {
+    outcome: prior.outcome,
+    remarks: [...prior.remarks, remark],
+    finished: prior.finished,
+  });
+  return { cycles, goalOutcomes: notes.goalOutcomes };
+}
+
+export function withFinishedCycle(
+  notes: ReviewPlanNotes,
+  cycle: string,
+): ReviewPlanNotes {
+  const prior = cycleNotesOf(notes, cycle);
+  if (prior.finished) return notes;
+  const cycles = new Map(notes.cycles);
+  cycles.set(cycle, {
+    outcome: prior.outcome,
+    remarks: prior.remarks,
+    finished: true,
+  });
+  return { cycles, goalOutcomes: notes.goalOutcomes };
+}
+
+export function finishedCycleIds(notes: ReviewPlanNotes): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const [cycle, row] of notes.cycles) {
+    if (row.finished) ids.add(cycle);
+  }
+  return ids;
+}
+
+export function occupantsForCycle(input: {
+  readonly cycle: string;
+  readonly schedule: readonly SchedulePlacement[];
+  readonly goals: ReadonlyMap<string, GoalRecord>;
+}): readonly GoalRecord[] {
+  const rows: GoalRecord[] = [];
+  for (const placement of input.schedule) {
+    if (placement.cycle !== input.cycle) continue;
+    const goal = input.goals.get(placement.goal);
+    if (goal !== undefined) rows.push(goal);
+  }
+  return rows;
+}
+
+export function reviewBuckets(occupants: readonly GoalRecord[]): {
+  readonly unfinished: readonly GoalRecord[];
+  readonly finished: readonly GoalRecord[];
+} {
+  const unfinished: GoalRecord[] = [];
+  const finishedCompleted: GoalRecord[] = [];
+  const finishedCancelled: GoalRecord[] = [];
+  for (const goal of occupants) {
+    if (goal.state === "inProgress") unfinished.push(goal);
+    else if (goal.state === "needsAction") unfinished.push(goal);
+    else if (goal.state === "completed") finishedCompleted.push(goal);
+    else finishedCancelled.push(goal);
+  }
+  unfinished.sort((left, right) => {
+    const stateOrder =
+      unfinishedStateOrder(left.state) - unfinishedStateOrder(right.state);
+    if (stateOrder !== 0) return stateOrder;
+    return left.title.localeCompare(right.title);
+  });
+  finishedCompleted.sort((left, right) =>
+    left.title.localeCompare(right.title),
+  );
+  finishedCancelled.sort((left, right) =>
+    left.title.localeCompare(right.title),
+  );
+  return {
+    unfinished,
+    finished: [...finishedCompleted, ...finishedCancelled],
+  };
+}
+
+export function unfinishedCount(occupants: readonly GoalRecord[]): number {
+  let count = 0;
+  for (const goal of occupants) {
+    if (!isFinished(goal.state)) count += 1;
+  }
+  return count;
+}
+
+export function canFinishCycle(input: {
+  readonly outcome: string;
+  readonly unfinishedCount: number;
+  readonly alreadyFinished: boolean;
+}): boolean {
+  if (input.alreadyFinished) return false;
+  if (input.unfinishedCount > 0) return false;
+  return input.outcome.trim().length > 0;
+}
+
+export function findCycleMeta(input: {
+  readonly tracks: readonly WireTrackRow[];
+  readonly cycle: string;
+}): ReviewCycleMeta | null {
+  for (const track of input.tracks) {
+    for (const cycle of track.cycles) {
+      if (cycle.cycle !== input.cycle) continue;
+      return {
+        track: track.track,
+        cycle,
+        startMs: resolveInstantMs(cycle.interval.startTime),
+        endMs: resolveInstantMs(cycle.interval.endTime),
+      };
+    }
+  }
+  return null;
+}
+
+function unfinishedStateOrder(state: GoalState): number {
+  if (state === "inProgress") return 0;
+  if (state === "needsAction") return 1;
+  return 2;
+}

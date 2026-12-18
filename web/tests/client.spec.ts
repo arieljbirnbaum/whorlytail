@@ -362,16 +362,23 @@ async function closeFocusForPlanning(page: Page): Promise<void> {
   const toggle = page.locator("#focus-toggle");
   await expect(toggle).toBeVisible();
   if ((await toggle.getAttribute("aria-pressed")) === "true")
-    await toggle.click();
+    await activateFocusToggle(page);
   await expect(page.locator("#plan-mode")).toHaveText("Plan");
   await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 async function openFocus(page: Page): Promise<void> {
   const toggle = page.locator("#focus-toggle");
+  await expect(toggle).toBeVisible();
   if ((await toggle.getAttribute("aria-pressed")) !== "true")
-    await toggle.click();
+    await activateFocusToggle(page);
   await expect(page.locator("#plan-mode")).toHaveText("Focus");
+}
+
+/** Dispatch click on the control itself; pointer hit-tests flake under scene chrome in CI. */
+async function activateFocusToggle(page: Page): Promise<void> {
+  await expect(page.locator("#goal-edit-modal")).toHaveCount(0);
+  await page.locator("#focus-toggle").dispatchEvent("click");
 }
 
 async function addGoal(

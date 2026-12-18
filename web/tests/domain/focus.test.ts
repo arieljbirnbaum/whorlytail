@@ -80,10 +80,33 @@ test("reviewable cycles are ended cycles newest-first", () => {
     schedule: [{ goal: "goal-a", cycle: "cycle-past" }],
     goals,
     nowMs,
+    finishedCycles: new Set(),
   });
   assert.equal(found.length, 1);
   assert.equal(found[0]?.cycle, "cycle-past");
   assert.equal(found[0]?.unfinishedCount, 1);
+});
+
+test("reviewable cycles omit finished cycles", () => {
+  const goals = new Map<string, GoalRecord>([
+    [
+      "goal-a",
+      {
+        id: "goal-a",
+        title: "A",
+        description: "",
+        state: "completed",
+      },
+    ],
+  ]);
+  const found = reviewableCycles({
+    tracks,
+    schedule: [{ goal: "goal-a", cycle: "cycle-past" }],
+    goals,
+    nowMs,
+    finishedCycles: new Set(["cycle-past"]),
+  });
+  assert.equal(found.length, 0);
 });
 
 test("nextCycleForPunt prefers the next future cycle", () => {

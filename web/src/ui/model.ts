@@ -1,9 +1,19 @@
 import { type ComputedRef, computed, type Ref, ref } from "vue";
 import type { DependencyEdge } from "../domain/dependencies.ts";
 import { type DoExperiments, initialDoExperiments } from "../domain/do.ts";
+import { reviewableCycles } from "../domain/focus.ts";
 import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { PlanRecord } from "../domain/plans.ts";
+import {
+  emptyReviewPlanNotes,
+  finishedCycleIds,
+  type ReviewPlanNotes,
+  withAppendedRemark,
+  withCycleOutcome,
+  withFinishedCycle,
+  withGoalOutcome,
+} from "../domain/review.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import {
@@ -11,6 +21,11 @@ import {
   loadFocusOpen,
   saveFocusOpen,
 } from "../persist/focus.ts";
+import {
+  browserReviewStorage,
+  loadReviewPlanNotes,
+  saveReviewPlanNotes,
+} from "../persist/review.ts";
 import type { BoardPaintInput } from "../scene/board.ts";
 import { matchingGoalIds } from "../scene/tray-layout.ts";
 import type { NoticeTone, PlanPhase } from "./contract.ts";
@@ -35,6 +50,7 @@ export type UiModel = {
   readonly backlogVersion: Ref<number | null>;
   readonly focusOpen: Ref<boolean>;
   readonly reviewCycle: Ref<string | null>;
+  readonly reviewNotes: Ref<ReviewPlanNotes>;
   readonly selectedGoal: Ref<string | null>;
   readonly goalEdit: Ref<GoalEditTarget | null>;
   readonly trayDock: Ref<"top" | "bottom">;
@@ -56,6 +72,7 @@ export type UiModel = {
   readonly showAddCycle: ComputedRef<boolean>;
   readonly boardEmptyCopy: ComputedRef<string>;
   readonly reviewHeading: ComputedRef<string>;
+  readonly finishedCycles: ComputedRef<ReadonlySet<string>>;
   readonly goalCount: ComputedRef<number>;
   readonly searchMatches: ComputedRef<readonly string[]>;
   readonly searchFocusGoal: ComputedRef<string | null>;
@@ -64,6 +81,10 @@ export type UiModel = {
   toggleFocus(): void;
   openReview(cycle: string): void;
   closeReview(): void;
+  setCycleOutcome(cycle: string, outcome: string): void;
+  setGoalOutcome(goal: string, outcome: string): void;
+  appendCycleRemark(cycle: string, text: string, atMs: number): void;
+  finishCycle(cycle: string): void;
   openGoalEdit(goal: string | null): void;
   closeGoalEdit(): void;
   setTrayDock(dock: "top" | "bottom"): void;
@@ -87,6 +108,7 @@ export function createUiModel(): UiModel {
   const backlogVersion = ref<number | null>(null);
   const focusOpen = ref(false);
   const reviewCycle = ref<string | null>(null);
+  const reviewNotes = ref<ReviewPlanNotes>(emptyReviewPlanNotes());
   const selectedGoal = ref<string | null>(null);
   const goalEdit = ref<GoalEditTarget | null>(null);
   const trayDock = ref<"top" | "bottom">("bottom");
@@ -125,9 +147,22 @@ export function createUiModel(): UiModel {
     return goal === undefined ? null : goal;
   });
 
+  const finishedCycles = computed(
+    (): ReadonlySet<string> => finishedCycleIds(reviewNotes.value),
+  );
+
   const boardPaint = computed((): BoardPaintInput | null => {
     const zone = timeZone.value;
     if (!planReady.value || zone === null) return null;
+    const reviewable = new Set(
+      reviewableCycles({
+        tracks: tracks.value,
+        schedule: schedule.value,
+        goals: goals.value,
+        nowMs: Date.now(),
+        finishedCycles: finishedCycles.value,
+      }).map((entry) => entry.cycle),
+    );
     return {
       goals: goals.value,
       blocks: blocks.value,
@@ -140,6 +175,7 @@ export function createUiModel(): UiModel {
       searchQuery: searchQuery.value,
       searchFocusGoal: searchFocusGoal.value,
       selectedGoal: selectedGoal.value,
+      reviewableCycles: reviewable,
     };
   });
 
@@ -174,12 +210,19 @@ export function createUiModel(): UiModel {
     return `Review · ${shortCycle(cycle)}`;
   });
 
+  function persistReviewNotes(): void {
+    const openId = plan.value?.plan;
+    if (openId === undefined) return;
+    saveReviewPlanNotes(openId, reviewNotes.value, browserReviewStorage());
+  }
+
   function setOpenPlan(next: PlanRecord | null, phase: PlanPhase | null): void {
     plan.value = next;
     planPhase.value = phase;
     if (next === null) {
       focusOpen.value = false;
       reviewCycle.value = null;
+      reviewNotes.value = emptyReviewPlanNotes();
       selectedGoal.value = null;
       goalEdit.value = null;
       searchQuery.value = "";
@@ -194,6 +237,7 @@ export function createUiModel(): UiModel {
       return;
     }
     focusOpen.value = loadFocusOpen(next.plan, browserFocusStorage());
+    reviewNotes.value = loadReviewPlanNotes(next.plan, browserReviewStorage());
   }
 
   function setFocusOpen(open: boolean): void {
@@ -215,6 +259,31 @@ export function createUiModel(): UiModel {
 
   function closeReview(): void {
     reviewCycle.value = null;
+  }
+
+  function setCycleOutcome(cycle: string, outcome: string): void {
+    reviewNotes.value = withCycleOutcome(reviewNotes.value, cycle, outcome);
+    persistReviewNotes();
+  }
+
+  function setGoalOutcome(goal: string, outcome: string): void {
+    reviewNotes.value = withGoalOutcome(reviewNotes.value, goal, outcome);
+    persistReviewNotes();
+  }
+
+  function appendCycleRemark(cycle: string, text: string, atMs: number): void {
+    const trimmed = text.trim();
+    if (trimmed.length === 0) return;
+    reviewNotes.value = withAppendedRemark(reviewNotes.value, cycle, {
+      atMs,
+      text: trimmed,
+    });
+    persistReviewNotes();
+  }
+
+  function finishCycle(cycle: string): void {
+    reviewNotes.value = withFinishedCycle(reviewNotes.value, cycle);
+    persistReviewNotes();
   }
 
   function openGoalEdit(goal: string | null): void {
@@ -267,6 +336,7 @@ export function createUiModel(): UiModel {
     backlogVersion,
     focusOpen,
     reviewCycle,
+    reviewNotes,
     selectedGoal,
     goalEdit,
     trayDock,
@@ -288,6 +358,7 @@ export function createUiModel(): UiModel {
     showAddCycle,
     boardEmptyCopy,
     reviewHeading,
+    finishedCycles,
     goalCount,
     searchMatches,
     searchFocusGoal,
@@ -296,6 +367,10 @@ export function createUiModel(): UiModel {
     toggleFocus,
     openReview,
     closeReview,
+    setCycleOutcome,
+    setGoalOutcome,
+    appendCycleRemark,
+    finishCycle,
     openGoalEdit,
     closeGoalEdit,
     setTrayDock,
