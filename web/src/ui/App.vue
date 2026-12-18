@@ -3,6 +3,7 @@ import { computed, inject, onBeforeUnmount, onMounted, ref, useTemplateRef, watc
 import { nextCycleForPunt } from "../domain/focus.ts";
 import type { GoalState } from "../domain/goals.ts";
 import AuthPanel from "../shell/AuthPanel.vue";
+import CycleCard from "../shell/CycleCard.vue";
 import DoExperimentsPanel from "../shell/DoExperimentsPanel.vue";
 import FocusPanel from "../shell/FocusPanel.vue";
 import GoalEditModal from "../shell/GoalEditModal.vue";
@@ -78,7 +79,12 @@ const boardLeaf = useTemplateRef<{
   ensureGoalVisible: (goal: string) => void;
 } | null>("boardLeaf");
 const plansMenuOpen = ref(false);
+const overflowOpen = ref(false);
+const inspectedCycle = ref<string | null>(null);
+const devMode = new URLSearchParams(window.location.search).get("dev") === "1";
 const searchOpen = ref(false);
+const barRoot = useTemplateRef<HTMLElement>("barRoot");
+let stopInspect: (() => void) | null = null;
 const authQuery = new URLSearchParams(window.location.search);
 const resetToken = ref(authQuery.get("reset"));
 const tracksOpen = ref(false);
@@ -105,6 +111,15 @@ const backlogVersionAttr = computed(() =>
   backlogVersion.value === null ? undefined : String(backlogVersion.value),
 );
 const zone = computed(() => timeZone.value);
+const cycleCard = computed(() => {
+  const cycle = inspectedCycle.value;
+  const plan = planId.value;
+  const timeZone = zone.value;
+  if (cycle === null || plan === null || timeZone === null || focusOpen.value) {
+    return null;
+  }
+  return { cycle, plan, timeZone };
+});
 const showTracksPanel = computed(
   () =>
     tracksOpen.value &&
@@ -140,7 +155,18 @@ watch(focusOpen, (open) => {
   if (open) {
     searchOpen.value = false;
     tracksOpen.value = false;
+    inspectedCycle.value = null;
+    overflowOpen.value = false;
   }
+});
+
+watch(tracks, (rows) => {
+  const cycle = inspectedCycle.value;
+  if (cycle === null) return;
+  const alive = rows.some((track) =>
+    track.cycles.some((row) => row.cycle === cycle),
+  );
+  if (!alive) inspectedCycle.value = null;
 });
 
 watch(searchFocusGoal, (goal) => {
@@ -170,7 +196,15 @@ function onLogOut(): void {
 }
 
 function onTogglePassword(): void {
-  passwordOpen.value = !passwordOpen.value;
+  const next = !passwordOpen.value;
+  passwordOpen.value = next;
+  if (next) dismissChrome("account");
+}
+
+function onToggleOverflow(): void {
+  const next = !overflowOpen.value;
+  overflowOpen.value = next;
+  if (next) dismissChrome("overflow");
 }
 
 function onPasswordSubmit(event: Event): void {
@@ -214,7 +248,41 @@ function onRedo(): void {
   model.redo();
 }
 
+function dismissChrome(
+  keep: "plans" | "tracks" | "settings" | "account" | "overflow" | "cycle",
+): void {
+  if (keep !== "plans") plansMenuOpen.value = false;
+  if (keep !== "tracks") tracksOpen.value = false;
+  if (keep !== "settings") settingsOpen.value = false;
+  if (keep !== "account") passwordOpen.value = false;
+  if (keep !== "overflow") overflowOpen.value = false;
+  if (keep !== "cycle") inspectedCycle.value = null;
+}
+
+function onPlansMenu(open: boolean): void {
+  plansMenuOpen.value = open;
+  if (open) dismissChrome("plans");
+}
+
 function onHistoryKey(event: KeyboardEvent): void {
+  if (event.key === "Escape" && mode.value === "workspace") {
+    const chromeOpen =
+      plansMenuOpen.value ||
+      overflowOpen.value ||
+      passwordOpen.value ||
+      settingsOpen.value ||
+      tracksOpen.value ||
+      inspectedCycle.value !== null;
+    if (chromeOpen) {
+      plansMenuOpen.value = false;
+      overflowOpen.value = false;
+      passwordOpen.value = false;
+      settingsOpen.value = false;
+      tracksOpen.value = false;
+      inspectedCycle.value = null;
+      return;
+    }
+  }
   if (mode.value !== "workspace") return;
   const meta = event.metaKey || event.ctrlKey;
   if (!meta || event.altKey) return;
@@ -232,27 +300,57 @@ function onHistoryKey(event: KeyboardEvent): void {
   }
 }
 
+function onBarPointer(event: PointerEvent): void {
+  if (!overflowOpen.value) return;
+  const target = event.target;
+  const bar = barRoot.value;
+  if (!(target instanceof Node) || bar === null) return;
+  if (bar.contains(target)) return;
+  overflowOpen.value = false;
+}
+
 onMounted(() => {
   window.addEventListener("keydown", onHistoryKey);
+  window.addEventListener("pointerdown", onBarPointer);
+  stopInspect = bus.subscribe({
+    kind: "inspectCycle",
+    listener: (intent) => {
+      dismissChrome("cycle");
+      inspectedCycle.value = intent.cycle;
+    },
+  });
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", onHistoryKey);
+  window.removeEventListener("pointerdown", onBarPointer);
+  stopInspect?.();
+  stopInspect = null;
 });
 
 function onToggleSettings(): void {
-  settingsOpen.value = !settingsOpen.value;
-  if (settingsOpen.value) tracksOpen.value = false;
+  const next = !settingsOpen.value;
+  settingsOpen.value = next;
+  if (next) dismissChrome("settings");
 }
 
 function onToggleTracks(): void {
   if (focusOpen.value) return;
-  tracksOpen.value = !tracksOpen.value;
-  if (tracksOpen.value) settingsOpen.value = false;
+  const next = !tracksOpen.value;
+  tracksOpen.value = next;
+  if (next) dismissChrome("tracks");
 }
 
 function onCloseTracks(): void {
   tracksOpen.value = false;
+}
+
+function onCloseCycle(): void {
+  inspectedCycle.value = null;
+}
+
+function onCycleGoal(goal: string): void {
+  bus.publish({ kind: "openGoalEdit", goal });
 }
 
 function onAddGoalFab(): void {
@@ -360,33 +458,48 @@ function fieldValue(form: HTMLFormElement, name: string): string {
 
 <template>
   <div class="shell" :data-mode="mode" :data-focus="focusOpen ? 'open' : 'closed'">
-    <header class="bar">
-      <p class="brand">Whorlytail</p>
+    <header ref="barRoot" class="bar" :data-menu="overflowOpen ? 'open' : 'closed'">
+      <div class="bar-start">
+        <p class="brand">Whorlytail</p>
+        <div
+          class="bar-main"
+          id="session-actions"
+          :hidden="mode !== 'workspace'"
+        >
+          <PlansMenu
+            v-if="planVisible"
+            :plans="plans"
+            :open-plan-id="openPlanId"
+            :menu-open="plansMenuOpen"
+            @update:menu-open="onPlansMenu"
+            @open-plan="onOpenPlan"
+            @create-plan="onCreatePlan"
+          />
+          <template v-if="planVisible">
+            <p class="mode-label" id="plan-mode">{{ focusLabel }}</p>
+            <button
+              type="button"
+              id="focus-toggle"
+              class="primary-act"
+              :aria-pressed="focusOpen ? 'true' : 'false'"
+              :aria-label="focusToggleLabel"
+              @click="onToggleFocus"
+            >
+              <span class="focus-label-long">{{ focusToggleLabel }}</span>
+              <span class="focus-label-short">{{
+                focusOpen ? "Close" : "Focus"
+              }}</span>
+            </button>
+          </template>
+        </div>
+      </div>
       <div
-        class="bar-main"
-        id="session-actions"
+        class="bar-rest"
+        id="bar-overflow"
         :hidden="mode !== 'workspace'"
+        :data-open="overflowOpen ? 'true' : 'false'"
       >
-        <PlansMenu
-          v-if="planVisible"
-          :plans="plans"
-          :open-plan-id="openPlanId"
-          :menu-open="plansMenuOpen"
-          @update:menu-open="plansMenuOpen = $event"
-          @open-plan="onOpenPlan"
-          @create-plan="onCreatePlan"
-        />
-        <template v-if="planVisible">
-          <p class="mode-label" id="plan-mode">{{ focusLabel }}</p>
-          <button
-            type="button"
-            id="focus-toggle"
-            class="primary-act"
-            :aria-pressed="focusOpen ? 'true' : 'false'"
-            @click="onToggleFocus"
-          >
-            {{ focusToggleLabel }}
-          </button>
+        <div v-if="planVisible" class="bar-tools">
           <button type="button" id="jump-now" class="ghost" @click="onJumpNow">
             Jump to now
           </button>
@@ -422,26 +535,44 @@ function fieldValue(form: HTMLFormElement, name: string): string {
             type="button"
             id="show-settings"
             class="ghost"
+            :aria-pressed="settingsOpen ? 'true' : 'false'"
             @click="onToggleSettings"
           >
             Settings
           </button>
-        </template>
-        <p class="who" id="who">
-          <template v-if="who !== null">Signed in as {{ who }}</template>
-        </p>
-        <button
-          type="button"
-          id="show-password"
-          class="ghost"
-          @click="onTogglePassword"
-        >
-          Change password
-        </button>
-        <button type="button" id="logout" class="ghost" @click="onLogOut">
-          Log out
-        </button>
+        </div>
+        <div class="bar-session">
+          <p v-if="overflowOpen && who !== null" class="who-menu">
+            Signed in as {{ who }}
+          </p>
+          <button
+            type="button"
+            id="show-password"
+            class="ghost"
+            :aria-expanded="passwordOpen ? 'true' : 'false'"
+            aria-controls="password-panel"
+            @click="onTogglePassword"
+          >
+            Account
+          </button>
+          <button type="button" id="logout" class="ghost" @click="onLogOut">
+            Log out
+          </button>
+        </div>
       </div>
+      <p class="who" id="who" :hidden="mode !== 'workspace'">
+        <template v-if="who !== null">Signed in as {{ who }}</template>
+      </p>
+      <button
+        v-if="mode === 'workspace'"
+        type="button"
+        class="ghost bar-overflow-trigger"
+        :aria-expanded="overflowOpen ? 'true' : 'false'"
+        aria-controls="bar-overflow"
+        @click="onToggleOverflow"
+      >
+        Menu
+      </button>
     </header>
 
     <p class="notice" id="notice" :role="noticeRole">{{ noticeText }}</p>
@@ -470,7 +601,16 @@ function fieldValue(form: HTMLFormElement, name: string): string {
           id="password-panel"
           :hidden="!passwordOpen"
         >
-          <h2 id="password-title">Account security</h2>
+          <header class="password-hud-header">
+            <h2 id="password-title">Account</h2>
+            <button
+              type="button"
+              class="ghost"
+              @click="passwordOpen = false"
+            >
+              Close
+            </button>
+          </header>
           <p class="password-copy">
             <template v-if="verifiedEmail !== null"
               >Verified email: {{ verifiedEmail }}</template
@@ -479,46 +619,50 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               >Add a verified email to unlock self-serve password reset.</template
             >
           </p>
-          <form
-            id="email-form"
-            ref="emailForm"
-            aria-label="Email address"
-            @submit="onEmailSubmit"
-          >
-            <label
-              >Email
-              <input
-                name="email"
-                type="email"
-                autocomplete="email"
-                required
-            /></label>
-            <button type="submit">Send confirmation</button>
-          </form>
-          <form
-            id="password-form"
-            ref="passwordForm"
-            aria-label="Change password"
-            @submit="onPasswordSubmit"
-          >
-            <label
-              >Current password
-              <input
-                name="currentPassword"
-                type="password"
-                autocomplete="current-password"
-                required
-            /></label>
-            <label
-              >New password
-              <input
-                name="newPassword"
-                type="password"
-                autocomplete="new-password"
-                required
-            /></label>
-            <button type="submit">Save password</button>
-          </form>
+          <div class="password-hud-forms">
+            <form
+              id="email-form"
+              ref="emailForm"
+              aria-label="Email address"
+              @submit="onEmailSubmit"
+            >
+              <h3>Email</h3>
+              <label
+                >Email
+                <input
+                  name="email"
+                  type="email"
+                  autocomplete="email"
+                  required
+              /></label>
+              <button type="submit" class="primary-act">Send confirmation</button>
+            </form>
+            <form
+              id="password-form"
+              ref="passwordForm"
+              aria-label="Change password"
+              @submit="onPasswordSubmit"
+            >
+              <h3>Password</h3>
+              <label
+                >Current password
+                <input
+                  name="currentPassword"
+                  type="password"
+                  autocomplete="current-password"
+                  required
+              /></label>
+              <label
+                >New password
+                <input
+                  name="newPassword"
+                  type="password"
+                  autocomplete="new-password"
+                  required
+              /></label>
+              <button type="submit" class="primary-act">Save password</button>
+            </form>
+          </div>
         </section>
 
         <PlanSetup
@@ -548,7 +692,20 @@ function fieldValue(form: HTMLFormElement, name: string): string {
             id="experiments-panel"
             :hidden="!settingsOpen"
           >
-            <DoExperimentsPanel v-model="experiments" />
+            <header class="settings-hud-header">
+              <h2 id="settings-title">Settings</h2>
+              <button
+                type="button"
+                class="ghost"
+                @click="settingsOpen = false"
+              >
+                Close
+              </button>
+            </header>
+            <DoExperimentsPanel v-if="devMode" v-model="experiments" />
+            <p v-else class="settings-quiet">
+              Nothing to tune here. Planning stays on the calendar and the tray.
+            </p>
           </section>
 
           <TracksPanel
@@ -558,6 +715,19 @@ function fieldValue(form: HTMLFormElement, name: string): string {
             :tracks="tracks"
             :actions="actions"
             @close="onCloseTracks"
+          />
+
+          <CycleCard
+            v-if="cycleCard !== null"
+            :cycle="cycleCard.cycle"
+            :plan="cycleCard.plan"
+            :time-zone="cycleCard.timeZone"
+            :tracks="tracks"
+            :schedule="schedule"
+            :goals="goals"
+            :actions="actions"
+            @close="onCloseCycle"
+            @open-goal="onCycleGoal"
           />
 
           <div class="scene-frame" :data-tray-dock="trayDock">
@@ -578,6 +748,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
                 <button
                   type="button"
                   id="add-track"
+                  class="primary-act"
                   :hidden="!showAddTrack"
                   @click="onAddTrack"
                 >

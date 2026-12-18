@@ -97,7 +97,7 @@ function onCompleteReset(event: Event): void {
             autocomplete="new-password"
             required
         /></label>
-        <button type="submit">Save new password</button>
+        <button type="submit" class="primary-act">Save new password</button>
       </form>
     </section>
 
@@ -122,39 +122,39 @@ function onCompleteReset(event: Event): void {
               autocomplete="current-password"
               required
           /></label>
-          <button type="submit">Log in</button>
+          <button type="submit" class="primary-act">Log in</button>
         </form>
         <button
           type="button"
           class="ghost auth-secondary"
           id="show-reset-request"
+          :aria-expanded="showResetRequest ? 'true' : 'false'"
           @click="showResetRequest = !showResetRequest"
         >
           Forgot password
         </button>
-      </section>
-
-      <section
-        v-if="showResetRequest"
-        class="auth-card auth-reset-request"
-        id="reset-request-panel"
-      >
-        <h2 id="reset-request-title">Reset password</h2>
-        <p class="auth-copy">
-          If this username has a verified email, Whorlytail sends a reset link.
-        </p>
-        <form
-          id="reset-request-form"
-          ref="resetRequestForm"
-          aria-labelledby="reset-request-title"
-          @submit="onRequestReset"
+        <div
+          v-if="showResetRequest"
+          class="auth-reset-request"
+          id="reset-request-panel"
         >
-          <label
-            >Username
-            <input name="username" autocomplete="username" required
-          /></label>
-          <button type="submit">Send reset link</button>
-        </form>
+          <h2 id="reset-request-title">Reset password</h2>
+          <p class="auth-copy">
+            If this username has a verified email, Whorlytail sends a reset link.
+          </p>
+          <form
+            id="reset-request-form"
+            ref="resetRequestForm"
+            aria-labelledby="reset-request-title"
+            @submit="onRequestReset"
+          >
+            <label
+              >Username
+              <input name="username" autocomplete="username" required
+            /></label>
+            <button type="submit" class="primary-act">Send reset link</button>
+          </form>
+        </div>
       </section>
 
       <section class="auth-card">
@@ -193,7 +193,7 @@ function onCompleteReset(event: Event): void {
           <datalist id="time-zones">
             <option v-for="name in timeZones" :key="name" :value="name" />
           </datalist>
-          <button type="submit">Sign up</button>
+          <button type="submit" class="primary-act">Sign up</button>
         </form>
       </section>
     </template>

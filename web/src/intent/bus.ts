@@ -10,6 +10,7 @@ export type Intent =
   | { readonly kind: "openGoalEdit"; readonly goal: string | null }
   | { readonly kind: "closeGoalEdit" }
   | { readonly kind: "openCycleReview"; readonly cycle: string }
+  | { readonly kind: "inspectCycle"; readonly cycle: string }
   | { readonly kind: "closeReview" }
   | { readonly kind: "trayDock"; readonly dock: "top" | "bottom" };
 
@@ -32,6 +33,9 @@ type CloseGoalEditListener = (
 type OpenCycleReviewListener = (
   intent: Extract<Intent, { kind: "openCycleReview" }>,
 ) => void;
+type InspectCycleListener = (
+  intent: Extract<Intent, { kind: "inspectCycle" }>,
+) => void;
 type CloseReviewListener = (
   intent: Extract<Intent, { kind: "closeReview" }>,
 ) => void;
@@ -48,6 +52,7 @@ export type IntentSubscription =
       readonly kind: "openCycleReview";
       readonly listener: OpenCycleReviewListener;
     }
+  | { readonly kind: "inspectCycle"; readonly listener: InspectCycleListener }
   | { readonly kind: "closeReview"; readonly listener: CloseReviewListener }
   | { readonly kind: "trayDock"; readonly listener: TrayDockListener };
 
@@ -59,6 +64,7 @@ export class IntentBus {
   private readonly openGoalEdit = new Set<OpenGoalEditListener>();
   private readonly closeGoalEdit = new Set<CloseGoalEditListener>();
   private readonly openCycleReview = new Set<OpenCycleReviewListener>();
+  private readonly inspectCycle = new Set<InspectCycleListener>();
   private readonly closeReview = new Set<CloseReviewListener>();
   private readonly trayDock = new Set<TrayDockListener>();
 
@@ -84,6 +90,9 @@ export class IntentBus {
       })
       .with({ kind: "openCycleReview" }, (narrowed) => {
         for (const listener of this.openCycleReview) listener(narrowed);
+      })
+      .with({ kind: "inspectCycle" }, (narrowed) => {
+        for (const listener of this.inspectCycle) listener(narrowed);
       })
       .with({ kind: "closeReview" }, (narrowed) => {
         for (const listener of this.closeReview) listener(narrowed);
@@ -116,6 +125,9 @@ export class IntentBus {
       )
       .with({ kind: "openCycleReview" }, ({ listener }) =>
         addListener(this.openCycleReview, listener),
+      )
+      .with({ kind: "inspectCycle" }, ({ listener }) =>
+        addListener(this.inspectCycle, listener),
       )
       .with({ kind: "closeReview" }, ({ listener }) =>
         addListener(this.closeReview, listener),

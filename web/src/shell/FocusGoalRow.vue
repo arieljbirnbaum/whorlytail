@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { bandKey, type DoPlacement } from "../domain/do.ts";
 import {
   type FocusMarker,
@@ -13,6 +13,7 @@ import {
   goalStates,
   isGoalState,
 } from "../domain/goals.ts";
+import { goalStateLabel } from "../ui/labels.ts";
 
 const props = defineProps<{
   placement: DoPlacement;
@@ -34,12 +35,9 @@ const emit = defineEmits<{
   followNeighbor: [goal: string];
 }>();
 
-const stateLabels: ReadonlyMap<GoalState, string> = new Map([
-  ["needsAction", "Needs action"],
-  ["inProgress", "In progress"],
-  ["completed", "Completed"],
-  ["cancelled", "Cancelled"],
-]);
+const moreButton = ref<HTMLButtonElement | null>(null);
+const menuPanel = ref<HTMLElement | null>(null);
+const menuStyle = ref({ top: "0px", left: "0px" });
 
 const visibleNeighbors = computed(() => props.neighbors.slice(0, 4));
 const overflowNeighbors = computed(() =>
@@ -56,8 +54,58 @@ function onStateChange(event: Event): void {
 
 function toggleMenu(event: Event): void {
   event.stopPropagation();
-  emit("update:menuOpen", !props.menuOpen);
+  const next = !props.menuOpen;
+  if (next) placeMenu(event.currentTarget);
+  emit("update:menuOpen", next);
 }
+
+function placeMenu(target: EventTarget | null): void {
+  if (!(target instanceof HTMLElement)) return;
+  const rect = target.getBoundingClientRect();
+  const width = 188;
+  const left = Math.max(
+    8,
+    Math.min(rect.right - width, window.innerWidth - width - 8),
+  );
+  const top = Math.min(rect.bottom + 6, window.innerHeight - 96);
+  menuStyle.value = {
+    top: `${String(Math.round(top))}px`,
+    left: `${String(Math.round(left))}px`,
+  };
+}
+
+function onMenuKey(event: KeyboardEvent): void {
+  if (event.key !== "Escape") return;
+  emit("update:menuOpen", false);
+}
+
+function onMenuPointer(event: PointerEvent): void {
+  const target = event.target;
+  if (!(target instanceof Node)) return;
+  const panel = menuPanel.value;
+  const button = moreButton.value;
+  if (panel !== null && panel.contains(target)) return;
+  if (button !== null && button.contains(target)) return;
+  emit("update:menuOpen", false);
+}
+
+watch(
+  () => props.menuOpen,
+  (open) => {
+    if (open) {
+      window.addEventListener("keydown", onMenuKey);
+      window.addEventListener("pointerdown", onMenuPointer);
+      return;
+    }
+    window.removeEventListener("keydown", onMenuKey);
+    window.removeEventListener("pointerdown", onMenuPointer);
+  },
+);
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onMenuKey);
+  window.removeEventListener("pointerdown", onMenuPointer);
+});
 
 function onPunt(event: Event): void {
   event.stopPropagation();
@@ -91,6 +139,7 @@ function onOpenDepth(event: Event): void {
         <span class="visually-hidden">State</span>
         <select
           class="goal-state"
+          :data-state="record.state"
           :value="record.state"
           @click.stop
           @change="onStateChange"
@@ -100,7 +149,7 @@ function onOpenDepth(event: Event): void {
             :key="state"
             :value="state"
           >
-            {{ stateLabels.get(state) }}
+            {{ goalStateLabel(state) }}
           </option>
         </select>
       </label>
@@ -122,27 +171,37 @@ function onOpenDepth(event: Event): void {
       </button>
       <div class="focus-row-menu">
         <button
+          ref="moreButton"
           type="button"
           class="focus-row-more ghost"
           :aria-expanded="menuOpen ? 'true' : 'false'"
+          aria-haspopup="menu"
           aria-label="More actions"
           @click="toggleMenu"
         >
           ⋯
         </button>
-        <div v-if="menuOpen" class="focus-row-menu-panel" role="menu">
-          <button type="button" role="menuitem" @click="onOpenDepth">
-            Open depth
-          </button>
-          <button
-            v-if="!prominentPunt"
-            type="button"
-            role="menuitem"
-            @click="onPunt"
+        <Teleport to="body">
+          <div
+            v-if="menuOpen"
+            ref="menuPanel"
+            class="focus-menu-popover"
+            role="menu"
+            :style="menuStyle"
           >
-            Punt
-          </button>
-        </div>
+            <button type="button" role="menuitem" @click="onOpenDepth">
+              Open depth
+            </button>
+            <button
+              v-if="!prominentPunt"
+              type="button"
+              role="menuitem"
+              @click="onPunt"
+            >
+              Punt
+            </button>
+          </div>
+        </Teleport>
       </div>
     </div>
     <ul

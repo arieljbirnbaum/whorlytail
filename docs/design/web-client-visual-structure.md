@@ -161,19 +161,21 @@ Hierarchy: scene → act (Focus/Review rows, Finalize) → depth (dialogs) → c
 
 Subtle organic glow or soft purple is allowed when it feels inherent; add-on spectacle is not.
 
-### Working palette — soft stone + marigold
+### Working palette — warm linen + marigold
 
 Form follows function: **red family = urgency and tension only** (conflicts, strain, alerts).
 Do not use rust/red as routine chrome or large fills (today’s rust-heavy chrome is rejected as
-tiresome).
+tiresome). Surfaces are warm linen and cream, not cool stone grey. Primary actions are marigold;
+secondary and ghost controls stay quiet.
 
 | Role | Hex | Notes |
 | --- | --- | --- |
-| Ground | `#E8E6E1` | Scene field |
-| Surface | `#F7F6F3` | HUD / dialogs |
-| Quiet chrome | `#5C5854` | Secondary labels, bar chrome |
-| Ink | `#161213` | Body |
-| Marigold | `#F2A93B` | Sparse play / identity / FAB / now accent |
+| Ground | `#F4EFE6` | Warm linen scene field |
+| Surface | `#FFFDF8` | Warm cream HUD / dialogs |
+| Quiet chrome | `#6B5344` | Warm secondary labels, bar chrome |
+| Ink | `#2A1B19` | Warm body ink |
+| Line | `#E4D3BC` | Warm borders |
+| Marigold | `#F2A93B` | Primary actions, FAB, now accent |
 | Urgency | `#E8232A` | Strain, conflict, alerts only |
 | Plan tints | slate-blue / leaf / plum / sand (examples) | Not rust |
 
@@ -192,7 +194,7 @@ calm/playful rest states, revise the brand palette rather than force rust into e
   Review cycles; continuum morph; empty plan opens Focus closed.
 - Review = one-cycle HUD; catch-up edits; prominent Unfinished punt; explicit Finish cycle with
   settle feedback.
-- Undo/redo app-wide; soft stone + marigold working palette; red = urgency only.
+- Undo/redo app-wide; warm linen + marigold working palette; red = urgency only.
 
 ## Out of this lock set
 

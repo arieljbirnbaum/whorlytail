@@ -34,6 +34,7 @@ import {
 import type { BoardPaintInput } from "../scene/board.ts";
 import { matchingGoalIds } from "../scene/tray-layout.ts";
 import type { NoticeTone, PlanPhase } from "./contract.ts";
+import { cyclePlaceLabel } from "./labels.ts";
 
 export type GoalEditTarget =
   | { readonly kind: "create" }
@@ -239,7 +240,13 @@ export function createUiModel(): UiModel {
   const reviewHeading = computed((): string => {
     const cycle = reviewCycle.value;
     if (cycle === null) return "Review";
-    return `Review · ${shortCycle(cycle)}`;
+    const zone = timeZone.value;
+    if (zone === null) return "Review";
+    return `Review · ${cyclePlaceLabel({
+      tracks: tracks.value,
+      cycle,
+      timeZone: zone,
+    })}`;
   });
 
   function persistReviewNotes(): void {
@@ -541,9 +548,4 @@ export function createUiModel(): UiModel {
     clearUndoHistory,
     flashUndoHint,
   };
-}
-
-function shortCycle(cycle: string): string {
-  const slash = cycle.lastIndexOf("/");
-  return slash >= 0 ? cycle.slice(slash + 1).slice(0, 12) : cycle.slice(0, 12);
 }

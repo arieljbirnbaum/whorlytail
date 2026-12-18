@@ -3,6 +3,7 @@ import { computed, reactive, watch } from "vue";
 import { resolveInstantMs } from "../domain/datetime.ts";
 import type { CycleInterval, WireTrackRow } from "../domain/tracks.ts";
 import type { ViewActions } from "../ui/contract.ts";
+import { cycleSpanLabel, trackLabel } from "../ui/labels.ts";
 
 const props = defineProps<{
   plan: string;
@@ -26,11 +27,12 @@ const moveTargets = reactive<Record<string, string>>({});
 const trackOptions = computed(() =>
   props.tracks.map((row, index) => ({
     id: row.track,
-    label: `Track ${index + 1} · ${shortId(row.track)}`,
+    label: trackLabel(index),
     index,
     empty: row.cycles.length === 0,
   })),
 );
+const singleTrack = computed(() => props.tracks.length < 2);
 
 watch(
   () => props.tracks,
@@ -150,10 +152,18 @@ function toDatetimeLocalValue(
   }
 }
 
-function shortId(id: string): string {
-  const slash = id.lastIndexOf("/");
-  const tail = slash >= 0 ? id.slice(slash + 1) : id;
-  return tail.slice(0, 8);
+function cycleLabel(cycleId: string): string {
+  for (const track of props.tracks) {
+    for (const cycle of track.cycles) {
+      if (cycle.cycle !== cycleId) continue;
+      return cycleSpanLabel({
+        startMs: resolveInstantMs(cycle.interval.startTime),
+        endMs: resolveInstantMs(cycle.interval.endTime),
+        timeZone: props.timeZone,
+      });
+    }
+  }
+  return "Cycle";
 }
 
 function draftFor(cycle: string): IntervalDraft {
@@ -261,7 +271,7 @@ function onMoveTargetChange(cycle: string, event: Event): void {
             class="cycle-row"
             :data-cycle="cycle.cycle"
           >
-            <p class="cycle-row-label">Cycle · {{ shortId(cycle.cycle) }}</p>
+            <p class="cycle-row-label">{{ cycleLabel(cycle.cycle) }}</p>
             <div class="cycle-interval">
               <label
                 >Start
@@ -286,29 +296,31 @@ function onMoveTargetChange(cycle: string, event: Event): void {
               </button>
             </div>
             <div class="cycle-move">
-              <label
-                >Move to
-                <select
-                  :value="moveTargets[cycle.cycle] ?? option.id"
-                  @change="onMoveTargetChange(cycle.cycle, $event)"
-                >
-                  <option
-                    v-for="target in trackOptions"
-                    :key="target.id"
-                    :value="target.id"
+              <template v-if="!singleTrack">
+                <label
+                  >Move to
+                  <select
+                    :value="moveTargets[cycle.cycle] ?? option.id"
+                    @change="onMoveTargetChange(cycle.cycle, $event)"
                   >
-                    {{ target.label }}
-                  </option>
-                </select>
-              </label>
-              <button
-                type="button"
-                class="ghost"
-                :disabled="(moveTargets[cycle.cycle] ?? option.id) === option.id"
-                @click="onMoveCycle(cycle.cycle)"
-              >
-                Move cycle
-              </button>
+                    <option
+                      v-for="target in trackOptions"
+                      :key="target.id"
+                      :value="target.id"
+                    >
+                      {{ target.label }}
+                    </option>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  class="ghost"
+                  :disabled="(moveTargets[cycle.cycle] ?? option.id) === option.id"
+                  @click="onMoveCycle(cycle.cycle)"
+                >
+                  Move cycle
+                </button>
+              </template>
               <button
                 type="button"
                 class="ghost"

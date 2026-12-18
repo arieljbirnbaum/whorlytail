@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import type { PlanRecord } from "../domain/plans.ts";
 
 const props = defineProps<{
@@ -15,6 +15,7 @@ const emit = defineEmits<{
 }>();
 
 const createForm = ref<HTMLFormElement | null>(null);
+const root = ref<HTMLElement | null>(null);
 
 const orderedPlans = computed(() => [...props.plans].sort(comparePlans));
 const showEmpty = computed(() => orderedPlans.value.length === 0);
@@ -43,6 +44,31 @@ function toggleMenu(): void {
   emit("update:menuOpen", !props.menuOpen);
 }
 
+function onKey(event: KeyboardEvent): void {
+  if (!props.menuOpen || event.key !== "Escape") return;
+  event.stopPropagation();
+  emit("update:menuOpen", false);
+}
+
+function onPointer(event: PointerEvent): void {
+  if (!props.menuOpen) return;
+  const target = event.target;
+  const host = root.value;
+  if (!(target instanceof Node) || host === null) return;
+  if (host.contains(target)) return;
+  emit("update:menuOpen", false);
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", onKey);
+  window.addEventListener("pointerdown", onPointer);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", onKey);
+  window.removeEventListener("pointerdown", onPointer);
+});
+
 function fieldValue(form: HTMLFormElement, name: string): string {
   const element = form.elements.namedItem(name);
   if (
@@ -63,7 +89,7 @@ function comparePlans(left: PlanRecord, right: PlanRecord): number {
 </script>
 
 <template>
-  <div class="plans-menu" id="plans-pane">
+  <div ref="root" class="plans-menu" id="plans-pane">
     <button
       type="button"
       class="ghost plans-trigger"
@@ -103,7 +129,7 @@ function comparePlans(left: PlanRecord, right: PlanRecord): number {
         @submit="onCreatePlan"
       >
         <label>Name <input name="name" required /></label>
-        <button type="submit">Create plan</button>
+        <button type="submit" class="primary-act">Create plan</button>
       </form>
     </div>
   </div>
