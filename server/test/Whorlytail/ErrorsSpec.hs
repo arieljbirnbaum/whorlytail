@@ -4,11 +4,15 @@
 module Whorlytail.ErrorsSpec (tests) where
 
 import Data.Aeson (Value (Null))
+import Data.ByteString qualified as ByteString
+import Data.ByteString.Lazy qualified as LazyByteString
+import Data.IORef (newIORef, atomicModifyIORef')
 import Network.HTTP.Types (statusCode)
+import Network.Wai (Request, defaultRequest, setRequestBodyChunks)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (testCase, (@?=))
+import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 import Whorlytail.Accounts.Types
-import Whorlytail.Api.Errors (ApiError (..), RateLimitScope (..), httpStatus)
+import Whorlytail.Api.Errors (ApiError (..), RateLimitScope (..), httpStatus, maxRequestBodyBytes, readRequestBodyBounded)
 import Whorlytail.Api.Uri (UriRejection (..))
 
 tests :: TestTree
@@ -16,8 +20,37 @@ tests =
   testGroup
     "Whorlytail.Api.Errors"
     [ testCase "httpStatus is total and matches the agreed classes" $
-        map (statusCode . httpStatus) everyError @?= map expectedStatus everyError
+        map (statusCode . httpStatus) everyError @?= map expectedStatus everyError,
+      testCase "readRequestBodyBounded accepts a body at the ceiling and refuses one byte more" boundedBodyReader
     ]
+
+boundedBodyReader :: IO ()
+boundedBodyReader = do
+  let ceilingBytes = 64
+      atCeiling = ByteString.replicate ceilingBytes 97
+      over = ByteString.replicate (ceilingBytes + 1) 98
+  accepted <- withBodyChunks [atCeiling] (readRequestBodyBounded ceilingBytes)
+  accepted @?= Right (LazyByteString.fromStrict atCeiling)
+  refused <- withBodyChunks [over] (readRequestBodyBounded ceilingBytes)
+  refused @?= Left ()
+  refusedAcrossChunks <-
+    withBodyChunks
+      [ByteString.replicate ceilingBytes 97, ByteString.singleton 99]
+      (readRequestBodyBounded ceilingBytes)
+  refusedAcrossChunks @?= Left ()
+  atLimit <- withBodyChunks [ByteString.replicate maxRequestBodyBytes 120] (readRequestBodyBounded maxRequestBodyBytes)
+  case atLimit of
+    Right body -> LazyByteString.length body @?= fromIntegral maxRequestBodyBytes
+    Left () -> assertFailure "expected the maxRequestBodyBytes body to be accepted"
+
+withBodyChunks :: [ByteString.ByteString] -> (Request -> IO a) -> IO a
+withBodyChunks chunks action = do
+  ref <- newIORef chunks
+  let next = atomicModifyIORef' ref $ \remaining ->
+        case remaining of
+          [] -> ([], ByteString.empty)
+          chunk : rest -> (rest, chunk)
+  action (setRequestBodyChunks next defaultRequest)
 
 -- A value of every constructor. Adding a constructor forces this list to be updated.
 everyError :: [ApiError]

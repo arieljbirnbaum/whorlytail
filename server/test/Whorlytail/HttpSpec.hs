@@ -44,6 +44,7 @@ tests =
   testGroup
     "HTTP status classes"
     [ testCase "POST /query without a token is 401, even with an empty or garbage body" queryAuthBeforeBody,
+      testCase "an oversized body is 413 before authentication" oversizedBodyIsRefusedBeforeAuth,
       testCase "a missing or wrong Content-Type is 415 JSON after a session is accepted" contentTypeIsTyped,
       testCase "a missing Content-Type on a session-less account command is 415 JSON" accountContentTypeIsTyped,
       testCase "non-JSON bodies and unknown paths and methods are typed JSON" protocolErrorsAreTyped,
@@ -68,6 +69,16 @@ queryAuthBeforeBody = withApp $ \app -> do
   expectJson app methodPost "/query" [] "{}" 401 (== responseBody MissingOrInvalidSession)
   expectJson app methodPost "/query" [] "garbage" 401 (== responseBody MissingOrInvalidSession)
   expectJson app methodPost "/query" jsonHeaders "{}" 401 (== responseBody MissingOrInvalidSession)
+
+oversizedBodyIsRefusedBeforeAuth :: IO ()
+oversizedBodyIsRefusedBeforeAuth = withApp $ \app -> do
+  let oversize = LazyByteString.replicate (fromIntegral maxRequestBodyBytes + 1) 120
+  tooLargeQuery <- expect app methodPost "/query" [] oversize
+  statusCode (simpleStatus tooLargeQuery) @?= 413
+  jsonEq (responseBody PayloadTooLarge) tooLargeQuery
+  tooLargeRpc <- expect app methodPost "/rpc" [] oversize
+  statusCode (simpleStatus tooLargeRpc) @?= 413
+  jsonEq (responseBody PayloadTooLarge) tooLargeRpc
   expectJson app methodPost "/query" jsonHeaders "garbage" 401 (== responseBody MissingOrInvalidSession)
   expectJson app methodPost "/rpc" jsonHeaders "{}" 401 (== responseBody MissingOrInvalidSession)
   expectJson app methodPost "/rpc" jsonHeaders "garbage" 401 (== responseBody MissingOrInvalidSession)
