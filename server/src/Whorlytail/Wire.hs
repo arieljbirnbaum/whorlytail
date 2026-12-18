@@ -21,7 +21,13 @@ module Whorlytail.Wire
   )
 where
 
-import Autodocodec (HasCodec, JSONCodec, codec, parseJSONVia, toJSONViaCodec)
+import Autodocodec
+  ( HasCodec,
+    JSONCodec,
+    codec,
+    parseJSONVia,
+    toJSONViaCodec,
+  )
 import Autodocodec.Schema (jsonSchemaViaCodec)
 import Data.Aeson (Key, Object, Value (..), toJSON, withObject)
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -43,7 +49,9 @@ parseJSONClosedViaCodec :: (HasCodec a) => [Key] -> Value -> Parser a
 parseJSONClosedViaCodec = parseJSONClosedVia codec
 
 -- | Recursively set @additionalProperties: false@ on every JSON Schema object
--- that declares @properties@ and does not already set @additionalProperties@.
+-- that does not already set @additionalProperties@. Objects without
+-- @properties@ (empty closed records) get an empty @properties@ map first so
+-- they seal too.
 sealObjectSchemas :: Value -> Value
 sealObjectSchemas = go
   where
@@ -52,10 +60,25 @@ sealObjectSchemas = go
     go other = other
 
     maybeSeal o
-      | KeyMap.member "properties" o,
+      | isObjectType o,
+        not (isSchemaUnion o),
         not (KeyMap.member "additionalProperties" o) =
-          KeyMap.insert "additionalProperties" (Bool False) o
+          KeyMap.insert "additionalProperties" (Bool False) $
+            if KeyMap.member "properties" o
+              then o
+              else KeyMap.insert "properties" (Object KeyMap.empty) o
       | otherwise = o
+
+    isObjectType o =
+      KeyMap.lookup "type" o == Just (String "object")
+        || KeyMap.member "properties" o
+
+    -- Discriminated unions are emitted as @type: object@ with @oneOf@/@anyOf@;
+    -- sealing the wrapper would invent an empty @properties@ map and reject every variant.
+    isSchemaUnion o =
+      KeyMap.member "oneOf" o
+        || KeyMap.member "anyOf" o
+        || KeyMap.member "allOf" o
 
 jsonSchemaSealedViaCodec :: forall a. (HasCodec a) => Value
 jsonSchemaSealedViaCodec = sealObjectSchemas (toJSON (jsonSchemaViaCodec @a))

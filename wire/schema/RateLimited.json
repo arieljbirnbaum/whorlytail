@@ -1,0 +1,21 @@
+{
+  "$comment": "RateLimited",
+  "additionalProperties": false,
+  "properties": {
+    "retryAfterSeconds": {
+      "$comment": "Seconds until retry is allowed",
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808,
+      "type": "integer"
+    },
+    "scope": {
+      "$comment": "Which limiter fired",
+      "type": "string"
+    }
+  },
+  "required": [
+    "scope",
+    "retryAfterSeconds"
+  ],
+  "type": "object"
+}

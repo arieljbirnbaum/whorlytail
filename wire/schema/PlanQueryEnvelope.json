@@ -1,0 +1,20 @@
+{
+  "$comment": "PlanQueryEnvelope",
+  "additionalProperties": false,
+  "properties": {
+    "query": {
+      "$comment": "Plan query tag",
+      "const": "listPlans"
+    },
+    "version": {
+      "$comment": "Conditional read version",
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "query"
+  ],
+  "type": "object"
+}

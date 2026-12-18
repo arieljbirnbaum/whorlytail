@@ -1,0 +1,19 @@
+{
+  "$comment": "SchedulePlacement",
+  "additionalProperties": false,
+  "properties": {
+    "cycle": {
+      "$comment": "Target cycle",
+      "type": "string"
+    },
+    "goal": {
+      "$comment": "Scheduled goal",
+      "type": "string"
+    }
+  },
+  "required": [
+    "cycle",
+    "goal"
+  ],
+  "type": "object"
+}

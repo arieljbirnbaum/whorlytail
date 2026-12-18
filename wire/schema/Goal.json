@@ -1,0 +1,42 @@
+{
+  "$comment": "Goal",
+  "additionalProperties": false,
+  "properties": {
+    "description": {
+      "$comment": "Goal description",
+      "type": "string"
+    },
+    "goal": {
+      "$comment": "Goal id",
+      "type": "string"
+    },
+    "state": {
+      "$comment": "Goal status",
+      "oneOf": [
+        {
+          "const": "needsAction"
+        },
+        {
+          "const": "inProgress"
+        },
+        {
+          "const": "completed"
+        },
+        {
+          "const": "cancelled"
+        }
+      ]
+    },
+    "title": {
+      "$comment": "Goal title",
+      "type": "string"
+    }
+  },
+  "required": [
+    "state",
+    "description",
+    "title",
+    "goal"
+  ],
+  "type": "object"
+}

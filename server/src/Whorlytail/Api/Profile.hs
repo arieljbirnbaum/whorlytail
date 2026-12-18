@@ -1,4 +1,5 @@
 {-# LANGUAGE GADTs #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Whorlytail.Api.Profile
@@ -16,7 +17,7 @@ module Whorlytail.Api.Profile
   )
 where
 
-import Data.Aeson (Object, Value (..), object, (.:), (.=))
+import Data.Aeson (Object, Value (..), toJSON, (.:))
 import Data.Aeson.Types (Parser)
 import Data.Text (Text)
 import Data.Time (UTCTime, addUTCTime)
@@ -39,9 +40,16 @@ import Whorlytail.Accounts.Types
 import Whorlytail.Api.Conditional (workingDataFields)
 import Whorlytail.Api.Errors (ApiError (..))
 import Whorlytail.Config (MailFileSettings (..))
-import Whorlytail.Json (unexpectedFields)
 import Whorlytail.Mail (MailIdentity, Mailer (..), verificationMessage)
 import Whorlytail.Time.Zone (ZoneName, parseZoneName, renderZoneName)
+import Whorlytail.Wire.Profile
+  ( WireProfile (..),
+    WireProfileCommand (..),
+    WireProfileEmail (..),
+    WireProfileQuery (..),
+    parseWireProfileCommand,
+    parseWireProfileQuery,
+  )
 
 -- The signed-in account's own settings
 data ProfileCommand r where
@@ -62,27 +70,23 @@ data SomeProfileQuery where
 parseProfileCommand :: Object -> Parser SomeProfileCommand
 parseProfileCommand fields = do
   tag <- fields .: "command"
-  case tag :: Text of
-    "setTimeZone" -> do
-      unexpectedFields (["command", "timeZone"] <> workingDataFields) fields
-      SomeProfileCommand . SetTimeZone . RequestedZone <$> fields .: "timeZone"
-    "changePassword" -> do
-      unexpectedFields ["command", "currentPassword", "newPassword"] fields
-      current <- Password <$> fields .: "currentPassword"
-      new <- Password <$> fields .: "newPassword"
-      pure (SomeProfileCommand (ChangePassword current new))
-    "requestEmailChange" -> do
-      unexpectedFields ["command", "email"] fields
-      SomeProfileCommand . RequestEmailChange <$> fields .: "email"
-    unknown -> fail ("unknown profile command " <> show unknown)
+  let extra = case tag :: Text of
+        "setTimeZone" -> workingDataFields
+        _ -> []
+  fromWireCommand <$> parseWireProfileCommand extra fields
 
 parseProfileQuery :: Object -> Parser SomeProfileQuery
-parseProfileQuery fields = do
-  unexpectedFields ["query", "version"] fields
-  tag <- fields .: "query"
-  case tag :: Text of
-    "account" -> pure (SomeProfileQuery GetProfile)
-    unknown -> fail ("unknown profile query " <> show unknown)
+parseProfileQuery fields = fromWireQuery <$> parseWireProfileQuery ["version"] fields
+
+fromWireCommand :: WireProfileCommand -> SomeProfileCommand
+fromWireCommand = \case
+  WireSetTimeZone zone -> SomeProfileCommand (SetTimeZone (RequestedZone zone))
+  WireChangePassword current new ->
+    SomeProfileCommand (ChangePassword (Password current) (Password new))
+  WireRequestEmailChange email -> SomeProfileCommand (RequestEmailChange email)
+
+fromWireQuery :: WireProfileQuery -> SomeProfileQuery
+fromWireQuery WireGetProfile = SomeProfileQuery GetProfile
 
 runProfileCommand ::
   AccountsDb ->
@@ -151,13 +155,14 @@ applyAccountTimeZone conn account (RequestedZone requested) = case parseZoneName
 encodeProfileQueryResult :: ProfileQuery r -> r -> Value
 encodeProfileQueryResult query = case query of
   GetProfile -> \(Username name, zone, email) ->
-    object
-      [ "username" .= name,
-        "timeZone" .= renderZoneName zone,
-        "email" .= encodeEmail email
-      ]
+    toJSON
+      WireProfile
+        { wireProfileUsername = name,
+          wireProfileTimeZone = renderZoneName zone,
+          wireProfileEmail = encodeEmail email
+        }
 
-encodeEmail :: Maybe AccountEmail -> Value
-encodeEmail Nothing = Null
+encodeEmail :: Maybe AccountEmail -> Maybe WireProfileEmail
+encodeEmail Nothing = Nothing
 encodeEmail (Just (AccountEmail address)) =
-  object ["address" .= emailText address, "verified" .= True]
+  Just (WireProfileEmail (emailText address))

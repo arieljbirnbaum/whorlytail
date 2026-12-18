@@ -1,0 +1,14 @@
+{
+  "$comment": "PlanQuery",
+  "additionalProperties": false,
+  "properties": {
+    "query": {
+      "$comment": "Plan query tag",
+      "const": "listPlans"
+    }
+  },
+  "required": [
+    "query"
+  ],
+  "type": "object"
+}

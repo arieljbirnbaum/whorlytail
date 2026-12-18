@@ -1,0 +1,14 @@
+{
+  "$comment": "SessionBody",
+  "additionalProperties": false,
+  "properties": {
+    "session": {
+      "$comment": "Bearer session token",
+      "type": "string"
+    }
+  },
+  "required": [
+    "session"
+  ],
+  "type": "object"
+}

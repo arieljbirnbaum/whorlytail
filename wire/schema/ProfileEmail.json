@@ -1,0 +1,19 @@
+{
+  "$comment": "ProfileEmail",
+  "additionalProperties": false,
+  "properties": {
+    "address": {
+      "$comment": "Verified email address",
+      "type": "string"
+    },
+    "verified": {
+      "$comment": "Always true for a listed address",
+      "const": true
+    }
+  },
+  "required": [
+    "verified",
+    "address"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,89 @@
+{
+  "$comment": "PlanCommand",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "clearPlanTimeZone"
+        },
+        "plan": {
+          "$comment": "Plan URI",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "plan"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "createPlan"
+        },
+        "name": {
+          "$comment": "Plan name",
+          "type": "string"
+        },
+        "plan": {
+          "$comment": "Plan URI",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "name",
+        "plan"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "renamePlan"
+        },
+        "name": {
+          "$comment": "Plan name",
+          "type": "string"
+        },
+        "plan": {
+          "$comment": "Plan URI",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "name",
+        "plan"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "setPlanTimeZone"
+        },
+        "plan": {
+          "$comment": "Plan URI",
+          "type": "string"
+        },
+        "timeZone": {
+          "$comment": "Requested plan time zone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "timeZone",
+        "plan"
+      ],
+      "type": "object"
+    }
+  ],
+  "type": "object"
+}

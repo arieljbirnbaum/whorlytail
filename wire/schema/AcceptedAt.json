@@ -1,0 +1,21 @@
+{
+  "$comment": "AcceptedAt",
+  "additionalProperties": false,
+  "properties": {
+    "accepted": {
+      "$comment": "Command accepted",
+      "type": "null"
+    },
+    "version": {
+      "$comment": "Resource version after the write",
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "accepted"
+  ],
+  "type": "object"
+}

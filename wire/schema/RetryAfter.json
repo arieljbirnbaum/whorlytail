@@ -1,0 +1,16 @@
+{
+  "$comment": "RetryAfter",
+  "additionalProperties": false,
+  "properties": {
+    "retryAfterSeconds": {
+      "$comment": "Seconds until retry is allowed",
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "retryAfterSeconds"
+  ],
+  "type": "object"
+}

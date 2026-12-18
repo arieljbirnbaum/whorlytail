@@ -132,6 +132,10 @@ jobs:
       - name: Build
         run: cabal build all --ghc-options=-Werror
 
+      - name: Wire schema golden tree
+        if: success() && github.event_name != 'push'
+        run: scripts/check-wire-schema.sh
+
       - name: Test
         run: cabal test all --test-show-details=direct --ghc-options=-Werror
 
@@ -499,6 +503,10 @@ jobs:
 
       - name: Unit tests
         run: npm test
+
+      - name: Wire schema fixtures
+        if: success() && github.event_name != 'push'
+        run: npm run check-wire
 
       - name: Config writer
         run: |

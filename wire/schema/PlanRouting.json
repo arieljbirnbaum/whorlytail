@@ -1,0 +1,14 @@
+{
+  "$comment": "PlanRouting",
+  "additionalProperties": false,
+  "properties": {
+    "plan": {
+      "$comment": "Plan URI",
+      "type": "string"
+    }
+  },
+  "required": [
+    "plan"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,51 @@
+{
+  "$comment": "TrackRow",
+  "additionalProperties": false,
+  "properties": {
+    "cycles": {
+      "$comment": "Cycles on the track",
+      "items": {
+        "$comment": "CycleRow",
+        "additionalProperties": false,
+        "properties": {
+          "cycle": {
+            "$comment": "Cycle id",
+            "type": "string"
+          },
+          "interval": {
+            "$comment": "Cycle bounds\nCycleInterval",
+            "additionalProperties": false,
+            "properties": {
+              "endTime": {
+                "$comment": "Interval end"
+              },
+              "startTime": {
+                "$comment": "Interval start"
+              }
+            },
+            "required": [
+              "endTime",
+              "startTime"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "interval",
+          "cycle"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "track": {
+      "$comment": "Track id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "cycles",
+    "track"
+  ],
+  "type": "object"
+}

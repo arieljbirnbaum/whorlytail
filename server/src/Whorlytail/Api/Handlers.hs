@@ -14,7 +14,7 @@ import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (except)
 import Data.ByteString (ByteString)
-import Data.Aeson (Object, Value (..), eitherDecode, parseJSON, (.:))
+import Data.Aeson (Object, Value (..), eitherDecode, (.:))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (parseEither)
@@ -33,7 +33,15 @@ import Whorlytail.Accounts.PasswordHasher (PasswordHasher)
 import Whorlytail.Accounts.SessionPolicy (SessionPolicy (..))
 import Whorlytail.Accounts.Session (Session, endSession, sessionAccount, sessionUsername)
 import Whorlytail.Accounts.Types (PlanId, SessionToken, Username (..), usernameIsValid)
-import Whorlytail.Api.Account (AccountCommand (..), SessionDelivery (..), SomeAccountCommand (..), encodeAccountResult, encodeSessionToken, runAccountCommand)
+import Whorlytail.Api.Account
+  ( AccountCommand (..),
+    SessionDelivery (..),
+    SomeAccountCommand (..),
+    encodeAccountResult,
+    encodeSessionToken,
+    parseSomeAccountCommand,
+    runAccountCommand,
+  )
 import Whorlytail.Api.Auth (AuthFailure (..), Channel (..), Presented (..), presented, sessionFor)
 import Whorlytail.Api.BacklogCommandResult (backlogCommandOutcome)
 import Whorlytail.Api.BacklogQuery (SomeBacklogQuery (..), encodeQueryResult, parseBacklogQuery, runQuery)
@@ -96,7 +104,8 @@ rpc env authorization cookie posted =
     Just payload -> do
       requireJsonContentType posted
       SomeAccountCommand command <-
-        either (throwApiError . MalformedRequest . Text.pack) pure (parseEither parseJSON payload)
+        either (throwApiError . MalformedRequest . Text.pack) pure (parseEither parseSomeAccountCommand payload)
+
       -- Before anything is spent or checked: a session set as a cookie is only for the site's own pages
       when (deliveryOf command == AsCookie) (requireAllowedOrigin env posted)
       now <- liftIO (clock env)

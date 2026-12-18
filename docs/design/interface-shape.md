@@ -48,8 +48,13 @@ until every apply/encode path names it.
 ## Haskell owns the wire schema (alpha)
 
 For alpha, the HTTP wire grammar is defined in Haskell with **autodocodec**
-(`Whorlytail.Wire`, `Whorlytail.Wire.Backlog`). That is the source of JSON Schema for
+(`Whorlytail.Wire` and its submodules). That is the source of JSON Schema for
 shared consumers.
+
+`cabal run whorlytail-wire-schema -- wire/schema` writes the sealed JSON Schema for
+every wire type. The golden tree under `wire/schema/` is checked in CI
+(`scripts/check-wire-schema.sh`). Client and stub samples under `wire/fixtures/`
+are validated against those schemas (`wire/check-fixtures.mjs`).
 
 **Pitfall:** stock autodocodec object codecs ignore unknown fields and do not emit
 `additionalProperties: false` ([autodocodec#64](https://github.com/NorfairKing/autodocodec/issues/64)).

@@ -1,0 +1,19 @@
+{
+  "$comment": "DependencyEdge",
+  "additionalProperties": false,
+  "properties": {
+    "blocked": {
+      "$comment": "Goal waiting on the blocker",
+      "type": "string"
+    },
+    "blocker": {
+      "$comment": "Goal that must be finished first",
+      "type": "string"
+    }
+  },
+  "required": [
+    "blocked",
+    "blocker"
+  ],
+  "type": "object"
+}

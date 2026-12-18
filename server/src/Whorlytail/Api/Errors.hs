@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Whorlytail.Api.Errors
@@ -22,7 +23,6 @@ where
 
 import Control.Monad.IO.Class (liftIO)
 import Data.Aeson (Value (..), encode, object, toJSON, (.=))
-import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString.Lazy qualified as LazyByteString
@@ -71,7 +71,19 @@ import Servant (Handler, ServerError (..), throwError)
 import Servant.Server (ErrorFormatter, ErrorFormatters (..), NotFoundErrorFormatter, defaultErrorFormatters)
 import System.IO (hPutStrLn, stderr)
 import Whorlytail.Accounts.Types
-import Whorlytail.Api.Uri (UriRejection, encodeUriRejection)
+import Whorlytail.Api.Uri (UriRejection (..))
+import Whorlytail.Wire.Accepted (encodeWireRejected)
+import Whorlytail.Wire.Error
+  ( WireEmptyObject (..),
+    WireErrorDetail (..),
+    WirePayloadTooLarge (..),
+    WireRateLimited (..),
+    WireRetryAfter (..),
+    WireUriDetail (..),
+    WireVersionMismatch (..),
+    encodeWireError,
+    encodeWireRejectedAt,
+  )
 
 -- Which rate limit turned the request away. Matches the target of the limiter that fired
 -- (client address, username tried, or signed-in account), so a 429 can be diagnosed.
@@ -184,20 +196,28 @@ httpStatus err = case err of
 
 responseBody :: ApiError -> Value
 responseBody err = case err of
-  MalformedRequest message -> wrapped ("malformedRequest" .= message)
-  BadUri rejection -> wrapped ("uri" .= encodeUriRejection rejection)
-  UnsupportedMediaType media -> wrapped ("unsupportedMediaType" .= media)
-  PayloadTooLarge -> wrapped ("payloadTooLarge" .= object ["maxBytes" .= maxRequestBodyBytes])
-  PathNotFound path -> wrapped ("notFound" .= path)
-  PlanNotFound uri -> wrapped ("planNotFound" .= uri)
-  MethodNotAllowed method -> wrapped ("methodNotAllowed" .= method)
-  NotAcceptable -> wrapped ("notAcceptable" .= object [])
-  MissingOrInvalidSession -> wrapped ("unauthorized" .= object [])
-  OriginNotAllowed -> wrapped ("originNotAllowed" .= object [])
+  MalformedRequest message -> wrapped (WireMalformedRequest message)
+  BadUri rejection -> wrapped (WireUriRejection (toWireUri rejection))
+  UnsupportedMediaType media -> wrapped (WireUnsupportedMediaType media)
+  PayloadTooLarge ->
+    wrapped (WirePayloadTooLargeDetail (WirePayloadTooLarge maxRequestBodyBytes))
+  PathNotFound path -> wrapped (WireNotFound path)
+  PlanNotFound uri -> wrapped (WirePlanNotFound uri)
+  MethodNotAllowed method -> wrapped (WireMethodNotAllowed method)
+  NotAcceptable -> wrapped (WireNotAcceptable WireEmptyObject)
+  MissingOrInvalidSession -> wrapped (WireUnauthorized WireEmptyObject)
+  OriginNotAllowed -> wrapped (WireOriginNotAllowed WireEmptyObject)
   RateLimited scope seconds ->
-    wrapped ("rateLimited" .= object ["retryAfterSeconds" .= seconds, "scope" .= rateLimitScopeName scope])
-  ServerBusy -> wrapped ("serverBusy" .= object ["retryAfterSeconds" .= busyRetryAfterSeconds])
-  SessionExpired -> wrapped ("sessionExpired" .= object [])
+    wrapped
+      ( WireRateLimitedDetail
+          WireRateLimited
+            { wireRateLimitedRetryAfterSeconds = seconds,
+              wireRateLimitedScope = rateLimitScopeName scope
+            }
+      )
+  ServerBusy ->
+    wrapped (WireServerBusy (WireRetryAfter busyRetryAfterSeconds))
+  SessionExpired -> wrapped (WireSessionExpired WireEmptyObject)
   ChangePasswordRefused CurrentPasswordWrong -> rejected "currentPasswordWrong"
   ChangePasswordRefused (NewPasswordRejected rejection) -> rejected (renderPasswordRejection rejection)
   RequestEmailChangeRefused (EmailAddressRejected rejection) -> rejected (renderEmailRejection rejection)
@@ -206,7 +226,7 @@ responseBody err = case err of
   CompletePasswordResetRefused ResetTokenInvalid -> rejected "resetTokenInvalid"
   CompletePasswordResetRefused (ResetPasswordRejected rejection) -> rejected (renderPasswordRejection rejection)
   SignUpRefused (SignUpPasswordRejected rejection) -> rejected (renderPasswordRejection rejection)
-  Internal -> wrapped ("internal" .= object [])
+  Internal -> wrapped (WireInternal WireEmptyObject)
   SignUpRefused InviteInvalid -> rejected "inviteInvalid"
   SignUpRefused UsernameInvalid -> rejected "usernameInvalid"
   SignUpRefused TimeZoneInvalid -> rejected "timeZoneInvalid"
@@ -218,15 +238,24 @@ responseBody err = case err of
   LogInRefused InvalidCredentials -> rejected "invalidCredentials"
   CreatePlanRefused PlanIdTaken -> rejected "planIdTaken"
   RenamePlanRefused UnknownPlan -> rejected "unknownPlan"
-  BacklogRefused rejection -> object ["rejected" .= rejection]
-  VersionMismatch version -> wrapped ("versionMismatch" .= object ["version" .= version])
+  BacklogRefused rejection -> encodeWireRejected rejection
+  VersionMismatch version ->
+    wrapped (WireVersionMismatchDetail (WireVersionMismatch version))
   RefusedAt version inner -> addVersion version (responseBody inner)
   where
-    wrapped detail = object ["error" .= object [detail]]
-    rejected tag = object ["rejected" .= (tag :: Text)]
+    wrapped = encodeWireError
+    rejected tag = encodeWireRejected (String tag)
+    toWireUri = \case
+      MalformedUri uri -> WireMalformedUri uri
+      ForeignServer uri -> WireForeignServer uri
+      ForeignUser uri -> WireForeignUser uri
+      OtherPlan uri -> WireOtherPlan uri
 
 addVersion :: Int64 -> Value -> Value
-addVersion version (Object fields) = Object (KeyMap.insert (Key.fromString "version") (toJSON version) fields)
+addVersion version (Object fields) =
+  case KeyMap.lookup "rejected" fields of
+    Just rejection -> encodeWireRejectedAt rejection version
+    Nothing -> Object (KeyMap.insert "version" (toJSON version) fields)
 addVersion version value = object ["version" .= version, "result" .= value]
 
 rateLimitScopeName :: RateLimitScope -> Text

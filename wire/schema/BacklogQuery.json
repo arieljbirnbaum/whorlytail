@@ -1,0 +1,33 @@
+{
+  "$comment": "BacklogQuery",
+  "additionalProperties": false,
+  "properties": {
+    "query": {
+      "$comment": "Backlog query tag",
+      "oneOf": [
+        {
+          "const": "goals"
+        },
+        {
+          "const": "blocks"
+        },
+        {
+          "const": "parents"
+        },
+        {
+          "const": "tracks"
+        },
+        {
+          "const": "schedule"
+        },
+        {
+          "const": "dues"
+        }
+      ]
+    }
+  },
+  "required": [
+    "query"
+  ],
+  "type": "object"
+}

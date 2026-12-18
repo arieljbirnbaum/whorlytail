@@ -79,6 +79,7 @@ import Whorlytail.Plan
 import Whorlytail.Time (Zoned (..), resolve)
 import Whorlytail.Time.Zone (UnknownZone (..))
 import Whorlytail.Wire (parseJSONClosedViaCodec, unexpectedFields)
+import Whorlytail.Wire.Accepted (encodeWireAccepted, encodeWireRejected)
 import Whorlytail.Wire.Backlog
   ( WireBacklog (..),
     WireDependencyEdge (..),
@@ -317,10 +318,10 @@ encodeInvalidBacklog ids err = case err of
   CyclicBlocks found -> encodeDependencyCycle ids found
 
 encodeAccepted :: () -> Value
-encodeAccepted () = object ["accepted" .= Null]
+encodeAccepted () = encodeWireAccepted
 
 encodeOutcome :: (rejection -> Value) -> (a -> Value) -> Either rejection a -> Value
-encodeOutcome encodeRejection _ (Left rejection) = object ["rejected" .= encodeRejection rejection]
+encodeOutcome encodeRejection _ (Left rejection) = encodeWireRejected (encodeRejection rejection)
 encodeOutcome _ encodeResult (Right result) = encodeResult result
 
 encodeTracks :: PlanIds e -> Plan -> Value
