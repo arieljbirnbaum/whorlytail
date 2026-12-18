@@ -27,7 +27,7 @@ jobs:
     outputs:
       code: ${{ steps.classify.outputs.code }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -69,10 +69,10 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - id: setup
-        uses: haskell-actions/setup@v2
+        uses: haskell-actions/setup@9f3ac506801e8cf9661c4418b85eac599d33e426 # v2.13.1
         with:
           # base ^>=4.22.0.0 (core/whorlytail-core.cabal) requires GHC 9.14.x.
           ghc-version: "9.14.1"
@@ -83,7 +83,7 @@ jobs:
       # written during configure. The un-arched restore-key matches
       # caches written by the previous key format.
       - name: Cache Cabal store
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ steps.setup.outputs.cabal-store }}
@@ -119,12 +119,12 @@ jobs:
     if: needs.changes.outputs.code == 'true' && github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # hlint 3.10 is the newest release and parses with ghc-lib-parser 9.12.
       # Only the restrictions in .hlint.yaml are enforced; style hints are not.
       # Pin past v2: that tag still declares Node 20; main already runs on Node 24.
-      - uses: haskell-actions/hlint-setup@ea4c356b82c8b787b2274f194b4886c4534bb320
+      - uses: haskell-actions/hlint-setup@ea4c356b82c8b787b2274f194b4886c4534bb320 # past v2.4.10 (Node 24)
         with:
           version: "3.10"
 
@@ -154,7 +154,7 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Packages include Mathlib oleans under mathlib/.lake/build.
       # ~/.cache/mathlib is the .ltar download cache `lake exe cache get`
@@ -163,7 +163,7 @@ jobs:
       # the .ltars add ~458 MB raw / ~452 MB zstd. Together ~2.85 GB,
       # under the 10 GB repo cap with the Cabal store still in budget.
       - name: Cache Lean packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             spec/.lake/packages
@@ -177,7 +177,7 @@ jobs:
       # `lake build`. With a restored package tree that is a cheap
       # fallback, not a full Mathlib download.
       # A push fetches Lean packages and does not build the spec.
-      - uses: leanprover/lean-action@v1
+      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           lake-package-directory: spec
           build: "${{ github.event_name != 'push' && 'true' || 'false' }}"
@@ -198,7 +198,7 @@ jobs:
 
       - name: Cache lean-fmt
         id: lean-fmt-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: spec/.lake/packages/lean-fmt/.lake/build
           key: lean-fmt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-${{ steps.lean-fmt.outputs.rev }}
@@ -219,7 +219,7 @@ jobs:
 
       # `lake build` above also builds the default whorlytail-ref target, the spec's backlog
       # run as a JSON-lines process. The differential job replays the core against it.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success() && github.event_name != 'push'
         with:
           name: whorlytail-ref
@@ -240,9 +240,9 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: whorlytail-ref
           path: reference
@@ -251,7 +251,7 @@ jobs:
       - run: chmod +x reference/whorlytail-ref
 
       - id: setup
-        uses: haskell-actions/setup@v2
+        uses: haskell-actions/setup@9f3ac506801e8cf9661c4418b85eac599d33e426 # v2.13.1
         with:
           ghc-version: "9.14.1"
           cabal-version: "3.16.1.0"
@@ -261,7 +261,7 @@ jobs:
       # hit a previous core cache. Restore before configure so
       # dist-newstyle is safe to reuse.
       - name: Restore Cabal store
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ steps.setup.outputs.cabal-store }}
@@ -311,19 +311,19 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # ~/.ghcup is where setup installs GHC and cabal on ubuntu-26.04-arm
       # (no preinstalled toolchain). Restored before setup so ghcup can
       # set the cached versions and skip the install.
       - name: Cache GHCup
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.ghcup
           key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-9.14.1-cabal-3.16.1.0
 
       - id: setup
-        uses: haskell-actions/setup@v2
+        uses: haskell-actions/setup@9f3ac506801e8cf9661c4418b85eac599d33e426 # v2.13.1
         with:
           ghc-version: "9.14.1"
           cabal-version: "3.16.1.0"
@@ -335,7 +335,7 @@ jobs:
 
       - name: Restore Cabal store
         id: cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.setup.outputs.cabal-store }}
           key: cabal-${{ runner.os }}-${{ runner.arch }}-release-ghc-${{ steps.setup.outputs.ghc-version }}-cabal-${{ steps.setup.outputs.cabal-version }}-${{ hashFiles('**/plan.json') }}
@@ -348,7 +348,7 @@ jobs:
 
       - name: Save Cabal store
         if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.setup.outputs.cabal-store }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
@@ -366,7 +366,7 @@ jobs:
           deploy/server/check-glibc.sh objdump artifact/whorlytail-server "$SERVER_GLIBC"
           (cd artifact && sha256sum whorlytail-server > whorlytail-server.sha256)
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: whorlytail-server-linux-arm64
           path: artifact/
@@ -387,7 +387,7 @@ jobs:
       run:
         working-directory: browser-tests/cookies
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Make the test hosts resolve
         run: echo "127.0.0.1 app.example.com api.example.com sibling.example.com foreign.example.org" | sudo tee -a /etc/hosts
@@ -417,9 +417,9 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -477,7 +477,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Check site assembly
         run: |

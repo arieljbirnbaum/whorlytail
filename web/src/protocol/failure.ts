@@ -95,15 +95,18 @@ const cycleWitnessSchema = z.strictObject({
   interval: cycleIntervalSchema,
 });
 
+const unknownRecordSchema = z.record(z.string(), z.unknown());
+
 export function classifyFailure(
   status: number,
   body: unknown,
   retryAfter: number | null,
 ): Failure {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+  const parsedBody = unknownRecordSchema.safeParse(body);
+  if (!parsedBody.success) {
     throw new Error("failure body is not an object");
   }
-  const record = body as Record<string, unknown>;
+  const record = parsedBody.data;
   if (Object.hasOwn(record, "error"))
     return classifyErrorBody(record, retryAfter);
   if (Object.hasOwn(record, "rejected")) return classifyRefusal(record);
@@ -157,10 +160,11 @@ function rejectionFrom(value: unknown): Rejection | "unreadable" {
     if (value.length < 1) throw new Error("empty rejection code");
     return { kind: "code", code: value };
   }
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  const parsedValue = unknownRecordSchema.safeParse(value);
+  if (!parsedValue.success) {
     throw new Error("rejection is not an object");
   }
-  const record = value as Record<string, unknown>;
+  const record = parsedValue.data;
   if (Object.hasOwn(record, "nestedBulk")) {
     if (Object.keys(record).length !== 1) return "unreadable";
     return { kind: "code", code: "nestedBulk" };
