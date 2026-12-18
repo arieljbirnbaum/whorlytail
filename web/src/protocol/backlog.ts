@@ -1,17 +1,12 @@
 import { match } from "ts-pattern";
 import { z } from "zod";
 import type { BacklogMutation } from "../domain/backlog.ts";
-import type { WireDateTime } from "../domain/datetime.ts";
 import {
   type DependencyEdge,
   dependencyEdgeListSchema,
   dependencyEdgeSchema,
 } from "../domain/dependencies.ts";
-import {
-  type GoalRecord,
-  type GoalState,
-  goalStateSchema,
-} from "../domain/goals.ts";
+import { type GoalRecord, goalStateSchema } from "../domain/goals.ts";
 import {
   type ParentLink,
   parentLinkListSchema,
@@ -25,35 +20,12 @@ import {
   schedulePlacementSchema,
 } from "../domain/schedule.ts";
 import {
-  type CycleInterval,
   cycleIntervalSchema,
   type WireTrackRow,
   wireTrackListSchema,
 } from "../domain/tracks.ts";
 import { uniqueOn, versionSchema } from "../json.ts";
 import { mergeGoalRecords } from "../model/backlog.ts";
-import {
-  applyBacklogCommand,
-  applyDependencyCommand,
-  applyGoalCommand,
-  applyParentCommand,
-  type BacklogCommand,
-  type BacklogSync,
-  backlogState,
-  type DependencyCommand,
-  dropPendingHead,
-  emptyBacklog,
-  mutationFromCommand,
-  overlayGoals,
-  type ParentCommand,
-  replaceBacklog,
-  takeBacklog,
-  visibleBlocks,
-  visibleDues,
-  visibleParents,
-  visibleSchedule,
-  visibleTracks,
-} from "../sync/backlog.ts";
 import { postJson } from "../transport.ts";
 import {
   parseVersioned,
@@ -62,25 +34,6 @@ import {
 } from "./account.ts";
 import type { Failure } from "./failure.ts";
 import { asFailure, type CallResult, decodeTransport } from "./result.ts";
-
-export type { BacklogCommand, BacklogSync, DependencyCommand, ParentCommand };
-export {
-  applyBacklogCommand,
-  applyDependencyCommand,
-  applyGoalCommand,
-  applyParentCommand,
-  backlogState,
-  dropPendingHead,
-  emptyBacklog,
-  overlayGoals,
-  replaceBacklog,
-  takeBacklog,
-  visibleBlocks,
-  visibleDues,
-  visibleParents,
-  visibleSchedule,
-  visibleTracks,
-};
 
 export function goalsQuery(plan: string, version: number | null): unknown {
   return planQuery(plan, "goals", version);
@@ -194,14 +147,22 @@ export async function queryGoals(
 export async function backlogRpc(
   apiOrigin: string,
   plan: string,
-  command: BacklogCommand,
+  input: {
+    readonly idempotencyKey: string;
+    readonly mutation: BacklogMutation;
+  },
   version: number,
 ): Promise<WriteRpcResult> {
   return decodeTransport(
     await postJson(
       apiOrigin,
       "/rpc",
-      encodeCommand({ plan, command, version }),
+      encodeCommand({
+        plan,
+        idempotencyKey: input.idempotencyKey,
+        mutation: input.mutation,
+        version,
+      }),
     ),
     parseWriteAccepted,
     asFailure,
@@ -613,376 +574,25 @@ function encodeCommandFields(
 
 export function encodeCommand(input: {
   readonly plan: string;
-  readonly command: BacklogCommand;
+  readonly idempotencyKey: string;
+  readonly mutation: BacklogMutation;
   readonly version: number;
 }): unknown {
-  const mutation = mutationFromCommand(input.command);
   const fields =
-    mutation.kind === "bulk"
+    input.mutation.kind === "bulk"
       ? {
           command: "bulk",
-          commands: mutation.commands.map(encodeCommandFields),
+          commands: input.mutation.commands.map(encodeCommandFields),
         }
-      : encodeCommandFields(mutation);
+      : encodeCommandFields(input.mutation);
   return {
     plan: {
       plan: input.plan,
       ...fields,
-      idempotencyKey: input.command.idempotencyKey,
+      idempotencyKey: input.idempotencyKey,
       version: input.version,
     },
   };
-}
-
-export function backlogBody(
-  plan: string,
-  command: BacklogCommand,
-  version: number,
-): unknown {
-  return encodeCommand({ plan, command, version });
-}
-
-export function setGoalBody(input: {
-  readonly plan: string;
-  readonly goal: string;
-  readonly title: string;
-  readonly description: string;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "setGoal",
-      goal: input.goal,
-      title: input.title,
-      description: input.description,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function setStateBody(input: {
-  readonly plan: string;
-  readonly goal: string;
-  readonly state: GoalState;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "setState",
-      goal: input.goal,
-      state: input.state,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function removeGoalBody(input: {
-  readonly plan: string;
-  readonly goal: string;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "removeGoal",
-      goal: input.goal,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function addDependencyEdgeBody(input: {
-  readonly plan: string;
-  readonly edge: DependencyEdge;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "addDependencyEdge",
-      edge: input.edge,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function removeDependencyEdgeBody(input: {
-  readonly plan: string;
-  readonly edge: DependencyEdge;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "removeDependencyEdge",
-      edge: input.edge,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function setParentBody(input: {
-  readonly plan: string;
-  readonly link: ParentLink;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "setParent",
-      link: input.link,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function unsetParentBody(input: {
-  readonly plan: string;
-  readonly goal: string;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "unsetParent",
-      goal: input.goal,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function addTrackBody(input: {
-  readonly plan: string;
-  readonly track: string;
-  readonly index: number;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "addTrack",
-      track: input.track,
-      index: input.index,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function removeTrackBody(input: {
-  readonly plan: string;
-  readonly track: string;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "removeTrack",
-      track: input.track,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function moveTrackBody(input: {
-  readonly plan: string;
-  readonly track: string;
-  readonly index: number;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "moveTrack",
-      track: input.track,
-      index: input.index,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function addCycleBody(input: {
-  readonly plan: string;
-  readonly track: string;
-  readonly cycle: string;
-  readonly interval: CycleInterval;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "addCycle",
-      track: input.track,
-      cycle: input.cycle,
-      interval: input.interval,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function removeCycleBody(input: {
-  readonly plan: string;
-  readonly cycle: string;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "removeCycle",
-      cycle: input.cycle,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function setCycleIntervalBody(input: {
-  readonly plan: string;
-  readonly cycle: string;
-  readonly interval: CycleInterval;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "setCycleInterval",
-      cycle: input.cycle,
-      interval: input.interval,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function moveCycleBody(input: {
-  readonly plan: string;
-  readonly cycle: string;
-  readonly track: string;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "moveCycle",
-      cycle: input.cycle,
-      track: input.track,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function setScheduleBody(input: {
-  readonly plan: string;
-  readonly placement: SchedulePlacement;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "setSchedule",
-      placement: input.placement,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function unsetScheduleBody(input: {
-  readonly plan: string;
-  readonly goal: string;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "unsetSchedule",
-      goal: input.goal,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function setDueBody(input: {
-  readonly plan: string;
-  readonly goal: string;
-  readonly due: WireDateTime;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "setDue",
-      goal: input.goal,
-      due: input.due,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function unsetDueBody(input: {
-  readonly plan: string;
-  readonly goal: string;
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "unsetDue",
-      goal: input.goal,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
-}
-
-export function bulkBody(input: {
-  readonly plan: string;
-  readonly commands: readonly BacklogMutation[];
-  readonly idempotencyKey: string;
-  readonly version: number;
-}): unknown {
-  return encodeCommand({
-    plan: input.plan,
-    command: {
-      kind: "bulk",
-      commands: input.commands,
-      idempotencyKey: input.idempotencyKey,
-    },
-    version: input.version,
-  });
 }
 
 export type { BacklogMutation } from "../domain/backlog.ts";

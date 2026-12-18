@@ -2,10 +2,8 @@ import { match } from "ts-pattern";
 import { encodeBacklog } from "../persist.ts";
 import {
   backlogRpc,
-  backlogState,
   createPlanRpc,
   decideBacklogPair,
-  dropPendingHead,
   dropPlanHead,
   type Failure,
   hasConfirmedPlan,
@@ -18,12 +16,17 @@ import {
   querySchedule,
   queryTracks,
   recordsFromWire,
-  replaceBacklog,
   replacePlans,
-  takeBacklog,
   takePlan,
 } from "../protocol/index.ts";
 import { receipt } from "../receipt.ts";
+import {
+  backlogState,
+  dropPendingHead,
+  mutationFromCommand,
+  replaceBacklog,
+  takeBacklog,
+} from "../sync/backlog.ts";
 import { messageFor } from "./messages.ts";
 import type { LoadedBacklog, Session, SessionSink } from "./session-types.ts";
 
@@ -181,7 +184,10 @@ async function runBacklog(session: Session, sink: SessionSink): Promise<void> {
     const hit = await backlogRpc(
       session.config.apiOrigin,
       plan,
-      command,
+      {
+        idempotencyKey: command.idempotencyKey,
+        mutation: mutationFromCommand(command),
+      },
       version,
     );
     if (session.disposed || session.loaded !== loaded) return;
@@ -415,7 +421,7 @@ export async function persistAccount(
   }
 }
 
-export async function persistPlans(
+async function persistPlans(
   session: Session,
   sink: SessionSink,
 ): Promise<void> {
@@ -431,7 +437,7 @@ export async function persistPlans(
   }
 }
 
-export async function persistBacklog(
+async function persistBacklog(
   session: Session,
   sink: SessionSink,
   loaded: LoadedBacklog,

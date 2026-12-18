@@ -1,10 +1,6 @@
 import type { CacheStore } from "../persist.ts";
-import type {
-  BacklogSync,
-  ClientConfig,
-  Failure,
-  PlanSync,
-} from "../protocol/index.ts";
+import type { ClientConfig, Failure, PlanSync } from "../protocol/index.ts";
+import type { BacklogSync } from "../sync/backlog.ts";
 
 export type Account = {
   readonly username: string;

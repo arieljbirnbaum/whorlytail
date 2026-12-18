@@ -13,21 +13,23 @@ import {
   listCacheDatabaseNames,
 } from "../persist.ts";
 import {
-  type BacklogCommand,
   type ClientConfig,
   type CreatePlanCommand,
-  emptyBacklog,
   emptyPlans,
   hasConfirmedPlan,
-  overlayGoals,
   puntMutations,
+  visiblePlans,
+} from "../protocol/index.ts";
+import {
+  type BacklogCommand,
+  emptyBacklog,
+  overlayGoals,
   visibleBlocks,
   visibleDues,
   visibleParents,
-  visiblePlans,
   visibleSchedule,
   visibleTracks,
-} from "../protocol/index.ts";
+} from "../sync/backlog.ts";
 import {
   clearIncarnationPointer,
   readIncarnationPointer,

@@ -28,7 +28,6 @@ export const TRAY_MIN_HEIGHT = 120;
 
 export function trayBand(
   dock: "top" | "bottom",
-  _width: number,
   height: number,
 ): { readonly top: number; readonly height: number } {
   const trayHeight = Math.min(
@@ -102,3 +101,6 @@ export function truncate(value: string, max: number): string {
   if (value.length <= max) return value;
   return `${value.slice(0, max - 1)}…`;
 }
+
+export type PixiModule = typeof import("pixi.js");
+export type PixiContainer = InstanceType<PixiModule["Container"]>;

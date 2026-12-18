@@ -24,12 +24,8 @@ import {
 type PixiModule = typeof import("pixi.js");
 type Container = InstanceType<PixiModule["Container"]>;
 
-export type CalendarPaintState = {
-  camera: CalendarCamera;
-};
-
 export function paintCalendarLayer(input: {
-  readonly state: CalendarPaintState;
+  readonly camera: CalendarCamera;
   readonly bus: IntentBus;
   readonly pixi: PixiModule;
   readonly world: Container;
@@ -42,9 +38,8 @@ export function paintCalendarLayer(input: {
   readonly quiet: number;
   readonly surface: number;
   readonly urgency: number;
-}): void {
+}): CalendarCamera {
   const {
-    state,
     bus,
     pixi,
     world,
@@ -58,6 +53,7 @@ export function paintCalendarLayer(input: {
     surface,
     urgency,
   } = input;
+  let camera = input.camera;
   const tracks = paint.tracks;
   if (tracks.length === 0) {
     const label = new pixi.Text({
@@ -71,13 +67,13 @@ export function paintCalendarLayer(input: {
     label.x = 16;
     label.y = calendarTop + calendarHeight / 2 - 10;
     world.addChild(label);
-    return;
+    return camera;
   }
 
-  state.camera = {
-    viewedInstantMs: state.camera.viewedInstantMs,
+  camera = {
+    viewedInstantMs: camera.viewedInstantMs,
     trackOriginX: clampTrackOriginX({
-      trackOriginX: state.camera.trackOriginX,
+      trackOriginX: camera.trackOriginX,
       trackCount: tracks.length,
       viewportWidth: width,
       padX: PAD_X,
@@ -94,10 +90,10 @@ export function paintCalendarLayer(input: {
     viewportWidth: width,
     padX: PAD_X,
     minColumnWidth: TRACK_MIN_WIDTH_PX,
-    trackOriginX: state.camera.trackOriginX,
+    trackOriginX: camera.trackOriginX,
   });
   const alignY = calendarTop + calendarHeight / 2;
-  const viewedInstantMs = state.camera.viewedInstantMs;
+  const viewedInstantMs = camera.viewedInstantMs;
   const viewportTop = calendarTop + PAD_Y;
   const viewportBottom = calendarTop + calendarHeight - PAD_Y;
 
@@ -363,4 +359,5 @@ export function paintCalendarLayer(input: {
   alignHint.x = viewedX;
   alignHint.y = viewedY;
   world.addChild(alignHint);
+  return camera;
 }

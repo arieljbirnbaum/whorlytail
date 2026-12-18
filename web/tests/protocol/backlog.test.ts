@@ -5,17 +5,10 @@ import type { GoalRecord } from "../../src/domain/goals.ts";
 import type { ParentLink } from "../../src/domain/parents.ts";
 import { parseStoredBacklog } from "../../src/persist.ts";
 import {
-  addDependencyEdgeBody,
-  applyDependencyCommand,
-  applyGoalCommand,
-  type BacklogSync,
   blocksQuery,
-  type DependencyCommand,
   decideBacklogPair,
-  dropPendingHead,
-  emptyBacklog,
+  encodeCommand,
   endpoint,
-  overlayGoals,
   parentsQuery,
   parseAccepted,
   parseBlockList,
@@ -24,14 +17,20 @@ import {
   parseGoalsRead,
   parseParentList,
   parseParentsRead,
-  removeDependencyEdgeBody,
+} from "../../src/protocol/index.ts";
+import {
+  applyDependencyCommand,
+  applyGoalCommand,
+  type BacklogSync,
+  type DependencyCommand,
+  dropPendingHead,
+  emptyBacklog,
+  overlayGoals,
   replaceBacklog,
-  setParentBody,
   takeBacklog,
-  unsetParentBody,
   visibleBlocks,
   visibleParents,
-} from "../../src/protocol/index.ts";
+} from "../../src/sync/backlog.ts";
 
 const plan =
   "whorlytail://ada@whorlytail.test/plan/00000000-0000-4000-8000-000000000001";
@@ -121,24 +120,46 @@ test("keeps dependency fields off a goal record", () => {
 });
 
 test("sends add and remove dependency with an idempotency key and the planned version", () => {
-  assert.deepEqual(addDependencyEdgeBody(edgeBody("edge-1", 4)), {
-    plan: {
+  assert.deepEqual(
+    encodeCommand({
       plan,
-      command: "addDependencyEdge",
-      edge: { blocker: "goal-b", blocked: "goal-a" },
       idempotencyKey: "edge-1",
       version: 4,
+      mutation: {
+        kind: "addDependencyEdge",
+        edge: { blocker: "goal-b", blocked: "goal-a" },
+      },
+    }),
+    {
+      plan: {
+        plan,
+        command: "addDependencyEdge",
+        edge: { blocker: "goal-b", blocked: "goal-a" },
+        idempotencyKey: "edge-1",
+        version: 4,
+      },
     },
-  });
-  assert.deepEqual(removeDependencyEdgeBody(edgeBody("edge-2", 5)), {
-    plan: {
+  );
+  assert.deepEqual(
+    encodeCommand({
       plan,
-      command: "removeDependencyEdge",
-      edge: { blocker: "goal-b", blocked: "goal-a" },
       idempotencyKey: "edge-2",
       version: 5,
+      mutation: {
+        kind: "removeDependencyEdge",
+        edge: { blocker: "goal-b", blocked: "goal-a" },
+      },
+    }),
+    {
+      plan: {
+        plan,
+        command: "removeDependencyEdge",
+        edge: { blocker: "goal-b", blocked: "goal-a" },
+        idempotencyKey: "edge-2",
+        version: 5,
+      },
     },
-  });
+  );
 });
 
 test("applying one dependency command twice stores a single edge", () => {
@@ -270,11 +291,14 @@ test("a stale replacement keeps the pending dependency and its idempotency key",
   assert.equal(findEdge(replaced.blocks, "goal-b", "goal-a"), kept);
   assert.equal(findEdge(replaced.blocks, "goal-a", "goal-d"), added);
   assert.deepEqual(
-    addDependencyEdgeBody({
+    encodeCommand({
       plan,
-      edge: command.edge,
       idempotencyKey: command.idempotencyKey,
       version: replaced.version,
+      mutation: {
+        kind: "addDependencyEdge",
+        edge: command.edge,
+      },
     }),
     {
       plan: {
@@ -812,11 +836,14 @@ test("rejects a parents payload that is not a distinct list of links", () => {
 
 test("setParent and unsetParent bodies match the live wire", () => {
   assert.deepEqual(
-    setParentBody({
+    encodeCommand({
       plan,
-      link: { child: "goal-a", parent: "goal-b" },
       idempotencyKey: "p1",
       version: 3,
+      mutation: {
+        kind: "setParent",
+        link: { child: "goal-a", parent: "goal-b" },
+      },
     }),
     {
       plan: {
@@ -830,11 +857,11 @@ test("setParent and unsetParent bodies match the live wire", () => {
     },
   );
   assert.deepEqual(
-    unsetParentBody({
+    encodeCommand({
       plan,
-      goal: "goal-a",
       idempotencyKey: "p2",
       version: 4,
+      mutation: { kind: "unsetParent", goal: "goal-a" },
     }),
     {
       plan: {
@@ -989,13 +1016,4 @@ function findEdge(
   return edges.find(
     (item) => item.blocker === blocker && item.blocked === blocked,
   );
-}
-
-function edgeBody(idempotencyKey: string, version: number) {
-  return {
-    plan,
-    edge: { blocker: "goal-b", blocked: "goal-a" },
-    idempotencyKey,
-    version,
-  };
 }

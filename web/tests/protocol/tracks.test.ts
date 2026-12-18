@@ -6,26 +6,23 @@ import type { SchedulePlacement } from "../../src/domain/schedule.ts";
 import type { CycleInterval, WireTrackRow } from "../../src/domain/tracks.ts";
 import { parseStoredBacklog } from "../../src/persist.ts";
 import {
-  addCycleBody,
-  addTrackBody,
-  applyBacklogCommand,
-  type BacklogSync,
-  bulkBody,
   decideBacklogPair,
-  emptyBacklog,
-  moveCycleBody,
+  encodeCommand,
   parseDuesRead,
   parseScheduleRead,
   parseTracksRead,
-  replaceBacklog,
-  setDueBody,
-  setScheduleBody,
-  takeBacklog,
   tracksQuery,
+} from "../../src/protocol/index.ts";
+import {
+  applyBacklogCommand,
+  type BacklogSync,
+  emptyBacklog,
+  replaceBacklog,
+  takeBacklog,
   visibleDues,
   visibleSchedule,
   visibleTracks,
-} from "../../src/protocol/index.ts";
+} from "../../src/sync/backlog.ts";
 
 const plan =
   "whorlytail://ada@whorlytail.test/plan/00000000-0000-4000-8000-000000000001";
@@ -104,12 +101,11 @@ test("rejects track and schedule payloads that are not closed", () => {
 
 test("track, cycle, schedule, and due bodies nest composites", () => {
   assert.deepEqual(
-    addTrackBody({
+    encodeCommand({
       plan,
-      track,
-      index: 0,
       idempotencyKey: "t1",
       version: 1,
+      mutation: { kind: "addTrack", track, index: 0 },
     }),
     {
       plan: {
@@ -123,13 +119,11 @@ test("track, cycle, schedule, and due bodies nest composites", () => {
     },
   );
   assert.deepEqual(
-    addCycleBody({
+    encodeCommand({
       plan,
-      track,
-      cycle,
-      interval,
       idempotencyKey: "c1",
       version: 2,
+      mutation: { kind: "addCycle", track, cycle, interval },
     }),
     {
       plan: {
@@ -144,12 +138,11 @@ test("track, cycle, schedule, and due bodies nest composites", () => {
     },
   );
   assert.deepEqual(
-    moveCycleBody({
+    encodeCommand({
       plan,
-      cycle,
-      track,
       idempotencyKey: "m1",
       version: 3,
+      mutation: { kind: "moveCycle", cycle, track },
     }),
     {
       plan: {
@@ -162,31 +155,29 @@ test("track, cycle, schedule, and due bodies nest composites", () => {
       },
     },
   );
-  const placement: SchedulePlacement = { goal, cycle };
   assert.deepEqual(
-    setScheduleBody({
+    encodeCommand({
       plan,
-      placement,
       idempotencyKey: "s1",
       version: 4,
+      mutation: { kind: "setSchedule", placement: { goal, cycle } },
     }),
     {
       plan: {
         plan,
         command: "setSchedule",
-        placement,
+        placement: { goal, cycle },
         idempotencyKey: "s1",
         version: 4,
       },
     },
   );
   assert.deepEqual(
-    setDueBody({
+    encodeCommand({
       plan,
-      goal,
-      due: wallDue,
       idempotencyKey: "d1",
       version: 5,
+      mutation: { kind: "setDue", goal, due: wallDue },
     }),
     {
       plan: {
@@ -303,11 +294,11 @@ test("a bulk punt sequence overlays create, schedule, and cancel", () => {
     cancelGoal: goal,
   });
   assert.deepEqual(
-    bulkBody({
+    encodeCommand({
       plan,
-      commands: steps,
       idempotencyKey: "punt-1",
       version: 6,
+      mutation: { kind: "bulk", commands: steps },
     }),
     {
       plan: {

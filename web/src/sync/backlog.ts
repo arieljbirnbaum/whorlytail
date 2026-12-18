@@ -1,6 +1,7 @@
 import { match } from "ts-pattern";
 import {
   applyBacklogMutation,
+  type BacklogData,
   type BacklogMutation,
 } from "../domain/backlog.ts";
 import type { WireDateTime } from "../domain/datetime.ts";
@@ -261,23 +262,9 @@ export function mutationFromCommand(command: BacklogCommand): BacklogMutation {
 }
 
 export function applyBacklogCommand(
-  data: {
-    readonly goals: ReadonlyMap<string, GoalRecord>;
-    readonly blocks: readonly DependencyEdge[];
-    readonly parents: readonly ParentLink[];
-    readonly tracks: readonly WireTrackRow[];
-    readonly schedule: readonly SchedulePlacement[];
-    readonly dues: readonly DueRow[];
-  },
+  data: BacklogData,
   command: BacklogCommand,
-): {
-  readonly goals: ReadonlyMap<string, GoalRecord>;
-  readonly blocks: readonly DependencyEdge[];
-  readonly parents: readonly ParentLink[];
-  readonly tracks: readonly WireTrackRow[];
-  readonly schedule: readonly SchedulePlacement[];
-  readonly dues: readonly DueRow[];
-} {
+): BacklogData {
   return applyBacklogMutation(data, mutationFromCommand(command));
 }
 
@@ -340,15 +327,6 @@ export function applyParentCommand(
   );
   return { parents: next.parents, blocks: next.blocks };
 }
-
-type BacklogData = {
-  readonly goals: ReadonlyMap<string, GoalRecord>;
-  readonly blocks: readonly DependencyEdge[];
-  readonly parents: readonly ParentLink[];
-  readonly tracks: readonly WireTrackRow[];
-  readonly schedule: readonly SchedulePlacement[];
-  readonly dues: readonly DueRow[];
-};
 
 function applyPending(
   data: BacklogData,

@@ -76,7 +76,7 @@ export class PlanBoard {
     if (paint === null) return;
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
-    const tray = trayBand(this.trayDock, width, height);
+    const tray = trayBand(this.trayDock, height);
     const localY = event.offsetY;
     const overTray = localY >= tray.top && localY <= tray.top + tray.height;
 
@@ -222,7 +222,7 @@ export class PlanBoard {
     if (paint === null || layout === null) return;
     const height = Math.max(1, this.host.clientHeight);
     const width = Math.max(1, this.host.clientWidth);
-    const tray = trayBand(this.trayDock, width, height);
+    const tray = trayBand(this.trayDock, height);
     const rects = stackComponents({
       components: layout.components,
       dock: this.trayDock,
@@ -312,13 +312,12 @@ export class PlanBoard {
       return;
     }
 
-    const tray = trayBand(this.trayDock, width, height);
+    const tray = trayBand(this.trayDock, height);
     const calendarTop = this.trayDock === "top" ? tray.height : 0;
     const calendarHeight = Math.max(1, height - tray.height);
 
-    const calendarState = { camera: this.camera };
-    paintCalendarLayer({
-      state: calendarState,
+    this.camera = paintCalendarLayer({
+      camera: this.camera,
       bus: this.bus,
       pixi,
       world,
@@ -332,16 +331,11 @@ export class PlanBoard {
       surface,
       urgency,
     });
-    this.camera = calendarState.camera;
 
-    const trayState = {
+    const trayPaint = paintTrayLayer({
       trayDock: this.trayDock,
       trayScrollY: this.trayScrollY,
       componentScrollX: this.componentScrollX,
-      lastTrayLayout: this.lastTrayLayout,
-    };
-    paintTrayLayer({
-      state: trayState,
       bus: this.bus,
       pixi,
       world,
@@ -354,8 +348,8 @@ export class PlanBoard {
       quiet,
       surface,
     });
-    this.trayScrollY = trayState.trayScrollY;
-    this.lastTrayLayout = trayState.lastTrayLayout;
+    this.trayScrollY = trayPaint.trayScrollY;
+    this.lastTrayLayout = trayPaint.lastTrayLayout;
   }
 
   private scrollTrayWheel(input: {
@@ -380,11 +374,7 @@ export class PlanBoard {
         ? input.event.deltaY
         : input.event.deltaX;
       const localY = input.event.offsetY;
-      const tray = trayBand(
-        this.trayDock,
-        input.trayWidth,
-        Math.max(1, this.host.clientHeight),
-      );
+      const tray = trayBand(this.trayDock, Math.max(1, this.host.clientHeight));
       const rects = stackComponents({
         components: layout.components,
         dock: this.trayDock,

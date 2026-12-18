@@ -18,15 +18,10 @@ import {
 type PixiModule = typeof import("pixi.js");
 type Container = InstanceType<PixiModule["Container"]>;
 
-export type TrayPaintState = {
-  trayDock: "top" | "bottom";
-  trayScrollY: number;
-  readonly componentScrollX: Map<number, number>;
-  lastTrayLayout: TrayGraphLayout | null;
-};
-
 export function paintTrayLayer(input: {
-  readonly state: TrayPaintState;
+  readonly trayDock: "top" | "bottom";
+  readonly trayScrollY: number;
+  readonly componentScrollX: ReadonlyMap<number, number>;
   readonly bus: IntentBus;
   readonly pixi: PixiModule;
   readonly world: Container;
@@ -38,9 +33,12 @@ export function paintTrayLayer(input: {
   readonly marigold: number;
   readonly quiet: number;
   readonly surface: number;
-}): void {
+}): {
+  readonly trayScrollY: number;
+  readonly lastTrayLayout: TrayGraphLayout;
+} {
   const {
-    state,
+    trayDock,
     bus,
     pixi,
     world,
@@ -60,9 +58,9 @@ export function paintTrayLayer(input: {
     blocks: paint.blocks,
     schedule: paint.schedule,
   });
-  state.lastTrayLayout = layout;
-  state.trayScrollY = clampTrayScrollY({
-    scrollY: state.trayScrollY,
+  const lastTrayLayout = layout;
+  const trayScrollY = clampTrayScrollY({
+    scrollY: input.trayScrollY,
     contentHeight: trayContentHeight({
       components: layout.components,
       trayWidth: width,
@@ -75,14 +73,14 @@ export function paintTrayLayer(input: {
     .fill({ color: surface, alpha: 0.94 });
   world.addChild(bg);
 
-  const rimY = state.trayDock === "bottom" ? trayTop : trayTop + trayHeight - 1;
+  const rimY = trayDock === "bottom" ? trayTop : trayTop + trayHeight - 1;
   const rim = new pixi.Graphics()
     .rect(0, rimY, width, 1)
     .fill({ color: ink, alpha: 0.12 });
   world.addChild(rim);
 
   const handleY =
-    state.trayDock === "bottom" ? trayTop + 6 : trayTop + trayHeight - 14;
+    trayDock === "bottom" ? trayTop + 6 : trayTop + trayHeight - 14;
   const handle = new pixi.Graphics()
     .roundRect(width / 2 - 28, handleY, 56, 8, 4)
     .fill({ color: quiet, alpha: 0.55 });
@@ -91,7 +89,7 @@ export function paintTrayLayer(input: {
   handle.on("pointertap", () => {
     bus.publish({
       kind: "trayDock",
-      dock: state.trayDock === "top" ? "bottom" : "top",
+      dock: trayDock === "top" ? "bottom" : "top",
     });
   });
   world.addChild(handle);
@@ -114,10 +112,9 @@ export function paintTrayLayer(input: {
       },
     });
     empty.x = TRAY_PAD;
-    empty.y =
-      state.trayDock === "bottom" ? trayTop + 28 : trayTop + trayHeight - 36;
+    empty.y = trayDock === "bottom" ? trayTop + 28 : trayTop + trayHeight - 36;
     world.addChild(empty);
-    return;
+    return { trayScrollY, lastTrayLayout };
   }
 
   const clip = new pixi.Container();
@@ -132,11 +129,11 @@ export function paintTrayLayer(input: {
 
   const rects = stackComponents({
     components: layout.components,
-    dock: state.trayDock,
+    dock: trayDock,
     trayTop: 0,
     trayHeight,
-    scrollY: state.trayScrollY,
-    scrollXByComponent: state.componentScrollX,
+    scrollY: trayScrollY,
+    scrollXByComponent: input.componentScrollX,
     trayWidth: width,
   });
 
@@ -208,4 +205,5 @@ export function paintTrayLayer(input: {
     label.y = rect.y + 8;
     clip.addChild(label);
   }
+  return { trayScrollY, lastTrayLayout };
 }
