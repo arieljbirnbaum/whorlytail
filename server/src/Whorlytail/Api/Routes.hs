@@ -23,10 +23,17 @@ import Data.Proxy (Proxy (..))
 import Data.Text (Text)
 import Network.HTTP.Types (hContentType)
 import Network.Socket (SockAddr)
-import Network.Wai (remoteHost, requestHeaders, strictRequestBody)
+import Network.Wai (remoteHost, requestHeaders)
 import Servant.API (Header, Header', Headers, JSON, Optional, Post, Strict, (:<|>), (:>))
 import Servant.Server (HasServer (..), ServerT)
-import Servant.Server.Internal (addBodyCheck, withRequest)
+import Servant.Server.Internal (addBodyCheck, delayedFailFatal, withRequest)
+import Whorlytail.Api.Errors
+  ( ApiError (PayloadTooLarge),
+    BoundedBody (..),
+    maxRequestBodyBytes,
+    readRequestBodyBounded,
+    toServerError,
+  )
 
 -- The Authorization header is extracted first, but Servant would still parse a
 -- JSON ReqBody before the handler ran. RawBody gives us the bytes and the
@@ -67,6 +74,16 @@ instance (HasServer api context) => HasServer (RawBody :> api) context where
       addBodyCheck subserver (pure ()) (const readBody)
     where
       readBody =
-        withRequest $ \request -> liftIO $ do
-          bytes <- strictRequestBody request
-          pure (PostedBody (lookup hContentType (requestHeaders request)) bytes (remoteHost request) (lookup "CF-Connecting-IP" (requestHeaders request)) (lookup "Origin" (requestHeaders request)))
+        withRequest $ \request -> do
+          outcome <- liftIO (readRequestBodyBounded maxRequestBodyBytes request)
+          case outcome of
+            BodyTooLarge -> delayedFailFatal (toServerError PayloadTooLarge)
+            BodyWithinLimit bytes ->
+              pure
+                PostedBody
+                  { postedContentType = lookup hContentType (requestHeaders request),
+                    postedBytes = bytes,
+                    postedPeer = remoteHost request,
+                    postedClaimedAddress = lookup "CF-Connecting-IP" (requestHeaders request),
+                    postedOrigin = lookup "Origin" (requestHeaders request)
+                  }

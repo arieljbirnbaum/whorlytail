@@ -1,10 +1,11 @@
-{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Whorlytail.Api.Errors
   ( ApiError (..),
     RateLimitScope (..),
+    BoundedBody (..),
     maxRequestBodyBytes,
+    readRequestBodyBounded,
     httpStatus,
     extraHeaders,
     responseBody,
@@ -19,17 +20,16 @@ module Whorlytail.Api.Errors
   )
 where
 
-import Control.Exception (Exception, throwIO, try)
 import Control.Monad.IO.Class (liftIO)
 import Data.Aeson (Value (..), encode, object, toJSON, (.=))
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
+import Data.ByteString.Lazy qualified as LazyByteString
 import Data.Int (Int64)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as Char8
 import Data.Char (toLower)
-import Data.IORef (atomicModifyIORef', newIORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding (decodeUtf8With)
@@ -59,7 +59,6 @@ import Network.Wai
     Request,
     RequestBodyLength (..),
     getRequestBodyChunk,
-    setRequestBodyChunks,
     rawPathInfo,
     requestBodyLength,
     requestMethod,
@@ -122,6 +121,27 @@ data ApiError
 -- Commands and queries are small JSON. Bodies larger than this are refused before parsing.
 maxRequestBodyBytes :: Int
 maxRequestBodyBytes = 1_048_576
+
+-- Result of reading a request body up to a fixed ceiling.
+data BoundedBody
+  = BodyWithinLimit LazyByteString.ByteString
+  | BodyTooLarge
+  deriving (Eq, Show)
+
+-- Reads the request body in chunks up to the ceiling. On BodyTooLarge the
+-- overflowing chunk is discarded and no further chunks are read.
+readRequestBodyBounded :: Int -> Request -> IO BoundedBody
+readRequestBodyBounded maxBytes request = go 0 []
+  where
+    go total chunks = do
+      chunk <- getRequestBodyChunk request
+      if ByteString.null chunk
+        then pure (BodyWithinLimit (LazyByteString.fromChunks (reverse chunks)))
+        else do
+          let total' = total + ByteString.length chunk
+          if total' > maxBytes
+            then pure BodyTooLarge
+            else go total' (chunk : chunks)
 
 httpStatus :: ApiError -> Status
 httpStatus err = case err of
@@ -270,9 +290,12 @@ isJsonContentType = maybe False $ \header ->
   Char8.map toLower (Char8.strip (Char8.takeWhile (/= ';') header)) == "application/json"
 
 -- Rewrites leftover plain-text 4xx/5xx (method not allowed, Warp defaults, ...)
--- and enforces the body size limit. Formatters already emit JSON for parse and 404.
+-- and refuses a declared Content-Length above the body ceiling before Servant runs.
+-- Chunked and unknown-length bodies are capped only when RawBody reads them; every
+-- POST route must use RawBody (or an equivalent bound) so that ceiling still applies.
+-- Formatters already emit JSON for parse and 404.
 httpErrors :: Middleware
-httpErrors = rewritePlainErrors . limitRequestBody maxRequestBodyBytes
+httpErrors = rewritePlainErrors . refuseDeclaredOversizedBody maxRequestBodyBytes
 
 rewritePlainErrors :: Middleware
 rewritePlainErrors app request respond =
@@ -299,24 +322,8 @@ fromPlainStatus request status
 pathOf :: Request -> Text
 pathOf request = decodeUtf8With lenientDecode (rawPathInfo request)
 
-limitRequestBody :: Int -> Middleware
-limitRequestBody maxBytes app request respond =
+refuseDeclaredOversizedBody :: Int -> Middleware
+refuseDeclaredOversizedBody maxBytes app request respond =
   case requestBodyLength request of
     KnownLength size | size > fromIntegral maxBytes -> respond (apiErrorResponse PayloadTooLarge)
-    _ -> do
-      seen <- newIORef (0 :: Int)
-      let counted = do
-            chunk <- getRequestBodyChunk request
-            if ByteString.null chunk
-              then pure chunk
-              else do
-                total <- atomicModifyIORef' seen (\n -> let n' = n + ByteString.length chunk in (n', n'))
-                if total > maxBytes then throwIO OversizedRequest else pure chunk
-      try (app (setRequestBodyChunks counted request) respond) >>= \case
-        Left OversizedRequest -> respond (apiErrorResponse PayloadTooLarge)
-        Right result -> pure result
-
-data OversizedRequest = OversizedRequest
-  deriving (Eq, Show)
-
-instance Exception OversizedRequest
+    _ -> app request respond
