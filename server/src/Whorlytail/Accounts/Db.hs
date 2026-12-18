@@ -55,7 +55,6 @@ import Database.SQLite.Simple
     Only (..),
     changes,
     execute,
-    execute_,
     lastInsertRowId,
     query,
     withConnection,
@@ -68,6 +67,7 @@ import Database.SQLite.Simple.FromField qualified as FromField
 import Whorlytail.Accounts.Migrations (MigrationError, migrate)
 import Whorlytail.Accounts.SessionPolicy (ExpiryCutoffs (..), SessionPolicy, SessionTimes (..), expiryCutoffs)
 import Whorlytail.Accounts.Types
+import Whorlytail.Sqlite (prepareConnection)
 import Whorlytail.Time.Zone (ZoneName, parseZoneName, renderZoneName)
 
 newtype AccountsDb = AccountsDb FilePath
@@ -78,15 +78,14 @@ newtype OpenError = MigrationFailed MigrationError
 openAccountsDb :: FilePath -> IO (Either OpenError AccountsDb)
 openAccountsDb path = do
   migrated <- withConnection path $ \conn -> do
-    execute_ conn "PRAGMA journal_mode = WAL"
+    prepareConnection conn
     migrate conn
   pure (either (Left . MigrationFailed) (const (Right (AccountsDb path))) migrated)
 
 withAccounts :: AccountsDb -> (Connection -> IO a) -> IO a
 withAccounts (AccountsDb path) action =
   withConnection path $ \conn -> do
-    execute_ conn "PRAGMA busy_timeout = 5000"
-    execute_ conn "PRAGMA foreign_keys = ON"
+    prepareConnection conn
     action conn
 
 -- A zone is stored by name. A stored name the bundled database does not know is corruption, not a client error.

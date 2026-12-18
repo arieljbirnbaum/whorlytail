@@ -81,8 +81,18 @@ data StoredCommand r
 snapshotInterval :: Int64
 snapshotInterval = 100
 
+-- Read in a deferred transaction so concurrent loads share the WAL. Repair of a
+-- corrupt snapshot runs afterward in its own immediate write transaction: upgrading
+-- a deferred read in place can fail with SQLITE_BUSY_SNAPSHOT, which ignores busy_timeout.
 loadPlan :: PlanDb -> IO (Either LoadError LoadedPlan)
-loadPlan tenant = withTransaction (planConnection tenant) (loadFromSnapshot (planConnection tenant))
+loadPlan tenant = do
+  let conn = planConnection tenant
+  loaded <- withTransaction conn (loadFromSnapshot conn LeaveCorruptSnapshot)
+  case loaded of
+    Right LoadedPlan {loadedPlan = plan, loadedVersion = version, skippedSnapshot = Just skipped} -> do
+      withImmediateTransaction conn (replaceSnapshot conn (skippedPosition skipped) version plan)
+      pure loaded
+    other -> pure other
 
 executeCommand :: PlanDb -> Text -> Int64 -> BacklogCommand r -> IO (Either LoadError (StoredCommand r))
 executeCommand tenant key expected command =
@@ -95,7 +105,7 @@ executeCommand tenant key expected command =
         if expected /= current
           then pure (Right (StoredStale current))
           else do
-            loaded <- loadFromSnapshot conn
+            loaded <- loadFromSnapshot conn ReplaceCorruptSnapshot
             case loaded of
               Left err -> pure (Left err)
               Right LoadedPlan {loadedPlan = plan} -> case applyBacklogCommand command plan of
@@ -107,8 +117,12 @@ executeCommand tenant key expected command =
   where
     conn = planConnection tenant
 
-loadFromSnapshot :: Connection -> IO (Either LoadError LoadedPlan)
-loadFromSnapshot conn =
+data CorruptSnapshotAction
+  = ReplaceCorruptSnapshot
+  | LeaveCorruptSnapshot
+
+loadFromSnapshot :: Connection -> CorruptSnapshotAction -> IO (Either LoadError LoadedPlan)
+loadFromSnapshot conn action =
   latestSnapshot conn >>= \case
     Nothing -> replayAfter conn startOfLog emptyPlan >>= stamp Nothing
     Just (position, snapshotJson) -> case decodeSnapshot snapshotJson of
@@ -123,8 +137,11 @@ loadFromSnapshot conn =
       case replayed of
         Left err -> pure (Left err)
         Right plan -> do
-          replaceSnapshot conn (skippedPosition skipped) plan
-          stamp (Just skipped) (Right plan)
+          version <- logHead conn
+          case action of
+            ReplaceCorruptSnapshot -> replaceSnapshot conn (skippedPosition skipped) version plan
+            LeaveCorruptSnapshot -> pure ()
+          pure (Right (LoadedPlan plan version (Just skipped)))
     stamp skipped replayed = case replayed of
       Left err -> pure (Left err)
       Right plan -> do
@@ -142,13 +159,10 @@ skippedPosition :: SnapshotError -> SequenceNumber
 skippedPosition (SnapshotUndecodable position _) = position
 skippedPosition (SnapshotContradictsLog position _) = position
 
-replaceSnapshot :: Connection -> SequenceNumber -> Plan -> IO ()
-replaceSnapshot conn (SequenceNumber bad) plan = do
+replaceSnapshot :: Connection -> SequenceNumber -> Int64 -> Plan -> IO ()
+replaceSnapshot conn (SequenceNumber bad) version plan = do
   execute conn "DELETE FROM snapshots WHERE last_sequence = ?" (Only bad)
-  latest <- query_ conn "SELECT MAX(sequence) FROM command_log"
-  case latest of
-    [Only (Just position)] -> writeSnapshot conn position plan
-    _ -> pure ()
+  when (version > 0) (writeSnapshot conn version plan)
 
 startOfLog :: SequenceNumber
 startOfLog = SequenceNumber 0

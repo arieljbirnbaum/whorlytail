@@ -57,6 +57,7 @@ library
     Whorlytail.Json
     Whorlytail.Mail
     Whorlytail.Server
+    Whorlytail.Sqlite
     Whorlytail.Tenant.BacklogStore
     Whorlytail.Tenant.Db
     Whorlytail.Tenant.Erasure

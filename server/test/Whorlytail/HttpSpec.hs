@@ -1,9 +1,11 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Whorlytail.HttpSpec (tests) where
 
 import Control.Concurrent (forkIO)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
+import Control.Exception (SomeException, try)
 import Control.Monad (forM_, replicateM)
 import Data.Aeson (Value (..), decode, encode, object, withObject, (.:), (.=))
 import Data.Aeson.Types (Parser, parseMaybe)
@@ -716,14 +718,16 @@ concurrentPlanQueriesDoNotBusy = withAppAndServer $ \app testServer -> do
   finished <- newEmptyMVar
   forM_ (tags <> tags) $ \tag ->
     forkIO $ do
-      response <- expect app methodPost "/query" auth (body tag)
-      putMVar finished (statusCode (simpleStatus response), simpleBody response)
+      outcome <- try (expect app methodPost "/query" auth (body tag)) :: IO (Either SomeException SResponse)
+      putMVar finished outcome
   results <- replicateM (length tags * 2) (takeMVar finished)
-  forM_ results $ \(code, bodyBytes) -> do
-    code @?= 200
-    case decode bodyBytes of
-      Just value -> assertBool ("unexpected body " <> show value) (has "version" value)
-      Nothing -> assertFailure ("expected JSON, got " <> show bodyBytes)
+  forM_ results $ \case
+    Left err -> assertFailure (show err)
+    Right response -> do
+      statusCode (simpleStatus response) @?= 200
+      case decode (simpleBody response) of
+        Just value -> assertBool ("unexpected body " <> show value) (has "version" value)
+        Nothing -> assertFailure ("expected JSON, got " <> show (simpleBody response))
 
 day :: NominalDiffTime
 day = 86400

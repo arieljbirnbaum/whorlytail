@@ -42,19 +42,18 @@ migrate :: Connection -> IO (Either MigrationError ())
 migrate conn = do
   found <- schemaVersion conn
   let known = length migrations
-  if found > known
-    then pure (Left (SchemaNewerThanServer found known))
-    else if found == known
-      then pure (Right ())
-      else withImmediateTransaction conn $ do
-        foundAgain <- schemaVersion conn
-        if foundAgain > known
-          then pure (Left (SchemaNewerThanServer foundAgain known))
-          else do
-            forM_ (drop foundAgain (zip [1 ..] migrations)) $ \(version, statements) -> do
-              mapM_ (execute_ conn) statements
-              execute_ conn (Query ("PRAGMA user_version = " <> Text.pack (show (version :: Int))))
-            pure (Right ())
+  case compare found known of
+    GT -> pure (Left (SchemaNewerThanServer found known))
+    EQ -> pure (Right ())
+    LT -> withImmediateTransaction conn $ do
+      foundAgain <- schemaVersion conn
+      case compare foundAgain known of
+        GT -> pure (Left (SchemaNewerThanServer foundAgain known))
+        _ -> do
+          forM_ (drop foundAgain (zip [1 ..] migrations)) $ \(version, statements) -> do
+            mapM_ (execute_ conn) statements
+            execute_ conn (Query ("PRAGMA user_version = " <> Text.pack (show (version :: Int))))
+          pure (Right ())
 
 schemaVersion :: Connection -> IO Int
 schemaVersion conn = do
