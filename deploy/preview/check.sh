@@ -26,6 +26,20 @@ test -x deploy/preview/slugify-ref.sh
 test -f deploy/preview/verify-cookie-login.mjs
 test -x deploy/preview/verify-cookie-localhost.py
 test -x deploy/preview/ci-verify.sh
+test -f deploy/preview/config.yaml
+grep -q 'kind: log' deploy/preview/config.yaml
+grep -q 'https://whorlytail-preview.ailurid.app' deploy/preview/config.yaml
+grep -q 'kind: smtp' deploy/server/config.yaml
+# Preview must not ship the production SMTP delivery block.
+if grep -q 'smtp.mx.cloudflare.net' deploy/preview/config.yaml; then
+  echo "check.sh: preview config must not name the production SMTP host" >&2
+  exit 1
+fi
+# Production unit must allow egress for SMTP/DNS (no IPAddressDeny).
+if grep -q '^IPAddressDeny=' deploy/server/whorlytail-server.service.template; then
+  echo "check.sh: service template must not set IPAddressDeny (blocks SMTP/DNS)" >&2
+  exit 1
+fi
 
 test "$(deploy/preview/slugify-ref.sh cursor/ail-104-preview)" = "cursor-ail-104-preview"
 must_fail "an empty ref slug" deploy/preview/slugify-ref.sh ""

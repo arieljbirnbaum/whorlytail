@@ -1,0 +1,94 @@
+# Preview instance settings. deploy-preview.yml installs this file via
+# WHORLYTAIL_CONFIG_SOURCE (not deploy/server/config.yaml). Keep non-mail keys aligned
+# with deploy/server/config.yaml. Mail is log-only so preview does not need
+# WHORLYTAIL_SMTP_PASSWORD and never emits production appOrigin links.
+#
+# Installed next to the binary, at the path WHORLYTAIL_CONFIG names. The service may read it
+# and not change it. Whatever is here is committed, so nothing secret belongs in it.
+#
+# The server checks the whole file at startup and refuses to start on an unknown key, a
+# missing key, a key given twice or an unreasonable value. There are no defaults.
+# Durations are a whole number and a unit (s, m, h or d), above zero and at most 365d.
+
+sessions:
+  # A session unused for this long has expired. Each use of a session slides this window.
+  inactivityTimeout: "7d"
+  # A session older than this has expired however busy it was (OWASP Session Management
+  # cheat sheet). Must not be shorter than inactivityTimeout.
+  absoluteLifetime: "30d"
+  # Use of a session is recorded at most this often, to avoid a database write per request.
+  # A session can therefore expire up to this much earlier than inactivityTimeout. Must be
+  # shorter than inactivityTimeout.
+  touchInterval: "1h"
+
+# Limits on the requests that guess passwords or invite codes. Each is a token bucket: a client or a
+# name may make `attempts` tries at once, and gets them back evenly over `per`. Past that the answer is
+# 429 with Retry-After and a scope saying which limit fired. A client is an IP address (an IPv6 client
+# is its /64). The client's limit is applied first, and a name's tries are only spent by clients that
+# were let through, so one client cannot drain another account's allowance faster than its own.
+# Log-in counts failed attempts only: a success refunds the client token and clears the username
+# bucket. Sign-up and changePassword still count every try. Values are tuned for failures-only log-in.
+rateLimits:
+  logIn:
+    # Failed guesses from one network. Successful log-ins do not spend this.
+    perClient:
+      attempts: 30
+      per: "15m"
+    # More than perClient, so that one client alone cannot lock a name out for everyone else.
+    # Cleared entirely when that username logs in successfully.
+    perUsername:
+      attempts: 60
+      per: "15m"
+  signUp:
+    perClient:
+      attempts: 5
+      per: "1h"
+  changePassword:
+    perClient:
+      attempts: 5
+      per: "15m"
+    perAccount:
+      attempts: 10
+      per: "15m"
+  requestPasswordReset:
+    perClient:
+      attempts: 5
+      per: "1h"
+    perUsername:
+      attempts: 5
+      per: "1h"
+  completePasswordReset:
+    perClient:
+      attempts: 10
+      per: "15m"
+  verifyEmail:
+    perClient:
+      attempts: 20
+      per: "1h"
+  requestEmailChange:
+    perClient:
+      attempts: 5
+      per: "1h"
+    perAccount:
+      attempts: 5
+      per: "1h"
+  # What each limiter remembers at most. When it is full the keys closest to a full bucket are forgotten.
+  maxTrackedKeys: 20000
+
+# Argon2id takes 64 MiB for every password hash or check, so only so many run at once; this many more
+# wait for a turn and the rest are answered 503 with Retry-After. The service has MemoryMax=512M, so
+# maxConcurrent is 2 (128 MiB), leaving the rest for the Haskell heap and the databases.
+passwordHashing:
+  maxConcurrent: 2
+  maxQueued: 8
+
+# Preview mail: log delivery only. Links use the preview site origin so dogfood resets
+# never point at production. No WHORLYTAIL_SMTP_PASSWORD required.
+mail:
+  fromAddress: "noreply@whorlytail.ailurid.app"
+  fromName: "Whorlytail"
+  appOrigin: "https://whorlytail-preview.ailurid.app"
+  emailVerificationLifetime: "24h"
+  passwordResetLifetime: "1h"
+  delivery:
+    kind: log

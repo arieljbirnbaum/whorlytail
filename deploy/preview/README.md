@@ -33,6 +33,11 @@ The preview API uses its own accounts database and tenants directory. It does no
 share production data. A branch that changes the server is dogfoodable by deploying
 that commit to preview; the preview site build points at the preview API.
 
+Mail on preview is isolated: `deploy/preview/config.yaml` uses `delivery.kind: log` and
+`appOrigin: https://whorlytail-preview.ailurid.app`. Deploy preview sets
+`WHORLYTAIL_CONFIG_SOURCE` to that file so preview never requires
+`WHORLYTAIL_SMTP_PASSWORD` and never embeds production reset links.
+
 ## What to dispatch
 
 Neither workflow runs on push. Both are `workflow_dispatch` only, and only when an
@@ -70,7 +75,7 @@ Live layout on `bluepine` (as of AIL-104):
 | `SYSTEMD_UNIT` | `/etc/systemd/system/whorlytail-preview.service` |
 | `APP_DIR` | `/srv/whorlytail-preview/app` |
 | `BIN_DIR` / `BINARY_PATH` | `/srv/whorlytail-preview/app/bin` / `…/whorlytail-server` |
-| `WHORLYTAIL_CONFIG` | `/srv/whorlytail-preview/app/config.yaml` |
+| `WHORLYTAIL_CONFIG` | `/srv/whorlytail-preview/app/config.yaml` (content from `deploy/preview/config.yaml` via `WHORLYTAIL_CONFIG_SOURCE`) |
 | `ENV_DIR` / `ENV_FILE` | `/etc/whorlytail-preview` / `…/server.env` |
 | `WHORLYTAIL_ACCOUNTS_DB` | `/srv/whorlytail-preview/data/accounts.sqlite` |
 | `WHORLYTAIL_TENANTS_DIR` | `/srv/whorlytail-preview/data/tenants` |

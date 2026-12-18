@@ -99,6 +99,8 @@ jobs:
           WHORLYTAIL_SERVER_NAME: ${{ vars.WHORLYTAIL_SERVER_NAME }}
           WHORLYTAIL_ALLOWED_ORIGIN: ${{ vars.WHORLYTAIL_ALLOWED_ORIGIN }}
           WHORLYTAIL_CONFIG: ${{ vars.WHORLYTAIL_CONFIG }}
+          # Preview uses log mail and the preview appOrigin; never the production SMTP config.
+          WHORLYTAIL_CONFIG_SOURCE: deploy/preview/config.yaml
         run: |
           set -euo pipefail
           umask 077
