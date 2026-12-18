@@ -97,6 +97,9 @@ export class ClientApp {
       addCycle: (plan, track, timeZone) => {
         this.workspace.addCycle(plan, track, timeZone);
       },
+      puntGoal: (plan, input) => {
+        this.workspace.puntGoal(plan, input);
+      },
     });
   }
 

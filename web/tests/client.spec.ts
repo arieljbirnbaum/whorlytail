@@ -31,8 +31,13 @@ test("signs up, adds a goal on Plan, and signs back in", async ({ page }) => {
     "1",
   );
   await openFocus(page);
-  await expect(page.locator("#goal-list")).toContainText("1 goal");
-  await expect(page.locator("#editor-dock")).toBeVisible();
+  await expect(page.locator("#goal-list")).toHaveAttribute(
+    "data-goal-count",
+    "1",
+  );
+  await expect(
+    page.locator("#goal-list article[data-goal] .focus-row-title"),
+  ).toHaveText("Alpha");
   await page.getByRole("button", { name: "Log out" }).click();
   await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Plans" })).toBeHidden();
@@ -43,7 +48,10 @@ test("signs up, adds a goal on Plan, and signs back in", async ({ page }) => {
   await closeFocusForPlanning(page);
   await expect(page.locator("#add-goal-fab")).toBeVisible();
   await openFocus(page);
-  await expect(page.locator("#goal-list")).toContainText("1 goal");
+  await expect(page.locator("#goal-list")).toHaveAttribute(
+    "data-goal-count",
+    "1",
+  );
 });
 
 test("keeps the goal title when the edit modal closes after a description change", async ({
@@ -169,7 +177,10 @@ test("reloads from the stored backlog when the version matches", async ({
   await expect(page.getByText("Signed in as ada")).toBeVisible();
   await page.getByRole("button", { name: "Home" }).click();
   await openFocus(page);
-  await expect(page.locator("#goal-list")).toContainText("1 goal");
+  await expect(page.locator("#goal-list")).toHaveAttribute(
+    "data-goal-count",
+    "1",
+  );
   await expect
     .poll(async () => matchingGoalsRead(await readLog(request)))
     .toBe(true);
@@ -199,8 +210,10 @@ test("refetches after a version mismatch and keeps both goals", async ({
   await addGoal(page, "Bravo", "Second");
   await openFocus(page);
   await expect
-    .poll(async () => page.locator("#goal-list").textContent())
-    .toContain("3 goals");
+    .poll(async () =>
+      page.locator("#goal-list").getAttribute("data-goal-count"),
+    )
+    .toBe("3");
 });
 
 test("sends working-data commands for one plan one at a time", async ({
@@ -220,7 +233,10 @@ test("sends working-data commands for one plan one at a time", async ({
     "2",
   );
   await openFocus(page);
-  await expect(page.locator("#goal-list")).toContainText("2 goals");
+  await expect(page.locator("#goal-list")).toHaveAttribute(
+    "data-goal-count",
+    "2",
+  );
   await expect.poll(async () => serialGoals(await readLog(request))).toBe(true);
 });
 

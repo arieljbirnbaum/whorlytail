@@ -6,6 +6,18 @@ import type { PlanRecord } from "../domain/plans.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 
+export type PuntGoalInput = {
+  readonly deferredTitle: string;
+  readonly deferredDescription: string;
+  readonly link: {
+    readonly kind: "dependency";
+    readonly blocker: string;
+  } | null;
+  readonly cycle: string | null;
+  readonly due: WireDateTime | null;
+  readonly cancelGoal: string;
+};
+
 export type SignUpInput = {
   readonly invite: string;
   readonly username: string;
@@ -40,6 +52,7 @@ export type ViewActions = {
   unsetDue(plan: string, goal: string): void;
   addTrack(plan: string): void;
   addCycle(plan: string, track: string, timeZone: string): void;
+  puntGoal(plan: string, input: PuntGoalInput): void;
 };
 
 export type NoticeTone = "error" | "info" | "clear";

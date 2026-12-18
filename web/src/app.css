@@ -615,23 +615,285 @@ label {
 .focus-hud {
   grid-area: bands;
   display: grid;
-  gap: 0.85rem;
-  align-content: start;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 0.55rem;
   min-height: 0;
   min-width: 0;
   height: 100%;
-  overflow: auto;
-  padding: 1rem;
+  overflow: hidden;
+  padding: 0.75rem 0.85rem 0.85rem;
   background: color-mix(in srgb, var(--wt-surface) 94%, transparent);
   border-left: 1px solid color-mix(in srgb, var(--wt-ink) 8%, transparent);
+}
+
+.focus-hud > .do {
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  gap: 0.85rem;
+  align-content: start;
+  padding-bottom: 2rem;
+  scroll-padding-top: 0.5rem;
+}
+
+.do-anchor {
+  margin: 0;
+  height: 0;
+  overflow: hidden;
+  position: relative;
+  top: -0.25rem;
+}
+
+.do-band {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.do-band-title {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--wt-quiet);
+}
+
+.do-band[data-band="ub"] .do-band-title {
+  color: var(--wt-urgency);
+}
+
+.do-rows {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.do-signpost {
+  justify-self: start;
+  background: transparent;
+  color: var(--wt-quiet);
+  border: 1px dashed color-mix(in srgb, var(--wt-quiet) 45%, transparent);
+  border-radius: 0.3rem;
+  padding: 0.35rem 0.65rem;
+  min-height: 2rem;
+}
+
+.focus-row {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.55rem 0.65rem;
+  background: var(--wt-surface);
+  border: 1px solid color-mix(in srgb, var(--wt-ink) 10%, transparent);
+  border-radius: 0.35rem;
+  cursor: pointer;
+}
+
+.focus-row[data-prominence="quiet"] {
+  opacity: 0.72;
+}
+
+.focus-row[data-overdue="true"] {
+  border-color: color-mix(in srgb, var(--wt-urgency) 45%, transparent);
+}
+
+.focus-row-selected {
+  border-color: var(--wt-marigold);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--wt-marigold) 55%, transparent);
+}
+
+.focus-row-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 0.45rem;
+  align-items: center;
+}
+
+.focus-cycle-row .focus-row-main {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.focus-row-state {
+  margin: 0;
+}
+
+.focus-row-state select {
+  width: auto;
+  min-width: 7.5rem;
+  font-size: 0.85rem;
+  padding: 0.25rem 0.4rem;
+}
+
+.focus-row-title {
+  justify-self: stretch;
+  text-align: left;
+  background: transparent;
+  color: var(--wt-ink);
+  border: 0;
+  padding: 0.15rem 0;
+  min-height: 0;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.focus-row-title:hover {
+  background: transparent;
+  color: var(--wt-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.focus-punt-prominent {
+  background: transparent;
+  color: var(--wt-urgency);
+  border: 1px solid color-mix(in srgb, var(--wt-urgency) 45%, transparent);
+  border-radius: 0.3rem;
+  padding: 0.3rem 0.65rem;
+  min-height: 2rem;
+}
+
+.focus-row-menu {
+  position: relative;
+}
+
+.focus-row-more {
+  min-width: 2rem;
+  padding-inline: 0.45rem;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.focus-row-menu-panel {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 3;
+  display: grid;
+  min-width: 8rem;
+  padding: 0.35rem;
+  background: var(--wt-surface);
+  border: 1px solid color-mix(in srgb, var(--wt-ink) 12%, transparent);
+  border-radius: 0.3rem;
+  box-shadow: 0 0.4rem 1rem color-mix(in srgb, var(--wt-ink) 14%, transparent);
+}
+
+.focus-row-menu-panel button {
+  background: transparent;
+  color: var(--wt-ink);
+  text-align: left;
+  border-radius: 0.25rem;
+  min-height: 2rem;
+}
+
+.focus-row-menu-panel button:hover {
+  background: var(--wt-ground);
+}
+
+.focus-row-markers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.focus-marker {
+  font-size: 0.75rem;
+  color: var(--wt-quiet);
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, var(--wt-ground) 80%, transparent);
+}
+
+.focus-marker[data-marker="overdue"],
+.focus-marker[data-marker="blocked"] {
+  color: var(--wt-urgency);
+  background: color-mix(in srgb, var(--wt-urgency) 10%, transparent);
+}
+
+.focus-marker[data-marker="current-cycle"] {
+  color: var(--wt-ink);
+  background: color-mix(in srgb, var(--wt-marigold) 22%, transparent);
+}
+
+.focus-row-neighbors {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.focus-neighbor-chip {
+  background: var(--wt-ground);
+  color: var(--wt-ink);
+  border: 1px solid color-mix(in srgb, var(--wt-ink) 12%, transparent);
+  border-radius: 999px;
+  padding: 0.2rem 0.55rem;
+  min-height: 0;
+  font-size: 0.8rem;
+}
+
+.focus-neighbor-kind {
+  color: var(--wt-quiet);
+  margin-right: 0.25rem;
+}
+
+.focus-neighbor-overflow {
+  color: var(--wt-quiet);
+  font-size: 0.8rem;
+}
+
+.focus-cycle-label {
+  margin: 0;
+  font-weight: 650;
+}
+
+.focus-cycle-meta {
+  color: var(--wt-quiet);
+  font-weight: 500;
+}
+
+.focus-neighbor-back {
+  margin: 0;
+}
+
+.focus-depth-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: color-mix(in srgb, var(--wt-ink) 28%, transparent);
+}
+
+.focus-depth-panel {
+  width: min(34rem, 100%);
+  max-height: min(85dvh, 100%);
+  overflow: auto;
+}
+
+.focus-depth-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.focus-depth-header h2 {
+  margin: 0;
+  font-size: 1.05rem;
 }
 
 .editor-dock {
   display: grid;
   gap: 0.45rem;
-  padding: 0.75rem;
-  background: var(--wt-ground);
-  border-radius: 0.35rem;
+  padding: 0.85rem 1rem 1rem;
+  background: var(--wt-surface);
+  border-radius: 0.45rem;
+  box-shadow: 0 1rem 2.5rem color-mix(in srgb, var(--wt-ink) 22%, transparent);
 }
 
 .editor-dock-empty {
@@ -641,7 +903,7 @@ label {
 
 .editor-dock-body {
   min-height: 6rem;
-  background: var(--wt-surface);
+  background: var(--wt-ground);
   border: 1px solid color-mix(in srgb, var(--wt-ink) 18%, transparent);
   border-radius: 0.25rem;
   padding: 0.4rem 0.55rem;
