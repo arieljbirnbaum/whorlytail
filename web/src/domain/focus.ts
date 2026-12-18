@@ -52,10 +52,12 @@ export function reviewableCycles(input: {
   readonly schedule: readonly SchedulePlacement[];
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly nowMs: number;
+  readonly finishedCycles: ReadonlySet<string>;
 }): readonly ReviewableCycle[] {
   const found: ReviewableCycle[] = [];
   for (const track of input.tracks) {
     for (const cycle of track.cycles) {
+      if (input.finishedCycles.has(cycle.cycle)) continue;
       const endMs = resolveInstantMs(cycle.interval.endTime);
       if (endMs === null || endMs > input.nowMs) continue;
       const occupants = input.schedule.filter(

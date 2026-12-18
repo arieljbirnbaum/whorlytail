@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, ref, useTemplateRef, watch } from "vue";
+import { nextCycleForPunt } from "../domain/focus.ts";
+import type { GoalState } from "../domain/goals.ts";
 import AuthPanel from "../shell/AuthPanel.vue";
 import DoExperimentsPanel from "../shell/DoExperimentsPanel.vue";
 import FocusPanel from "../shell/FocusPanel.vue";
@@ -41,6 +43,8 @@ const planPhase = model.planPhase;
 const backlogVersion = model.backlogVersion;
 const focusOpen = model.focusOpen;
 const reviewCycle = model.reviewCycle;
+const reviewNotes = model.reviewNotes;
+const finishedCycles = model.finishedCycles;
 const selectedGoal = model.selectedGoal;
 const goalEdit = model.goalEdit;
 const trayDock = model.trayDock;
@@ -211,6 +215,50 @@ function onAddCycle(): void {
 
 function onCloseReview(): void {
   bus.publish({ kind: "closeReview" });
+}
+
+function onCycleOutcome(cycle: string, outcome: string): void {
+  model.setCycleOutcome(cycle, outcome);
+}
+
+function onGoalOutcome(goal: string, outcome: string): void {
+  model.setGoalOutcome(goal, outcome);
+}
+
+function onAppendRemark(cycle: string, text: string): void {
+  model.appendCycleRemark(cycle, text, Date.now());
+}
+
+function onFinishCycle(cycle: string): void {
+  model.finishCycle(cycle);
+}
+
+function onReviewState(goal: string, state: GoalState): void {
+  const open = planId.value;
+  if (open === null || actions.value === null) return;
+  actions.value.setGoalState(open, goal, state);
+}
+
+function onReviewPunt(goal: string): void {
+  const open = planId.value;
+  if (open === null || actions.value === null) return;
+  const record = goals.value.get(goal);
+  if (record === undefined) return;
+  const scheduled = schedule.value.find((row) => row.goal === goal);
+  const fromCycle = scheduled === undefined ? null : scheduled.cycle;
+  const cycle = nextCycleForPunt({
+    tracks: tracks.value,
+    nowMs: Date.now(),
+    fromCycle,
+  });
+  actions.value.puntGoal(open, {
+    cancelGoal: goal,
+    deferredTitle: record.title,
+    deferredDescription: record.description,
+    cycle,
+    due: null,
+    link: null,
+  });
 }
 
 function fieldValue(form: HTMLFormElement, name: string): string {
@@ -439,6 +487,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               :time-zone="zone"
               :experiments="experiments"
               :selected-goal="selectedGoal"
+              :finished-cycles="finishedCycles"
               :bus="bus"
               :actions="actions"
               @update:selected-goal="selectedGoal = $event"
@@ -447,9 +496,18 @@ function fieldValue(form: HTMLFormElement, name: string): string {
             <ReviewPanel
               :cycle="reviewCycle"
               :heading="reviewHeading"
+              :plan="planId"
               :goals="goals"
               :schedule="schedule"
+              :tracks="tracks"
+              :notes="reviewNotes"
               @close="onCloseReview"
+              @update:cycle-outcome="onCycleOutcome"
+              @update:goal-outcome="onGoalOutcome"
+              @append-remark="onAppendRemark"
+              @finish="onFinishCycle"
+              @punt="onReviewPunt"
+              @update:state="onReviewState"
             />
           </div>
         </section>

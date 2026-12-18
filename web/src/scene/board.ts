@@ -47,6 +47,7 @@ export type BoardPaintInput = {
   readonly searchQuery: string;
   readonly searchFocusGoal: string | null;
   readonly selectedGoal: string | null;
+  readonly reviewableCycles: ReadonlySet<string>;
 };
 
 const PAD_X = 12;
@@ -306,6 +307,7 @@ export class PlanBoard {
     const marigold = cssHex("--wt-marigold");
     const quiet = cssHex("--wt-quiet");
     const surface = cssHex("--wt-surface");
+    const urgency = cssHex("--wt-urgency");
 
     const field = new pixi.Graphics()
       .rect(0, 0, width, height)
@@ -333,6 +335,7 @@ export class PlanBoard {
       marigold,
       quiet,
       surface,
+      urgency,
     });
     this.paintTray({
       pixi,
@@ -524,6 +527,7 @@ export class PlanBoard {
     readonly marigold: number;
     readonly quiet: number;
     readonly surface: number;
+    readonly urgency: number;
   }): void {
     const {
       pixi,
@@ -536,6 +540,7 @@ export class PlanBoard {
       marigold,
       quiet,
       surface,
+      urgency,
     } = input;
     const tracks = paint.tracks;
     if (tracks.length === 0) {
@@ -647,17 +652,18 @@ export class PlanBoard {
         const h = Math.max(14, Math.abs(y1 - y0));
         if (top + h < viewportTop || top > viewportBottom) continue;
         const ended = bounds.endMs <= paint.nowMs;
+        const cycleId = cycle.cycle;
+        const reviewable = paint.reviewableCycles.has(cycleId);
         const cell = new pixi.Graphics()
           .roundRect(column.x + 10, top, colInner - 20, h, 4)
           .fill({ color: surface, alpha: ended ? 0.55 : 0.95 })
           .stroke({
-            width: 1.5,
-            color: ended ? marigold : ink,
-            alpha: ended ? 0.85 : 0.28,
+            width: reviewable ? 2 : 1.5,
+            color: reviewable ? urgency : ended ? marigold : ink,
+            alpha: reviewable ? 0.95 : ended ? 0.55 : 0.28,
           });
         cell.eventMode = "static";
         cell.cursor = "pointer";
-        const cycleId = cycle.cycle;
         if (ended) {
           cell.on("pointertap", () => {
             this.bus.publish({ kind: "openCycleReview", cycle: cycleId });
