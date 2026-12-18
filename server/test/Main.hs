@@ -13,6 +13,7 @@ import Whorlytail.GateSpec qualified as GateSpec
 import Whorlytail.HttpSpec qualified as HttpSpec
 import Whorlytail.JsonSpec qualified as JsonSpec
 import Whorlytail.LoginHardeningSpec qualified as LoginHardeningSpec
+import Whorlytail.MailSpec qualified as MailSpec
 import Whorlytail.PlansSpec qualified as PlansSpec
 import Whorlytail.RateLimitSpec qualified as RateLimitSpec
 import Whorlytail.RefusalsSpec qualified as RefusalsSpec
@@ -36,6 +37,7 @@ main =
         CookieSessionSpec.tests,
         GateSpec.tests,
         LoginHardeningSpec.tests,
+        MailSpec.tests,
         RateLimitSpec.tests,
         RefusalsSpec.tests,
         CorsSpec.tests,

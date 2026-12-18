@@ -49,7 +49,7 @@ import Whorlytail.Config
     RateLimitConfig (..),
     ServerName (..),
   )
-import Whorlytail.Mail (MailIdentity (..), OutboundMessage, newLogMailer)
+import Whorlytail.Mail (MailIdentity (..), Mailer (..), OutboundMessage)
 import Whorlytail.Tenant.Db (PlanDb, withPlanDb)
 import Whorlytail.Time.Zone (ZoneName, parseZoneName)
 
@@ -117,7 +117,11 @@ testEnv testServer origins =
       passwordHasher = testHasher testServer,
       rateLimits = testLimits testServer,
       refusals = testRefusals testServer,
-      mailer = newLogMailer (testMailSink testServer),
+      mailer =
+        Mailer
+          { sendMail = \message ->
+              atomicModifyIORef' (testMailSink testServer) (\earlier -> (earlier <> [message], ()))
+          },
       mailIdentity = testMailIdentity,
       mailSettings = testMailSettings,
       clock = testClock testServer
