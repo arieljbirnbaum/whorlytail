@@ -148,6 +148,60 @@ cycleTests =
         case overlapped of
           Right (Right (Right CycleOverlap {})) -> pure ()
           other -> assertFailure ("expected CycleOverlap, got " <> show other),
+      testCase "cycleOverlap names the earliest-inserted overlapping cycle" $ do
+        zone <- berlin
+        p0 <- withTrack (tid 1) emptyPlan
+        -- Insert higher id first so Map key order would prefer the later cycle.
+        let firstInterval = interval zone (2026, 12, 8) (2026, 12, 15)
+            secondInterval = interval zone (2026, 12, 1) (2026, 12, 8)
+            spanning = interval zone (2026, 12, 1) (2026, 12, 15)
+        p1 <- expectRight (addCycle (tid 1) (cid 2) firstInterval p0)
+        p2 <- expectRight (addCycle (tid 1) (cid 1) secondInterval p1)
+        fmap fst (cyclesOnTrack p2 (tid 1)) @?= [cid 2, cid 1]
+        overlapped <- expectLeft (addCycle (tid 1) (cid 3) spanning p2)
+        case overlapped of
+          Right
+            ( Right
+                ( Right
+                    ( CycleOverlap
+                        track
+                        (existing, _)
+                        (attempted, _)
+                      )
+                  )
+              ) -> do
+              track @?= tid 1
+              existing @?= cid 2
+              attempted @?= cid 3
+          other -> assertFailure ("expected CycleOverlap on cid 2, got " <> show other),
+      testCase "removeCycle drops the cycle from insertion order for later overlaps" $ do
+        zone <- berlin
+        p0 <- withTrack (tid 1) emptyPlan
+        let firstInterval = interval zone (2026, 12, 1) (2026, 12, 8)
+            secondInterval = interval zone (2026, 12, 8) (2026, 12, 15)
+            spanning = interval zone (2026, 12, 1) (2026, 12, 15)
+        p1 <- expectRight (addCycle (tid 1) (cid 1) firstInterval p0)
+        p2 <- expectRight (addCycle (tid 1) (cid 2) secondInterval p1)
+        let p3 = removeCycle (cid 1) p2
+        overlapped <- expectLeft (addCycle (tid 1) (cid 3) spanning p3)
+        case overlapped of
+          Right (Right (Right (CycleOverlap _ (existing, _) _))) -> existing @?= cid 2
+          other -> assertFailure ("expected CycleOverlap on cid 2, got " <> show other),
+      testCase "moveCycle appends so overlap witnesses follow destination-track order" $ do
+        zone <- berlin
+        p0 <- expectRight (addTrack (tid 1) 0 emptyPlan)
+        p1 <- expectRight (addTrack (tid 2) 1 p0)
+        let onTrack2 = interval zone (2026, 12, 1) (2026, 12, 8)
+            onTrack1 = interval zone (2026, 12, 8) (2026, 12, 15)
+            spanning = interval zone (2026, 12, 1) (2026, 12, 15)
+        p2 <- expectRight (addCycle (tid 2) (cid 1) onTrack2 p1)
+        p3 <- expectRight (addCycle (tid 1) (cid 2) onTrack1 p2)
+        moved <- expectRight (moveCycle (cid 1) (tid 1) p3)
+        fmap fst (cyclesOnTrack moved (tid 1)) @?= [cid 2, cid 1]
+        overlapped <- expectLeft (addCycle (tid 1) (cid 3) spanning moved)
+        case overlapped of
+          Right (Right (Right (CycleOverlap _ (existing, _) _))) -> existing @?= cid 2
+          other -> assertFailure ("expected CycleOverlap on cid 2, got " <> show other),
       testCase "addCycle refuses a reused cycle id" $ do
         zone <- berlin
         p0 <- withTrack (tid 1) emptyPlan
@@ -221,8 +275,8 @@ cycleTests =
                 p3
             )
         case overlapped of
-          Right (Right CycleOverlap {}) -> pure ()
-          other -> assertFailure ("expected CycleOverlap, got " <> show other),
+          Right (Right (CycleOverlap _ (existing, _) _)) -> existing @?= cid 2
+          other -> assertFailure ("expected CycleOverlap on cid 2, got " <> show other),
       testCase "moveCycle keeps id and refuses destination overlap" $ do
         zone <- berlin
         p0 <- expectRight (addTrack (tid 1) 0 emptyPlan)

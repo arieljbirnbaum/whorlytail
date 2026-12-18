@@ -77,6 +77,8 @@ data Plan = Plan
     trackOrder :: [TrackId],
     -- | Plan-scoped cycle id → (current track, interval).
     cycleMap :: Map CycleId (TrackId, CycleInterval),
+    -- | Insertion order of cycle ids (overlap witnesses walk this).
+    cycleOrder :: [CycleId],
     -- | Goal → at most one cycle that exists.
     scheduleMap :: Map GoalId CycleId,
     -- | Goal → due point.
@@ -90,6 +92,7 @@ emptyPlan =
     { planBacklog = emptyBacklog,
       trackOrder = [],
       cycleMap = Map.empty,
+      cycleOrder = [],
       scheduleMap = Map.empty,
       dueMap = Map.empty
     }
@@ -145,10 +148,14 @@ type SetDueError = GoalNotFoundError
 tracks :: Plan -> [TrackId]
 tracks = trackOrder
 
--- | Cycles on a track (unordered).
+-- | Cycles on a track, in plan insertion order (same order the Lean reference uses).
 cyclesOnTrack :: Plan -> TrackId -> [(CycleId, CycleInterval)]
 cyclesOnTrack plan trackId =
-  [(cycleId, interval) | (cycleId, (track, interval)) <- Map.toList (cycleMap plan), track == trackId]
+  [ (cycleId, interval)
+  | cycleId <- cycleOrder plan,
+    Just (track, interval) <- [Map.lookup cycleId (cycleMap plan)],
+    track == trackId
+  ]
 
 scheduleOf :: Plan -> GoalId -> Maybe CycleId
 scheduleOf plan goalId = Map.lookup goalId (scheduleMap plan)
@@ -245,13 +252,15 @@ addCycle trackId cycleId interval plan
         Nothing ->
           Right
             plan
-              { cycleMap = Map.insert cycleId (trackId, interval) (cycleMap plan)
+              { cycleMap = Map.insert cycleId (trackId, interval) (cycleMap plan),
+                cycleOrder = cycleOrder plan ++ [cycleId]
               }
 
 removeCycle :: CycleId -> Plan -> Plan
 removeCycle cycleId plan =
   plan
     { cycleMap = Map.delete cycleId (cycleMap plan),
+      cycleOrder = delete cycleId (cycleOrder plan),
       scheduleMap = Map.filter (/= cycleId) (scheduleMap plan)
     }
 
@@ -290,9 +299,11 @@ moveCycle cycleId trackId plan =
             Just existing ->
               Left (Right (Right (CycleOverlap trackId existing (cycleId, interval))))
             Nothing ->
+              -- Append so plan-wide order stays recoverable from per-track snapshot lists.
               Right
                 plan
-                  { cycleMap = Map.insert cycleId (trackId, interval) (cycleMap plan)
+                  { cycleMap = Map.insert cycleId (trackId, interval) (cycleMap plan),
+                    cycleOrder = delete cycleId (cycleOrder plan) ++ [cycleId]
                   }
 
 setSchedule :: GoalId -> CycleId -> Plan -> Either SetScheduleError Plan
