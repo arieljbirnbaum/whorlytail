@@ -261,6 +261,16 @@ button.quiet-history:disabled {
     grid-template-columns: 1fr 1fr;
     width: min(100%, 44rem);
   }
+
+  .auth-stack[data-auth-mode="reset"] {
+    grid-template-columns: 1fr;
+    width: min(100%, 22rem);
+    justify-items: stretch;
+  }
+
+  .auth-reset-request {
+    grid-column: 1 / -1;
+  }
 }
 
 .auth-card {

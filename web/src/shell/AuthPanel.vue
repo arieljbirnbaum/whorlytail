@@ -80,7 +80,7 @@ function onCompleteReset(event: Event): void {
 </script>
 
 <template>
-  <div class="auth-stack">
+  <div class="auth-stack" :data-auth-mode="resetToken !== null ? 'reset' : 'sign-in'">
     <section v-if="resetToken !== null" class="auth-card">
       <h2 id="reset-complete-title">Choose a new password</h2>
       <form
@@ -136,7 +136,7 @@ function onCompleteReset(event: Event): void {
 
       <section
         v-if="showResetRequest"
-        class="auth-card"
+        class="auth-card auth-reset-request"
         id="reset-request-panel"
       >
         <h2 id="reset-request-title">Reset password</h2>
