@@ -3,6 +3,7 @@
 module Whorlytail.Api.Errors
   ( ApiError (..),
     RateLimitScope (..),
+    BoundedBody (..),
     maxRequestBodyBytes,
     readRequestBodyBounded,
     httpStatus,
@@ -121,19 +122,25 @@ data ApiError
 maxRequestBodyBytes :: Int
 maxRequestBodyBytes = 1_048_576
 
--- Reads the request body in chunks up to the ceiling. Left means the ceiling was
--- hit; the overflowing chunk is discarded and no further chunks are read.
-readRequestBodyBounded :: Int -> Request -> IO (Either () LazyByteString.ByteString)
+-- Result of reading a request body up to a fixed ceiling.
+data BoundedBody
+  = BodyWithinLimit LazyByteString.ByteString
+  | BodyTooLarge
+  deriving (Eq, Show)
+
+-- Reads the request body in chunks up to the ceiling. On BodyTooLarge the
+-- overflowing chunk is discarded and no further chunks are read.
+readRequestBodyBounded :: Int -> Request -> IO BoundedBody
 readRequestBodyBounded maxBytes request = go 0 []
   where
     go total chunks = do
       chunk <- getRequestBodyChunk request
       if ByteString.null chunk
-        then pure (Right (LazyByteString.fromChunks (reverse chunks)))
+        then pure (BodyWithinLimit (LazyByteString.fromChunks (reverse chunks)))
         else do
           let total' = total + ByteString.length chunk
           if total' > maxBytes
-            then pure (Left ())
+            then pure BodyTooLarge
             else go total' (chunk : chunks)
 
 httpStatus :: ApiError -> Status
@@ -284,7 +291,8 @@ isJsonContentType = maybe False $ \header ->
 
 -- Rewrites leftover plain-text 4xx/5xx (method not allowed, Warp defaults, ...)
 -- and refuses a declared Content-Length above the body ceiling before Servant runs.
--- Chunked and unknown-length bodies are capped when RawBody reads them.
+-- Chunked and unknown-length bodies are capped only when RawBody reads them; every
+-- POST route must use RawBody (or an equivalent bound) so that ceiling still applies.
 -- Formatters already emit JSON for parse and 404.
 httpErrors :: Middleware
 httpErrors = rewritePlainErrors . refuseDeclaredOversizedBody maxRequestBodyBytes

@@ -6,13 +6,20 @@ module Whorlytail.ErrorsSpec (tests) where
 import Data.Aeson (Value (Null))
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as LazyByteString
-import Data.IORef (newIORef, atomicModifyIORef')
+import Data.IORef (newIORef, atomicModifyIORef', readIORef)
 import Network.HTTP.Types (statusCode)
 import Network.Wai (Request, defaultRequest, setRequestBodyChunks)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 import Whorlytail.Accounts.Types
-import Whorlytail.Api.Errors (ApiError (..), RateLimitScope (..), httpStatus, maxRequestBodyBytes, readRequestBodyBounded)
+import Whorlytail.Api.Errors
+  ( ApiError (..),
+    BoundedBody (..),
+    RateLimitScope (..),
+    httpStatus,
+    maxRequestBodyBytes,
+    readRequestBodyBounded,
+  )
 import Whorlytail.Api.Uri (UriRejection (..))
 
 tests :: TestTree
@@ -21,7 +28,7 @@ tests =
     "Whorlytail.Api.Errors"
     [ testCase "httpStatus is total and matches the agreed classes" $
         map (statusCode . httpStatus) everyError @?= map expectedStatus everyError,
-      testCase "readRequestBodyBounded accepts a body at the ceiling and refuses one byte more" boundedBodyReader
+      testCase "readRequestBodyBounded accepts within the ceiling, preserves chunk order, and stops early" boundedBodyReader
     ]
 
 boundedBodyReader :: IO ()
@@ -30,18 +37,29 @@ boundedBodyReader = do
       atCeiling = ByteString.replicate ceilingBytes 97
       over = ByteString.replicate (ceilingBytes + 1) 98
   accepted <- withBodyChunks [atCeiling] (readRequestBodyBounded ceilingBytes)
-  accepted @?= Right (LazyByteString.fromStrict atCeiling)
+  accepted @?= BodyWithinLimit (LazyByteString.fromStrict atCeiling)
+  ordered <- withBodyChunks ["ab", "cd"] (readRequestBodyBounded ceilingBytes)
+  ordered @?= BodyWithinLimit "abcd"
   refused <- withBodyChunks [over] (readRequestBodyBounded ceilingBytes)
-  refused @?= Left ()
+  refused @?= BodyTooLarge
   refusedAcrossChunks <-
     withBodyChunks
       [ByteString.replicate ceilingBytes 97, ByteString.singleton 99]
       (readRequestBodyBounded ceilingBytes)
-  refusedAcrossChunks @?= Left ()
+  refusedAcrossChunks @?= BodyTooLarge
+  leftover <- newIORef [over, "should-not-be-read"]
+  let next = atomicModifyIORef' leftover $ \remaining ->
+        case remaining of
+          [] -> ([], ByteString.empty)
+          chunk : rest -> (rest, chunk)
+  earlyStop <- readRequestBodyBounded ceilingBytes (setRequestBodyChunks next defaultRequest)
+  earlyStop @?= BodyTooLarge
+  unread <- readIORef leftover
+  unread @?= ["should-not-be-read"]
   atLimit <- withBodyChunks [ByteString.replicate maxRequestBodyBytes 120] (readRequestBodyBounded maxRequestBodyBytes)
   case atLimit of
-    Right body -> LazyByteString.length body @?= fromIntegral maxRequestBodyBytes
-    Left () -> assertFailure "expected the maxRequestBodyBytes body to be accepted"
+    BodyWithinLimit body -> LazyByteString.length body @?= fromIntegral maxRequestBodyBytes
+    BodyTooLarge -> assertFailure "expected the maxRequestBodyBytes body to be accepted"
 
 withBodyChunks :: [ByteString.ByteString] -> (Request -> IO a) -> IO a
 withBodyChunks chunks action = do

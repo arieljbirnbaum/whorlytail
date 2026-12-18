@@ -7,7 +7,9 @@ import Data.Aeson.Types (Parser, parseMaybe)
 import Data.Aeson.Key (Key)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as LazyByteString
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -17,8 +19,16 @@ import Data.Time (NominalDiffTime)
 import Data.UUID.Types qualified as UUID
 import Database.SQLite.Simple (Only (..), execute)
 import Network.HTTP.Types (Header, Method, methodGet, methodPost, statusCode)
-import Network.Wai (Application, defaultRequest, requestHeaders, requestMethod)
-import Network.Wai.Test (SRequest (..), SResponse (..), runSession, setPath, simpleBody, simpleStatus, srequest)
+import Network.Wai
+  ( Application,
+    RequestBodyLength (KnownLength),
+    defaultRequest,
+    requestBodyLength,
+    requestHeaders,
+    requestMethod,
+    setRequestBodyChunks,
+  )
+import Network.Wai.Test (SRequest (..), SResponse (..), request, runSession, setPath, simpleBody, simpleStatus, srequest)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import Whorlytail.Accounts.Types
@@ -69,6 +79,10 @@ queryAuthBeforeBody = withApp $ \app -> do
   expectJson app methodPost "/query" [] "{}" 401 (== responseBody MissingOrInvalidSession)
   expectJson app methodPost "/query" [] "garbage" 401 (== responseBody MissingOrInvalidSession)
   expectJson app methodPost "/query" jsonHeaders "{}" 401 (== responseBody MissingOrInvalidSession)
+  expectJson app methodPost "/query" jsonHeaders "garbage" 401 (== responseBody MissingOrInvalidSession)
+  expectJson app methodPost "/rpc" jsonHeaders "{}" 401 (== responseBody MissingOrInvalidSession)
+  expectJson app methodPost "/rpc" jsonHeaders "garbage" 401 (== responseBody MissingOrInvalidSession)
+  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["plans" .= object []])) 401 (== responseBody MissingOrInvalidSession)
 
 oversizedBodyIsRefusedBeforeAuth :: IO ()
 oversizedBodyIsRefusedBeforeAuth = withApp $ \app -> do
@@ -79,10 +93,27 @@ oversizedBodyIsRefusedBeforeAuth = withApp $ \app -> do
   tooLargeRpc <- expect app methodPost "/rpc" [] oversize
   statusCode (simpleStatus tooLargeRpc) @?= 413
   jsonEq (responseBody PayloadTooLarge) tooLargeRpc
-  expectJson app methodPost "/query" jsonHeaders "garbage" 401 (== responseBody MissingOrInvalidSession)
-  expectJson app methodPost "/rpc" jsonHeaders "{}" 401 (== responseBody MissingOrInvalidSession)
-  expectJson app methodPost "/rpc" jsonHeaders "garbage" 401 (== responseBody MissingOrInvalidSession)
-  expectJson app methodPost "/rpc" jsonHeaders (encode (object ["plans" .= object []])) 401 (== responseBody MissingOrInvalidSession)
+  declaredOversizedIsRefusedWithoutReading app
+
+declaredOversizedIsRefusedWithoutReading :: Application -> IO ()
+declaredOversizedIsRefusedWithoutReading app = do
+  pulled <- newIORef False
+  let chunks = do
+        writeIORef pulled True
+        pure ByteString.empty
+      req =
+        setRequestBodyChunks chunks $
+          setPath
+            defaultRequest
+              { requestMethod = methodPost,
+                requestBodyLength = KnownLength (fromIntegral maxRequestBodyBytes + 1)
+              }
+            "/query"
+  response <- runSession (request req) app
+  statusCode (simpleStatus response) @?= 413
+  jsonEq (responseBody PayloadTooLarge) response
+  wasPulled <- readIORef pulled
+  wasPulled @?= False
 
 contentTypeIsTyped :: IO ()
 contentTypeIsTyped = withAppAndServer $ \app testServer -> do

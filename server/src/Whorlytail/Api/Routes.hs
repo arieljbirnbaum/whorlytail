@@ -29,6 +29,7 @@ import Servant.Server (HasServer (..), ServerT)
 import Servant.Server.Internal (addBodyCheck, delayedFailFatal, withRequest)
 import Whorlytail.Api.Errors
   ( ApiError (PayloadTooLarge),
+    BoundedBody (..),
     maxRequestBodyBytes,
     readRequestBodyBounded,
     toServerError,
@@ -76,8 +77,8 @@ instance (HasServer api context) => HasServer (RawBody :> api) context where
         withRequest $ \request -> do
           outcome <- liftIO (readRequestBodyBounded maxRequestBodyBytes request)
           case outcome of
-            Left () -> delayedFailFatal (toServerError PayloadTooLarge)
-            Right bytes ->
+            BodyTooLarge -> delayedFailFatal (toServerError PayloadTooLarge)
+            BodyWithinLimit bytes ->
               pure
                 PostedBody
                   { postedContentType = lookup hContentType (requestHeaders request),
