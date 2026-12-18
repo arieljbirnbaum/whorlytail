@@ -1,5 +1,6 @@
 import type { WireDateTime } from "../domain/datetime.ts";
 import type { GoalState } from "../domain/goals.ts";
+import type { CycleInterval } from "../domain/tracks.ts";
 import { visibleTracks } from "../protocol/index.ts";
 import type { PuntGoalInput } from "../ui/contract.ts";
 import { defaultCycleInterval } from "./default-cycle.ts";
@@ -11,12 +12,17 @@ import {
   editGoal,
   enqueuePlanCreation,
   loadPlan,
+  moveCycle,
+  moveTrack,
   puntGoal,
   putGoal,
+  removeCycle,
   removeGoal,
   removeRequirement,
+  removeTrack,
   type Session,
   type SessionSink,
+  setCycleInterval,
   setDue,
   setGoalState,
   setParent,
@@ -48,7 +54,12 @@ export type WorkspaceHandle = {
   setDue(plan: string, goal: string, due: WireDateTime): void;
   unsetDue(plan: string, goal: string): void;
   addTrack(plan: string): void;
+  removeTrack(plan: string, track: string): void;
+  moveTrack(plan: string, track: string, index: number): void;
   addCycle(plan: string, track: string, timeZone: string): void;
+  removeCycle(plan: string, cycle: string): void;
+  setCycleInterval(plan: string, cycle: string, interval: CycleInterval): void;
+  moveCycle(plan: string, cycle: string, track: string): void;
   puntGoal(plan: string, input: PuntGoalInput): string;
 };
 
@@ -147,6 +158,14 @@ export class Workspace implements WorkspaceHandle {
     );
   }
 
+  removeTrack(plan: string, track: string): void {
+    removeTrack(this.session, this.sink, plan, track);
+  }
+
+  moveTrack(plan: string, track: string, index: number): void {
+    moveTrack(this.session, this.sink, plan, track, index);
+  }
+
   addCycle(plan: string, track: string, timeZone: string): void {
     addCycle(
       this.session,
@@ -155,6 +174,18 @@ export class Workspace implements WorkspaceHandle {
       track,
       defaultCycleInterval(timeZone),
     );
+  }
+
+  removeCycle(plan: string, cycle: string): void {
+    removeCycle(this.session, this.sink, plan, cycle);
+  }
+
+  setCycleInterval(plan: string, cycle: string, interval: CycleInterval): void {
+    setCycleInterval(this.session, this.sink, plan, cycle, interval);
+  }
+
+  moveCycle(plan: string, cycle: string, track: string): void {
+    moveCycle(this.session, this.sink, plan, cycle, track);
   }
 
   puntGoal(plan: string, input: PuntGoalInput): string {
@@ -207,7 +238,21 @@ export class IdleWorkspace implements WorkspaceHandle {
 
   addTrack(_plan: string): void {}
 
+  removeTrack(_plan: string, _track: string): void {}
+
+  moveTrack(_plan: string, _track: string, _index: number): void {}
+
   addCycle(_plan: string, _track: string, _timeZone: string): void {}
+
+  removeCycle(_plan: string, _cycle: string): void {}
+
+  setCycleInterval(
+    _plan: string,
+    _cycle: string,
+    _interval: CycleInterval,
+  ): void {}
+
+  moveCycle(_plan: string, _cycle: string, _track: string): void {}
 
   puntGoal(_plan: string, _input: PuntGoalInput): string {
     return "";
