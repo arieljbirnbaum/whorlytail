@@ -1,11 +1,23 @@
-/* Whorlytail palette tokens (Ailurid Group) */
+/* Soft stone + marigold working palette (visual-structure lock).
+   Red family = urgency / tension only — not routine chrome. */
 :root {
-  --wt-red: #E8232A; /* Primary brand red: panda fur, tail base colour */
-  --wt-rust: #A3161B; /* Dark red: shading, pressed states, secondary text on light */
-  --wt-marigold: #F2A93B; /* Whorlytail signature accent: tail rings and highlights only */
-  --wt-warm-white: #F4EFE6; /* App/tile background */
-  --wt-cream: #FFFDF8; /* Surfaces and cards; panda face markings */
-  --wt-ink: #161213; /* Body text, icons, eyes and pencil point */
-  --wt-tail-tip: #2A1B19; /* Tail tip and pencil cap; dark surfaces */
-  --wt-wood: #F7CB87; /* Pencil wood (60% marigold + 40% cream); illustration only */
+  --wt-ground: #e8e6e1;
+  --wt-surface: #f7f6f3;
+  --wt-quiet: #5c5854;
+  --wt-ink: #161213;
+  --wt-marigold: #f2a93b;
+  --wt-urgency: #e8232a;
+
+  --wt-plan-tint-0: #6b7c93;
+  --wt-plan-tint-1: #6f8f71;
+  --wt-plan-tint-2: #8a6f8f;
+  --wt-plan-tint-3: #b49a6a;
+
+  /* Brand aliases (illustrations + older names). */
+  --wt-red: #e8232a;
+  --wt-rust: #a3161b;
+  --wt-warm-white: #e8e6e1;
+  --wt-cream: #f7f6f3;
+  --wt-tail-tip: #2a1b19;
+  --wt-wood: #f7cb87;
 }

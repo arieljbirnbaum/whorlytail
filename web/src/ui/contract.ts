@@ -40,6 +40,7 @@ export type ViewActions = {
     title: string,
     description: string,
   ): void;
+  putGoal(plan: string, goal: string, title: string, description: string): void;
   setGoalState(plan: string, goal: string, state: GoalState): void;
   removeGoal(plan: string, goal: string): void;
   addRequirement(plan: string, blocker: string, blocked: string): void;
@@ -52,7 +53,7 @@ export type ViewActions = {
   unsetDue(plan: string, goal: string): void;
   addTrack(plan: string): void;
   addCycle(plan: string, track: string, timeZone: string): void;
-  puntGoal(plan: string, input: PuntGoalInput): void;
+  puntGoal(plan: string, input: PuntGoalInput): string;
 };
 
 export type NoticeTone = "error" | "info" | "clear";
@@ -66,6 +67,7 @@ export type View = {
   setNotice(text: string, tone: NoticeTone): void;
   setWho(username: string | null): void;
   clearAuthFields(): void;
+  clearUndoHistory(): void;
   setPlansVersion(version: number): void;
   setBacklogVersion(version: number | null): void;
   paintPlans(plans: readonly PlanRecord[], openPlan: string | null): void;

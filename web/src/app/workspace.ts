@@ -12,6 +12,7 @@ import {
   enqueuePlanCreation,
   loadPlan,
   puntGoal,
+  putGoal,
   removeGoal,
   removeRequirement,
   type Session,
@@ -35,6 +36,7 @@ export type WorkspaceHandle = {
     title: string,
     description: string,
   ): void;
+  putGoal(plan: string, goal: string, title: string, description: string): void;
   setGoalState(plan: string, goal: string, state: GoalState): void;
   removeGoal(plan: string, goal: string): void;
   addRequirement(plan: string, blocker: string, blocked: string): void;
@@ -47,7 +49,7 @@ export type WorkspaceHandle = {
   unsetDue(plan: string, goal: string): void;
   addTrack(plan: string): void;
   addCycle(plan: string, track: string, timeZone: string): void;
-  puntGoal(plan: string, input: PuntGoalInput): void;
+  puntGoal(plan: string, input: PuntGoalInput): string;
 };
 
 export class Workspace implements WorkspaceHandle {
@@ -75,6 +77,15 @@ export class Workspace implements WorkspaceHandle {
     description: string,
   ): void {
     editGoal(this.session, this.sink, plan, goal, title, description);
+  }
+
+  putGoal(
+    plan: string,
+    goal: string,
+    title: string,
+    description: string,
+  ): void {
+    putGoal(this.session, this.sink, plan, goal, title, description);
   }
 
   setGoalState(plan: string, goal: string, state: GoalState): void {
@@ -146,8 +157,8 @@ export class Workspace implements WorkspaceHandle {
     );
   }
 
-  puntGoal(plan: string, input: PuntGoalInput): void {
-    puntGoal(this.session, this.sink, plan, input);
+  puntGoal(plan: string, input: PuntGoalInput): string {
+    return puntGoal(this.session, this.sink, plan, input);
   }
 }
 
@@ -161,6 +172,13 @@ export class IdleWorkspace implements WorkspaceHandle {
   }
 
   editGoal(
+    _plan: string,
+    _goal: string,
+    _title: string,
+    _description: string,
+  ): void {}
+
+  putGoal(
     _plan: string,
     _goal: string,
     _title: string,
@@ -191,5 +209,7 @@ export class IdleWorkspace implements WorkspaceHandle {
 
   addCycle(_plan: string, _track: string, _timeZone: string): void {}
 
-  puntGoal(_plan: string, _input: PuntGoalInput): void {}
+  puntGoal(_plan: string, _input: PuntGoalInput): string {
+    return "";
+  }
 }

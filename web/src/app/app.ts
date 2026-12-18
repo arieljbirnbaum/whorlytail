@@ -61,6 +61,9 @@ export class ClientApp {
       editGoal: (plan, goal, title, description) => {
         this.workspace.editGoal(plan, goal, title, description);
       },
+      putGoal: (plan, goal, title, description) => {
+        this.workspace.putGoal(plan, goal, title, description);
+      },
       setGoalState: (plan, goal, state) => {
         this.workspace.setGoalState(plan, goal, state);
       },
@@ -98,7 +101,7 @@ export class ClientApp {
         this.workspace.addCycle(plan, track, timeZone);
       },
       puntGoal: (plan, input) => {
-        this.workspace.puntGoal(plan, input);
+        return this.workspace.puntGoal(plan, input);
       },
     });
   }
@@ -349,6 +352,9 @@ export class ClientApp {
       },
       ended: (failure) => {
         this.dropSession(session, failure, true);
+      },
+      backlogRefused: () => {
+        if (this.session === session) this.view.clearUndoHistory();
       },
     };
   }
