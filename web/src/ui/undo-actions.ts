@@ -291,8 +291,23 @@ export function wrapViewActionsForUndo(input: {
     addTrack: (plan) => {
       actions.addTrack(plan);
     },
+    removeTrack: (plan, track) => {
+      actions.removeTrack(plan, track);
+    },
+    moveTrack: (plan, track, index) => {
+      actions.moveTrack(plan, track, index);
+    },
     addCycle: (plan, track, timeZone) => {
       actions.addCycle(plan, track, timeZone);
+    },
+    removeCycle: (plan, cycle) => {
+      actions.removeCycle(plan, cycle);
+    },
+    setCycleInterval: (plan, cycle, interval) => {
+      actions.setCycleInterval(plan, cycle, interval);
+    },
+    moveCycle: (plan, cycle, track) => {
+      actions.moveCycle(plan, cycle, track);
     },
     puntGoal: (plan, puntInput) => {
       const prior = snapshot.goal(puntInput.cancelGoal);

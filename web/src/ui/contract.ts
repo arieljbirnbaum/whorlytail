@@ -4,7 +4,7 @@ import type { GoalRecord, GoalState } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { PlanRecord } from "../domain/plans.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
-import type { WireTrackRow } from "../domain/tracks.ts";
+import type { CycleInterval, WireTrackRow } from "../domain/tracks.ts";
 
 export type PuntGoalInput = {
   readonly deferredTitle: string;
@@ -52,7 +52,12 @@ export type ViewActions = {
   setDue(plan: string, goal: string, due: WireDateTime): void;
   unsetDue(plan: string, goal: string): void;
   addTrack(plan: string): void;
+  removeTrack(plan: string, track: string): void;
+  moveTrack(plan: string, track: string, index: number): void;
   addCycle(plan: string, track: string, timeZone: string): void;
+  removeCycle(plan: string, cycle: string): void;
+  setCycleInterval(plan: string, cycle: string, interval: CycleInterval): void;
+  moveCycle(plan: string, cycle: string, track: string): void;
   puntGoal(plan: string, input: PuntGoalInput): string;
 };
 

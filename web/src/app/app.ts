@@ -97,8 +97,23 @@ export class ClientApp {
       addTrack: (plan) => {
         this.workspace.addTrack(plan);
       },
+      removeTrack: (plan, track) => {
+        this.workspace.removeTrack(plan, track);
+      },
+      moveTrack: (plan, track, index) => {
+        this.workspace.moveTrack(plan, track, index);
+      },
       addCycle: (plan, track, timeZone) => {
         this.workspace.addCycle(plan, track, timeZone);
+      },
+      removeCycle: (plan, cycle) => {
+        this.workspace.removeCycle(plan, cycle);
+      },
+      setCycleInterval: (plan, cycle, interval) => {
+        this.workspace.setCycleInterval(plan, cycle, interval);
+      },
+      moveCycle: (plan, cycle, track) => {
+        this.workspace.moveCycle(plan, cycle, track);
       },
       puntGoal: (plan, input) => {
         return this.workspace.puntGoal(plan, input);

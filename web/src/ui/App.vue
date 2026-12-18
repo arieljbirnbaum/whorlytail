@@ -10,6 +10,7 @@ import PlanBoardLeaf from "../shell/PlanBoardLeaf.vue";
 import PlanSetup from "../shell/PlanSetup.vue";
 import PlansMenu from "../shell/PlansMenu.vue";
 import ReviewPanel from "../shell/ReviewPanel.vue";
+import TracksPanel from "../shell/TracksPanel.vue";
 import TrayChrome from "../shell/TrayChrome.vue";
 import type { SignUpInput } from "./contract.ts";
 import { intentBusKey, uiModelKey, viewActionsKey } from "./keys.ts";
@@ -76,6 +77,7 @@ const boardLeaf = useTemplateRef<{
 } | null>("boardLeaf");
 const plansMenuOpen = ref(false);
 const searchOpen = ref(false);
+const tracksOpen = ref(false);
 
 const actions = computed(() => actionsRef.value);
 const planId = computed(() => plan.value?.plan ?? null);
@@ -99,6 +101,14 @@ const backlogVersionAttr = computed(() =>
   backlogVersion.value === null ? undefined : String(backlogVersion.value),
 );
 const zone = computed(() => timeZone.value);
+const showTracksPanel = computed(
+  () =>
+    tracksOpen.value &&
+    model.planReady.value &&
+    !focusOpen.value &&
+    planId.value !== null &&
+    zone.value !== null,
+);
 const searchMatchIndex = computed(() => {
   const matches = searchMatches.value;
   if (matches.length === 0) return 0;
@@ -109,15 +119,24 @@ const searchMatchIndex = computed(() => {
 });
 
 watch(planVisible, (visible) => {
-  if (!visible) plansMenuOpen.value = false;
+  if (!visible) {
+    plansMenuOpen.value = false;
+    tracksOpen.value = false;
+  }
 });
 
 watch(mode, (next) => {
-  if (next !== "workspace") plansMenuOpen.value = false;
+  if (next !== "workspace") {
+    plansMenuOpen.value = false;
+    tracksOpen.value = false;
+  }
 });
 
 watch(focusOpen, (open) => {
-  if (open) searchOpen.value = false;
+  if (open) {
+    searchOpen.value = false;
+    tracksOpen.value = false;
+  }
 });
 
 watch(searchFocusGoal, (goal) => {
@@ -203,6 +222,17 @@ onBeforeUnmount(() => {
 
 function onToggleSettings(): void {
   settingsOpen.value = !settingsOpen.value;
+  if (settingsOpen.value) tracksOpen.value = false;
+}
+
+function onToggleTracks(): void {
+  if (focusOpen.value) return;
+  tracksOpen.value = !tracksOpen.value;
+  if (tracksOpen.value) settingsOpen.value = false;
+}
+
+function onCloseTracks(): void {
+  tracksOpen.value = false;
 }
 
 function onAddGoalFab(): void {
@@ -360,6 +390,16 @@ function fieldValue(form: HTMLFormElement, name: string): string {
           </button>
           <button
             type="button"
+            id="show-tracks"
+            class="ghost"
+            :hidden="focusOpen"
+            :aria-pressed="tracksOpen ? 'true' : 'false'"
+            @click="onToggleTracks"
+          >
+            Tracks
+          </button>
+          <button
+            type="button"
             id="show-settings"
             class="ghost"
             @click="onToggleSettings"
@@ -463,6 +503,15 @@ function fieldValue(form: HTMLFormElement, name: string): string {
           >
             <DoExperimentsPanel v-model="experiments" />
           </section>
+
+          <TracksPanel
+            v-if="showTracksPanel && planId !== null && zone !== null"
+            :plan="planId"
+            :time-zone="zone"
+            :tracks="tracks"
+            :actions="actions"
+            @close="onCloseTracks"
+          />
 
           <div class="scene-frame" :data-tray-dock="trayDock">
             <PlanBoardLeaf

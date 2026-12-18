@@ -375,7 +375,8 @@ label {
 }
 
 .password-hud,
-.settings-hud {
+.settings-hud,
+.tracks-hud {
   position: absolute;
   z-index: 4;
   top: 0.75rem;
@@ -387,10 +388,103 @@ label {
   border: 1px solid color-mix(in srgb, var(--wt-ink) 10%, transparent);
 }
 
+.tracks-hud {
+  left: 0.75rem;
+  right: auto;
+  width: min(28rem, calc(100% - 1.5rem));
+  max-height: min(70dvh, calc(100% - 1.5rem));
+  overflow: auto;
+  display: grid;
+  gap: 0.65rem;
+  border-color: color-mix(in srgb, var(--wt-marigold) 35%, transparent);
+  box-shadow: 0 0.45rem 1.2rem
+    color-mix(in srgb, var(--wt-ink) 12%, transparent);
+}
+
 .password-hud h2,
-.settings-hud h3 {
+.settings-hud h3,
+.tracks-hud h2 {
   margin: 0 0 0.55rem;
   font-size: 1rem;
+}
+
+.tracks-hud-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.tracks-hud-header h2 {
+  margin: 0;
+}
+
+.tracks-hud-copy,
+.tracks-empty {
+  margin: 0;
+  color: var(--wt-quiet);
+  font-size: 0.9rem;
+}
+
+.tracks-list,
+.cycles-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.65rem;
+}
+
+.tracks-row {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.3rem;
+  background: color-mix(in srgb, var(--wt-ground) 70%, var(--wt-surface));
+  border: 1px solid color-mix(in srgb, var(--wt-ink) 8%, transparent);
+}
+
+.tracks-row-head,
+.tracks-row-acts,
+.cycle-interval,
+.cycle-move {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.4rem;
+}
+
+.tracks-row-head {
+  justify-content: space-between;
+  align-items: center;
+}
+
+.tracks-row-label,
+.cycle-row-label {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.cycle-row {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.45rem 0.5rem;
+  border-radius: 0.25rem;
+  background: var(--wt-surface);
+  border: 1px solid color-mix(in srgb, var(--wt-marigold) 22%, transparent);
+}
+
+.cycle-interval label,
+.cycle-move label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.82rem;
+  color: var(--wt-quiet);
+}
+
+.cycle-interval input,
+.cycle-move select {
+  min-width: 10.5rem;
 }
 
 .scene-host {
