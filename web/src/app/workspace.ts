@@ -154,7 +154,7 @@ export class Workspace implements WorkspaceHandle {
       this.sink,
       plan,
       track,
-      defaultCycleInterval(this.session.account.timeZone),
+      defaultCycleInterval(this.session.account.timeZone, Date.now()),
     );
   }
 
@@ -172,7 +172,7 @@ export class Workspace implements WorkspaceHandle {
       this.sink,
       plan,
       track,
-      defaultCycleInterval(timeZone),
+      defaultCycleInterval(timeZone, Date.now()),
     );
   }
 

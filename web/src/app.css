@@ -921,6 +921,14 @@ label {
 .goal-edit-description {
   display: grid;
   gap: 0.35rem;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.goal-edit-description legend {
+  padding: 0;
 }
 
 .goal-edit-body-host {
@@ -1353,7 +1361,19 @@ label {
   background: color-mix(in srgb, var(--wt-ink) 28%, transparent);
 }
 
+.focus-depth-dismiss {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
 .focus-depth-panel {
+  position: relative;
+  z-index: 1;
   width: min(34rem, 100%);
   max-height: min(85dvh, 100%);
   overflow: auto;
@@ -1383,6 +1403,19 @@ label {
 .editor-dock-empty {
   margin: 0;
   color: var(--wt-quiet);
+}
+
+.editor-dock-description {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.editor-dock-description legend {
+  padding: 0;
 }
 
 .editor-dock-body {

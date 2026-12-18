@@ -22,8 +22,8 @@ import {
   layoutWithoutOverdue,
   nextCycleForPunt,
   overduePlacements,
-  reviewableCycles,
   type ReviewableCycle,
+  reviewableCycles,
 } from "../domain/focus.ts";
 import type { GoalRecord, GoalState } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
