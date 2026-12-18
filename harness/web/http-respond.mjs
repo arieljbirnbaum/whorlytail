@@ -1,5 +1,8 @@
 /** Shared HTTPS harness response helpers for stub and integration-front. */
 
+import { existsSync, readFileSync } from "node:fs";
+import { extname, join, normalize, resolve, sep } from "node:path";
+
 export function contentType(extension) {
   if (extension === ".html") return "text/html; charset=utf-8";
   if (extension === ".js") return "text/javascript; charset=utf-8";
@@ -11,6 +14,42 @@ export function contentType(extension) {
   if (extension === ".ttf") return "font/ttf";
   if (extension === ".ico") return "image/x-icon";
   return "application/octet-stream";
+}
+
+/** Serve files under `/app` from `staticRoot`. Redirects bare `/app` to `/app/`. */
+export function serveAppStatic(res, requestPath, staticRoot, spaFallback) {
+  if (typeof staticRoot !== "string" || staticRoot.length === 0) {
+    sendJson(res, 404, { error: { notFound: requestPath } }, {});
+    return;
+  }
+  if (requestPath === "/app") {
+    res.writeHead(302, { location: "/app/", "cache-control": "no-store" });
+    res.end();
+    return;
+  }
+  let relative = requestPath.slice("/app/".length);
+  if (relative.length === 0) relative = "index.html";
+  const resolvedRoot = resolve(staticRoot);
+  const candidate = resolve(join(resolvedRoot, normalize(relative)));
+  if (
+    candidate !== resolvedRoot &&
+    !candidate.startsWith(resolvedRoot + sep)
+  ) {
+    sendJson(res, 404, { error: { notFound: requestPath } }, {});
+    return;
+  }
+  const filePath =
+    existsSync(candidate)
+      ? candidate
+      : spaFallback
+        ? join(resolvedRoot, "index.html")
+        : null;
+  if (filePath === null || !existsSync(filePath)) {
+    sendJson(res, 404, { error: { notFound: requestPath } }, {});
+    return;
+  }
+  const type = contentType(extname(filePath));
+  sendText(res, 200, type, readFileSync(filePath), {});
 }
 
 export function sendJson(res, status, body, headers) {

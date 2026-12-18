@@ -10,14 +10,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { extname, join, normalize, resolve, sep } from "node:path";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  contentType,
   readPortEnv,
   requiredEnv,
   sendJson,
   sendText,
+  serveAppStatic,
 } from "./http-respond.mjs";
 
 const APP_ORIGIN_PLACEHOLDER = "__APP_ORIGIN__";
@@ -98,7 +98,7 @@ async function handle(req, res, path) {
     return;
   }
   if (req.method === "GET" && (path === "/app" || path.startsWith("/app/"))) {
-    serveStatic(res, path);
+    serveAppStatic(res, path, staticDir, true);
     return;
   }
   if (req.method === "POST" && (path === "/rpc" || path === "/query")) {
@@ -460,61 +460,31 @@ function readMailCapture() {
 
 function parseMail(captureText) {
   const messages = [];
-  const header =
-    /^whorlytail-server: mail to ([^:]+): (Confirm your Whorlytail email|Reset your Whorlytail password)\s*$/;
+  const header = /^whorlytail-server: mail to ([^:]+):/;
   const lines = captureText.split(/\r?\n/);
-  for (let index = 0; index < lines.length; index += 1) {
-    const match = header.exec(lines[index] ?? "");
-    if (match === null) continue;
-    const to = match[1];
-    const subject = match[2];
-    const kind =
-      subject === "Confirm your Whorlytail email"
-        ? "verifyEmail"
-        : "passwordReset";
-    let token = null;
-    for (let look = index + 1; look < lines.length; look += 1) {
-      const line = lines[look] ?? "";
-      if (header.test(line) || line === "----") break;
-      const verify = line.match(/\/app\/\?verify=([A-Za-z0-9_-]+)/);
-      if (verify !== null) {
-        token = verify[1];
-        break;
-      }
-      const reset = line.match(/\/app\/\?reset=([A-Za-z0-9_-]+)/);
-      if (reset !== null) {
-        token = reset[1];
-        break;
-      }
+  let to = null;
+  for (const line of lines) {
+    const match = header.exec(line);
+    if (match !== null) {
+      to = match[1];
+      continue;
     }
-    if (token !== null) {
-      messages.push({ kind, to, subject, token });
+    if (line === "----") {
+      to = null;
+      continue;
+    }
+    if (to === null) continue;
+    const verify = line.match(/[?&]verify=([A-Za-z0-9_-]+)/);
+    if (verify !== null) {
+      messages.push({ kind: "verifyEmail", to, token: verify[1] });
+      to = null;
+      continue;
+    }
+    const reset = line.match(/[?&]reset=([A-Za-z0-9_-]+)/);
+    if (reset !== null) {
+      messages.push({ kind: "passwordReset", to, token: reset[1] });
+      to = null;
     }
   }
   return messages;
-}
-
-function serveStatic(res, path) {
-  const relative =
-    path === "/app" || path === "/app/"
-      ? "index.html"
-      : path.slice("/app/".length);
-  const resolvedRoot = resolve(staticDir);
-  const candidate = resolve(join(resolvedRoot, normalize(relative)));
-  if (
-    candidate !== resolvedRoot &&
-    !candidate.startsWith(resolvedRoot + sep)
-  ) {
-    sendJson(res, 404, { error: { notFound: path } }, {});
-    return;
-  }
-  const filePath = existsSync(candidate)
-    ? candidate
-    : join(resolvedRoot, "index.html");
-  if (!existsSync(filePath)) {
-    sendJson(res, 404, { error: { notFound: path } }, {});
-    return;
-  }
-  const type = contentType(extname(filePath));
-  sendText(res, 200, type, readFileSync(filePath), {});
 }
