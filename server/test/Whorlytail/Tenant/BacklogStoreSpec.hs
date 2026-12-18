@@ -13,6 +13,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Time (UTCTime (..), fromGregorian)
 import Data.UUID.Types qualified as UUID
 import Database.SQLite.Simple (Only (..), execute, execute_, query_)
 import Test.Tasty (TestTree, testGroup)
@@ -22,18 +23,20 @@ import Hedgehog.Range qualified as Range
 import Test.Tasty.Hedgehog (testProperty)
 import Whorlytail.Generators (acceptedBacklog, genCommands, showCommands)
 import Whorlytail.Json (DecodeError (..), PlanDecodeError (..), encodeBacklog, encodeBlocks, encodeGoals, encodeParents, encodePlan, plainGoalIds, plainPlanIds)
-import Whorlytail.Plan (emptyPlan, planBacklog)
+import Whorlytail.Plan (CycleId, CycleOverlapError (..), TrackId, emptyPlan, planBacklog)
 import Whorlytail.BacklogCommand
 import Whorlytail.Backlog
 import Whorlytail.Tenant.Db (PlanDb, planConnection)
 import Whorlytail.TestAccounts (newPlan, openPlan, signUp, withTestServer)
 import Whorlytail.Tenant.BacklogStore
+import Whorlytail.Wire.Plan (WireInterval (..))
+import Whorlytail.Wire.Time (WireDateTime (..))
 
 tests :: TestTree
 tests =
   testGroup
     "Whorlytail.Tenant.BacklogStore"
-    [       testCase "accepted commands are logged and replayed" acceptedAreReplayed,
+    [ testCase "accepted commands are logged and replayed" acceptedAreReplayed,
       testCase "a bulk command is one log row and replays as a batch" bulkIsOneLogRow,
       testCase "a refused bulk changes nothing" refusedBulkChangesNothing,
       testCase "refused commands are not logged" refusedAreNotLogged,
@@ -47,7 +50,9 @@ tests =
       testCase "an invalid snapshot is skipped and reported" invalidSnapshotIsSkipped,
       testCase "a snapshot that contradicts the log is skipped and reported" contradictingSnapshotIsSkipped,
       testCase "a skipped snapshot at the end of the log is replaced in place" badSnapshotAtEndIsReplaced,
-      testCase "a skipped snapshot before the tail is replaced by one at the end of the log" badSnapshotBeforeTailIsReplaced
+      testCase "a skipped snapshot before the tail is replaced by one at the end of the log" badSnapshotBeforeTailIsReplaced,
+      testCase "cycleOverlap witness matches after snapshot reload and full replay" overlapWitnessSurvivesSnapshot,
+      testCase "moveCycle after snapshot reload keeps destination-track overlap witnesses" moveCycleOverlapWitnessSurvivesSnapshot
     ]
 
 newtype Apply = Apply (forall r. BacklogCommand r -> IO (Either LoadError (StoredCommand r)))
@@ -313,3 +318,75 @@ expectRepairedAt tenant position = do
   case second of
     Right LoadedPlan {loadedPlan, skippedSnapshot = Nothing} -> planBacklog loadedPlan @?= planBacklog replayed
     other -> assertFailure (show other)
+
+wireUtc :: (Integer, Int, Int) -> (Integer, Int, Int) -> WireInterval
+wireUtc (y0, m0, d0) (y1, m1, d1) =
+  WireInterval
+    (WireFixed (UTCTime (fromGregorian y0 m0 d0) 0) "UTC")
+    (WireFixed (UTCTime (fromGregorian y1 m1 d1) 0) "UTC")
+
+writeHeadSnapshot :: PlanDb -> IO ()
+writeHeadSnapshot tenant = do
+  loaded <- loadPlan tenant
+  case loaded of
+    Right LoadedPlan {loadedPlan = plan, loadedVersion = position} ->
+      execute
+        (planConnection tenant)
+        "INSERT OR REPLACE INTO snapshots (last_sequence, created_at, backlog) VALUES (?, '1970-01-01T00:00:00.000Z', ?)"
+        (position, decodeUtf8 (LazyByteString.toStrict (encode (encodePlan plainPlanIds plan))))
+    other -> assertFailure (show other)
+
+overlapWitness :: Apply -> TrackId -> CycleId -> WireInterval -> IO CycleId
+overlapWitness commands track spanId spanning = do
+  refused <- apply commands (AddCycle track spanId spanning)
+  case refused of
+    Right (StoredRefused (Left (RefusedCycleOverlap (CycleOverlap _ (existing, _) _))) _) ->
+      pure existing
+    other -> assertFailure ("expected cycleOverlap, got " <> show other)
+
+overlapWitnessSurvivesSnapshot :: IO ()
+overlapWitnessSurvivesSnapshot = withTenant $ \tenant commands -> do
+  let track = Uid (UUID.fromWords64 1 1)
+      -- Larger id and later start, inserted first so Map/start order would prefer the other.
+      firstInserted = Uid (UUID.fromWords64 2 2)
+      secondInserted = Uid (UUID.fromWords64 2 1)
+      spanningId = Uid (UUID.fromWords64 2 3)
+      firstInterval = wireUtc (2026, 12, 8) (2026, 12, 15)
+      secondInterval = wireUtc (2026, 12, 1) (2026, 12, 8)
+      spanning = wireUtc (2026, 12, 1) (2026, 12, 15)
+  _ <- apply commands (AddTrack track 0)
+  _ <- apply commands (AddCycle track firstInserted firstInterval)
+  _ <- apply commands (AddCycle track secondInserted secondInterval)
+  writeHeadSnapshot tenant
+  fromSnapshot <- overlapWitness commands track spanningId spanning
+  fromSnapshot @?= firstInserted
+  execute_ (planConnection tenant) "DELETE FROM snapshots"
+  fromReplay <- overlapWitness commands track spanningId spanning
+  fromReplay @?= firstInserted
+
+-- Cross-track insert then move: append-on-moveCycle keeps per-track snapshot order
+-- aligned with full replay for the destination-track overlap witness.
+moveCycleOverlapWitnessSurvivesSnapshot :: IO ()
+moveCycleOverlapWitnessSurvivesSnapshot = withTenant $ \tenant commands -> do
+  let track1 = Uid (UUID.fromWords64 1 1)
+      track2 = Uid (UUID.fromWords64 1 2)
+      moved = Uid (UUID.fromWords64 2 1)
+      alreadyOnDest = Uid (UUID.fromWords64 2 2)
+      spanningId = Uid (UUID.fromWords64 2 3)
+      onTrack2 = wireUtc (2026, 12, 1) (2026, 12, 8)
+      onTrack1 = wireUtc (2026, 12, 8) (2026, 12, 15)
+      spanning = wireUtc (2026, 12, 1) (2026, 12, 15)
+  _ <- apply commands (AddTrack track1 0)
+  _ <- apply commands (AddTrack track2 1)
+  _ <- apply commands (AddCycle track2 moved onTrack2)
+  _ <- apply commands (AddCycle track1 alreadyOnDest onTrack1)
+  writeHeadSnapshot tenant
+  movedResult <- apply commands (MoveCycle moved track1)
+  case movedResult of
+    Right (StoredApplied (Right ()) _) -> pure ()
+    other -> assertFailure ("expected moveCycle accepted, got " <> show other)
+  fromSnapshot <- overlapWitness commands track1 spanningId spanning
+  fromSnapshot @?= alreadyOnDest
+  execute_ (planConnection tenant) "DELETE FROM snapshots"
+  fromReplay <- overlapWitness commands track1 spanningId spanning
+  fromReplay @?= alreadyOnDest

@@ -59,11 +59,15 @@ import Data.UUID.Types (UUID)
 import Data.UUID.Types qualified as UUID
 import Whorlytail.Backlog
 import Whorlytail.Plan
-  ( CycleId,
+  ( CycleAlreadyExistsError (..),
+    CycleId,
     CycleInterval (..),
+    CycleIntervalInvalidError (..),
+    CycleOverlapError (..),
     Plan (..),
     TrackId,
-    cycleMap,
+    TrackNotFoundError (..),
+    addCycle,
     cyclesOnTrack,
     dueMap,
     emptyPlan,
@@ -373,6 +377,8 @@ data PlanDecodeError e
   | DuplicateTrack TrackId
   | DuplicateCycle CycleId
   | UnknownTrackInCycle TrackId
+  | InvalidPlanCycleBounds CycleId
+  | InvalidPlanCycleOverlap TrackId CycleId CycleId
   deriving (Eq, Show)
 
 encodePlan :: PlanIds e -> Plan -> Value
@@ -410,7 +416,9 @@ encodePlan ids plan =
                       { wireCycleId = renderCycleId ids cycleId,
                         wireCycleInterval = encodeInterval interval
                       }
-                  | (cycleId, interval) <- orderedCycles plan trackId
+                  | -- Snapshot order is plan insertion order so overlap witnesses
+                    -- survive reload. Tracks query responses still sort by start.
+                    (cycleId, interval) <- cyclesOnTrack plan trackId
                   ]
               }
           | trackId <- tracks plan
@@ -472,14 +480,14 @@ addCycleRow ::
   Either (PlanDecodeError e) Plan
 addCycleRow ids trackId plan row = do
   cycleId <- first UndecodablePlan (decodeWith (except . resolveCycleId ids) (wireCycleId row))
-  if Map.member cycleId (cycleMap plan)
-    then Left (DuplicateCycle cycleId)
-    else do
-      interval <- decodeInterval (wireCycleInterval row)
-      pure
-        plan
-          { cycleMap = Map.insert cycleId (trackId, interval) (cycleMap plan)
-          }
+  interval <- decodeInterval (wireCycleInterval row)
+  case addCycle trackId cycleId interval plan of
+    Right plan' -> Right plan'
+    Left (Left (TrackNotFound missing)) -> Left (UnknownTrackInCycle missing)
+    Left (Right (Left (CycleIntervalInvalid _))) -> Left (InvalidPlanCycleBounds cycleId)
+    Left (Right (Right (Left (CycleAlreadyExists existing)))) -> Left (DuplicateCycle existing)
+    Left (Right (Right (Right (CycleOverlap track (existing, _) (attempted, _))))) ->
+      Left (InvalidPlanCycleOverlap track existing attempted)
 
 addScheduleRow :: PlanIds e -> Plan -> WirePlacement -> Either (PlanDecodeError e) Plan
 addScheduleRow ids plan placement = do

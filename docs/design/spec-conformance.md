@@ -159,7 +159,7 @@ contains them.
 | `Cycle` | `startTime < endTime` | yes | `CycleInterval` with `DateTime` bounds | Differential + core units | tested |
 | membership | half-open `[startTime, endTime)` | yes | resolved-instant membership in `Plan` | Differential overlap cases | tested |
 | `Cycle.Overlaps`, `overlaps_of_common_point` | Overlap of half-open intervals | yes | `intervalsOverlap` | Differential | tested |
-| `Track` | cycles, pairwise non-overlapping | yes | cycles keyed by plan-scoped id, grouped by track | Differential | tested |
+| `Track` | cycles, pairwise non-overlapping | yes | cycles keyed by plan-scoped id, grouped by track; `cycleOverlap` names the earliest-inserted overlapping cycle (reference list order / core `cycleOrder`; snapshots store that order under each track; `moveCycle` appends so plan-wide order stays recoverable) | Differential | tested |
 | `addCycle`, `removeCycle`, `updateCycle` | Freshness and disjointness preconditions | yes | `addCycle`, `removeCycle`, `setCycleInterval`, `moveCycle` | Differential + core units | tested |
 | `cycleAt?` | The unique cycle containing an instant, through `Fintype.choose` | yes, checked in `Examples.lean` | none exported (client-side in alpha) | — | gap |
 

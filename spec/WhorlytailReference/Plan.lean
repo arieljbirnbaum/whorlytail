@@ -195,11 +195,12 @@ def runPlan (plan : Plan D) : PlanCommand D → Except (PlanRejection D) (Plan D
         | some ⟨existingId, _⟩ =>
           throw (.cycleOverlap track existingId cycleId)
         | none =>
+          -- Append so plan-wide order stays recoverable from per-track snapshot lists.
           pure
             { plan with
               cycles :=
-                plan.cycles.map fun entry =>
-                  if entry.1 = cycleId then (cycleId, ⟨track, placed.cycle⟩) else entry }
+                (plan.cycles.filter fun ⟨id, _⟩ => id ≠ cycleId)
+                  ++ [(cycleId, ⟨track, placed.cycle⟩)] }
   | .setSchedule goal cycleId =>
     if goal ∉ plan.backlog.keys then
       .error (.backlog (.goalNotFound goal))
