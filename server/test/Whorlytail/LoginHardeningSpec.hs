@@ -53,6 +53,12 @@ tightLimits =
       Config.signUpPerClient = perHour 2,
       Config.changePasswordPerClient = perHour 2,
       Config.changePasswordPerAccount = perHour 2,
+      Config.requestPasswordResetPerClient = perHour 2,
+      Config.requestPasswordResetPerUsername = perHour 2,
+      Config.completePasswordResetPerClient = perHour 2,
+      Config.verifyEmailPerClient = perHour 2,
+      Config.requestEmailChangePerClient = perHour 2,
+      Config.requestEmailChangePerAccount = perHour 2,
       Config.maxTrackedKeys = 1000
     }
   where

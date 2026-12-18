@@ -42,8 +42,17 @@ import Whorlytail.Api.Errors (ApiError (Internal), apiErrorResponse, logInternal
 import Whorlytail.Api.Handlers (Env (..), application)
 import Whorlytail.Api.RateLimit (newRateLimits)
 import Whorlytail.Api.Refusals (newRefusalLog)
-import Whorlytail.Config (Config, loadConfig)
+import Data.IORef (newIORef)
+import Whorlytail.Config
+  ( Config,
+    LoadedMail (..),
+    MailDelivery (..),
+    SmtpFileSettings (..),
+    loadConfig,
+    mailIdentityOf,
+  )
 import Whorlytail.Config qualified as Config
+import Whorlytail.Mail (MailIdentity, Mailer, newLogMailer, newSmtpMailer)
 import Whorlytail.Tenant.Db (AccountDeletion (..), deleteAccount)
 import Whorlytail.Tenant.Erasure (TenantDataOutcome (..))
 
@@ -62,11 +71,14 @@ runCommandLine args = do
 runServer :: Config -> IO ()
 runServer config = do
   let fromFile = Config.settings config
+      mailFile = Config.mailSettings fromFile
+      identity = mailIdentityOf mailFile
   db <- openAccountsOrDie config
   hasher <- newPasswordHasher (hashingLimitsFrom (Config.passwordHashing fromFile)) >>= either (die . ("whorlytail-server: " <>) . show) pure
   limits <- newRateLimits (Config.rateLimits fromFile)
   started <- getCurrentTime
   refusalLog <- newRefusalLog (TextIO.hPutStrLn stderr) refusalReportInterval started
+  outbound <- mailerFor (Config.mail config) identity
   let env =
         Env
           { accountsDb = db,
@@ -77,6 +89,9 @@ runServer config = do
             passwordHasher = hasher,
             rateLimits = limits,
             refusals = refusalLog,
+            mailer = outbound,
+            mailIdentity = identity,
+            mailSettings = mailFile,
             clock = getCurrentTime
           }
       settings =
@@ -88,6 +103,22 @@ runServer config = do
 -- How often, at most, the counts of refused requests are written to the log
 refusalReportInterval :: NominalDiffTime
 refusalReportInterval = 60
+
+mailerFor :: LoadedMail -> MailIdentity -> IO Mailer
+mailerFor loaded identity = case loaded of
+  LoadedMailLog _ -> newLogMailer <$> newIORef []
+  LoadedMailSmtp settings password ->
+    case Config.mailDelivery settings of
+      MailDeliveryLog -> newLogMailer <$> newIORef []
+      MailDeliverySmtp smtp ->
+        pure
+          ( newSmtpMailer
+              (Text.unpack (smtpHost smtp))
+              (smtpPort smtp)
+              (Text.unpack (smtpUsername smtp))
+              password
+              identity
+          )
 
 openAccountsOrDie :: Config -> IO AccountsDb
 openAccountsOrDie config =

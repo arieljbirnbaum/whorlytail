@@ -35,6 +35,12 @@ data Refusal
   | SignUpPerClientLimit
   | ChangePasswordPerClientLimit
   | ChangePasswordPerAccountLimit
+  | RequestPasswordResetPerClientLimit
+  | RequestPasswordResetPerUsernameLimit
+  | CompletePasswordResetPerClientLimit
+  | VerifyEmailPerClientLimit
+  | RequestEmailChangePerClientLimit
+  | RequestEmailChangePerAccountLimit
   | HashingSaturated
   deriving (Eq, Ord, Show, Enum, Bounded)
 
@@ -45,6 +51,12 @@ refusalName LogInPerUsernameLimit = "logIn.perUsername"
 refusalName SignUpPerClientLimit = "signUp.perClient"
 refusalName ChangePasswordPerClientLimit = "changePassword.perClient"
 refusalName ChangePasswordPerAccountLimit = "changePassword.perAccount"
+refusalName RequestPasswordResetPerClientLimit = "requestPasswordReset.perClient"
+refusalName RequestPasswordResetPerUsernameLimit = "requestPasswordReset.perUsername"
+refusalName CompletePasswordResetPerClientLimit = "completePasswordReset.perClient"
+refusalName VerifyEmailPerClientLimit = "verifyEmail.perClient"
+refusalName RequestEmailChangePerClientLimit = "requestEmailChange.perClient"
+refusalName RequestEmailChangePerAccountLimit = "requestEmailChange.perAccount"
 refusalName HashingSaturated = "passwordHashing"
 
 claimName :: ClaimDisposition -> Text

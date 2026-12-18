@@ -94,6 +94,18 @@ export function wrapViewActionsForUndo(input: {
     changePassword: (currentPassword, newPassword) => {
       actions.changePassword(currentPassword, newPassword);
     },
+    requestPasswordReset: (username) => {
+      actions.requestPasswordReset(username);
+    },
+    completePasswordReset: (token, newPassword) => {
+      actions.completePasswordReset(token, newPassword);
+    },
+    verifyEmail: (token) => {
+      actions.verifyEmail(token);
+    },
+    requestEmailChange: (email) => {
+      actions.requestEmailChange(email);
+    },
     createPlan: (name) => {
       stack.clear();
       actions.createPlan(name);

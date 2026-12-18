@@ -3,13 +3,17 @@ import { sweepServerCaches } from "../persist.ts";
 import {
   type ClientConfig,
   changePasswordBody,
+  completePasswordResetBody,
   type Failure,
   hasConfirmedPlan,
   logInBody,
   logOutBody,
   postSessionRpc,
   queryProfile,
+  requestEmailChangeBody,
+  requestPasswordResetBody,
   signUpBody,
+  verifyEmailBody,
 } from "../protocol/index.ts";
 import type { View } from "../ui/contract.ts";
 import { messageFor } from "./messages.ts";
@@ -25,6 +29,7 @@ import {
   type SessionSink,
   selectedPlan,
 } from "./session.ts";
+import type { Profile } from "../protocol/index.ts";
 import { IdleWorkspace, Workspace, type WorkspaceHandle } from "./workspace.ts";
 
 export class ClientApp {
@@ -48,6 +53,18 @@ export class ClientApp {
       },
       changePassword: (currentPassword, newPassword) => {
         void this.changePassword(currentPassword, newPassword);
+      },
+      requestPasswordReset: (username) => {
+        void this.requestPasswordReset(username);
+      },
+      completePasswordReset: (token, newPassword) => {
+        void this.completePasswordReset(token, newPassword);
+      },
+      verifyEmail: (token) => {
+        void this.verifyEmail(token);
+      },
+      requestEmailChange: (email) => {
+        void this.requestEmailChange(email);
       },
       createPlan: (name) => {
         this.workspace.createPlan(name);
@@ -125,8 +142,12 @@ export class ClientApp {
     this.view.setMode("auth");
     this.view.setNotice("Checking the session…", "info");
     const profile = await this.readProfile(true);
-    if (profile === null) return;
-    await this.restoreAfterSession(profile);
+    if (profile !== null) {
+      await this.restoreAfterSession(profile);
+      return;
+    }
+    const verify = new URLSearchParams(window.location.search).get("verify");
+    if (verify !== null) await this.verifyEmail(verify);
   }
 
   private async logIn(username: string, password: string): Promise<void> {
@@ -201,6 +222,9 @@ export class ClientApp {
     }
     this.view.clearAuthFields();
     this.view.setMode("workspace");
+    this.view.setVerifiedEmail(
+      profile.email === null ? null : profile.email.address,
+    );
     this.view.setNotice("", "clear");
     this.render();
     await hydrateSession(next, this.sinkFor(next));
@@ -237,6 +261,106 @@ export class ClientApp {
     }
   }
 
+  private async requestPasswordReset(username: string): Promise<void> {
+    if (this.authBusy) return;
+    this.authBusy = true;
+    try {
+      const result = await postSessionRpc(
+        this.config.apiOrigin,
+        requestPasswordResetBody(username),
+      );
+      const ok = match(result)
+        .with({ kind: "failure" }, ({ failure }) => {
+          this.view.setNotice(messageFor(failure), "error");
+          return false;
+        })
+        .with({ kind: "ok" }, () => true)
+        .exhaustive();
+      if (!ok) return;
+      this.view.setNotice(
+        "If that account has a verified email, a reset link is on its way.",
+        "info",
+      );
+    } finally {
+      this.authBusy = false;
+    }
+  }
+
+  private async completePasswordReset(
+    token: string,
+    newPassword: string,
+  ): Promise<void> {
+    if (this.authBusy) return;
+    this.authBusy = true;
+    try {
+      const result = await postSessionRpc(
+        this.config.apiOrigin,
+        completePasswordResetBody(token, newPassword),
+      );
+      const ok = match(result)
+        .with({ kind: "failure" }, ({ failure }) => {
+          this.view.setNotice(messageFor(failure), "error");
+          return false;
+        })
+        .with({ kind: "ok" }, () => true)
+        .exhaustive();
+      if (!ok) return;
+      this.view.setNotice("Password updated. Log in with the new password.", "info");
+      const url = new URL(window.location.href);
+      url.searchParams.delete("reset");
+      window.history.replaceState({}, "", url.toString());
+    } finally {
+      this.authBusy = false;
+    }
+  }
+
+  private async verifyEmail(token: string): Promise<void> {
+    if (this.authBusy) return;
+    this.authBusy = true;
+    try {
+      const result = await postSessionRpc(
+        this.config.apiOrigin,
+        verifyEmailBody(token),
+      );
+      const ok = match(result)
+        .with({ kind: "failure" }, ({ failure }) => {
+          this.view.setNotice(messageFor(failure), "error");
+          return false;
+        })
+        .with({ kind: "ok" }, () => true)
+        .exhaustive();
+      if (!ok) return;
+      this.view.setNotice("Email confirmed.", "info");
+      const url = new URL(window.location.href);
+      url.searchParams.delete("verify");
+      window.history.replaceState({}, "", url.toString());
+    } finally {
+      this.authBusy = false;
+    }
+  }
+
+  private async requestEmailChange(email: string): Promise<void> {
+    const session = this.session;
+    if (session === null) return;
+    const result = await postSessionRpc(
+      this.config.apiOrigin,
+      requestEmailChangeBody(email),
+    );
+    const ok = match(result)
+      .with({ kind: "failure" }, ({ failure }) => {
+        if (ended(failure)) this.dropSession(session, failure, true);
+        else this.view.setNotice(messageFor(failure), "error");
+        return false;
+      })
+      .with({ kind: "ok" }, () => true)
+      .exhaustive();
+    if (!ok) return;
+    this.view.setNotice(
+      "Check that inbox for a confirmation link.",
+      "info",
+    );
+  }
+
   private async changePassword(
     currentPassword: string,
     newPassword: string,
@@ -263,57 +387,60 @@ export class ClientApp {
 
   private async readProfile(
     quietUnauthorized: boolean,
-  ): Promise<Account | null> {
+  ): Promise<Profile | null> {
     const sessionAtStart = this.session;
     const result = await queryProfile(this.config.apiOrigin);
-    return match(result)
-      .with({ kind: "failure" }, ({ failure }) => {
-        if (ended(failure))
-          this.dropSession(
-            sessionAtStart,
-            failure,
-            !(quietUnauthorized && failure.kind === "unauthorized"),
-          );
-        else {
-          this.view.setMode("auth");
-          this.view.setNotice(messageFor(failure), "error");
-        }
+    if (result.kind === "failure") {
+      const { failure } = result;
+      if (ended(failure)) {
+        await this.dropSession(
+          sessionAtStart,
+          failure,
+          !(quietUnauthorized && failure.kind === "unauthorized"),
+        );
+      } else {
+        this.view.setMode("auth");
+        this.view.setNotice(messageFor(failure), "error");
+      }
+      return null;
+    }
+    return match(result.value)
+      .with({ kind: "unmodified" }, () => {
+        this.view.setNotice(
+          "The server sent an unreadable profile.",
+          "error",
+        );
         return null;
       })
-      .with({ kind: "ok" }, ({ value: read }) =>
-        match(read)
-          .with({ kind: "unmodified" }, () => {
-            this.view.setNotice(
-              "The server sent an unreadable profile.",
-              "error",
-            );
-            return null;
-          })
-          .with({ kind: "snapshot" }, ({ profile }) => profile)
-          .exhaustive(),
-      )
+      .with({ kind: "snapshot" }, ({ profile }) => profile)
       .exhaustive();
   }
 
-  private dropSession(
+  private async dropSession(
     session: Session | null,
     failure: Failure,
     announce: boolean,
-  ): void {
+  ): Promise<void> {
     if (this.session !== session) return;
-    void this.clearSession().then(() => {
-      if (this.session !== null) return;
-      this.view.setMode("auth");
-      if (announce) this.view.setNotice(messageFor(failure), "error");
-      else this.view.setNotice("", "clear");
-      this.render();
-    });
+    await this.clearSession();
+    if (this.session !== null) return;
+    this.view.setMode("auth");
+    if (announce) this.view.setNotice(messageFor(failure), "error");
+    else this.view.setNotice("", "clear");
+    this.render();
   }
 
-  private async restoreAfterSession(profile: Account): Promise<void> {
-    const opened = await openRestoredSession(this.config, profile);
+  private async restoreAfterSession(profile: Profile): Promise<void> {
+    const account: Account = {
+      username: profile.username,
+      timeZone: profile.timeZone,
+    };
+    const opened = await openRestoredSession(this.config, account);
     this.installSession(opened.session);
     this.view.setMode("workspace");
+    this.view.setVerifiedEmail(
+      profile.email === null ? null : profile.email.address,
+    );
     if (opened.cacheFailed)
       this.view.setNotice(
         "This browser could not read the local copy.",

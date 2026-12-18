@@ -4,12 +4,19 @@ import { postJson } from "../transport.ts";
 import type { Failure } from "./failure.ts";
 import { asFailure, type CallResult, decodeTransport } from "./result.ts";
 
+export const profileEmailSchema = z.strictObject({
+  address: z.string(),
+  verified: z.literal(true),
+});
+
 export const profileSchema = z.strictObject({
   username: z.string(),
   timeZone: z.string(),
+  email: profileEmailSchema.nullable(),
 });
 
 export type Profile = z.infer<typeof profileSchema>;
+export type ProfileEmail = z.infer<typeof profileEmailSchema>;
 
 export type VersionedRead<T> =
   | { readonly kind: "unmodified"; readonly version: number }
@@ -143,6 +150,27 @@ export function changePasswordBody(
   return {
     profile: { command: "changePassword", currentPassword, newPassword },
   };
+}
+
+export function requestEmailChangeBody(email: string): unknown {
+  return { profile: { command: "requestEmailChange", email } };
+}
+
+export function requestPasswordResetBody(username: string): unknown {
+  return { account: { command: "requestPasswordReset", username } };
+}
+
+export function completePasswordResetBody(
+  token: string,
+  newPassword: string,
+): unknown {
+  return {
+    account: { command: "completePasswordReset", token, newPassword },
+  };
+}
+
+export function verifyEmailBody(token: string): unknown {
+  return { account: { command: "verifyEmail", token } };
 }
 
 export function profileQuery(): unknown {

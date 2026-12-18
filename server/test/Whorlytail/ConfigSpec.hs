@@ -53,22 +53,46 @@ type Section = (ByteString, [ByteString])
 render :: [Section] -> ByteString
 render sections = ByteString.intercalate "\n" (concat [name <> ":" : map ("  " <>) body | (name, body) <- sections]) <> "\n"
 
+rateLimitBody :: [ByteString]
+rateLimitBody =
+  [ "logIn:",
+    "  perClient: {attempts: 30, per: 15m}",
+    "  perUsername: {attempts: 60, per: 15m}",
+    "signUp:",
+    "  perClient: {attempts: 5, per: 1h}",
+    "changePassword:",
+    "  perClient: {attempts: 5, per: 15m}",
+    "  perAccount: {attempts: 10, per: 15m}",
+    "requestPasswordReset:",
+    "  perClient: {attempts: 5, per: 1h}",
+    "  perUsername: {attempts: 5, per: 1h}",
+    "completePasswordReset:",
+    "  perClient: {attempts: 10, per: 15m}",
+    "verifyEmail:",
+    "  perClient: {attempts: 20, per: 1h}",
+    "requestEmailChange:",
+    "  perClient: {attempts: 5, per: 1h}",
+    "  perAccount: {attempts: 5, per: 1h}",
+    "maxTrackedKeys: 20000"
+  ]
+
+mailBody :: [ByteString]
+mailBody =
+  [ "fromAddress: noreply@whorlytail.test",
+    "fromName: Whorlytail",
+    "appOrigin: https://whorlytail.test",
+    "emailVerificationLifetime: 24h",
+    "passwordResetLifetime: 1h",
+    "delivery:",
+    "  kind: log"
+  ]
+
 validSections :: [Section]
 validSections =
   [ ("sessions", ["inactivityTimeout: 7d", "absoluteLifetime: 30d", "touchInterval: 1h"]),
-    ( "rateLimits",
-      [ "logIn:",
-        "  perClient: {attempts: 30, per: 15m}",
-        "  perUsername: {attempts: 60, per: 15m}",
-        "signUp:",
-        "  perClient: {attempts: 5, per: 1h}",
-        "changePassword:",
-        "  perClient: {attempts: 5, per: 15m}",
-        "  perAccount: {attempts: 10, per: 15m}",
-        "maxTrackedKeys: 20000"
-      ]
-    ),
-    ("passwordHashing", ["maxConcurrent: 2", "maxQueued: 8"])
+    ("rateLimits", rateLimitBody),
+    ("passwordHashing", ["maxConcurrent: 2", "maxQueued: 8"]),
+    ("mail", mailBody)
   ]
 
 -- The valid file, with one section replaced
@@ -96,18 +120,19 @@ unknownKeys :: IO ()
 unknownKeys = do
   refused (render validSections <> "sesions: {}\n")
   refusedSections (with "sessions" ["inactivityTimeout: 7d", "absoluteLifetime: 30d", "touchInterval: 1h", "secret: hunter2"])
-  refusedSections (with "rateLimits" ["logIn:", "  perClient: {attempts: 10, per: 15m}", "  perUsername: {attempts: 20, per: 15m}", "  perPlanet: {attempts: 1, per: 1h}", "signUp:", "  perClient: {attempts: 5, per: 1h}", "changePassword:", "  perClient: {attempts: 5, per: 15m}", "  perAccount: {attempts: 10, per: 15m}", "maxTrackedKeys: 20000"])
-  refusedSections (with "rateLimits" ["logIn:", "  perClient: {attempts: 10, per: 15m, burst: 3}", "  perUsername: {attempts: 20, per: 15m}", "signUp:", "  perClient: {attempts: 5, per: 1h}", "changePassword:", "  perClient: {attempts: 5, per: 15m}", "  perAccount: {attempts: 10, per: 15m}", "maxTrackedKeys: 20000"])
+  refusedSections (with "rateLimits" (["logIn:", "  perClient: {attempts: 10, per: 15m}", "  perUsername: {attempts: 20, per: 15m}", "  perPlanet: {attempts: 1, per: 1h}"] <> drop 3 rateLimitBody))
+  refusedSections (with "rateLimits" (["logIn:", "  perClient: {attempts: 10, per: 15m, burst: 3}", "  perUsername: {attempts: 20, per: 15m}"] <> drop 3 rateLimitBody))
   refusedSections (with "passwordHashing" ["maxConcurrent: 2", "maxQueued: 8", "memory: 64"])
+  refusedSections (with "mail" (mailBody <> ["secret: hunter2"]))
 
 missingKeys :: IO ()
 missingKeys = do
-  mapM_ (\omitted -> refusedSections [section | section@(name, _) <- validSections, name /= omitted]) ["sessions", "rateLimits", "passwordHashing"]
+  mapM_ (\omitted -> refusedSections [section | section@(name, _) <- validSections, name /= omitted]) ["sessions", "rateLimits", "passwordHashing", "mail"]
   mapM_ (\omitted -> refusedSections (with "sessions" (filter (/= omitted) ["inactivityTimeout: 7d", "absoluteLifetime: 30d", "touchInterval: 1h"]))) ["inactivityTimeout: 7d", "absoluteLifetime: 30d", "touchInterval: 1h"]
   mapM_ (\omitted -> refusedSections (with "passwordHashing" (filter (/= omitted) ["maxConcurrent: 2", "maxQueued: 8"]))) ["maxConcurrent: 2", "maxQueued: 8"]
   refusedSections (with "rateLimits" ["maxTrackedKeys: 20000"])
-  refusedSections (with "rateLimits" ["logIn:", "  perClient: {attempts: 10, per: 15m}", "signUp:", "  perClient: {attempts: 5, per: 1h}", "changePassword:", "  perClient: {attempts: 5, per: 15m}", "  perAccount: {attempts: 10, per: 15m}", "maxTrackedKeys: 20000"])
-  refusedSections (with "rateLimits" ["logIn:", "  perClient: {attempts: 10}", "  perUsername: {attempts: 20, per: 15m}", "signUp:", "  perClient: {attempts: 5, per: 1h}", "changePassword:", "  perClient: {attempts: 5, per: 15m}", "  perAccount: {attempts: 10, per: 15m}", "maxTrackedKeys: 20000"])
+  refusedSections (with "rateLimits" (take 7 rateLimitBody))
+  refusedSections (with "rateLimits" (["logIn:", "  perClient: {attempts: 10}", "  perUsername: {attempts: 20, per: 15m}"] <> drop 3 rateLimitBody))
   refused "{}"
 
 duplicateKey :: IO ()
@@ -155,14 +180,10 @@ outOfRange = do
     limitsWith logIn tracked =
       [ "logIn:",
         "  perClient: " <> logIn,
-        "  perUsername: {attempts: 20, per: 15m}",
-        "signUp:",
-        "  perClient: {attempts: 5, per: 1h}",
-        "changePassword:",
-        "  perClient: {attempts: 5, per: 15m}",
-        "  perAccount: {attempts: 10, per: 15m}",
-        "maxTrackedKeys: " <> tracked
+        "  perUsername: {attempts: 20, per: 15m}"
       ]
+        <> init (drop 3 rateLimitBody)
+        <> ["maxTrackedKeys: " <> tracked]
 
 unreadableFiles :: IO ()
 unreadableFiles = do

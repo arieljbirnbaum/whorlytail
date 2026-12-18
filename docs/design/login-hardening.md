@@ -34,6 +34,10 @@ Three commands are limited, each by the **client** and, where it makes sense, by
 | `logIn` | `logIn.perClient` | `logIn.perUsername`, by the name tried |
 | `signUp` | `signUp.perClient` | |
 | `changePassword` | `changePassword.perClient` | `changePassword.perAccount` |
+| `requestPasswordReset` | `requestPasswordReset.perClient` | `requestPasswordReset.perUsername` |
+| `completePasswordReset` | `completePasswordReset.perClient` | |
+| `verifyEmail` | `verifyEmail.perClient` | |
+| `requestEmailChange` | `requestEmailChange.perClient` | `requestEmailChange.perAccount` |
 
 Each limit is a **token bucket**: `attempts` tries at once, refilled evenly over `per` (a limit
 of 30 failed log-ins per 15 minutes gives a try back every 30 seconds). It is kept as the generic
@@ -192,10 +196,7 @@ Things to know before turning it on:
 - Credential stuffing from many addresses, each under its limit, against many names: the
   per-name limit caps each name, and nothing else slows a distributed guesser. Mitigations
   would be breached-password checks at sign-up, or a challenge, and are separate work.
-- Self-serve account recovery. An operator can set a new password with
-  `whorlytail-server reset-password USERNAME` (password on stdin; every session ends). That
-  command runs outside the HTTP process, so it does not touch the in-memory rate-limit buckets;
-  a successful log-in afterwards still clears the username bucket as above. A user-facing reset
-  (invite-like codes, recovery codes, or verified email) is not built yet and, when it is, must
-  be limited the same way as log-in failures.
+- Distributed credential stuffing across many addresses. Self-serve recovery with a verified
+  email is documented in [password-reset.md](password-reset.md); those commands are rate limited
+  as in the table above. The operator CLI `reset-password` still runs outside the HTTP process.
 - Which log-ins to tell the user about (new device, many failures).

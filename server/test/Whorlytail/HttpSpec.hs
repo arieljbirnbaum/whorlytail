@@ -152,7 +152,7 @@ profileZone = withAppAndServer $ \app testServer -> do
       bobAuth = jsonHeaders <> bearerHeader bobToken
       profile auth = expectJson app methodPost "/query" auth (encode (object ["profile" .= object ["query" .= ("account" :: Text)]])) 200
       setTimeZone auth key version zone = expect app methodPost "/rpc" auth (encode (object ["profile" .= object ["command" .= ("setTimeZone" :: Text), "timeZone" .= (zone :: Text), "idempotencyKey" .= (key :: Text), "version" .= (version :: Int)]]))
-      account name zone version = object ["version" .= (version :: Int), "result" .= object ["username" .= (name :: Text), "timeZone" .= (zone :: Text)]]
+      account name zone version = object ["version" .= (version :: Int), "result" .= object ["username" .= (name :: Text), "timeZone" .= (zone :: Text), "email" .= Null]]
   profile adaAuth (== account "ada" "Asia/Tokyo" 0)
   accepted <- setTimeZone adaAuth "ada-zone" 0 "America/New_York"
   statusCode (simpleStatus accepted) @?= 200
@@ -245,10 +245,10 @@ conditionalWrites = withAppAndServer $ \app testServer -> do
                     ]
               ]
           )
-  expectJson app methodPost "/query" auth profile 200 (== object ["version" .= (1 :: Int), "result" .= object ["username" .= ("ada" :: Text), "timeZone" .= ("Europe/Berlin" :: Text)]])
+  expectJson app methodPost "/query" auth profile 200 (== object ["version" .= (1 :: Int), "result" .= object ["username" .= ("ada" :: Text), "timeZone" .= ("Europe/Berlin" :: Text), "email" .= Null]])
   expectJson app methodPost "/rpc" auth (zone "zone-1" 1 "America/New_York") 200 (== object ["accepted" .= Null, "version" .= (2 :: Int)])
   expectJson app methodPost "/rpc" auth (zone "zone-1" 0 "Asia/Tokyo") 200 (== object ["accepted" .= Null, "version" .= (2 :: Int)])
-  expectJson app methodPost "/query" auth profile 200 (== object ["version" .= (2 :: Int), "result" .= object ["username" .= ("ada" :: Text), "timeZone" .= ("America/New_York" :: Text)]])
+  expectJson app methodPost "/query" auth profile 200 (== object ["version" .= (2 :: Int), "result" .= object ["username" .= ("ada" :: Text), "timeZone" .= ("America/New_York" :: Text), "email" .= Null]])
   expectJson app methodPost "/query" auth (encode (object ["profile" .= object ["query" .= ("account" :: Text), "version" .= (2 :: Int)]])) 200 (== object ["unmodified" .= Null, "version" .= (2 :: Int)])
   stale <- expect app methodPost "/rpc" auth (zone "zone-2" 0 "Europe/Berlin")
   statusCode (simpleStatus stale) @?= 412

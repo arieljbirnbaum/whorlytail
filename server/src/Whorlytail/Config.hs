@@ -12,6 +12,11 @@ module Whorlytail.Config
     RateLimitConfig (..),
     RateLimit (..),
     HashingConfig (..),
+    MailFileSettings (..),
+    MailDelivery (..),
+    SmtpFileSettings (..),
+    LoadedMail (..),
+    mailIdentityOf,
     parseFileSettings,
     parseDuration,
     ConfigError (..),
@@ -34,9 +39,12 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (NominalDiffTime)
 import Data.Yaml (decodeFileWithWarnings, prettyPrintParseException)
+import Network.Socket (PortNumber)
 import Network.Wai.Handler.Warp (Port)
 import System.Environment (lookupEnv)
 import Text.Read (readMaybe)
+import Whorlytail.Accounts.Types (Email (..), checkEmail)
+import Whorlytail.Mail (MailIdentity (..))
 
 data Config = Config
   { port :: Port,
@@ -44,7 +52,8 @@ data Config = Config
     tenantsDir :: FilePath,
     serverName :: ServerName,
     allowedOrigins :: AllowedOrigins,
-    settings :: FileSettings
+    settings :: FileSettings,
+    mail :: LoadedMail
   }
   deriving (Eq, Show)
 
@@ -89,7 +98,8 @@ parseAllowedOrigins raw = do
 data FileSettings = FileSettings
   { sessions :: SessionConfig,
     rateLimits :: RateLimitConfig,
-    passwordHashing :: HashingConfig
+    passwordHashing :: HashingConfig,
+    mailSettings :: MailFileSettings
   }
   deriving (Eq, Show)
 
@@ -115,6 +125,12 @@ data RateLimitConfig = RateLimitConfig
     signUpPerClient :: RateLimit,
     changePasswordPerClient :: RateLimit,
     changePasswordPerAccount :: RateLimit,
+    requestPasswordResetPerClient :: RateLimit,
+    requestPasswordResetPerUsername :: RateLimit,
+    completePasswordResetPerClient :: RateLimit,
+    verifyEmailPerClient :: RateLimit,
+    requestEmailChangePerClient :: RateLimit,
+    requestEmailChangePerAccount :: RateLimit,
     -- What each limiter remembers at most, so that a flood of different clients cannot fill the memory
     maxTrackedKeys :: Int
   }
@@ -126,6 +142,34 @@ data HashingConfig = HashingConfig
     -- Requests waiting for a turn; beyond that they are turned away
     maxQueued :: Int
   }
+  deriving (Eq, Show)
+
+data SmtpFileSettings = SmtpFileSettings
+  { smtpHost :: Text,
+    smtpPort :: PortNumber,
+    smtpUsername :: Text
+  }
+  deriving (Eq, Show)
+
+data MailDelivery
+  = MailDeliveryLog
+  | MailDeliverySmtp SmtpFileSettings
+  deriving (Eq, Show)
+
+data MailFileSettings = MailFileSettings
+  { mailFromAddress :: Email,
+    mailFromName :: Text,
+    mailAppOrigin :: Text,
+    emailVerificationLifetime :: NominalDiffTime,
+    passwordResetLifetime :: NominalDiffTime,
+    mailDelivery :: MailDelivery
+  }
+  deriving (Eq, Show)
+
+-- File settings plus the SMTP password when delivery is smtp (from the environment).
+data LoadedMail
+  = LoadedMailLog MailFileSettings
+  | LoadedMailSmtp MailFileSettings String
   deriving (Eq, Show)
 
 data ConfigError
@@ -140,17 +184,18 @@ longestDuration :: NominalDiffTime
 longestDuration = 365 * 86400
 
 -- Settings that can be committed live in a YAML file, whose path is the one required variable for it.
--- Anything secret does not belong in either: there is none yet.
+-- The SMTP password is not in the file; loadConfig reads WHORLYTAIL_SMTP_PASSWORD when delivery is smtp.
 --
 -- The file is checked in full: a key it does not know, a key that is missing, a key given twice,
 -- a value of the wrong kind or an unreasonable value each stop the server from starting.
 parseFileSettings :: Value -> Either String FileSettings
 parseFileSettings = parseEither $ withObject "config file" $ \top -> do
-  onlyKeys "config file" ["sessions", "rateLimits", "passwordHashing"] top
+  onlyKeys "config file" ["sessions", "rateLimits", "passwordHashing", "mail"] top
   FileSettings
     <$> (top .: "sessions" >>= withObject "sessions" sessionSettings)
     <*> (top .: "rateLimits" >>= withObject "rateLimits" rateLimitSettings)
     <*> (top .: "passwordHashing" >>= withObject "passwordHashing" hashingSettings)
+    <*> (top .: "mail" >>= withObject "mail" mailFileSettings)
   where
     sessionSettings fields = do
       onlyKeys "sessions" ["inactivityTimeout", "absoluteLifetime", "touchInterval"] fields
@@ -161,20 +206,83 @@ parseFileSettings = parseEither $ withObject "config file" $ \top -> do
       unless (inactivity <= absolute) (fail "inactivityTimeout must not be longer than absoluteLifetime")
       pure (SessionConfig inactivity absolute touch)
     rateLimitSettings fields = do
-      onlyKeys "rateLimits" ["logIn", "signUp", "changePassword", "maxTrackedKeys"] fields
+      onlyKeys
+        "rateLimits"
+        [ "logIn",
+          "signUp",
+          "changePassword",
+          "requestPasswordReset",
+          "completePasswordReset",
+          "verifyEmail",
+          "requestEmailChange",
+          "maxTrackedKeys"
+        ]
+        fields
       logIn <- subsection fields "logIn" ["perClient", "perUsername"]
       signUp <- subsection fields "signUp" ["perClient"]
       changePassword <- subsection fields "changePassword" ["perClient", "perAccount"]
+      requestPasswordReset <- subsection fields "requestPasswordReset" ["perClient", "perUsername"]
+      completePasswordReset <- subsection fields "completePasswordReset" ["perClient"]
+      verifyEmail <- subsection fields "verifyEmail" ["perClient"]
+      requestEmailChange <- subsection fields "requestEmailChange" ["perClient", "perAccount"]
       RateLimitConfig
         <$> limit logIn "perClient"
         <*> limit logIn "perUsername"
         <*> limit signUp "perClient"
         <*> limit changePassword "perClient"
         <*> limit changePassword "perAccount"
+        <*> limit requestPasswordReset "perClient"
+        <*> limit requestPasswordReset "perUsername"
+        <*> limit completePasswordReset "perClient"
+        <*> limit verifyEmail "perClient"
+        <*> limit requestEmailChange "perClient"
+        <*> limit requestEmailChange "perAccount"
         <*> bounded fields "maxTrackedKeys" (100, 10_000_000)
     hashingSettings fields = do
       onlyKeys "passwordHashing" ["maxConcurrent", "maxQueued"] fields
       HashingConfig <$> bounded fields "maxConcurrent" (1, 64) <*> bounded fields "maxQueued" (0, 10_000)
+    mailFileSettings fields = do
+      onlyKeys
+        "mail"
+        [ "fromAddress",
+          "fromName",
+          "appOrigin",
+          "emailVerificationLifetime",
+          "passwordResetLifetime",
+          "delivery"
+        ]
+        fields
+      fromAddress <- fields .: "fromAddress" >>= parseEmailField
+      fromName <- fields .: "fromName" >>= nonEmptyText "fromName"
+      appOrigin <- fields .: "appOrigin" >>= parseAppOrigin
+      MailFileSettings fromAddress fromName appOrigin
+        <$> duration fields "emailVerificationLifetime"
+        <*> duration fields "passwordResetLifetime"
+        <*> (fields .: "delivery" >>= withObject "delivery" parseDelivery)
+    parseDelivery fields = do
+      kind <- fields .: "kind"
+      case kind :: Text of
+        "log" -> do
+          onlyKeys "delivery" ["kind"] fields
+          pure MailDeliveryLog
+        "smtp" -> do
+          onlyKeys "delivery" ["kind", "host", "port", "username"] fields
+          host <- fields .: "host" >>= nonEmptyText "host"
+          portValue <- fields .: "port"
+          unless (portValue >= 1 && portValue <= 65535) (fail "port must be between 1 and 65535")
+          username <- fields .: "username" >>= nonEmptyText "username"
+          pure (MailDeliverySmtp (SmtpFileSettings host (fromIntegral (portValue :: Int)) username))
+        _ -> fail ("delivery.kind must be \"log\" or \"smtp\", not " <> show kind)
+    parseEmailField raw = case checkEmail raw of
+      Left _ -> fail "fromAddress is not a usable email address"
+      Right address -> pure address
+    nonEmptyText label raw =
+      if Text.null (Text.strip raw)
+        then fail (label <> " must not be empty")
+        else pure raw
+    parseAppOrigin raw = case parseOneAllowedOrigin raw of
+      Nothing -> fail "appOrigin must be an https origin with no path"
+      Just origin -> pure origin
 
 -- A section of the file that holds nothing but the named keys
 subsection :: Object -> Key -> [Key] -> Parser Object
@@ -234,14 +342,34 @@ loadConfig = do
   allowedOriginsVar <- required "WHORLYTAIL_ALLOWED_ORIGIN"
   configFileVar <- required "WHORLYTAIL_CONFIG"
   settingsLoaded <- either (pure . Left) loadConfigFile configFileVar
-  pure $
+  smtpPassword <- lookupEnv "WHORLYTAIL_SMTP_PASSWORD"
+  pure $ do
+    settingsValue <- settingsLoaded
+    loadedMail <- loadMail (mailSettings settingsValue) smtpPassword
     Config
       <$> (portVar >>= parsePort "WHORLYTAIL_PORT")
       <*> accountsVar
       <*> tenantsVar
       <*> (serverNameVar >>= parseServerName "WHORLYTAIL_SERVER_NAME")
       <*> (allowedOriginsVar >>= parseOrigins "WHORLYTAIL_ALLOWED_ORIGIN")
-      <*> settingsLoaded
+      <*> pure settingsValue
+      <*> pure loadedMail
+
+loadMail :: MailFileSettings -> Maybe String -> Either ConfigError LoadedMail
+loadMail settings smtpPassword = case mailDelivery settings of
+  MailDeliveryLog -> Right (LoadedMailLog settings)
+  MailDeliverySmtp _ -> case smtpPassword of
+    Nothing -> Left (MissingVariable "WHORLYTAIL_SMTP_PASSWORD")
+    Just "" -> Left (MalformedVariable "WHORLYTAIL_SMTP_PASSWORD" "")
+    Just password -> Right (LoadedMailSmtp settings password)
+
+mailIdentityOf :: MailFileSettings -> MailIdentity
+mailIdentityOf settings =
+  MailIdentity
+    { identityFromAddress = mailFromAddress settings,
+      identityFromName = mailFromName settings,
+      identityAppOrigin = mailAppOrigin settings
+    }
 
 required :: String -> IO (Either ConfigError String)
 required name = maybe (Left (MissingVariable name)) Right <$> lookupEnv name

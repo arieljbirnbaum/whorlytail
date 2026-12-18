@@ -63,9 +63,12 @@ Nothing in this list is written in the repository. The workflow only names the v
 | `WHORLYTAIL_API_ORIGIN` | variable | environment `server` | Browser origin of the API (`https://` host, optional port, no path). The site publisher and the web client workflow write it into `apiOrigin`. The server deploy does not read it. Not a credential. |
 | `WHORLYTAIL_ALLOWED_ORIGIN` | variable | environment `server` | Browser origins allowed to call the API. Exact, never `*`. One origin, or several separated by commas with no spaces (for example the production site and the preview site). |
 | `WHORLYTAIL_CONFIG` | variable | environment `server` | Installed path of `config.yaml`, mode `0640`, group `SERVICE_GROUP`. |
+| `WHORLYTAIL_SMTP_PASSWORD` | secret | environment `server` / host env file | SMTP password when `mail.delivery.kind` is `smtp` (Cloudflare Email Sending API token with Email Sending Edit). Required for `serve` with the committed production mail settings. Never put it in `config.yaml`. |
 | `SERVER_GLIBC` | variable | repository | Highest glibc version the host provides, such as a dotted version. Not an environment variable. |
 
-`config.yaml` is the server's settings (session lifetimes, rate limits, password-hashing bounds). It is committed, it holds nothing secret, and it is replaced on every deploy. A setting that differs on the host belongs in that file. See `docs/design/sessions.md` and `docs/design/login-hardening.md`.
+`config.yaml` is the server's settings (session lifetimes, rate limits, password-hashing bounds, mail). It is committed, it holds nothing secret, and it is replaced on every deploy. A setting that differs on the host belongs in that file. See `docs/design/sessions.md`, `docs/design/login-hardening.md`, and `docs/design/password-reset.md`.
+
+Outbound mail for verified-email password reset uses Cloudflare Email Sending on `*.ailurid.app`. Ops must onboard the sending domain in Cloudflare DNS and set `WHORLYTAIL_SMTP_PASSWORD` before deploy; without it the server refuses to start when delivery is `smtp`.
 
 ## Migrations
 

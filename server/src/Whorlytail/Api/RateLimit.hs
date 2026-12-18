@@ -94,7 +94,13 @@ data RateLimits = RateLimits
     logInPerUsername :: Limiter Username,
     signUpPerClient :: Limiter ClientKey,
     changePasswordPerClient :: Limiter ClientKey,
-    changePasswordPerAccount :: Limiter Username
+    changePasswordPerAccount :: Limiter Username,
+    requestPasswordResetPerClient :: Limiter ClientKey,
+    requestPasswordResetPerUsername :: Limiter Username,
+    completePasswordResetPerClient :: Limiter ClientKey,
+    verifyEmailPerClient :: Limiter ClientKey,
+    requestEmailChangePerClient :: Limiter ClientKey,
+    requestEmailChangePerAccount :: Limiter Username
   }
 
 newRateLimits :: RateLimitConfig -> IO RateLimits
@@ -105,5 +111,11 @@ newRateLimits config =
     <*> newLimiter (Config.signUpPerClient config) tracked
     <*> newLimiter (Config.changePasswordPerClient config) tracked
     <*> newLimiter (Config.changePasswordPerAccount config) tracked
+    <*> newLimiter (Config.requestPasswordResetPerClient config) tracked
+    <*> newLimiter (Config.requestPasswordResetPerUsername config) tracked
+    <*> newLimiter (Config.completePasswordResetPerClient config) tracked
+    <*> newLimiter (Config.verifyEmailPerClient config) tracked
+    <*> newLimiter (Config.requestEmailChangePerClient config) tracked
+    <*> newLimiter (Config.requestEmailChangePerAccount config) tracked
   where
     tracked = maxTrackedKeys config

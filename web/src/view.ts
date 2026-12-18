@@ -115,6 +115,10 @@ export function createView(document: Document): View {
     },
     setWho(username) {
       model.who.value = username;
+      if (username === null) model.verifiedEmail.value = null;
+    },
+    setVerifiedEmail(email) {
+      model.verifiedEmail.value = email;
     },
     clearAuthFields() {
       model.authClearToken.value += 1;

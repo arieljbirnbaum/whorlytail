@@ -276,6 +276,17 @@ button.quiet-history:disabled {
   font-size: 1.05rem;
 }
 
+.auth-copy,
+.password-copy {
+  margin: 0;
+  color: var(--wt-quiet);
+  font-size: 0.9rem;
+}
+
+.auth-secondary {
+  justify-self: start;
+}
+
 form {
   display: grid;
   gap: 0.55rem;

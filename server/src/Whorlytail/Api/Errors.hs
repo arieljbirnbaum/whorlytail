@@ -106,6 +106,9 @@ data ApiError
   | CreatePlanRefused CreatePlanRejection
   | RenamePlanRefused RenamePlanRejection
   | ChangePasswordRefused ChangePasswordRejection
+  | RequestEmailChangeRefused RequestEmailChangeRejection
+  | VerifyEmailRefused VerifyEmailRejection
+  | CompletePasswordResetRefused CompletePasswordResetRejection
   | SetAccountTimeZoneRefused SetAccountTimeZoneRejection
   | SetPlanTimeZoneRefused SetPlanTimeZoneRejection
   | ClearPlanTimeZoneRefused ClearPlanTimeZoneRejection
@@ -145,6 +148,11 @@ httpStatus err = case err of
   SessionExpired -> unauthorized401
   ChangePasswordRefused CurrentPasswordWrong -> unprocessableEntity422
   ChangePasswordRefused (NewPasswordRejected _) -> unprocessableEntity422
+  RequestEmailChangeRefused (EmailAddressRejected _) -> unprocessableEntity422
+  RequestEmailChangeRefused EmailAddressTaken -> conflict409
+  VerifyEmailRefused EmailTokenInvalid -> unprocessableEntity422
+  CompletePasswordResetRefused ResetTokenInvalid -> unprocessableEntity422
+  CompletePasswordResetRefused (ResetPasswordRejected _) -> unprocessableEntity422
   LogInRefused InvalidCredentials -> unauthorized401
   CreatePlanRefused PlanIdTaken -> conflict409
   SignUpRefused UsernameTaken -> conflict409
@@ -172,6 +180,11 @@ responseBody err = case err of
   SessionExpired -> wrapped ("sessionExpired" .= object [])
   ChangePasswordRefused CurrentPasswordWrong -> rejected "currentPasswordWrong"
   ChangePasswordRefused (NewPasswordRejected rejection) -> rejected (renderPasswordRejection rejection)
+  RequestEmailChangeRefused (EmailAddressRejected rejection) -> rejected (renderEmailRejection rejection)
+  RequestEmailChangeRefused EmailAddressTaken -> rejected "emailAddressTaken"
+  VerifyEmailRefused EmailTokenInvalid -> rejected "emailTokenInvalid"
+  CompletePasswordResetRefused ResetTokenInvalid -> rejected "resetTokenInvalid"
+  CompletePasswordResetRefused (ResetPasswordRejected rejection) -> rejected (renderPasswordRejection rejection)
   SignUpRefused (SignUpPasswordRejected rejection) -> rejected (renderPasswordRejection rejection)
   Internal -> wrapped ("internal" .= object [])
   SignUpRefused InviteInvalid -> rejected "inviteInvalid"

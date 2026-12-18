@@ -21,6 +21,7 @@ import Whorlytail.SessionPolicySpec qualified as SessionPolicySpec
 import Whorlytail.SessionsSpec qualified as SessionsSpec
 import Whorlytail.Tenant.BacklogStoreSpec qualified as BacklogStoreSpec
 import Whorlytail.UriSpec qualified as UriSpec
+import Whorlytail.UserPasswordResetSpec qualified as UserPasswordResetSpec
 import Whorlytail.WireSpec qualified as WireSpec
 
 main :: IO ()
@@ -40,6 +41,7 @@ main =
         CorsSpec.tests,
         DeleteAccountSpec.tests,
         ResetPasswordSpec.tests,
+        UserPasswordResetSpec.tests,
         ErrorsSpec.tests,
         JsonSpec.tests,
         BacklogStoreSpec.tests,

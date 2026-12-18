@@ -44,6 +44,11 @@ everyError =
     ServerBusy,
     ChangePasswordRefused CurrentPasswordWrong,
     ChangePasswordRefused (NewPasswordRejected PasswordTooShort),
+    RequestEmailChangeRefused (EmailAddressRejected EmailMalformed),
+    RequestEmailChangeRefused EmailAddressTaken,
+    VerifyEmailRefused EmailTokenInvalid,
+    CompletePasswordResetRefused ResetTokenInvalid,
+    CompletePasswordResetRefused (ResetPasswordRejected PasswordTooShort),
     SignUpRefused (SignUpPasswordRejected PasswordTooLong),
     LogInRefused InvalidCredentials,
     CreatePlanRefused PlanIdTaken,
@@ -80,6 +85,11 @@ expectedStatus = \case
   ServerBusy -> 503
   ChangePasswordRefused CurrentPasswordWrong -> 422
   ChangePasswordRefused (NewPasswordRejected _) -> 422
+  RequestEmailChangeRefused (EmailAddressRejected _) -> 422
+  RequestEmailChangeRefused EmailAddressTaken -> 409
+  VerifyEmailRefused EmailTokenInvalid -> 422
+  CompletePasswordResetRefused ResetTokenInvalid -> 422
+  CompletePasswordResetRefused (ResetPasswordRejected _) -> 422
   SignUpRefused (SignUpPasswordRejected _) -> 422
   LogInRefused InvalidCredentials -> 401
   CreatePlanRefused PlanIdTaken -> 409

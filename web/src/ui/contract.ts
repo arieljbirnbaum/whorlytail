@@ -31,6 +31,10 @@ export type ViewActions = {
   signUp(input: SignUpInput): void;
   logOut(): void;
   changePassword(currentPassword: string, newPassword: string): void;
+  requestPasswordReset(username: string): void;
+  completePasswordReset(token: string, newPassword: string): void;
+  verifyEmail(token: string): void;
+  requestEmailChange(email: string): void;
   createPlan(name: string): void;
   openPlan(plan: string): void;
   addGoal(plan: string, title: string, description: string): string;
@@ -71,6 +75,7 @@ export type View = {
   setMode(mode: "auth" | "workspace"): void;
   setNotice(text: string, tone: NoticeTone): void;
   setWho(username: string | null): void;
+  setVerifiedEmail(email: string | null): void;
   clearAuthFields(): void;
   clearUndoHistory(): void;
   setPlansVersion(version: number): void;

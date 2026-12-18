@@ -33,7 +33,7 @@ import Whorlytail.Accounts.PasswordHasher (PasswordHasher)
 import Whorlytail.Accounts.SessionPolicy (SessionPolicy (..))
 import Whorlytail.Accounts.Session (Session, endSession, sessionAccount, sessionUsername)
 import Whorlytail.Accounts.Types (PlanId, SessionToken, Username (..), usernameIsValid)
-import Whorlytail.Api.Account (AccountCommand (..), SessionDelivery (..), SomeAccountCommand (..), encodeSessionToken, runAccountCommand)
+import Whorlytail.Api.Account (AccountCommand (..), SessionDelivery (..), SomeAccountCommand (..), encodeAccountResult, encodeSessionToken, runAccountCommand)
 import Whorlytail.Api.Auth (AuthFailure (..), Channel (..), Presented (..), presented, sessionFor)
 import Whorlytail.Api.BacklogCommandResult (backlogCommandOutcome)
 import Whorlytail.Api.BacklogQuery (SomeBacklogQuery (..), encodeQueryResult, parseBacklogQuery, runQuery)
@@ -49,8 +49,9 @@ import Whorlytail.Api.Routes (Api, PostedBody (..), Replied, api)
 import Whorlytail.Api.SessionCookie (clearedSessionCookie, newSessionCookie)
 import Whorlytail.Api.Uri (UriContext (..), UriRejection, parsePlanUri, planUris, renderPlanUri)
 import Whorlytail.BacklogCommand (BacklogCommand, SomeBacklogCommand (..), parseBacklogCommand)
-import Whorlytail.Config (AllowedOrigins, ServerName)
+import Whorlytail.Config (AllowedOrigins, MailFileSettings, ServerName)
 import Whorlytail.Json (DecodeError (..), IdParser, decodeWith, encodeAccepted, unexpectedFields)
+import Whorlytail.Mail (MailIdentity, Mailer)
 import Whorlytail.Tenant.BacklogStore (LoadError, LoadedPlan (..), StoredCommand (..), executeCommand, loadPlan)
 import Whorlytail.Tenant.Db qualified as Tenant
 import Whorlytail.Tenant.Db (PlanDb)
@@ -64,6 +65,9 @@ data Env = Env
     passwordHasher :: PasswordHasher,
     rateLimits :: RateLimits,
     refusals :: RefusalLog,
+    mailer :: Mailer,
+    mailIdentity :: MailIdentity,
+    mailSettings :: MailFileSettings,
     -- Every use of the time goes through here so tests can set it
     clock :: IO UTCTime
   }
@@ -98,11 +102,22 @@ rpc env authorization cookie posted =
       now <- liftIO (clock env)
       let caller = callerOf posted
       limitAccountCommand env now caller command
-      liftIO (runAccountCommand (accountsDb env) (passwordHasher env) (sessionPolicy env) now command) >>= \case
-        Left err -> hashingFailed env now err
-        Right result -> do
-          liftIO (settleLoginLimits env now caller command result)
-          accountResult env command result
+      liftIO
+        ( runAccountCommand
+            (accountsDb env)
+            (passwordHasher env)
+            (sessionPolicy env)
+            (mailer env)
+            (mailIdentity env)
+            (mailSettings env)
+            now
+            command
+        )
+        >>= \case
+          Left err -> hashingFailed env now err
+          Right result -> do
+            liftIO (settleLoginLimits env now caller command result)
+            accountResult env command result
     Nothing -> do
       (session, channel) <- authenticated env posted authorization cookie
       body <- decodePostedJson posted
@@ -130,9 +145,37 @@ rpc env authorization cookie posted =
             ChangePassword {} -> do
               now <- liftIO (clock env)
               limitProfileCommand env now (callerOf posted) session command
-              liftIO (runProfileCommand (accountsDb env) (passwordHasher env) now session command) >>= \case
-                Left err -> hashingFailed env now err
-                Right result -> either throwApiError (reply env channel) (profileResult command result)
+              liftIO
+                ( runProfileCommand
+                    (accountsDb env)
+                    (passwordHasher env)
+                    (mailer env)
+                    (mailIdentity env)
+                    (mailSettings env)
+                    now
+                    session
+                    command
+                )
+                >>= \case
+                  Left err -> hashingFailed env now err
+                  Right result -> either throwApiError (reply env channel) (profileResult command result)
+            RequestEmailChange {} -> do
+              now <- liftIO (clock env)
+              limitProfileCommand env now (callerOf posted) session command
+              liftIO
+                ( runProfileCommand
+                    (accountsDb env)
+                    (passwordHasher env)
+                    (mailer env)
+                    (mailIdentity env)
+                    (mailSettings env)
+                    now
+                    session
+                    command
+                )
+                >>= \case
+                  Left err -> hashingFailed env now err
+                  Right result -> either throwApiError (reply env channel) (profileResult command result)
         "plan" -> fmap noHeader $ do
           let context = uriContext env session
           (plan, (SomeBacklogCommand command, (key, expected))) <-
@@ -163,8 +206,8 @@ query env authorization cookie posted = do
       account <- liftIO (readAccount (accountsDb env) (sessionAccount session))
       case account of
         Nothing -> respondInternal ("missing account" :: Text)
-        Just (name, zone, revision) ->
-          pure (readResponse requested revision (encodeProfileQueryResult profileQuery (profileFacts profileQuery name zone)))
+        Just (name, zone, email, revision) ->
+          pure (readResponse requested revision (encodeProfileQueryResult profileQuery (profileFacts profileQuery name zone email)))
     "plan" -> do
       (plan, (SomeBacklogQuery backlogQuery, requested)) <-
         decodeRequest (addressed context (\_ fields -> (,) <$> lift (parseBacklogQuery fields) <*> lift (parseRequestedVersion fields))) payload
@@ -191,6 +234,16 @@ limitAccountCommand env now caller command = case command of
     limitWith env now LogInPerClientLimit RateLimitClient (logInPerClient (rateLimits env)) (clientKeyOf caller)
     -- Only names that can exist are counted, so the limiter cannot be filled with arbitrary text
     when (usernameIsValid spelled) (limitWith env now LogInPerUsernameLimit RateLimitUsername (logInPerUsername (rateLimits env)) name)
+  RequestPasswordReset name@(Username spelled) -> do
+    noteCallerClaim env now caller
+    limitWith env now RequestPasswordResetPerClientLimit RateLimitClient (requestPasswordResetPerClient (rateLimits env)) (clientKeyOf caller)
+    when (usernameIsValid spelled) (limitWith env now RequestPasswordResetPerUsernameLimit RateLimitUsername (requestPasswordResetPerUsername (rateLimits env)) name)
+  CompletePasswordReset {} -> do
+    noteCallerClaim env now caller
+    limitWith env now CompletePasswordResetPerClientLimit RateLimitClient (completePasswordResetPerClient (rateLimits env)) (clientKeyOf caller)
+  VerifyEmail {} -> do
+    noteCallerClaim env now caller
+    limitWith env now VerifyEmailPerClientLimit RateLimitClient (verifyEmailPerClient (rateLimits env)) (clientKeyOf caller)
 
 limitProfileCommand :: Env -> UTCTime -> Client -> Session -> ProfileCommand r -> Handler ()
 limitProfileCommand env now caller session command = case command of
@@ -198,6 +251,10 @@ limitProfileCommand env now caller session command = case command of
     noteCallerClaim env now caller
     limitWith env now ChangePasswordPerClientLimit RateLimitClient (changePasswordPerClient (rateLimits env)) (clientKeyOf caller)
     limitWith env now ChangePasswordPerAccountLimit RateLimitAccount (changePasswordPerAccount (rateLimits env)) (sessionUsername session)
+  RequestEmailChange {} -> do
+    noteCallerClaim env now caller
+    limitWith env now RequestEmailChangePerClientLimit RateLimitClient (requestEmailChangePerClient (rateLimits env)) (clientKeyOf caller)
+    limitWith env now RequestEmailChangePerAccountLimit RateLimitAccount (requestEmailChangePerAccount (rateLimits env)) (sessionUsername session)
   SetTimeZone {} -> pure ()
 
 limitWith :: (Ord key) => Env -> UTCTime -> Refusal -> RateLimitScope -> Limiter key -> key -> Handler ()
@@ -222,6 +279,9 @@ settleLoginLimits env now caller command result = case command of
       when (usernameIsValid spelled) (reset (logInPerUsername (rateLimits env)) name)
     Left _ -> pure ()
   SignUp {} -> pure ()
+  RequestPasswordReset {} -> pure ()
+  CompletePasswordReset {} -> pure ()
+  VerifyEmail {} -> pure ()
 
 hashingFailed :: Env -> UTCTime -> PasswordHashingError -> Handler a
 hashingFailed env now HashingBusy = do
@@ -296,6 +356,10 @@ deliveryOf :: AccountCommand r -> SessionDelivery
 deliveryOf command = case command of
   SignUp _ _ _ _ delivery -> delivery
   LogIn _ _ delivery -> delivery
+  -- Cookie delivery only applies to commands that start a session
+  RequestPasswordReset {} -> AsToken
+  CompletePasswordReset {} -> AsToken
+  VerifyEmail {} -> AsToken
 
 cookieText :: ByteString -> Text
 cookieText = decodeASCII
@@ -322,6 +386,9 @@ accountResult :: Env -> AccountCommand r -> r -> Handler Replied
 accountResult env command result = case command of
   SignUp _ _ _ _ delivery -> either (throwApiError . SignUpRefused) (pure . deliver env delivery) result
   LogIn _ _ delivery -> either (throwApiError . LogInRefused) (pure . deliver env delivery) result
+  RequestPasswordReset {} -> pure (noHeader (encodeAccountResult command result))
+  CompletePasswordReset {} -> either (throwApiError . CompletePasswordResetRefused) (const (pure (noHeader (encodeAccepted ())))) result
+  VerifyEmail {} -> either (throwApiError . VerifyEmailRefused) (const (pure (noHeader (encodeAccepted ())))) result
 
 finishWorking :: WorkingResult ApiError -> Handler Value
 finishWorking result = case result of
@@ -345,6 +412,7 @@ profileResult :: ProfileCommand r -> r -> Either ApiError ProfileReply
 profileResult command = case command of
   SetTimeZone {} -> either (Left . SetAccountTimeZoneRefused) (Right . Answer . encodeAccepted)
   ChangePassword {} -> either (Left . ChangePasswordRefused) (Right . NewSession)
+  RequestEmailChange {} -> either (Left . RequestEmailChangeRefused) (Right . Answer . encodeAccepted)
 
 withPlan :: Env -> Session -> PlanId -> (PlanDb -> IO (Either LoadError a)) -> Handler a
 withPlan env session plan action =
