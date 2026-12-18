@@ -133,6 +133,7 @@ test-suite whorlytail-server-test
     Whorlytail.HttpSpec
     Whorlytail.JsonSpec
     Whorlytail.LoginHardeningSpec
+    Whorlytail.MailSpec
     Whorlytail.PlansSpec
     Whorlytail.RateLimitSpec
     Whorlytail.RefusalsSpec

@@ -12,14 +12,12 @@ module Whorlytail.Mail
   )
 where
 
-import Data.IORef (IORef, atomicModifyIORef')
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Lazy qualified as LazyText
 import Network.Mail.Mime (Address (..), simpleMail')
 import Network.Mail.SMTP (sendMailWithLoginTLS')
 import Network.Socket (PortNumber)
-import System.IO (hPutStrLn, stderr)
 import Whorlytail.Email (Email (..), emailText)
 
 data OutboundMessage = OutboundMessage
@@ -40,13 +38,18 @@ data Mailer = Mailer
   { sendMail :: OutboundMessage -> IO ()
   }
 
-newLogMailer :: IORef [OutboundMessage] -> Mailer
-newLogMailer sink =
+newLogMailer :: (Text -> IO ()) -> Mailer
+newLogMailer writeLine =
   Mailer
-    { sendMail = \message -> do
-        atomicModifyIORef' sink (\earlier -> (earlier <> [message], ()))
-        hPutStrLn stderr ("whorlytail-server: mail to " <> Text.unpack (emailText (messageTo message)) <> ": " <> Text.unpack (messageSubject message))
+    { sendMail = \message -> writeLine (mailLogLine message)
     }
+
+mailLogLine :: OutboundMessage -> Text
+mailLogLine message =
+  "whorlytail-server: mail to "
+    <> emailText (messageTo message)
+    <> ": "
+    <> messageSubject message
 
 newSmtpMailer :: String -> PortNumber -> String -> String -> MailIdentity -> Mailer
 newSmtpMailer host port username password identity =

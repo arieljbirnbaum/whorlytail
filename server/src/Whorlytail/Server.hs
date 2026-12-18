@@ -42,7 +42,6 @@ import Whorlytail.Api.Errors (ApiError (Internal), apiErrorResponse, logInternal
 import Whorlytail.Api.Handlers (Env (..), application)
 import Whorlytail.Api.RateLimit (newRateLimits)
 import Whorlytail.Api.Refusals (newRefusalLog)
-import Data.IORef (newIORef)
 import Whorlytail.Config
   ( Config,
     LoadedMail (..),
@@ -78,8 +77,8 @@ runServer config = do
   limits <- newRateLimits (Config.rateLimits fromFile)
   started <- getCurrentTime
   refusalLog <- newRefusalLog (TextIO.hPutStrLn stderr) refusalReportInterval started
-  outbound <- mailerFor (Config.mail config) identity
-  let env =
+  let outbound = mailerFor (Config.mail config) identity
+      env =
         Env
           { accountsDb = db,
             tenantsDir = Config.tenantsDir config,
@@ -104,21 +103,19 @@ runServer config = do
 refusalReportInterval :: NominalDiffTime
 refusalReportInterval = 60
 
-mailerFor :: LoadedMail -> MailIdentity -> IO Mailer
+mailerFor :: LoadedMail -> MailIdentity -> Mailer
 mailerFor loaded identity = case loaded of
-  LoadedMailLog _ -> newLogMailer <$> newIORef []
+  LoadedMailLog _ -> newLogMailer (TextIO.hPutStrLn stderr)
   LoadedMailSmtp settings password ->
     case Config.mailDelivery settings of
-      MailDeliveryLog -> newLogMailer <$> newIORef []
+      MailDeliveryLog -> newLogMailer (TextIO.hPutStrLn stderr)
       MailDeliverySmtp smtp ->
-        pure
-          ( newSmtpMailer
-              (Text.unpack (smtpHost smtp))
-              (smtpPort smtp)
-              (Text.unpack (smtpUsername smtp))
-              password
-              identity
-          )
+        newSmtpMailer
+          (Text.unpack (smtpHost smtp))
+          (smtpPort smtp)
+          (Text.unpack (smtpUsername smtp))
+          password
+          identity
 
 openAccountsOrDie :: Config -> IO AccountsDb
 openAccountsOrDie config =
