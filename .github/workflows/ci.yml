@@ -1,10 +1,9 @@
 name: CI
 
-# A push to master builds, fills the caches, and uploads the arm64 server.
-# Tests, lints, browser runs, and the differential suite run on
-# pull_request and workflow_dispatch. A push skips those checks.
-# The push trigger is the master branch, so a tag push does not start CI.
-# The production tag that deploy moves is one of those tags.
+# Pull requests, master pushes, and workflow_dispatch run the full suite.
+# Rapid master merges cancel the previous push run so the tip is what gets
+# verified. The push trigger is the master branch, so a tag push does not
+# start CI. The production tag that deploy moves is one of those tags.
 on:
   push:
     branches:
@@ -15,10 +14,11 @@ on:
 permissions:
   contents: read
 
-# One run per ref. Cancel superseded runs on every branch except the default.
+# One run per ref. Cancel a superseded run so the latest commit is the one
+# that finishes, including master.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+  cancel-in-progress: true
 
 jobs:
   changes:
@@ -71,6 +71,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # ubuntu-latest ships GHC 9.14.2; setup still installs 9.14.1. On x64
+      # that install lands in /usr/local/.ghcup, and setup also reads
+      # ~/.ghcup/bin. Restore both before setup. The key matches the
+      # differential job so one cache serves both.
+      - name: Cache GHCup
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.ghcup
+            /usr/local/.ghcup
+          key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-9.14.1-cabal-3.16.1.0
+
       - id: setup
         uses: haskell-actions/setup@9f3ac506801e8cf9661c4418b85eac599d33e426 # v2.13.1
         with:
@@ -110,13 +122,12 @@ jobs:
         run: cabal build all --ghc-options=-Werror
 
       - name: Test
-        if: success() && github.event_name != 'push'
         run: cabal test all --test-show-details=direct --ghc-options=-Werror
 
   architecture:
     name: architecture
     needs: changes
-    if: needs.changes.outputs.code == 'true' && github.event_name != 'push'
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -158,8 +169,7 @@ jobs:
 
       # Packages include Mathlib oleans under mathlib/.lake/build.
       # ~/.cache/mathlib is the .ltar download cache `lake exe cache get`
-      # reads. The project's own spec/.lake/build is left uncached.
-      # On a local checkout packages are ~8.3 GB raw, ~2.4 GB zstd-1;
+      # reads. On a local checkout packages are ~8.3 GB raw, ~2.4 GB zstd-1;
       # the .ltars add ~458 MB raw / ~452 MB zstd. Together ~2.85 GB,
       # under the 10 GB repo cap with the Cabal store still in budget.
       - name: Cache Lean packages
@@ -173,14 +183,38 @@ jobs:
             lean-pkgs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-
             lean-pkgs-${{ runner.os }}-${{ runner.arch }}-
 
+      # Mathlib's cache and the package tree above restore oleans only.
+      # `whorlytail-ref` is a lean_exe, so lake then rebuilds the :c.o
+      # facet for every imported module (~800 native objects, ~135s)
+      # unless `.lake/build/ir` is restored. Those objects and traces
+      # live in `ir`; they gzip to ~140 MB with the project build, so
+      # this cache stays off the olean tree. Restore after the package
+      # cache, which would otherwise replace the package directories.
+      - name: Cache Lean native objects
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            spec/.lake/build
+            spec/.lake/packages/mathlib/.lake/build/ir
+            spec/.lake/packages/aesop/.lake/build/ir
+            spec/.lake/packages/batteries/.lake/build/ir
+            spec/.lake/packages/importGraph/.lake/build/ir
+            spec/.lake/packages/LeanSearchClient/.lake/build/ir
+            spec/.lake/packages/plausible/.lake/build/ir
+            spec/.lake/packages/proofwidgets/.lake/build/ir
+            spec/.lake/packages/Qq/.lake/build/ir
+          key: lean-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-${{ hashFiles('spec/lake-manifest.json') }}-${{ hashFiles('spec/lakefile.toml', 'spec/**/*.lean') }}
+          restore-keys: |
+            lean-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-${{ hashFiles('spec/lake-manifest.json') }}-
+            lean-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-
+
       # use-mathlib-cache still runs `lake exe cache get` before
       # `lake build`. With a restored package tree that is a cheap
       # fallback, not a full Mathlib download.
-      # A push fetches Lean packages and does not build the spec.
       - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
         with:
           lake-package-directory: spec
-          build: "${{ github.event_name != 'push' && 'true' || 'false' }}"
+          build: "true"
           test: "false"
           lint: "false"
           use-mathlib-cache: "true"
@@ -204,7 +238,7 @@ jobs:
           key: lean-fmt-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-${{ steps.lean-fmt.outputs.rev }}
 
       - name: Build lean-fmt
-        if: success() && github.event_name == 'push' && steps.lean-fmt-cache.outputs.cache-hit != 'true'
+        if: success() && steps.lean-fmt-cache.outputs.cache-hit != 'true'
         working-directory: spec/.lake/packages/lean-fmt
         run: lake build
 
@@ -213,14 +247,12 @@ jobs:
       # sources), 2 is an infrastructure failure. `--check` belongs to
       # `format`, not to this subcommand.
       - name: lean-fmt check
-        if: success() && github.event_name != 'push'
         working-directory: spec
         run: lake exe lean-fmt check
 
       # `lake build` above also builds the default whorlytail-ref target, the spec's backlog
       # run as a JSON-lines process. The differential job replays the core against it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: success() && github.event_name != 'push'
         with:
           name: whorlytail-ref
           path: spec/.lake/build/bin/whorlytail-ref
@@ -234,7 +266,7 @@ jobs:
     needs:
       - changes
       - spec
-    if: needs.changes.outputs.code == 'true' && github.event_name != 'push' && needs.spec.result == 'success'
+    if: needs.changes.outputs.code == 'true' && needs.spec.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -249,6 +281,16 @@ jobs:
 
       # Artifacts drop the executable bit.
       - run: chmod +x reference/whorlytail-ref
+
+      # Restore only: core owns this cache entry. Same key as core so a
+      # warm x64 GHCup tree skips the GHC 9.14.1 install.
+      - name: Restore GHCup
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.ghcup
+            /usr/local/.ghcup
+          key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-9.14.1-cabal-3.16.1.0
 
       - id: setup
         uses: haskell-actions/setup@9f3ac506801e8cf9661c4418b85eac599d33e426 # v2.13.1
@@ -378,7 +420,7 @@ jobs:
   browsers:
     name: cookie sessions in browsers
     needs: changes
-    if: needs.changes.outputs.code == 'true' && github.event_name != 'push'
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -431,23 +473,18 @@ jobs:
         run: npm ci
 
       - name: Format and lint
-        if: success() && github.event_name != 'push'
         run: npm run check
 
       - name: TypeScript standards
-        if: success() && github.event_name != 'push'
         run: npm run lint:standards
 
       - name: Typecheck
-        if: success() && github.event_name != 'push'
         run: npm run typecheck
 
       - name: Unit tests
-        if: success() && github.event_name != 'push'
         run: npm test
 
       - name: Config writer
-        if: success() && github.event_name != 'push'
         run: |
           set -euo pipefail
           tmp=$(mktemp)
@@ -467,17 +504,35 @@ jobs:
           python3 -c 'import json,sys; written=json.load(open(sys.argv[1],encoding="utf-8")); assert list(written)==["apiOrigin","serverName"]; assert written["apiOrigin"]=="https://api.example"; assert written["serverName"]=="whorlytail.test"' "$tmp"
 
       - name: Install browsers
-        if: success() && github.event_name != 'push'
         run: npx playwright install --with-deps chromium firefox webkit
 
+      # The stub holds one process-wide state and every spec resets it, so
+      # Playwright workers stay at 1. Each browser project gets its own
+      # stub port and runs beside the others.
       - name: Browser tests
-        if: success() && github.event_name != 'push'
-        run: npm run e2e
+        run: |
+          set -euo pipefail
+          npm run certificate
+          npm run build
+          pids=()
+          PLAYWRIGHT_CLIENT_BUILT=1 PLAYWRIGHT_PORT=8443 npx playwright test --project=chromium --workers=1 &
+          pids+=($!)
+          PLAYWRIGHT_CLIENT_BUILT=1 PLAYWRIGHT_PORT=8444 npx playwright test --project=firefox --workers=1 &
+          pids+=($!)
+          PLAYWRIGHT_CLIENT_BUILT=1 PLAYWRIGHT_PORT=8445 npx playwright test --project=webkit --workers=1 &
+          pids+=($!)
+          status=0
+          for pid in "${pids[@]}"; do
+            if ! wait "$pid"; then
+              status=1
+            fi
+          done
+          exit "$status"
 
   site:
     name: site publisher
     needs: changes
-    if: needs.changes.outputs.code == 'true' && github.event_name != 'push'
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

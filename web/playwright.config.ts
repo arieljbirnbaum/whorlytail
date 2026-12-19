@@ -1,7 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const port = "8443";
+const portFromEnv = process.env.PLAYWRIGHT_PORT;
+const port =
+  typeof portFromEnv === "string" && portFromEnv.length > 0
+    ? portFromEnv
+    : "8443";
 const origin = `https://127.0.0.1:${port}`;
+const clientAlreadyBuilt = process.env.PLAYWRIGHT_CLIENT_BUILT === "1";
 
 export default defineConfig({
   testDir: "tests",
@@ -18,8 +23,9 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
   },
   webServer: {
-    command:
-      "npm run certificate && npm run build && node ../harness/web/stub.mjs",
+    command: clientAlreadyBuilt
+      ? "node ../harness/web/stub.mjs"
+      : "npm run certificate && npm run build && node ../harness/web/stub.mjs",
     url: `${origin}/__test/health`,
     ignoreHTTPSErrors: true,
     reuseExistingServer: false,
