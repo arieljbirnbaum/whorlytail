@@ -1,4 +1,5 @@
 import { match } from "ts-pattern";
+import type { CycleInterval } from "../domain/tracks.ts";
 
 /** Intent port between the Pixi board leaf and Vue HUD. */
 
@@ -13,7 +14,26 @@ export type Intent =
   | { readonly kind: "openCycleReview"; readonly cycle: string }
   | { readonly kind: "inspectCycle"; readonly cycle: string }
   | { readonly kind: "closeReview" }
-  | { readonly kind: "trayDock"; readonly dock: "top" | "bottom" };
+  | { readonly kind: "trayDock"; readonly dock: "top" | "bottom" }
+  | {
+      readonly kind: "scheduleGoal";
+      readonly goal: string;
+      readonly cycle: string;
+    }
+  | { readonly kind: "unscheduleGoal"; readonly goal: string }
+  | {
+      readonly kind: "createCycle";
+      readonly track: string;
+      readonly interval: CycleInterval;
+    }
+  | {
+      readonly kind: "placeCycle";
+      readonly cycle: string;
+      readonly track: string;
+      readonly interval: CycleInterval;
+    }
+  | { readonly kind: "openCycleEndpoints"; readonly cycle: string }
+  | { readonly kind: "closeCycleEndpoints" };
 
 type ToggleFocusListener = (
   intent: Extract<Intent, { kind: "toggleFocus" }>,
@@ -44,6 +64,24 @@ type CloseReviewListener = (
   intent: Extract<Intent, { kind: "closeReview" }>,
 ) => void;
 type TrayDockListener = (intent: Extract<Intent, { kind: "trayDock" }>) => void;
+type ScheduleGoalListener = (
+  intent: Extract<Intent, { kind: "scheduleGoal" }>,
+) => void;
+type UnscheduleGoalListener = (
+  intent: Extract<Intent, { kind: "unscheduleGoal" }>,
+) => void;
+type CreateCycleListener = (
+  intent: Extract<Intent, { kind: "createCycle" }>,
+) => void;
+type PlaceCycleListener = (
+  intent: Extract<Intent, { kind: "placeCycle" }>,
+) => void;
+type OpenCycleEndpointsListener = (
+  intent: Extract<Intent, { kind: "openCycleEndpoints" }>,
+) => void;
+type CloseCycleEndpointsListener = (
+  intent: Extract<Intent, { kind: "closeCycleEndpoints" }>,
+) => void;
 
 export type IntentSubscription =
   | { readonly kind: "toggleFocus"; readonly listener: ToggleFocusListener }
@@ -59,7 +97,22 @@ export type IntentSubscription =
     }
   | { readonly kind: "inspectCycle"; readonly listener: InspectCycleListener }
   | { readonly kind: "closeReview"; readonly listener: CloseReviewListener }
-  | { readonly kind: "trayDock"; readonly listener: TrayDockListener };
+  | { readonly kind: "trayDock"; readonly listener: TrayDockListener }
+  | { readonly kind: "scheduleGoal"; readonly listener: ScheduleGoalListener }
+  | {
+      readonly kind: "unscheduleGoal";
+      readonly listener: UnscheduleGoalListener;
+    }
+  | { readonly kind: "createCycle"; readonly listener: CreateCycleListener }
+  | { readonly kind: "placeCycle"; readonly listener: PlaceCycleListener }
+  | {
+      readonly kind: "openCycleEndpoints";
+      readonly listener: OpenCycleEndpointsListener;
+    }
+  | {
+      readonly kind: "closeCycleEndpoints";
+      readonly listener: CloseCycleEndpointsListener;
+    };
 
 export class IntentBus {
   private readonly toggleFocus = new Set<ToggleFocusListener>();
@@ -73,6 +126,12 @@ export class IntentBus {
   private readonly inspectCycle = new Set<InspectCycleListener>();
   private readonly closeReview = new Set<CloseReviewListener>();
   private readonly trayDock = new Set<TrayDockListener>();
+  private readonly scheduleGoal = new Set<ScheduleGoalListener>();
+  private readonly unscheduleGoal = new Set<UnscheduleGoalListener>();
+  private readonly createCycle = new Set<CreateCycleListener>();
+  private readonly placeCycle = new Set<PlaceCycleListener>();
+  private readonly openCycleEndpoints = new Set<OpenCycleEndpointsListener>();
+  private readonly closeCycleEndpoints = new Set<CloseCycleEndpointsListener>();
 
   publish(intent: Intent): void {
     match(intent)
@@ -108,6 +167,24 @@ export class IntentBus {
       })
       .with({ kind: "trayDock" }, (narrowed) => {
         for (const listener of this.trayDock) listener(narrowed);
+      })
+      .with({ kind: "scheduleGoal" }, (narrowed) => {
+        for (const listener of this.scheduleGoal) listener(narrowed);
+      })
+      .with({ kind: "unscheduleGoal" }, (narrowed) => {
+        for (const listener of this.unscheduleGoal) listener(narrowed);
+      })
+      .with({ kind: "createCycle" }, (narrowed) => {
+        for (const listener of this.createCycle) listener(narrowed);
+      })
+      .with({ kind: "placeCycle" }, (narrowed) => {
+        for (const listener of this.placeCycle) listener(narrowed);
+      })
+      .with({ kind: "openCycleEndpoints" }, (narrowed) => {
+        for (const listener of this.openCycleEndpoints) listener(narrowed);
+      })
+      .with({ kind: "closeCycleEndpoints" }, (narrowed) => {
+        for (const listener of this.closeCycleEndpoints) listener(narrowed);
       })
       .exhaustive();
   }
@@ -146,6 +223,24 @@ export class IntentBus {
       )
       .with({ kind: "trayDock" }, ({ listener }) =>
         addListener(this.trayDock, listener),
+      )
+      .with({ kind: "scheduleGoal" }, ({ listener }) =>
+        addListener(this.scheduleGoal, listener),
+      )
+      .with({ kind: "unscheduleGoal" }, ({ listener }) =>
+        addListener(this.unscheduleGoal, listener),
+      )
+      .with({ kind: "createCycle" }, ({ listener }) =>
+        addListener(this.createCycle, listener),
+      )
+      .with({ kind: "placeCycle" }, ({ listener }) =>
+        addListener(this.placeCycle, listener),
+      )
+      .with({ kind: "openCycleEndpoints" }, ({ listener }) =>
+        addListener(this.openCycleEndpoints, listener),
+      )
+      .with({ kind: "closeCycleEndpoints" }, ({ listener }) =>
+        addListener(this.closeCycleEndpoints, listener),
       )
       .exhaustive();
   }

@@ -70,6 +70,7 @@ export type WorkspaceHandle = {
   removeTrack(plan: string, track: string): void;
   moveTrack(plan: string, track: string, index: number): void;
   addCycle(plan: string, track: string, timeZone: string): void;
+  addCycleInterval(plan: string, track: string, interval: CycleInterval): void;
   removeCycle(plan: string, cycle: string): void;
   setCycleInterval(plan: string, cycle: string, interval: CycleInterval): void;
   moveCycle(plan: string, cycle: string, track: string): void;
@@ -213,6 +214,10 @@ export class Workspace implements WorkspaceHandle {
     );
   }
 
+  addCycleInterval(plan: string, track: string, interval: CycleInterval): void {
+    addCycle(this.session, this.sink, plan, track, interval);
+  }
+
   removeCycle(plan: string, cycle: string): void {
     removeCycle(this.session, this.sink, plan, cycle);
   }
@@ -300,6 +305,12 @@ export class IdleWorkspace implements WorkspaceHandle {
   moveTrack(_plan: string, _track: string, _index: number): void {}
 
   addCycle(_plan: string, _track: string, _timeZone: string): void {}
+
+  addCycleInterval(
+    _plan: string,
+    _track: string,
+    _interval: CycleInterval,
+  ): void {}
 
   removeCycle(_plan: string, _cycle: string): void {}
 

@@ -1,8 +1,17 @@
 <script setup lang="ts">
 import { computed, reactive, watch } from "vue";
+import {
+  cycleIntervalMs,
+  findTrackRow,
+  trackOverlapsInterval,
+} from "../domain/cycle-geometry.ts";
 import { resolveInstantMs } from "../domain/datetime.ts";
-import type { CycleInterval, WireTrackRow } from "../domain/tracks.ts";
+import type { WireTrackRow } from "../domain/tracks.ts";
 import type { ViewActions } from "../ui/contract.ts";
+import {
+  endpointDraftsFromInterval,
+  intervalFromEndpointText,
+} from "../ui/cycle-endpoints.ts";
 import { cycleSpanLabel, trackHeading } from "../ui/labels.ts";
 
 const props = defineProps<{
@@ -46,15 +55,13 @@ watch(
     for (const track of rows) {
       for (const cycle of track.cycles) {
         if (intervalDrafts[cycle.cycle] === undefined) {
+          const drafts = endpointDraftsFromInterval(
+            cycle.interval,
+            props.timeZone,
+          );
           intervalDrafts[cycle.cycle] = {
-            start: toDatetimeLocalValue(
-              resolveInstantMs(cycle.interval.startTime),
-              props.timeZone,
-            ),
-            end: toDatetimeLocalValue(
-              resolveInstantMs(cycle.interval.endTime),
-              props.timeZone,
-            ),
+            start: drafts === null ? "" : drafts.start,
+            end: drafts === null ? "" : drafts.end,
           };
         }
         if (moveTargets[cycle.cycle] === undefined) {
@@ -91,8 +98,28 @@ function onRemoveCycle(cycle: string): void {
 function onApplyInterval(cycle: string): void {
   const draft = intervalDrafts[cycle];
   if (draft === undefined) return;
-  const interval = intervalFromLocal(draft.start, draft.end, props.timeZone);
+  const interval = intervalFromEndpointText({
+    startText: draft.start,
+    endText: draft.end,
+    timeZone: props.timeZone,
+  });
   if (interval === null) return;
+  const trackRow = props.tracks.find((row) =>
+    row.cycles.some((item) => item.cycle === cycle),
+  );
+  if (trackRow === undefined) return;
+  const trackId = trackRow.track;
+  const track = findTrackRow(props.tracks, trackId);
+  const span = cycleIntervalMs(interval);
+  if (track === null || span === null) return;
+  if (
+    trackOverlapsInterval({
+      track,
+      interval: span,
+      ignoreCycle: cycle,
+    })
+  )
+    return;
   props.actions?.setCycleInterval(props.plan, cycle, interval);
 }
 
@@ -100,62 +127,6 @@ function onMoveCycle(cycle: string): void {
   const track = moveTargets[cycle];
   if (track === undefined || track.length === 0) return;
   props.actions?.moveCycle(props.plan, cycle, track);
-}
-
-function intervalFromLocal(
-  startLocal: string,
-  endLocal: string,
-  timeZone: string,
-): CycleInterval | null {
-  const startTime = wallFromLocal(startLocal, timeZone);
-  const endTime = wallFromLocal(endLocal, timeZone);
-  if (startTime === null || endTime === null) return null;
-  return { startTime, endTime };
-}
-
-function wallFromLocal(localValue: string, timeZone: string) {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(localValue)) return null;
-  return {
-    wall: {
-      local: `${localValue}:00`,
-      timeZone,
-    },
-  };
-}
-
-function toDatetimeLocalValue(
-  ms: number | null,
-  timeZone: string,
-): string {
-  if (ms === null) return "";
-  try {
-    const formatter = new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
-    const parts = formatter.formatToParts(new Date(ms));
-    const year = parts.find((part) => part.type === "year")?.value;
-    const month = parts.find((part) => part.type === "month")?.value;
-    const day = parts.find((part) => part.type === "day")?.value;
-    const hour = parts.find((part) => part.type === "hour")?.value;
-    const minute = parts.find((part) => part.type === "minute")?.value;
-    if (
-      year === undefined ||
-      month === undefined ||
-      day === undefined ||
-      hour === undefined ||
-      minute === undefined
-    )
-      return "";
-    return `${year}-${month}-${day}T${hour}:${minute}`;
-  } catch {
-    return "";
-  }
 }
 
 function cycleLabel(cycleId: string): string {
@@ -282,15 +253,15 @@ function onMoveTargetChange(cycle: string, event: Event): void {
               <label
                 >Start
                 <input
-                  type="datetime-local"
                   :value="draftFor(cycle.cycle).start"
+                  :aria-label="`Cycle start ${cycleLabel(cycle.cycle)}`"
                   @input="onStartInput(cycle.cycle, $event)"
               /></label>
               <label
                 >End
                 <input
-                  type="datetime-local"
                   :value="draftFor(cycle.cycle).end"
+                  :aria-label="`Cycle end ${cycleLabel(cycle.cycle)}`"
                   @input="onEndInput(cycle.cycle, $event)"
               /></label>
               <button

@@ -39,6 +39,13 @@ export function paintTrayLayer(input: {
 }): {
   readonly trayScrollY: number;
   readonly lastTrayLayout: TrayGraphLayout;
+  readonly goalHits: readonly {
+    readonly goal: string;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }[];
 } {
   const {
     trayDock,
@@ -118,7 +125,7 @@ export function paintTrayLayer(input: {
     empty.x = TRAY_PAD;
     empty.y = trayDock === "bottom" ? trayTop + 28 : trayTop + trayHeight - 36;
     world.addChild(empty);
-    return { trayScrollY, lastTrayLayout };
+    return { trayScrollY, lastTrayLayout, goalHits: [] };
   }
 
   const clip = new pixi.Container();
@@ -253,7 +260,16 @@ export function paintTrayLayer(input: {
       });
     }
   }
-  return { trayScrollY, lastTrayLayout };
+  const goalHits = rects
+    .filter((rect) => rect.y + rect.height >= 0 && rect.y <= trayHeight)
+    .map((rect) => ({
+      goal: rect.goal,
+      x: rect.x,
+      y: trayTop + rect.y,
+      width: rect.width,
+      height: rect.height,
+    }));
+  return { trayScrollY, lastTrayLayout, goalHits };
 }
 
 function paintTrayScrollCue(input: {

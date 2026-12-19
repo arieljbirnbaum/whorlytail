@@ -639,6 +639,69 @@ label {
   gap: 0.45rem;
 }
 
+.cycle-card-range {
+  justify-self: start;
+  text-align: left;
+  background: color-mix(in srgb, var(--wt-ground) 70%, var(--wt-surface));
+}
+
+.cycle-endpoint-popover {
+  position: absolute;
+  z-index: 7;
+  top: 0.75rem;
+  right: 0.75rem;
+  width: min(22rem, calc(100% - 1.5rem));
+  padding: 0.9rem 1rem 1rem;
+  display: grid;
+  gap: 0.55rem;
+  background: var(--wt-surface);
+  border-radius: 0.6rem;
+  border: 1px solid var(--wt-line);
+  box-shadow: 0 0.7rem 1.8rem color-mix(in srgb, var(--wt-ink) 14%, transparent);
+}
+
+.cycle-endpoint-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: baseline;
+}
+
+.cycle-endpoint-head h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.cycle-endpoint-zone,
+.cycle-endpoint-hint {
+  margin: 0;
+  color: var(--wt-quiet);
+  font-size: 0.82rem;
+}
+
+.cycle-endpoint-popover label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.82rem;
+  color: var(--wt-quiet);
+}
+
+.cycle-endpoint-popover input {
+  min-width: 12rem;
+}
+
+.cycle-endpoint-error {
+  margin: 0;
+  color: var(--wt-urgency);
+  font-size: 0.85rem;
+}
+
+.cycle-endpoint-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.45rem;
+}
+
 .cycle-card-goals {
   list-style: none;
   margin: 0;

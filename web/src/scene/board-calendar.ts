@@ -41,9 +41,19 @@ export type SceneRect = {
   readonly height: number;
 };
 
+export type OccupantHit = {
+  readonly goal: string;
+  readonly cycle: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+};
+
 export type CalendarPaintResult = {
   readonly camera: CalendarCamera;
   readonly cycleHits: readonly SceneRect[];
+  readonly occupantHits: readonly OccupantHit[];
   readonly columns: ReturnType<typeof layoutCalendarTracks>["columns"];
   readonly nowTick: { readonly x: number; readonly y: number } | null;
   readonly scaleLabel: string;
@@ -126,6 +136,7 @@ export function paintCalendarLayer(input: {
     return {
       camera,
       cycleHits: [],
+      occupantHits: [],
       columns,
       nowTick: null,
       scaleLabel: "",
@@ -160,6 +171,7 @@ export function paintCalendarLayer(input: {
     padLeft,
     padRight: PAD_X,
   });
+  const occupantHits: OccupantHit[] = [];
 
   for (const [index, track] of tracks.entries()) {
     const column = columns[index];
@@ -385,6 +397,14 @@ export function paintCalendarLayer(input: {
             width: innerTextWidth,
             height: lineHeight - 2,
           });
+          occupantHits.push({
+            goal: goalId,
+            cycle: cycleId,
+            x: labelX - 4,
+            y: lineY - 1,
+            width: innerTextWidth,
+            height: lineHeight - 2,
+          });
           group.addChild(chip);
           const line = new pixi.Text({
             text: fitLine(occupant.title, innerTextWidth - 8),
@@ -505,6 +525,7 @@ export function paintCalendarLayer(input: {
   return {
     camera,
     cycleHits,
+    occupantHits,
     columns,
     nowTick: tick === null ? null : { x: tick.x, y: tick.y },
     scaleLabel,

@@ -386,6 +386,9 @@ export function wrapViewActionsForUndo(input: {
     addCycle: (plan, track, timeZone) => {
       actions.addCycle(plan, track, timeZone);
     },
+    addCycleInterval: (plan, track, interval) => {
+      actions.addCycleInterval(plan, track, interval);
+    },
     removeCycle: (plan, cycle) => {
       actions.removeCycle(plan, cycle);
     },

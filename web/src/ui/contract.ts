@@ -67,6 +67,7 @@ export type ViewActions = {
   removeTrack(plan: string, track: string): void;
   moveTrack(plan: string, track: string, index: number): void;
   addCycle(plan: string, track: string, timeZone: string): void;
+  addCycleInterval(plan: string, track: string, interval: CycleInterval): void;
   removeCycle(plan: string, cycle: string): void;
   setCycleInterval(plan: string, cycle: string, interval: CycleInterval): void;
   moveCycle(plan: string, cycle: string, track: string): void;

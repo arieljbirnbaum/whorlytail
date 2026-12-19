@@ -1,9 +1,18 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import {
+  cycleIntervalMs,
+  findCyclePlacement,
+  findTrackRow,
+  trackOverlapsInterval,
+} from "../domain/cycle-geometry.ts";
 import { nextCycleForPunt } from "../domain/focus.ts";
 import type { GoalState } from "../domain/goals.ts";
+import type { CycleInterval } from "../domain/tracks.ts";
+import { findCycleTrack } from "../domain/tracks.ts";
 import AuthPanel from "../shell/AuthPanel.vue";
 import CycleCard from "../shell/CycleCard.vue";
+import CycleEndpointPopover from "../shell/CycleEndpointPopover.vue";
 import DoExperimentsPanel from "../shell/DoExperimentsPanel.vue";
 import FirstGoalPrompt from "../shell/FirstGoalPrompt.vue";
 import FocusPanel from "../shell/FocusPanel.vue";
@@ -87,10 +96,17 @@ const boardLeaf = useTemplateRef<{
 const plansMenuOpen = ref(false);
 const overflowOpen = ref(false);
 const inspectedCycle = ref<string | null>(null);
+const endpointCycle = ref<string | null>(null);
 const devMode = new URLSearchParams(window.location.search).get("dev") === "1";
 const searchOpen = ref(false);
 const barRoot = useTemplateRef<HTMLElement>("barRoot");
 let stopInspect: (() => void) | null = null;
+let stopEndpoints: (() => void) | null = null;
+let stopCloseEndpoints: (() => void) | null = null;
+let stopSchedule: (() => void) | null = null;
+let stopUnschedule: (() => void) | null = null;
+let stopCreateCycle: (() => void) | null = null;
+let stopPlaceCycle: (() => void) | null = null;
 const authQuery = new URLSearchParams(window.location.search);
 const resetToken = ref(authQuery.get("reset"));
 const tracksOpen = ref(false);
@@ -166,6 +182,7 @@ watch(focusOpen, (open) => {
     searchOpen.value = false;
     tracksOpen.value = false;
     inspectedCycle.value = null;
+    endpointCycle.value = null;
     overflowOpen.value = false;
   }
 });
@@ -175,16 +192,24 @@ watch(reviewCycle, (cycle) => {
   searchOpen.value = false;
   tracksOpen.value = false;
   inspectedCycle.value = null;
+  endpointCycle.value = null;
   overflowOpen.value = false;
 });
 
 watch(tracks, (rows) => {
   const cycle = inspectedCycle.value;
-  if (cycle === null) return;
-  const alive = rows.some((track) =>
-    track.cycles.some((row) => row.cycle === cycle),
+  if (cycle !== null) {
+    const alive = rows.some((track) =>
+      track.cycles.some((row) => row.cycle === cycle),
+    );
+    if (!alive) inspectedCycle.value = null;
+  }
+  const endpoints = endpointCycle.value;
+  if (endpoints === null) return;
+  const endpointAlive = rows.some((track) =>
+    track.cycles.some((row) => row.cycle === endpoints),
   );
-  if (!alive) inspectedCycle.value = null;
+  if (!endpointAlive) endpointCycle.value = null;
 });
 
 watch(searchFocusGoal, (goal) => {
@@ -267,7 +292,14 @@ function onRedo(): void {
 }
 
 function dismissChrome(
-  keep: "plans" | "tracks" | "settings" | "account" | "overflow" | "cycle",
+  keep:
+    | "plans"
+    | "tracks"
+    | "settings"
+    | "account"
+    | "overflow"
+    | "cycle"
+    | "endpoints",
 ): void {
   if (keep !== "plans") plansMenuOpen.value = false;
   if (keep !== "tracks") tracksOpen.value = false;
@@ -275,6 +307,7 @@ function dismissChrome(
   if (keep !== "account") passwordOpen.value = false;
   if (keep !== "overflow") overflowOpen.value = false;
   if (keep !== "cycle") inspectedCycle.value = null;
+  if (keep !== "endpoints") endpointCycle.value = null;
 }
 
 function onPlansMenu(open: boolean): void {
@@ -290,7 +323,8 @@ function onHistoryKey(event: KeyboardEvent): void {
       passwordOpen.value ||
       settingsOpen.value ||
       tracksOpen.value ||
-      inspectedCycle.value !== null;
+      inspectedCycle.value !== null ||
+      endpointCycle.value !== null;
     if (chromeOpen) {
       plansMenuOpen.value = false;
       overflowOpen.value = false;
@@ -298,6 +332,7 @@ function onHistoryKey(event: KeyboardEvent): void {
       settingsOpen.value = false;
       tracksOpen.value = false;
       inspectedCycle.value = null;
+      endpointCycle.value = null;
       return;
     }
     if (firstGoalOpen.value) {
@@ -341,6 +376,47 @@ onMounted(() => {
       inspectedCycle.value = intent.cycle;
     },
   });
+  stopEndpoints = bus.subscribe({
+    kind: "openCycleEndpoints",
+    listener: (intent) => {
+      dismissChrome("endpoints");
+      endpointCycle.value = intent.cycle;
+    },
+  });
+  stopCloseEndpoints = bus.subscribe({
+    kind: "closeCycleEndpoints",
+    listener: () => {
+      endpointCycle.value = null;
+    },
+  });
+  stopSchedule = bus.subscribe({
+    kind: "scheduleGoal",
+    listener: (intent) => {
+      const open = planId.value;
+      if (open === null) return;
+      actions.value?.setSchedule(open, intent.goal, intent.cycle);
+    },
+  });
+  stopUnschedule = bus.subscribe({
+    kind: "unscheduleGoal",
+    listener: (intent) => {
+      const open = planId.value;
+      if (open === null) return;
+      actions.value?.unsetSchedule(open, intent.goal);
+    },
+  });
+  stopCreateCycle = bus.subscribe({
+    kind: "createCycle",
+    listener: (intent) => {
+      applyCreateCycle(intent.track, intent.interval);
+    },
+  });
+  stopPlaceCycle = bus.subscribe({
+    kind: "placeCycle",
+    listener: (intent) => {
+      applyPlaceCycle(intent.cycle, intent.track, intent.interval);
+    },
+  });
 });
 
 onBeforeUnmount(() => {
@@ -348,6 +424,18 @@ onBeforeUnmount(() => {
   window.removeEventListener("pointerdown", onBarPointer);
   stopInspect?.();
   stopInspect = null;
+  stopEndpoints?.();
+  stopEndpoints = null;
+  stopCloseEndpoints?.();
+  stopCloseEndpoints = null;
+  stopSchedule?.();
+  stopSchedule = null;
+  stopUnschedule?.();
+  stopUnschedule = null;
+  stopCreateCycle?.();
+  stopCreateCycle = null;
+  stopPlaceCycle?.();
+  stopPlaceCycle = null;
 });
 
 function onToggleSettings(): void {
@@ -369,6 +457,59 @@ function onCloseTracks(): void {
 
 function onCloseCycle(): void {
   inspectedCycle.value = null;
+}
+
+function onCloseEndpoints(): void {
+  endpointCycle.value = null;
+}
+
+function applyCreateCycle(track: string, interval: CycleInterval): void {
+  const open = planId.value;
+  if (open === null) return;
+  const row = findTrackRow(tracks.value, track);
+  const span = cycleIntervalMs(interval);
+  if (row === null || span === null) return;
+  if (
+    trackOverlapsInterval({
+      track: row,
+      interval: span,
+      ignoreCycle: null,
+    })
+  )
+    return;
+  actions.value?.addCycleInterval(open, track, interval);
+}
+
+function applyPlaceCycle(
+  cycle: string,
+  track: string,
+  interval: CycleInterval,
+): void {
+  const open = planId.value;
+  if (open === null) return;
+  const row = findTrackRow(tracks.value, track);
+  const span = cycleIntervalMs(interval);
+  if (row === null || span === null) return;
+  if (
+    trackOverlapsInterval({
+      track: row,
+      interval: span,
+      ignoreCycle: cycle,
+    })
+  )
+    return;
+  const current = findCycleTrack(tracks.value, cycle);
+  if (current !== null && current !== track) {
+    actions.value?.moveCycle(open, cycle, track);
+  }
+  const existing = findCyclePlacement(tracks.value, cycle);
+  if (
+    existing === null ||
+    existing.interval.startMs !== span.startMs ||
+    existing.interval.endMs !== span.endMs
+  ) {
+    actions.value?.setCycleInterval(open, cycle, interval);
+  }
 }
 
 function onCycleGoal(goal: string): void {
@@ -817,14 +958,23 @@ function fieldValue(form: HTMLFormElement, name: string): string {
           <CycleCard
             v-if="cycleCard !== null"
             :cycle="cycleCard.cycle"
-            :plan="cycleCard.plan"
             :time-zone="cycleCard.timeZone"
             :tracks="tracks"
             :schedule="schedule"
             :goals="goals"
-            :actions="actions"
+            :bus="bus"
             @close="onCloseCycle"
             @open-goal="onCycleGoal"
+          />
+
+          <CycleEndpointPopover
+            v-if="endpointCycle !== null && planId !== null && zone !== null"
+            :cycle="endpointCycle"
+            :plan="planId"
+            :time-zone="zone"
+            :tracks="tracks"
+            :actions="actions"
+            @close="onCloseEndpoints"
           />
 
           <div class="scene-frame" :data-tray-dock="trayDock">
