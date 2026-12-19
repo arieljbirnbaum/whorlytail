@@ -92,6 +92,56 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
   );
 });
 
+test("outside click dismisses the endpoint popover without creating a cycle", async ({
+  page,
+}) => {
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Home");
+  await page.locator("#add-track").click();
+  await expect(page.locator("#board-empty")).toBeHidden();
+  await waitForBacklogSettled(page);
+  await addGoal(page, "Ship notes", "");
+
+  const canvas = page.locator("canvas.plan-board-canvas");
+  await expect(canvas).toBeVisible();
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  if (box === null) return;
+
+  const trayHeight = Math.min(220, Math.max(120, Math.floor(box.height * 0.3)));
+  const chipX = box.x + 12 + 40;
+  const chipY = box.y + box.height - trayHeight + 12 + 16;
+  const cycleX = box.x + box.width / 2;
+  const cycleY = box.y + (box.height - trayHeight) / 2;
+
+  const beforeSchedule = await version(page);
+  await page.mouse.move(chipX, chipY);
+  await page.mouse.down();
+  await page.mouse.move(cycleX, cycleY, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => version(page)).toBeGreaterThan(beforeSchedule);
+  await waitForBacklogSettled(page);
+
+  await page.mouse.click(cycleX, cycleY);
+  await expect(page.locator("#cycle-card")).toBeVisible();
+  await page.locator("#cycle-card-range").click();
+  const popover = page.locator("#cycle-endpoint-popover");
+  await expect(popover).toBeVisible();
+  await expect(popover.getByText("e.g. 23 Dec 2026 · 23:59")).toBeVisible();
+
+  const beforeDismiss = await version(page);
+  await page.mouse.click(box.x + box.width / 2, box.y + 36);
+  await expect(popover).toBeHidden();
+  await expect(page.locator("#cycle-card")).toBeHidden();
+  await page.waitForTimeout(400);
+  await expect.poll(async () => version(page)).toBe(beforeDismiss);
+
+  await page.locator("#show-tracks").click();
+  await expect(page.locator("#tracks-panel").locator(".cycle-row")).toHaveCount(
+    1,
+  );
+});
+
 async function version(page: Page): Promise<number> {
   const raw = await page
     .locator("#plan-detail")

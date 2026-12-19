@@ -33,6 +33,7 @@ import {
 import { paintTrayLayer } from "./board-tray.ts";
 import {
   type CalendarHitLayout,
+  cycleEdgeAt,
   cycleHitAt,
   layoutCalendarHits,
   trackSpanAt,
@@ -403,6 +404,34 @@ export class PlanBoard {
     });
   };
 
+  private readonly onCanvasHover = (event: PointerEvent): void => {
+    const canvas = this.app?.canvas;
+    if (canvas === undefined) return;
+    if (this.focusOpen) {
+      canvas.style.cursor = "";
+      return;
+    }
+    if (this.pointers.size > 0) {
+      if (this.gesture?.kind === "resize") canvas.style.cursor = "ns-resize";
+      return;
+    }
+    const layout = this.calendarHits;
+    if (layout === null) {
+      canvas.style.cursor = "";
+      return;
+    }
+    const point = this.canvasPoint(event);
+    const hit = cycleHitAt(layout.cycleHits, point.x, point.y);
+    canvas.style.cursor =
+      hit !== null && cycleEdgeAt(hit, point.y) !== null ? "ns-resize" : "";
+  };
+
+  private readonly onCanvasLeave = (): void => {
+    const canvas = this.app?.canvas;
+    if (canvas === undefined) return;
+    canvas.style.cursor = "";
+  };
+
   private readonly onPointerMove = (event: PointerEvent): void => {
     if (this.focusOpen || this.overlayOpen) return;
     const paint = this.lastPaint;
@@ -591,6 +620,8 @@ export class PlanBoard {
     app.canvas.addEventListener("wheel", this.onWheel, { passive: false });
     window.addEventListener("keydown", this.onKeyDown);
     app.canvas.addEventListener("pointerdown", this.onPointerDown);
+    app.canvas.addEventListener("pointermove", this.onCanvasHover);
+    app.canvas.addEventListener("pointerleave", this.onCanvasLeave);
     app.canvas.addEventListener("lostpointercapture", this.onPointerUp);
     window.addEventListener("pointermove", this.onPointerMove);
     window.addEventListener("pointerup", this.onPointerUp);
@@ -1966,6 +1997,8 @@ export class PlanBoard {
     if (app !== null) {
       app.canvas.removeEventListener("wheel", this.onWheel);
       app.canvas.removeEventListener("pointerdown", this.onPointerDown);
+      app.canvas.removeEventListener("pointermove", this.onCanvasHover);
+      app.canvas.removeEventListener("pointerleave", this.onCanvasLeave);
       app.canvas.removeEventListener("lostpointercapture", this.onPointerUp);
       app.canvas.removeEventListener("dblclick", this.onDoubleClick);
       app.canvas.remove();

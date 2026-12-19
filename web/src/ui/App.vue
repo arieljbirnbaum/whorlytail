@@ -454,6 +454,11 @@ function onCloseEndpoints(): void {
   endpointCycle.value = null;
 }
 
+function onCycleChromeOutside(): void {
+  inspectedCycle.value = null;
+  endpointCycle.value = null;
+}
+
 function applyCreateCycle(track: string, interval: CycleInterval): void {
   const open = planId.value;
   if (open === null) return;
@@ -969,6 +974,14 @@ function fieldValue(form: HTMLFormElement, name: string): string {
             :tracks="tracks"
             :actions="actions"
             @close="onCloseTracks"
+          />
+
+          <button
+            v-if="inspectedCycle !== null || endpointCycle !== null"
+            type="button"
+            class="cycle-chrome-backdrop"
+            aria-label="Dismiss cycle details"
+            @click="onCycleChromeOutside"
           />
 
           <CycleCard

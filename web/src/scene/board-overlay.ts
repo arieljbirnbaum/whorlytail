@@ -39,6 +39,42 @@ export const EMPTY_CALENDAR_OVERLAY: CalendarOverlay = {
   insertionTitle: null,
 };
 
+export const GHOST_CHIP_PAD_X = 8;
+export const GHOST_CHIP_HEIGHT = 28;
+export const GHOST_CHIP_MAX_WIDTH = 220;
+export const GHOST_CHIP_MIN_WIDTH = 48;
+
+export function ghostChipWidth(input: {
+  readonly titleWidth: number;
+  readonly maxWidth: number;
+}): number {
+  const padded = Math.ceil(input.titleWidth) + GHOST_CHIP_PAD_X * 2;
+  const limit = Math.max(GHOST_CHIP_MIN_WIDTH, input.maxWidth);
+  return Math.min(limit, Math.max(GHOST_CHIP_MIN_WIDTH, padded));
+}
+
+export function fitGhostTitle(input: {
+  readonly title: string;
+  readonly maxTextWidth: number;
+  readonly measure: (text: string) => number;
+}): string {
+  if (input.measure(input.title) <= input.maxTextWidth) return input.title;
+  let low = 0;
+  let high = input.title.length;
+  let fitted = "…";
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const candidate = `${input.title.slice(0, mid)}…`;
+    if (input.measure(candidate) <= input.maxTextWidth) {
+      fitted = candidate;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  return fitted;
+}
+
 export function calendarOverlayIsEmpty(overlay: CalendarOverlay): boolean {
   return (
     overlay.highlightCycle === null &&
@@ -159,10 +195,6 @@ export function paintCalendarOverlay(input: {
 
   const ghost = input.overlay.ghost;
   if (ghost !== null) {
-    const chip = new input.pixi.Graphics()
-      .roundRect(ghost.x + 10, ghost.y + 8, 160, 28, 4)
-      .fill({ color: input.surface, alpha: 0.94 })
-      .stroke({ width: 1.5, color: input.marigold, alpha: 0.85 });
     const title = new input.pixi.Text({
       text: ghost.title,
       style: {
@@ -171,7 +203,27 @@ export function paintCalendarOverlay(input: {
         fill: input.ink,
       },
     });
-    title.x = ghost.x + 18;
+    const maxWidth = Math.min(
+      GHOST_CHIP_MAX_WIDTH,
+      Math.max(GHOST_CHIP_MIN_WIDTH, input.width - 16),
+    );
+    title.text = fitGhostTitle({
+      title: ghost.title,
+      maxTextWidth: Math.max(8, maxWidth - GHOST_CHIP_PAD_X * 2),
+      measure: (text) => {
+        title.text = text;
+        return title.width;
+      },
+    });
+    const chipWidth = ghostChipWidth({
+      titleWidth: title.width,
+      maxWidth,
+    });
+    const chip = new input.pixi.Graphics()
+      .roundRect(ghost.x + 10, ghost.y + 8, chipWidth, GHOST_CHIP_HEIGHT, 4)
+      .fill({ color: input.surface, alpha: 0.94 })
+      .stroke({ width: 1.5, color: input.marigold, alpha: 0.85 });
+    title.x = ghost.x + 10 + GHOST_CHIP_PAD_X;
     title.y = ghost.y + 14;
     input.world.addChild(chip);
     input.world.addChild(title);

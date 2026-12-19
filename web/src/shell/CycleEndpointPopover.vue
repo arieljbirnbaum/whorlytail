@@ -122,7 +122,7 @@ function onApply(): void {
     <p v-if="error.length > 0" class="cycle-endpoint-error" role="alert">
       {{ error }}
     </p>
-    <p class="cycle-endpoint-hint">Click cycle dates or edge to refine</p>
+    <p class="cycle-endpoint-hint">e.g. 23 Dec 2026 · 23:59</p>
     <div class="cycle-endpoint-acts">
       <button type="button" class="ghost" @click="emit('close')">Close</button>
       <button
