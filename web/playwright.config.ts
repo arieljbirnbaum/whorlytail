@@ -1,7 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const port = "8443";
+const portFromEnv = process.env.PLAYWRIGHT_PORT;
+if (typeof portFromEnv !== "string" || portFromEnv.length === 0) {
+  throw new Error("PLAYWRIGHT_PORT is not set");
+}
+const port = portFromEnv;
 const origin = `https://127.0.0.1:${port}`;
+const clientAlreadyBuilt = process.env.PLAYWRIGHT_CLIENT_BUILT === "1";
 
 export default defineConfig({
   testDir: "tests",
@@ -18,8 +23,9 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
   },
   webServer: {
-    command:
-      "npm run certificate && npm run build && node ../harness/web/stub.mjs",
+    command: clientAlreadyBuilt
+      ? "node ../harness/web/stub.mjs"
+      : "npm run certificate && npm run build:e2e && node ../harness/web/stub.mjs",
     url: `${origin}/__test/health`,
     ignoreHTTPSErrors: true,
     reuseExistingServer: false,
@@ -31,7 +37,6 @@ export default defineConfig({
       CERT: "tests/cert.pem",
       KEY: "tests/key.pem",
       STATIC_DIR: "dist",
-      WHORLYTAIL_WEB_BASE: "/app/",
       CONFIG_JSON: JSON.stringify({
         apiOrigin: "",
         serverName: "whorlytail.test",

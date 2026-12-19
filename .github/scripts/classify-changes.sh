@@ -3,8 +3,8 @@
 #
 # Prints code=true or code=false. EVENT is pull_request, push, or
 # workflow_dispatch. Only pull_request classifies the BASE...HEAD tree;
-# push and workflow_dispatch always print code=true so master keeps an
-# arm64 artifact and a manual run still exercises the full suite.
+# push and workflow_dispatch always print code=true so master and a
+# manual run still exercise the full suite and keep an arm64 artifact.
 set -euo pipefail
 
 if [ "$#" -ne 3 ]; then
@@ -54,15 +54,13 @@ path_is_non_code() {
     docs/*|.cursor/*|.vscode/*|LICENSE)
       return 0
       ;;
+    # Cabal extra-doc-files for the core package. A rename or delete
+    # must still run core CI.
+    core/README.md|core/CHANGELOG.md)
+      return 1
+      ;;
     *.md)
-      case "$path" in
-        */*)
-          return 1
-          ;;
-        *)
-          return 0
-          ;;
-      esac
+      return 0
       ;;
     *)
       return 1

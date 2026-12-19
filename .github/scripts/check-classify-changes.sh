@@ -122,3 +122,11 @@ git commit -q -m spaced-name
 spaced=$(git rev-parse HEAD)
 must_print "docs path with a space" "code=false" \
   "$classify" pull_request "$renamed" "$spaced"
+
+mkdir -p web
+printf '%s\n' web >web/README.md
+git add web/README.md
+git commit -q -m nested-readme
+nested_readme=$(git rev-parse HEAD)
+must_print "nested README.md" "code=false" \
+  "$classify" pull_request "$spaced" "$nested_readme"
