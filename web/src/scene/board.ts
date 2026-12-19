@@ -9,6 +9,7 @@ import {
   type BoardPaintInput,
   CALENDAR_PAD_X,
   cssHex,
+  PAD_X,
   type PixiContainer,
   type PixiModule,
   trayBand,
@@ -19,22 +20,19 @@ import {
   type CalendarCamera,
   centeredTrackIndex,
   clampScaleFocus,
-  clampTrackOriginX,
   defaultCalendarCamera,
   jumpCameraToCycle,
   jumpCameraToNow,
-  layoutTrackColumns,
-  originToCenterFocus,
-  panScaleFocus,
+  layoutCalendarTracks,
+  panCalendarHorizontally,
+  recenterScaleFocus,
   resetScaleFraming,
   rhythmHeightPx,
-  scalesForTracks,
   scrollDeltaFromPixels,
   TRACK_COMPRESSED_MIN_WIDTH_PX,
   TRACK_MIN_WIDTH_PX,
   type TrackColumnLayout,
   trackIndexAtX,
-  trackStripWidth,
   tracksForCalendar,
   zoomScaleAt,
   zoomTimeAt,
@@ -59,6 +57,7 @@ const PAGE_SCROLL_FRACTION = 0.85;
 const DRAG_THRESHOLD_PX = 5;
 const GLIDE_MS = 280;
 const WHEEL_ZOOM_SENSITIVITY = 0.0018;
+const FOLLOWUP_POINTER_MS = 400;
 
 type PointerSample = {
   readonly x: number;
@@ -111,9 +110,14 @@ export class PlanBoard {
   private pinch: PinchSession | null = null;
   private readonly pointers = new Map<number, PointerSample>();
   private glideFrame = 0;
-  private suppressTap = false;
+  private didDrag = false;
+  private followupPhase:
+    | "idle"
+    | "armingClick"
+    | "followupPointer"
+    | "followupClick" = "idle";
+  private swallowFollowupTimer = 0;
   private cycleHits: CalendarPaintResult["cycleHits"] = [];
-  private cycleTapTimer = 0;
 
   private readonly onResize = (): void => {
     this.resize();
@@ -123,6 +127,7 @@ export class PlanBoard {
   private readonly onWheel = (event: WheelEvent): void => {
     if (this.focusOpen) return;
     event.preventDefault();
+    this.cancelGlide();
     const paint = this.lastPaint;
     if (paint === null) return;
     const width = Math.max(1, this.host.clientWidth);
@@ -156,7 +161,6 @@ export class PlanBoard {
     if (zoomModifier) {
       this.zoomTimeFromWheel({
         event,
-        paint,
         viewportWidth: width,
         viewportHeight: height,
       });
@@ -193,6 +197,7 @@ export class PlanBoard {
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (this.focusOpen) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target;
     if (target instanceof HTMLElement) {
       const tag = target.tagName;
@@ -205,6 +210,7 @@ export class PlanBoard {
         return;
       }
     }
+    this.cancelGlide();
     const paint = this.lastPaint;
     if (paint === null) return;
     const width = Math.max(1, this.host.clientWidth);
@@ -251,28 +257,33 @@ export class PlanBoard {
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     if (this.focusOpen) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
     const paint = this.lastPaint;
     if (paint === null) return;
+    const point = this.canvasPoint(event);
     const height = Math.max(1, this.host.clientHeight);
     const tray = trayBand(this.trayDock, height);
-    if (event.offsetY >= tray.top && event.offsetY <= tray.top + tray.height) {
+    if (point.y >= tray.top && point.y <= tray.top + tray.height) {
       return;
     }
-    this.pointers.set(event.pointerId, { x: event.offsetX, y: event.offsetY });
+    this.cancelGlide();
+    this.didDrag = false;
+    this.capturePointer(event.pointerId);
+    this.pointers.set(event.pointerId, point);
     if (this.pointers.size >= 2) {
       this.beginPinch();
       this.drag = null;
+      this.didDrag = true;
       return;
     }
     this.drag = {
       pointerId: event.pointerId,
-      startX: event.offsetX,
-      startY: event.offsetY,
-      lastX: event.offsetX,
-      lastY: event.offsetY,
+      startX: point.x,
+      startY: point.y,
+      lastX: point.x,
+      lastY: point.y,
       dragging: false,
     };
-    this.suppressTap = false;
   };
 
   private readonly onPointerMove = (event: PointerEvent): void => {
@@ -280,12 +291,12 @@ export class PlanBoard {
     const paint = this.lastPaint;
     if (paint === null) return;
     if (!this.pointers.has(event.pointerId)) return;
-    this.pointers.set(event.pointerId, { x: event.offsetX, y: event.offsetY });
+    const point = this.canvasPoint(event);
+    this.pointers.set(event.pointerId, point);
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
     if (this.pinch !== null) {
       this.updatePinch({
-        paint,
         viewportWidth: width,
         viewportHeight: height,
       });
@@ -294,18 +305,14 @@ export class PlanBoard {
     }
     const drag = this.drag;
     if (drag === null || drag.pointerId !== event.pointerId) return;
-    const dx = event.offsetX - drag.lastX;
-    const dy = event.offsetY - drag.lastY;
-    const traveled = Math.hypot(
-      event.offsetX - drag.startX,
-      event.offsetY - drag.startY,
-    );
+    const dx = point.x - drag.lastX;
+    const dy = point.y - drag.lastY;
+    const traveled = Math.hypot(point.x - drag.startX, point.y - drag.startY);
     if (!drag.dragging && traveled < DRAG_THRESHOLD_PX) return;
     drag.dragging = true;
-    this.suppressTap = true;
-    if (this.world !== null) this.world.eventMode = "none";
-    drag.lastX = event.offsetX;
-    drag.lastY = event.offsetY;
+    this.didDrag = true;
+    drag.lastX = point.x;
+    drag.lastY = point.y;
     this.panHorizontally({
       deltaXPx: -dx,
       tracks: paint.tracks,
@@ -320,6 +327,7 @@ export class PlanBoard {
   };
 
   private readonly onPointerUp = (event: PointerEvent): void => {
+    this.releasePointer(event.pointerId);
     this.pointers.delete(event.pointerId);
     if (this.pinch !== null) {
       if (
@@ -332,12 +340,12 @@ export class PlanBoard {
     if (this.drag !== null && this.drag.pointerId === event.pointerId) {
       this.drag = null;
     }
-    if (this.world !== null) this.world.eventMode = "passive";
     if (this.pointers.size < 2) this.pinch = null;
   };
 
   private readonly onDoubleClick = (event: MouseEvent): void => {
     if (this.focusOpen) return;
+    this.cancelGlide();
     const paint = this.lastPaint;
     if (paint === null) return;
     const height = Math.max(1, this.host.clientHeight);
@@ -345,7 +353,6 @@ export class PlanBoard {
     if (event.offsetY >= tray.top && event.offsetY <= tray.top + tray.height) {
       return;
     }
-    this.cancelCycleActivate();
     for (const hit of this.cycleHits) {
       if (
         event.offsetX >= hit.x &&
@@ -359,13 +366,6 @@ export class PlanBoard {
     event.preventDefault();
     this.resetFraming(paint);
     this.paint(paint);
-  };
-
-  private readonly onClickCapture = (event: MouseEvent): void => {
-    if (!this.suppressTap) return;
-    event.preventDefault();
-    event.stopPropagation();
-    this.suppressTap = false;
   };
 
   constructor(
@@ -395,11 +395,13 @@ export class PlanBoard {
     app.canvas.addEventListener("wheel", this.onWheel, { passive: false });
     window.addEventListener("keydown", this.onKeyDown);
     app.canvas.addEventListener("pointerdown", this.onPointerDown);
-    app.canvas.addEventListener("pointermove", this.onPointerMove);
-    app.canvas.addEventListener("pointerup", this.onPointerUp);
-    app.canvas.addEventListener("pointercancel", this.onPointerUp);
+    app.canvas.addEventListener("lostpointercapture", this.onPointerUp);
+    window.addEventListener("pointermove", this.onPointerMove);
+    window.addEventListener("pointerup", this.onPointerUp);
+    window.addEventListener("pointercancel", this.onPointerUp);
     app.canvas.addEventListener("dblclick", this.onDoubleClick);
-    app.canvas.addEventListener("click", this.onClickCapture, true);
+    window.addEventListener("pointerdown", this.onFollowupPointerDown, true);
+    window.addEventListener("click", this.onFollowupClick, true);
     this.unsubJump = this.bus.subscribe({
       kind: "jumpToNow",
       listener: () => {
@@ -417,13 +419,16 @@ export class PlanBoard {
       listener: (intent) => {
         const paint = this.lastPaint;
         if (paint === null) return;
+        this.cancelGlide();
         const next = jumpCameraToCycle({
           camera: this.camera,
           tracks: paint.tracks,
           cycle: intent.cycle,
           viewportWidth: Math.max(1, this.host.clientWidth),
-          padX: CALENDAR_PAD_X,
+          padLeft: CALENDAR_PAD_X,
+          padRight: PAD_X,
           minColumnWidth: TRACK_MIN_WIDTH_PX,
+          compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
         });
         if (next === null) return;
         this.camera = next;
@@ -541,7 +546,10 @@ export class PlanBoard {
       return;
     }
     this.resize();
-    world.removeChildren();
+    const removed = world.removeChildren();
+    for (const child of removed) {
+      child.destroy({ children: true });
+    }
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
     const ground = cssHex("--wt-ground");
@@ -592,8 +600,16 @@ export class PlanBoard {
         this.glideToNow();
       },
       onCycleActivate: (cycle, ended) => {
-        this.queueCycleActivate(cycle, ended);
+        if (ended) {
+          this.bus.publish({ kind: "openCycleReview", cycle });
+          return;
+        }
+        this.bus.publish({ kind: "inspectCycle", cycle });
       },
+      onSceneActivate: () => {
+        this.armFollowupPointerSwallow();
+      },
+      didDrag: () => this.didDrag,
       ground,
     });
     this.camera = painted.camera;
@@ -626,39 +642,19 @@ export class PlanBoard {
     listener(this.trackColumns());
   }
 
-  private calendarTracks(): readonly WireTrackRow[] {
+  private trackColumns(): readonly TrackColumnLayout[] {
     const paint = this.lastPaint;
     if (paint === null) return [];
-    return tracksForCalendar(paint.tracks);
-  }
-
-  private trackColumns(): readonly TrackColumnLayout[] {
-    const tracks = this.calendarTracks();
-    if (tracks.length === 0) return [];
     const width = Math.max(1, this.host.clientWidth);
-    const trackOriginX = clampTrackOriginX({
-      trackOriginX: this.camera.trackOriginX,
-      trackCount: tracks.length,
+    return layoutCalendarTracks({
+      tracks: paint.tracks,
+      camera: this.camera,
       viewportWidth: width,
-      padX: CALENDAR_PAD_X,
+      padLeft: CALENDAR_PAD_X,
+      padRight: PAD_X,
       minColumnWidth: TRACK_MIN_WIDTH_PX,
       compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
-      scaleZoom: this.camera.scaleZoom,
-      scaleFocus: this.camera.scaleFocus,
-    });
-    return layoutTrackColumns({
-      scales: scalesForTracks({
-        tracks,
-        rhythmHeightPx: rhythmHeightPx(this.camera.timeZoom),
-      }),
-      viewportWidth: width,
-      padX: CALENDAR_PAD_X,
-      minColumnWidth: TRACK_MIN_WIDTH_PX,
-      compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
-      trackOriginX,
-      scaleZoom: this.camera.scaleZoom,
-      scaleFocus: this.camera.scaleFocus,
-    });
+    }).columns;
   }
 
   private scrollTrayWheel(input: {
@@ -732,25 +728,20 @@ export class PlanBoard {
     readonly tracks: readonly WireTrackRow[];
     readonly viewportWidth: number;
   }): void {
-    const tracks = tracksForCalendar(input.tracks);
-    const columns = layoutTrackColumns({
-      scales: scalesForTracks({
-        tracks,
-        rhythmHeightPx: rhythmHeightPx(this.camera.timeZoom),
-      }),
+    const layout = layoutCalendarTracks({
+      tracks: input.tracks,
+      camera: this.camera,
       viewportWidth: input.viewportWidth,
-      padX: CALENDAR_PAD_X,
+      padLeft: CALENDAR_PAD_X,
+      padRight: PAD_X,
       minColumnWidth: TRACK_MIN_WIDTH_PX,
       compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
-      trackOriginX: this.camera.trackOriginX,
-      scaleZoom: this.camera.scaleZoom,
-      scaleFocus: this.camera.scaleFocus,
     });
     const centerIndex = centeredTrackIndex({
-      columns,
+      columns: layout.columns,
       viewportWidth: input.viewportWidth,
     });
-    const centered = columns[centerIndex];
+    const centered = layout.columns[centerIndex];
     const weekPxPerMs =
       rhythmHeightPx(this.camera.timeZoom) / (7 * 24 * 60 * 60 * 1000);
     const centeredPxPerMs =
@@ -760,7 +751,7 @@ export class PlanBoard {
       centeredPxPerMs,
     });
     this.camera = applyScrollDelta({
-      camera: this.camera,
+      camera: layout.camera,
       delta,
     });
   }
@@ -770,51 +761,20 @@ export class PlanBoard {
     readonly tracks: readonly WireTrackRow[];
     readonly viewportWidth: number;
   }): void {
-    const tracks = tracksForCalendar(input.tracks);
-    const strip = trackStripWidth({
-      trackCount: tracks.length,
+    this.camera = panCalendarHorizontally({
+      camera: this.camera,
+      tracks: input.tracks,
       viewportWidth: input.viewportWidth,
-      padX: CALENDAR_PAD_X,
+      deltaXPx: input.deltaXPx,
+      padLeft: CALENDAR_PAD_X,
+      padRight: PAD_X,
       minColumnWidth: TRACK_MIN_WIDTH_PX,
       compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
-      scaleZoom: this.camera.scaleZoom,
-      scaleFocus: this.camera.scaleFocus,
-    });
-    const inner = Math.max(1, input.viewportWidth - CALENDAR_PAD_X * 2);
-    if (strip > inner + 0.5) {
-      this.camera = {
-        viewedInstantMs: this.camera.viewedInstantMs,
-        trackOriginX: clampTrackOriginX({
-          trackOriginX: this.camera.trackOriginX + input.deltaXPx,
-          trackCount: tracks.length,
-          viewportWidth: input.viewportWidth,
-          padX: CALENDAR_PAD_X,
-          minColumnWidth: TRACK_MIN_WIDTH_PX,
-          compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
-          scaleZoom: this.camera.scaleZoom,
-          scaleFocus: this.camera.scaleFocus,
-        }),
-        timeZoom: this.camera.timeZoom,
-        scaleZoom: this.camera.scaleZoom,
-        scaleFocus: this.camera.scaleFocus,
-      };
-      return;
-    }
-    const typicalWidth = Math.max(1, inner / Math.max(1, tracks.length));
-    this.camera = panScaleFocus({
-      camera: this.camera,
-      deltaFocus: input.deltaXPx / typicalWidth,
-      trackCount: tracks.length,
-    });
-    this.recenterScaleFocus({
-      tracks,
-      viewportWidth: input.viewportWidth,
     });
   }
 
   private zoomTimeFromWheel(input: {
     readonly event: WheelEvent;
-    readonly paint: BoardPaintInput;
     readonly viewportWidth: number;
     readonly viewportHeight: number;
   }): void {
@@ -859,51 +819,15 @@ export class PlanBoard {
       focusIndex,
       trackCount: tracks.length,
     });
-    this.recenterScaleFocus({
-      tracks,
+    this.camera = recenterScaleFocus({
+      camera: this.camera,
+      tracks: input.tracks,
       viewportWidth: input.viewportWidth,
-    });
-  }
-
-  private recenterScaleFocus(input: {
-    readonly tracks: readonly WireTrackRow[];
-    readonly viewportWidth: number;
-  }): void {
-    const unshifted = layoutTrackColumns({
-      scales: scalesForTracks({
-        tracks: input.tracks,
-        rhythmHeightPx: rhythmHeightPx(this.camera.timeZoom),
-      }),
-      viewportWidth: input.viewportWidth,
-      padX: CALENDAR_PAD_X,
+      padLeft: CALENDAR_PAD_X,
+      padRight: PAD_X,
       minColumnWidth: TRACK_MIN_WIDTH_PX,
       compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
-      trackOriginX: 0,
-      scaleZoom: this.camera.scaleZoom,
-      scaleFocus: this.camera.scaleFocus,
     });
-    const origin = originToCenterFocus({
-      viewportWidth: input.viewportWidth,
-      padX: CALENDAR_PAD_X,
-      columns: unshifted,
-      scaleFocus: this.camera.scaleFocus,
-    });
-    this.camera = {
-      viewedInstantMs: this.camera.viewedInstantMs,
-      trackOriginX: clampTrackOriginX({
-        trackOriginX: origin,
-        trackCount: input.tracks.length,
-        viewportWidth: input.viewportWidth,
-        padX: CALENDAR_PAD_X,
-        minColumnWidth: TRACK_MIN_WIDTH_PX,
-        compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
-        scaleZoom: this.camera.scaleZoom,
-        scaleFocus: this.camera.scaleFocus,
-      }),
-      timeZoom: this.camera.timeZoom,
-      scaleZoom: this.camera.scaleZoom,
-      scaleFocus: this.camera.scaleFocus,
-    };
   }
 
   private beginPinch(): void {
@@ -922,7 +846,6 @@ export class PlanBoard {
   }
 
   private updatePinch(input: {
-    readonly paint: BoardPaintInput;
     readonly viewportWidth: number;
     readonly viewportHeight: number;
   }): void {
@@ -961,22 +884,63 @@ export class PlanBoard {
     pinch.lastDistance = distance;
   }
 
-  private queueCycleActivate(cycle: string, ended: boolean): void {
-    this.cancelCycleActivate();
-    this.cycleTapTimer = window.setTimeout(() => {
-      this.cycleTapTimer = 0;
-      if (ended) {
-        this.bus.publish({ kind: "openCycleReview", cycle });
-        return;
-      }
-      this.bus.publish({ kind: "inspectCycle", cycle });
-    }, 220);
+  private readonly onFollowupPointerDown = (event: PointerEvent): void => {
+    if (this.followupPhase !== "followupPointer") return;
+    this.followupPhase = "followupClick";
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  private readonly onFollowupClick = (event: MouseEvent): void => {
+    if (this.followupPhase === "armingClick") {
+      this.followupPhase = "followupPointer";
+      return;
+    }
+    if (this.followupPhase !== "followupClick") return;
+    this.clearFollowupPointerSwallow();
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  private armFollowupPointerSwallow(): void {
+    this.clearFollowupPointerSwallow();
+    this.followupPhase = "armingClick";
+    this.swallowFollowupTimer = window.setTimeout(() => {
+      this.followupPhase = "idle";
+      this.swallowFollowupTimer = 0;
+    }, FOLLOWUP_POINTER_MS);
   }
 
-  private cancelCycleActivate(): void {
-    if (this.cycleTapTimer === 0) return;
-    window.clearTimeout(this.cycleTapTimer);
-    this.cycleTapTimer = 0;
+  private clearFollowupPointerSwallow(): void {
+    this.followupPhase = "idle";
+    if (this.swallowFollowupTimer === 0) return;
+    window.clearTimeout(this.swallowFollowupTimer);
+    this.swallowFollowupTimer = 0;
+  }
+
+  private canvasPoint(event: PointerEvent): PointerSample {
+    const canvas = this.app?.canvas;
+    if (canvas === undefined) {
+      return { x: event.clientX, y: event.clientY };
+    }
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: event.clientX - rect.left,
+      y: event.clientY - rect.top,
+    };
+  }
+
+  private capturePointer(pointerId: number): void {
+    const canvas = this.app?.canvas;
+    if (canvas === undefined) return;
+    canvas.setPointerCapture(pointerId);
+  }
+
+  private releasePointer(pointerId: number): void {
+    const canvas = this.app?.canvas;
+    if (canvas === undefined) return;
+    if (!canvas.hasPointerCapture(pointerId)) return;
+    canvas.releasePointerCapture(pointerId);
   }
 
   private resetFraming(paint: BoardPaintInput): void {
@@ -1036,7 +1000,7 @@ export class PlanBoard {
 
   destroy(): void {
     this.cancelGlide();
-    this.cancelCycleActivate();
+    this.clearFollowupPointerSwallow();
     if (this.relayoutFrame !== 0) {
       cancelAnimationFrame(this.relayoutFrame);
       this.relayoutFrame = 0;
@@ -1051,16 +1015,18 @@ export class PlanBoard {
     this.hostObserver = null;
     this.columnListener = null;
     window.removeEventListener("resize", this.onResize);
+    window.removeEventListener("keydown", this.onKeyDown);
+    window.removeEventListener("pointermove", this.onPointerMove);
+    window.removeEventListener("pointerup", this.onPointerUp);
+    window.removeEventListener("pointercancel", this.onPointerUp);
+    window.removeEventListener("pointerdown", this.onFollowupPointerDown, true);
+    window.removeEventListener("click", this.onFollowupClick, true);
     const app = this.app;
     if (app !== null) {
       app.canvas.removeEventListener("wheel", this.onWheel);
-      window.removeEventListener("keydown", this.onKeyDown);
       app.canvas.removeEventListener("pointerdown", this.onPointerDown);
-      app.canvas.removeEventListener("pointermove", this.onPointerMove);
-      app.canvas.removeEventListener("pointerup", this.onPointerUp);
-      app.canvas.removeEventListener("pointercancel", this.onPointerUp);
+      app.canvas.removeEventListener("lostpointercapture", this.onPointerUp);
       app.canvas.removeEventListener("dblclick", this.onDoubleClick);
-      app.canvas.removeEventListener("click", this.onClickCapture, true);
       app.canvas.remove();
       app.destroy(true);
     }

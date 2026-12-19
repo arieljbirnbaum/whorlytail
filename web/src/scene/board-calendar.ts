@@ -6,6 +6,7 @@ import {
   COLUMN_GAP,
   fitLine,
   occupantsInCycle,
+  PAD_X,
   PAD_Y,
   type PixiContainer,
   type PixiModule,
@@ -13,18 +14,13 @@ import {
 } from "./board-paint-helpers.ts";
 import {
   type CalendarCamera,
-  clampTrackOriginX,
   cycleBoundsMs,
   instantToY,
-  layoutTrackColumns,
-  type NowEdgeTick,
+  layoutCalendarTracks,
   nowPolyline,
-  rhythmHeightPx,
   rhythmLabels,
-  scalesForTracks,
   TRACK_COMPRESSED_MIN_WIDTH_PX,
   TRACK_MIN_WIDTH_PX,
-  tracksForCalendar,
 } from "./projection.ts";
 
 type Container = PixiContainer;
@@ -38,7 +34,6 @@ export type SceneRect = {
 
 export type CalendarPaintResult = {
   readonly camera: CalendarCamera;
-  readonly edgeTick: NowEdgeTick | null;
   readonly cycleHits: readonly SceneRect[];
 };
 
@@ -58,6 +53,8 @@ export function paintCalendarLayer(input: {
   readonly urgency: number;
   readonly onNowTick: () => void;
   readonly onCycleActivate: (cycle: string, ended: boolean) => void;
+  readonly onSceneActivate: () => void;
+  readonly didDrag: () => boolean;
   readonly ground: number;
 }): CalendarPaintResult {
   const {
@@ -75,45 +72,25 @@ export function paintCalendarLayer(input: {
     urgency,
     onNowTick,
     onCycleActivate,
+    onSceneActivate,
+    didDrag,
     ground,
   } = input;
-  let camera = input.camera;
-  const tracks = tracksForCalendar(paint.tracks);
-  if (tracks.length === 0) {
-    return { camera, edgeTick: null, cycleHits: [] };
-  }
-
-  camera = {
-    viewedInstantMs: camera.viewedInstantMs,
-    trackOriginX: clampTrackOriginX({
-      trackOriginX: camera.trackOriginX,
-      trackCount: tracks.length,
-      viewportWidth: width,
-      padX: CALENDAR_PAD_X,
-      minColumnWidth: TRACK_MIN_WIDTH_PX,
-      compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
-      scaleZoom: camera.scaleZoom,
-      scaleFocus: camera.scaleFocus,
-    }),
-    timeZoom: camera.timeZoom,
-    scaleZoom: camera.scaleZoom,
-    scaleFocus: camera.scaleFocus,
-  };
-
-  const scales = scalesForTracks({
-    tracks,
-    rhythmHeightPx: rhythmHeightPx(camera.timeZoom),
-  });
-  const columns = layoutTrackColumns({
-    scales,
+  const layout = layoutCalendarTracks({
+    tracks: paint.tracks,
+    camera: input.camera,
     viewportWidth: width,
-    padX: CALENDAR_PAD_X,
+    padLeft: CALENDAR_PAD_X,
+    padRight: PAD_X,
     minColumnWidth: TRACK_MIN_WIDTH_PX,
     compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
-    trackOriginX: camera.trackOriginX,
-    scaleZoom: camera.scaleZoom,
-    scaleFocus: camera.scaleFocus,
   });
+  const camera = layout.camera;
+  const tracks = layout.tracks;
+  const columns = layout.columns;
+  if (tracks.length === 0) {
+    return { camera, cycleHits: [] };
+  }
   const alignY = calendarTop + calendarHeight / 2;
   const viewedInstantMs = camera.viewedInstantMs;
   const viewportTop = calendarTop + PAD_Y;
@@ -177,9 +154,14 @@ export function paintCalendarLayer(input: {
           fill: quiet,
         },
       });
-      tickLabel.x = column.x + 8;
-      tickLabel.y = y + 2;
-      world.addChild(tickLabel);
+      const tickX = Math.max(column.x + 8, CALENDAR_PAD_X + 4);
+      if (tickX + 8 < column.x + colInner) {
+        tickLabel.x = tickX;
+        tickLabel.y = y + 2;
+        world.addChild(tickLabel);
+      } else {
+        tickLabel.destroy();
+      }
     }
 
     const nowY = instantToY({
@@ -223,14 +205,21 @@ export function paintCalendarLayer(input: {
         timeZone: paint.timeZone,
       });
       const heading = span;
-      cycleHits.push({
-        x: column.x + 10,
-        y: top,
-        width: colInner - 20,
-        height: h,
-      });
+      const cellLeft = column.x + 10;
+      const cellRight = column.x + colInner - 10;
+      const hitLeft = Math.max(cellLeft, CALENDAR_PAD_X);
+      const hitRight = Math.min(cellRight, width - PAD_X);
+      const hiddenByGutter = hitRight <= hitLeft;
+      if (!hiddenByGutter) {
+        cycleHits.push({
+          x: hitLeft,
+          y: top,
+          width: hitRight - hitLeft,
+          height: h,
+        });
+      }
       const group = new pixi.Container();
-      group.eventMode = "static";
+      group.eventMode = hiddenByGutter ? "none" : "static";
       group.cursor = "pointer";
       const cell = new pixi.Graphics()
         .roundRect(column.x + 10, top, colInner - 20, h, 6)
@@ -248,9 +237,11 @@ export function paintCalendarLayer(input: {
         });
       group.addChild(cell);
       group.on("pointertap", () => {
+        if (didDrag()) return;
+        onSceneActivate();
         onCycleActivate(cycleId, ended);
       });
-      const labelX = Math.max(column.x + 18, 14);
+      const labelX = Math.max(column.x + 18, CALENDAR_PAD_X + 8);
       const innerTextWidth = Math.max(48, colInner - 40);
       let labelY = Math.max(top + 10, Math.min(viewportTop + 36, top + h - 18));
       labelY = shiftBelowNow({
@@ -292,11 +283,13 @@ export function paintCalendarLayer(input: {
         const chip = new pixi.Graphics()
           .roundRect(labelX - 4, lineY - 1, innerTextWidth, lineHeight - 2, 4)
           .fill({ color: marigold, alpha: 0.2 });
-        chip.eventMode = "static";
+        chip.eventMode = hiddenByGutter ? "none" : "static";
         chip.cursor = "pointer";
         const goalId = occupant.id;
         chip.on("pointertap", (event) => {
           event.stopPropagation();
+          if (didDrag()) return;
+          onSceneActivate();
           bus.publish({ kind: "selectGoal", goal: goalId });
           bus.publish({ kind: "openGoalEdit", goal: goalId });
         });
@@ -378,13 +371,13 @@ export function paintCalendarLayer(input: {
     nowMs: paint.nowMs,
     timeZone: paint.timeZone,
     onNowTick,
+    didDrag,
     textRects,
-    width,
     calendarTop,
     calendarHeight,
     ground,
   });
-  return { camera, edgeTick: polyline.edgeTick, cycleHits };
+  return { camera, cycleHits };
 }
 
 function paintAlignHairline(input: {
@@ -396,7 +389,7 @@ function paintAlignHairline(input: {
 }): void {
   const hairline = new input.pixi.Graphics();
   const left = CALENDAR_PAD_X;
-  const right = Math.max(left + 4, input.width - CALENDAR_PAD_X);
+  const right = Math.max(left + 4, input.width - PAD_X);
   const dash = 5;
   const gap = 6;
   for (let x = left; x < right; x += dash + gap) {
@@ -416,32 +409,34 @@ function paintNowPolyline(input: {
   readonly nowMs: number;
   readonly timeZone: string;
   readonly onNowTick: () => void;
+  readonly didDrag: () => boolean;
   readonly textRects: readonly SceneRect[];
-  readonly width: number;
   readonly calendarTop: number;
   readonly calendarHeight: number;
   readonly ground: number;
 }): void {
   const first = input.polyline.points[0];
-  if (first === undefined) return;
-  const line = new input.pixi.Graphics();
-  let previous = first;
-  for (const point of input.polyline.points.slice(1)) {
-    strokeNowSegment({
-      line,
-      from: previous,
-      to: point,
-      textRects: input.textRects,
-    });
-    previous = point;
+  if (first !== undefined) {
+    const line = new input.pixi.Graphics();
+    let previous = first;
+    for (const point of input.polyline.points.slice(1)) {
+      strokeNowSegment({
+        line,
+        from: previous,
+        to: point,
+        textRects: input.textRects,
+      });
+      previous = point;
+    }
+    line.stroke({ width: 2, color: input.marigold, alpha: 0.95 });
+    input.world.addChild(line);
   }
-  line.stroke({ width: 2, color: input.marigold, alpha: 0.95 });
-  input.world.addChild(line);
 
-  const gutter = new input.pixi.Graphics()
+  const cover = new input.pixi.Graphics()
     .rect(0, input.calendarTop, CALENDAR_PAD_X, input.calendarHeight)
     .fill({ color: input.ground });
-  input.world.addChild(gutter);
+  cover.eventMode = "static";
+  input.world.addChild(cover);
 
   const labelAt = input.polyline.labelAt;
   if (labelAt !== null) {
@@ -491,6 +486,7 @@ function paintNowPolyline(input: {
   mark.addChild(glyph);
   mark.on("pointertap", (event) => {
     event.stopPropagation();
+    if (input.didDrag()) return;
     input.onNowTick();
   });
   input.world.addChild(mark);

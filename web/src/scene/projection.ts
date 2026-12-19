@@ -333,10 +333,19 @@ export function panScaleFocus(input: {
   };
 }
 
+export function calendarInnerWidth(input: {
+  readonly viewportWidth: number;
+  readonly padLeft: number;
+  readonly padRight: number;
+}): number {
+  return Math.max(1, input.viewportWidth - input.padLeft - input.padRight);
+}
+
 export function columnWidths(input: {
   readonly trackCount: number;
   readonly viewportWidth: number;
-  readonly padX: number;
+  readonly padLeft: number;
+  readonly padRight: number;
   readonly minColumnWidth: number;
   readonly compressedMinWidth: number;
   readonly scaleZoom: number;
@@ -344,7 +353,11 @@ export function columnWidths(input: {
 }): readonly number[] {
   const count = input.trackCount;
   if (count === 0) return [];
-  const inner = Math.max(1, input.viewportWidth - input.padX * 2);
+  const inner = calendarInnerWidth({
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+  });
   const scaleZoom = clampScaleZoom(input.scaleZoom);
   if (scaleZoom <= SCALE_ZOOM_MIN) {
     const equalWidth = inner / count;
@@ -377,7 +390,8 @@ export function columnWidths(input: {
 export function layoutTrackColumns(input: {
   readonly scales: readonly TrackScale[];
   readonly viewportWidth: number;
-  readonly padX: number;
+  readonly padLeft: number;
+  readonly padRight: number;
   readonly minColumnWidth: number;
   readonly compressedMinWidth: number;
   readonly trackOriginX: number;
@@ -387,20 +401,22 @@ export function layoutTrackColumns(input: {
   const widths = columnWidths({
     trackCount: input.scales.length,
     viewportWidth: input.viewportWidth,
-    padX: input.padX,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
     minColumnWidth: input.minColumnWidth,
     compressedMinWidth: input.compressedMinWidth,
     scaleZoom: input.scaleZoom,
     scaleFocus: input.scaleFocus,
   });
   const layouts: TrackColumnLayout[] = [];
-  let cursor = input.padX - input.trackOriginX;
+  let cursor = input.padLeft - input.trackOriginX;
+  const contentRight = input.viewportWidth - input.padRight;
   for (const [index, scale] of input.scales.entries()) {
     const width = widths[index];
     if (width === undefined) continue;
     const x = cursor;
     const right = x + width;
-    const visible = right > 0 && x < input.viewportWidth;
+    const visible = right > input.padLeft && x < contentRight;
     layouts.push({
       track: scale.track,
       x,
@@ -416,7 +432,8 @@ export function layoutTrackColumns(input: {
 export function trackStripWidth(input: {
   readonly trackCount: number;
   readonly viewportWidth: number;
-  readonly padX: number;
+  readonly padLeft: number;
+  readonly padRight: number;
   readonly minColumnWidth: number;
   readonly compressedMinWidth: number;
   readonly scaleZoom: number;
@@ -433,18 +450,24 @@ export function clampTrackOriginX(input: {
   readonly trackOriginX: number;
   readonly trackCount: number;
   readonly viewportWidth: number;
-  readonly padX: number;
+  readonly padLeft: number;
+  readonly padRight: number;
   readonly minColumnWidth: number;
   readonly compressedMinWidth: number;
   readonly scaleZoom: number;
   readonly scaleFocus: number;
 }): number {
   if (input.trackCount <= 0) return 0;
-  const inner = Math.max(1, input.viewportWidth - input.padX * 2);
+  const inner = calendarInnerWidth({
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+  });
   const total = trackStripWidth({
     trackCount: input.trackCount,
     viewportWidth: input.viewportWidth,
-    padX: input.padX,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
     minColumnWidth: input.minColumnWidth,
     compressedMinWidth: input.compressedMinWidth,
     scaleZoom: input.scaleZoom,
@@ -458,7 +481,6 @@ export function clampTrackOriginX(input: {
 
 export function originToCenterFocus(input: {
   readonly viewportWidth: number;
-  readonly padX: number;
   readonly columns: readonly TrackColumnLayout[];
   readonly scaleFocus: number;
 }): number {
@@ -478,6 +500,214 @@ export function originToCenterFocus(input: {
   const focusMid = leftMid + mix * (rightMid - leftMid);
   const viewportCenter = input.viewportWidth / 2;
   return focusMid - viewportCenter;
+}
+
+export type CalendarTrackLayout = {
+  readonly tracks: readonly WireTrackRow[];
+  readonly camera: CalendarCamera;
+  readonly scales: readonly TrackScale[];
+  readonly columns: readonly TrackColumnLayout[];
+};
+
+export function layoutCalendarTracks(input: {
+  readonly tracks: readonly WireTrackRow[];
+  readonly camera: CalendarCamera;
+  readonly viewportWidth: number;
+  readonly padLeft: number;
+  readonly padRight: number;
+  readonly minColumnWidth: number;
+  readonly compressedMinWidth: number;
+}): CalendarTrackLayout {
+  const tracks = tracksForCalendar(input.tracks);
+  const camera: CalendarCamera = {
+    viewedInstantMs: input.camera.viewedInstantMs,
+    trackOriginX: clampTrackOriginX({
+      trackOriginX: input.camera.trackOriginX,
+      trackCount: tracks.length,
+      viewportWidth: input.viewportWidth,
+      padLeft: input.padLeft,
+      padRight: input.padRight,
+      minColumnWidth: input.minColumnWidth,
+      compressedMinWidth: input.compressedMinWidth,
+      scaleZoom: input.camera.scaleZoom,
+      scaleFocus: input.camera.scaleFocus,
+    }),
+    timeZoom: input.camera.timeZoom,
+    scaleZoom: input.camera.scaleZoom,
+    scaleFocus: clampScaleFocus({
+      scaleFocus: input.camera.scaleFocus,
+      trackCount: tracks.length,
+    }),
+  };
+  const scales = scalesForTracks({
+    tracks,
+    rhythmHeightPx: rhythmHeightPx(camera.timeZoom),
+  });
+  const columns = layoutTrackColumns({
+    scales,
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+    minColumnWidth: input.minColumnWidth,
+    compressedMinWidth: input.compressedMinWidth,
+    trackOriginX: camera.trackOriginX,
+    scaleZoom: camera.scaleZoom,
+    scaleFocus: camera.scaleFocus,
+  });
+  return { tracks, camera, scales, columns };
+}
+
+export function panCalendarHorizontally(input: {
+  readonly camera: CalendarCamera;
+  readonly tracks: readonly WireTrackRow[];
+  readonly viewportWidth: number;
+  readonly deltaXPx: number;
+  readonly padLeft: number;
+  readonly padRight: number;
+  readonly minColumnWidth: number;
+  readonly compressedMinWidth: number;
+}): CalendarCamera {
+  const layout = layoutCalendarTracks({
+    tracks: input.tracks,
+    camera: input.camera,
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+    minColumnWidth: input.minColumnWidth,
+    compressedMinWidth: input.compressedMinWidth,
+  });
+  const inner = calendarInnerWidth({
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+  });
+  const strip = trackStripWidth({
+    trackCount: layout.tracks.length,
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+    minColumnWidth: input.minColumnWidth,
+    compressedMinWidth: input.compressedMinWidth,
+    scaleZoom: layout.camera.scaleZoom,
+    scaleFocus: layout.camera.scaleFocus,
+  });
+  const overflow = Math.max(0, strip - inner);
+  const originBefore = layout.camera.trackOriginX;
+  const originAfter = clampTrackOriginX({
+    trackOriginX: originBefore + input.deltaXPx,
+    trackCount: layout.tracks.length,
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+    minColumnWidth: input.minColumnWidth,
+    compressedMinWidth: input.compressedMinWidth,
+    scaleZoom: layout.camera.scaleZoom,
+    scaleFocus: layout.camera.scaleFocus,
+  });
+  const originConsumed = originAfter - originBefore;
+  const leftover = input.deltaXPx - originConsumed;
+  let camera: CalendarCamera = {
+    viewedInstantMs: layout.camera.viewedInstantMs,
+    trackOriginX: originAfter,
+    timeZoom: layout.camera.timeZoom,
+    scaleZoom: layout.camera.scaleZoom,
+    scaleFocus: layout.camera.scaleFocus,
+  };
+  if (Math.abs(leftover) < 0.001) return camera;
+  const typicalWidth = Math.max(1, inner / Math.max(1, layout.tracks.length));
+  const focusWeight =
+    overflow <= 0.5 ? 1 : Math.min(1, overflow / typicalWidth);
+  camera = panScaleFocus({
+    camera,
+    deltaFocus: (leftover * focusWeight) / typicalWidth,
+    trackCount: layout.tracks.length,
+  });
+  const unshifted = layoutTrackColumns({
+    scales: layout.scales,
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+    minColumnWidth: input.minColumnWidth,
+    compressedMinWidth: input.compressedMinWidth,
+    trackOriginX: 0,
+    scaleZoom: camera.scaleZoom,
+    scaleFocus: camera.scaleFocus,
+  });
+  const origin = originToCenterFocus({
+    viewportWidth: input.viewportWidth,
+    columns: unshifted,
+    scaleFocus: camera.scaleFocus,
+  });
+  return {
+    viewedInstantMs: camera.viewedInstantMs,
+    trackOriginX: clampTrackOriginX({
+      trackOriginX: origin,
+      trackCount: layout.tracks.length,
+      viewportWidth: input.viewportWidth,
+      padLeft: input.padLeft,
+      padRight: input.padRight,
+      minColumnWidth: input.minColumnWidth,
+      compressedMinWidth: input.compressedMinWidth,
+      scaleZoom: camera.scaleZoom,
+      scaleFocus: camera.scaleFocus,
+    }),
+    timeZoom: camera.timeZoom,
+    scaleZoom: camera.scaleZoom,
+    scaleFocus: camera.scaleFocus,
+  };
+}
+
+export function recenterScaleFocus(input: {
+  readonly camera: CalendarCamera;
+  readonly tracks: readonly WireTrackRow[];
+  readonly viewportWidth: number;
+  readonly padLeft: number;
+  readonly padRight: number;
+  readonly minColumnWidth: number;
+  readonly compressedMinWidth: number;
+}): CalendarCamera {
+  const layout = layoutCalendarTracks({
+    tracks: input.tracks,
+    camera: input.camera,
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+    minColumnWidth: input.minColumnWidth,
+    compressedMinWidth: input.compressedMinWidth,
+  });
+  const unshifted = layoutTrackColumns({
+    scales: layout.scales,
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+    minColumnWidth: input.minColumnWidth,
+    compressedMinWidth: input.compressedMinWidth,
+    trackOriginX: 0,
+    scaleZoom: layout.camera.scaleZoom,
+    scaleFocus: layout.camera.scaleFocus,
+  });
+  const origin = originToCenterFocus({
+    viewportWidth: input.viewportWidth,
+    columns: unshifted,
+    scaleFocus: layout.camera.scaleFocus,
+  });
+  return {
+    viewedInstantMs: layout.camera.viewedInstantMs,
+    trackOriginX: clampTrackOriginX({
+      trackOriginX: origin,
+      trackCount: layout.tracks.length,
+      viewportWidth: input.viewportWidth,
+      padLeft: input.padLeft,
+      padRight: input.padRight,
+      minColumnWidth: input.minColumnWidth,
+      compressedMinWidth: input.compressedMinWidth,
+      scaleZoom: layout.camera.scaleZoom,
+      scaleFocus: layout.camera.scaleFocus,
+    }),
+    timeZoom: layout.camera.timeZoom,
+    scaleZoom: layout.camera.scaleZoom,
+    scaleFocus: layout.camera.scaleFocus,
+  };
 }
 
 /** Track nearest the viewport's horizontal center (centered scale for scroll). */
@@ -545,58 +775,69 @@ export function jumpCameraToCycle(input: {
   readonly tracks: readonly WireTrackRow[];
   readonly cycle: string;
   readonly viewportWidth: number;
-  readonly padX: number;
+  readonly padLeft: number;
+  readonly padRight: number;
   readonly minColumnWidth: number;
+  readonly compressedMinWidth: number;
 }): CalendarCamera | null {
-  const found = cycleTrackAndCenter({
+  const layout = layoutCalendarTracks({
     tracks: input.tracks,
+    camera: input.camera,
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+    minColumnWidth: input.minColumnWidth,
+    compressedMinWidth: input.compressedMinWidth,
+  });
+  const found = cycleTrackAndCenter({
+    tracks: layout.tracks,
     cycle: input.cycle,
   });
   if (found === null) return null;
-  const scales = scalesForTracks({
-    tracks: input.tracks,
-    rhythmHeightPx: RHYTHM_HEIGHT_PX,
+  const index = layout.columns.findIndex(
+    (column) => column.track === found.track,
+  );
+  const unshifted = layoutTrackColumns({
+    scales: layout.scales,
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+    minColumnWidth: input.minColumnWidth,
+    compressedMinWidth: input.compressedMinWidth,
+    trackOriginX: 0,
+    scaleZoom: layout.camera.scaleZoom,
+    scaleFocus: layout.camera.scaleFocus,
   });
-  const index = scales.findIndex((scale) => scale.track === found.track);
+  const unshiftedColumn = index < 0 ? undefined : unshifted[index];
+  const inner = calendarInnerWidth({
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+  });
   const origin =
-    index < 0
-      ? input.camera.trackOriginX
+    unshiftedColumn === undefined
+      ? layout.camera.trackOriginX
       : clampTrackOriginX({
-          trackOriginX: originForTrackColumn({
-            index,
-            trackCount: scales.length,
-            viewportWidth: input.viewportWidth,
-            padX: input.padX,
-            minColumnWidth: input.minColumnWidth,
-          }),
-          trackCount: scales.length,
+          trackOriginX:
+            unshiftedColumn.x -
+            input.padLeft -
+            Math.max(0, (inner - unshiftedColumn.width) / 2),
+          trackCount: layout.tracks.length,
           viewportWidth: input.viewportWidth,
-          padX: input.padX,
+          padLeft: input.padLeft,
+          padRight: input.padRight,
           minColumnWidth: input.minColumnWidth,
-          compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
-          scaleZoom: input.camera.scaleZoom,
-          scaleFocus: input.camera.scaleFocus,
+          compressedMinWidth: input.compressedMinWidth,
+          scaleZoom: layout.camera.scaleZoom,
+          scaleFocus: layout.camera.scaleFocus,
         });
   return {
     viewedInstantMs: found.instantMs,
     trackOriginX: origin,
-    timeZoom: input.camera.timeZoom,
-    scaleZoom: input.camera.scaleZoom,
-    scaleFocus: input.camera.scaleFocus,
+    timeZoom: layout.camera.timeZoom,
+    scaleZoom: layout.camera.scaleZoom,
+    scaleFocus: layout.camera.scaleFocus,
   };
-}
-
-function originForTrackColumn(input: {
-  readonly index: number;
-  readonly trackCount: number;
-  readonly viewportWidth: number;
-  readonly padX: number;
-  readonly minColumnWidth: number;
-}): number {
-  const inner = Math.max(1, input.viewportWidth - input.padX * 2);
-  const equalWidth = inner / Math.max(1, input.trackCount);
-  const columnWidth = Math.max(input.minColumnWidth, equalWidth);
-  return input.index * columnWidth - Math.max(0, (inner - columnWidth) / 2);
 }
 
 export function clampNowY(input: {
@@ -628,8 +869,6 @@ export function nowPolyline(input: {
     readonly nowY: number;
     readonly drawnY: number;
   } | null = null;
-  let previousRight: number | null = null;
-  let previousDrawnY: number | null = null;
   for (const column of visible) {
     const inner = Math.max(24, column.width - input.columnGap);
     const nowY = instantToY({
@@ -645,14 +884,8 @@ export function nowPolyline(input: {
     });
     const left = column.x;
     const right = column.x + inner;
-    if (previousRight !== null && previousDrawnY !== null) {
-      points.push({ x: previousRight, y: previousDrawnY });
-      points.push({ x: left, y: drawnY });
-    }
     points.push({ x: left, y: drawnY });
     points.push({ x: right, y: drawnY });
-    previousRight = right;
-    previousDrawnY = drawnY;
     if (nowY < input.viewportTop || nowY > input.viewportBottom) {
       lastOffscreen = { column, nowY, drawnY };
     } else {
