@@ -23,7 +23,9 @@ const MONTHS: readonly string[] = [
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
-const WEEK_MS = 7 * DAY_MS;
+const WEEKISH_MS = 6 * DAY_MS;
+
+const weekdayFormatters = new Map<string, Intl.DateTimeFormat>();
 
 export const UNTITLED_GOAL = "Untitled goal";
 
@@ -43,25 +45,21 @@ export function trackHeading(input: {
   readonly timeZone: string;
 }): string {
   if (input.track.cycles.length === 0) return "No cycles yet";
-  const ranked: { readonly startMs: number; readonly span: string }[] = [];
+  let minStartMs: number | null = null;
+  let maxEndMs: number | null = null;
   for (const cycle of input.track.cycles) {
     const startMs = resolveInstantMs(cycle.interval.startTime);
     const endMs = resolveInstantMs(cycle.interval.endTime);
-    ranked.push({
-      startMs: startMs ?? 0,
-      span: cycleSpanLabel({
-        startMs,
-        endMs,
-        timeZone: input.timeZone,
-      }),
-    });
+    if (startMs === null || endMs === null) continue;
+    if (minStartMs === null || startMs < minStartMs) minStartMs = startMs;
+    if (maxEndMs === null || endMs > maxEndMs) maxEndMs = endMs;
   }
-  ranked.sort((left, right) => left.startMs - right.startMs);
-  const first = ranked[0];
-  const last = ranked[ranked.length - 1];
-  if (first === undefined || last === undefined) return "No cycles yet";
-  if (first.span === last.span) return first.span;
-  return `${first.span} – ${last.span}`;
+  if (minStartMs === null || maxEndMs === null) return "Cycle";
+  return cycleSpanLabel({
+    startMs: minStartMs,
+    endMs: maxEndMs,
+    timeZone: input.timeZone,
+  });
 }
 
 /** Client-side cycle name from its interval. Schemas do not store a title. */
@@ -114,7 +112,7 @@ export function formatRhythmLabel(input: {
 }): string {
   const parts = localPartsInZone(input.instantMs, input.timeZone);
   if (parts === null) return "";
-  if (input.rhythmMs >= WEEK_MS) return dayMonth(parts);
+  if (input.rhythmMs >= WEEKISH_MS) return dayMonth(parts);
   if (input.rhythmMs >= DAY_MS) {
     const weekday = weekdayShort(input.instantMs, input.timeZone);
     if (weekday === null) return dayMonth(parts);
@@ -125,14 +123,22 @@ export function formatRhythmLabel(input: {
 
 function weekdayShort(instantMs: number, timeZone: string): string | null {
   try {
-    const weekday = new Intl.DateTimeFormat("en-GB", {
-      timeZone,
-      weekday: "short",
-    }).format(new Date(instantMs));
+    const weekday = weekdayFormatter(timeZone).format(new Date(instantMs));
     return weekday.length === 0 ? null : weekday;
   } catch {
     return null;
   }
+}
+
+function weekdayFormatter(timeZone: string): Intl.DateTimeFormat {
+  const cached = weekdayFormatters.get(timeZone);
+  if (cached !== undefined) return cached;
+  const created = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    weekday: "short",
+  });
+  weekdayFormatters.set(timeZone, created);
+  return created;
 }
 
 function dayMonth(parts: LocalParts): string {

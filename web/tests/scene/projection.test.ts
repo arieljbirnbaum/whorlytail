@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { localPartsInZone } from "../../src/domain/datetime.ts";
 import type { WireTrackRow } from "../../src/domain/tracks.ts";
 import {
   applyScrollDelta,
@@ -213,6 +214,53 @@ test("rhythm ticks format in the plan timezone", () => {
   for (const label of labels) {
     assert.equal(/^W\d+$/.test(label.text), false);
     assert.equal(/\d{1,2} [A-Z][a-z]{2}/.test(label.text), true);
+  }
+});
+
+test("day ticks land on local midnight in the plan timezone", () => {
+  const viewed = Date.parse("2026-12-15T18:00:00.000Z");
+  for (const timeZone of ["America/New_York", "Europe/Berlin"]) {
+    const labels = rhythmLabels({
+      rhythmMs: DAY,
+      viewedInstantMs: viewed,
+      alignY: 200,
+      pxPerMs: 96 / DAY,
+      viewportTop: 20,
+      viewportBottom: 380,
+      timeZone,
+    });
+    assert.ok(labels.length > 0);
+    for (const label of labels) {
+      const parts = localPartsInZone(label.instantMs, timeZone);
+      if (parts === null) assert.fail(`expected local parts in ${timeZone}`);
+      assert.equal(parts.hour, 0);
+      assert.equal(parts.minute, 0);
+    }
+  }
+});
+
+test("week ticks land on local Monday midnight", () => {
+  const viewed = Date.parse("2026-12-16T15:00:00.000Z");
+  const timeZone = "America/New_York";
+  const labels = rhythmLabels({
+    rhythmMs: WEEK,
+    viewedInstantMs: viewed,
+    alignY: 200,
+    pxPerMs: 96 / WEEK,
+    viewportTop: 20,
+    viewportBottom: 380,
+    timeZone,
+  });
+  assert.ok(labels.length > 0);
+  for (const label of labels) {
+    const parts = localPartsInZone(label.instantMs, timeZone);
+    if (parts === null) assert.fail("expected local parts");
+    assert.equal(parts.hour, 0);
+    assert.equal(parts.minute, 0);
+    const weekday = new Date(
+      Date.UTC(parts.year, parts.month - 1, parts.day),
+    ).getUTCDay();
+    assert.equal(weekday, 1);
   }
 });
 

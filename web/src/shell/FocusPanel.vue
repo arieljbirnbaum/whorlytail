@@ -11,6 +11,7 @@ import type { DependencyEdge } from "../domain/dependencies.ts";
 import {
   bandKey,
   type DoBandId,
+  type DoBandView,
   type DoExperiments,
   type DoPlacement,
   layoutDo,
@@ -125,6 +126,31 @@ const futureBands = computed(
   () =>
     bandLayout.value?.bands.filter((band) => band.band.kind !== "past") ?? [],
 );
+const nearFutureBands = computed(() =>
+  futureBands.value.filter((band) => band.band.kind !== "further"),
+);
+const laterBands = computed(() =>
+  futureBands.value.filter((band) => band.band.kind === "further"),
+);
+const laterBandView = computed((): DoBandView | null => {
+  const bands = laterBands.value;
+  const first = bands[0];
+  if (first === undefined) return null;
+  const shown = bands.flatMap((band) => [...band.shown]);
+  const hidden = bands.flatMap((band) => [...band.hidden]);
+  return {
+    band: first.band,
+    shown,
+    hidden,
+    signpost:
+      hidden.length === 0
+        ? null
+        : {
+            count: hidden.length,
+            label: `${String(hidden.length)} more later`,
+          },
+  };
+});
 
 const emptyGuide = computed((): string => {
   if (props.tracks.length === 0) {
@@ -259,6 +285,14 @@ function neighborsOf(goalId: string) {
 function expandBand(key: string): void {
   const next = new Set(expandedBandKeys.value);
   next.add(key);
+  expandedBandKeys.value = next;
+}
+
+function expandLater(): void {
+  const next = new Set(expandedBandKeys.value);
+  for (const band of laterBands.value) {
+    next.add(bandKey(band.band));
+  }
   expandedBandKeys.value = next;
 }
 
@@ -436,7 +470,7 @@ const overdueRows = computed((): readonly {
         <p class="do-anchor" id="do-now-anchor">Now</p>
 
         <FocusBandSection
-          v-for="bandView in futureBands"
+          v-for="bandView in nearFutureBands"
           :key="bandKey(bandView.band)"
           :band-view="bandView"
           :heading="
@@ -456,6 +490,27 @@ const overdueRows = computed((): readonly {
           @update:menu-goal="setMenuGoal"
           @follow-neighbor="followNeighbor"
           @expand="expandBand"
+        />
+
+        <FocusBandSection
+          v-if="laterBandView !== null"
+          :key="bandKey(laterBandView.band)"
+          :band-view="laterBandView"
+          heading="Later"
+          :selected-goal="selectedGoal"
+          :menu-goal="menuGoal"
+          :record-of="recordOf"
+          :blocked-of="blockedOf"
+          :markers-of="markersOf"
+          :neighbors-of="neighborsOf"
+          :prominent-punt="false"
+          @select="selectGoal"
+          @open-depth="openDepth"
+          @update:state="onStateChange"
+          @punt="onPunt"
+          @update:menu-goal="setMenuGoal"
+          @follow-neighbor="followNeighbor"
+          @expand="expandLater"
         />
       </template>
     </div>

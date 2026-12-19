@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { resetHarness } from "../helpers/harness.ts";
+import { openGoalEdit, resetHarness } from "../helpers/harness.ts";
 
 let invite = "";
 const password = "long-enough-password";
@@ -35,11 +35,27 @@ test("user-facing copy stays human and timezone-plain", async ({ page }) => {
   await expect(trackLabel).toBeVisible();
   await expect(trackLabel).not.toHaveText(/Track \d/);
   await expect(page.getByText(/Track \d/)).toHaveCount(0);
+  await panel.locator("#tracks-add-track").click();
+  await expect(panel.locator(".tracks-row")).toHaveCount(2);
+  const second = panel.locator(".tracks-row").nth(1);
+  await second.getByRole("button", { name: "Remove cycle" }).click();
+  await expect(second.locator(".cycle-row")).toHaveCount(0);
+  await expect(
+    second.getByRole("button", { name: "Remove empty track" }),
+  ).toBeVisible();
+  await expect(page.getByText("Remove No cycles yet")).toHaveCount(0);
   await panel.getByRole("button", { name: "Close" }).click();
 
   await addGoal(page, "Ready", "Start now");
+  await addGoal(page, "Next up", "Needs Ready");
+  await addGoal(page, "Later one", "Needs Next up");
+  await addGoal(page, "Later two", "Needs Later one");
+  await addBlocker(page, "Next up", "Ready");
+  await addBlocker(page, "Later one", "Next up");
+  await addBlocker(page, "Later two", "Later one");
   await openFocus(page);
   await expect(page.getByText("Further · depth")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Later" })).toHaveCount(1);
   await expect(page.getByText("Open depth")).toHaveCount(0);
   const row = page.locator("article.focus-row").filter({ hasText: "Ready" });
   await row.getByRole("button", { name: "More actions" }).click();
@@ -83,6 +99,19 @@ async function openFocus(page: Page): Promise<void> {
   if ((await toggle.getAttribute("aria-pressed")) !== "true")
     await page.locator("#focus-toggle").dispatchEvent("click");
   await expect(page.locator("#plan-mode")).toHaveText("Focus");
+}
+
+async function addBlocker(
+  page: Page,
+  blockedTitle: string,
+  blockerTitle: string,
+): Promise<void> {
+  await closeFocusForPlanning(page);
+  await openGoalEdit(page, blockedTitle);
+  const modal = page.locator("#goal-edit-modal");
+  await modal.getByLabel("Add blocker").selectOption({ label: blockerTitle });
+  await modal.getByRole("button", { name: "Close" }).click();
+  await expect(modal).toBeHidden();
 }
 
 async function addGoal(

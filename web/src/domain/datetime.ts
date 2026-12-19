@@ -111,6 +111,106 @@ export function localPartsInZone(
   }
 }
 
+export function startOfLocalDayMs(
+  instantMs: number,
+  timeZone: string,
+): number | null {
+  const parts = localPartsInZone(instantMs, timeZone);
+  if (parts === null) return null;
+  return resolveLocalStamp(
+    {
+      year: parts.year,
+      month: parts.month,
+      day: parts.day,
+      hour: 0,
+      minute: 0,
+      second: 0,
+    },
+    timeZone,
+  );
+}
+
+export function startOfLocalIsoWeekMs(
+  instantMs: number,
+  timeZone: string,
+): number | null {
+  const midnight = startOfLocalDayMs(instantMs, timeZone);
+  if (midnight === null) return null;
+  const parts = localPartsInZone(midnight, timeZone);
+  if (parts === null) return null;
+  const daysFromMonday = (civilWeekdaySunday0(parts) + 6) % 7;
+  if (daysFromMonday === 0) return midnight;
+  return addLocalDaysMs({
+    instantMs: midnight,
+    days: -daysFromMonday,
+    timeZone,
+  });
+}
+
+export function floorLocalHoursMs(input: {
+  readonly instantMs: number;
+  readonly stepHours: number;
+  readonly timeZone: string;
+}): number | null {
+  const parts = localPartsInZone(input.instantMs, input.timeZone);
+  if (parts === null) return null;
+  const stepHours = Math.max(1, input.stepHours);
+  const hour = Math.floor(parts.hour / stepHours) * stepHours;
+  return resolveLocalStamp(
+    {
+      year: parts.year,
+      month: parts.month,
+      day: parts.day,
+      hour,
+      minute: 0,
+      second: 0,
+    },
+    input.timeZone,
+  );
+}
+
+export function addLocalDaysMs(input: {
+  readonly instantMs: number;
+  readonly days: number;
+  readonly timeZone: string;
+}): number | null {
+  const parts = localPartsInZone(input.instantMs, input.timeZone);
+  if (parts === null) return null;
+  const shifted = shiftCivilDays(parts, input.days);
+  return resolveLocalStamp(shifted, input.timeZone);
+}
+
+export function addLocalHoursMs(input: {
+  readonly instantMs: number;
+  readonly hours: number;
+  readonly timeZone: string;
+}): number | null {
+  const parts = localPartsInZone(input.instantMs, input.timeZone);
+  if (parts === null) return null;
+  let hour = parts.hour + input.hours;
+  let dayShift = 0;
+  while (hour >= 24) {
+    hour -= 24;
+    dayShift += 1;
+  }
+  while (hour < 0) {
+    hour += 24;
+    dayShift -= 1;
+  }
+  const shifted = shiftCivilDays(parts, dayShift);
+  return resolveLocalStamp(
+    {
+      year: shifted.year,
+      month: shifted.month,
+      day: shifted.day,
+      hour,
+      minute: parts.minute,
+      second: parts.second,
+    },
+    input.timeZone,
+  );
+}
+
 export function sameLocalDay(
   instantMs: number,
   timeZone: string,
@@ -198,6 +298,44 @@ function sameParts(left: LocalParts, right: LocalParts): boolean {
     left.minute === right.minute &&
     left.second === right.second
   );
+}
+
+function resolveLocalStamp(parts: LocalParts, timeZone: string): number | null {
+  return resolveInstantMs({
+    wall: {
+      local: `${pad4(parts.year)}-${pad2(parts.month)}-${pad2(parts.day)}T${pad2(parts.hour)}:${pad2(parts.minute)}:${pad2(parts.second)}`,
+      timeZone,
+    },
+  });
+}
+
+function shiftCivilDays(parts: LocalParts, days: number): LocalParts {
+  const shifted = new Date(
+    Date.UTC(parts.year, parts.month - 1, parts.day + days),
+  );
+  return {
+    year: shifted.getUTCFullYear(),
+    month: shifted.getUTCMonth() + 1,
+    day: shifted.getUTCDate(),
+    hour: parts.hour,
+    minute: parts.minute,
+    second: parts.second,
+  };
+}
+
+function civilWeekdaySunday0(parts: LocalParts): number {
+  return new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
+}
+
+function pad2(value: number): string {
+  return value < 10 ? `0${value}` : String(value);
+}
+
+function pad4(value: number): string {
+  if (value < 10) return `000${value}`;
+  if (value < 100) return `00${value}`;
+  if (value < 1000) return `0${value}`;
+  return String(value);
 }
 
 function partNumber(

@@ -25,12 +25,18 @@ const intervalDrafts = reactive<Record<string, IntervalDraft>>({});
 const moveTargets = reactive<Record<string, string>>({});
 
 const trackOptions = computed(() =>
-  props.tracks.map((row, index) => ({
-    id: row.track,
-    label: trackHeading({ track: row, timeZone: props.timeZone }),
-    index,
-    empty: row.cycles.length === 0,
-  })),
+  props.tracks.map((row, index) => {
+    const empty = row.cycles.length === 0;
+    const label = trackHeading({ track: row, timeZone: props.timeZone });
+    return {
+      id: row.track,
+      label,
+      actionName: empty ? "empty track" : label,
+      optionLabel: empty ? "Empty track" : label,
+      index,
+      empty,
+    };
+  }),
 );
 const singleTrack = computed(() => props.tracks.length < 2);
 
@@ -238,7 +244,7 @@ function onMoveTargetChange(cycle: string, event: Event): void {
               type="button"
               class="ghost"
               :disabled="trackIndex === 0"
-              :aria-label="`Move ${option.label} earlier`"
+              :aria-label="`Move ${option.actionName} earlier`"
               @click="onMoveTrack(option.id, trackIndex - 1)"
             >
               ↑
@@ -247,7 +253,7 @@ function onMoveTargetChange(cycle: string, event: Event): void {
               type="button"
               class="ghost"
               :disabled="trackIndex >= tracks.length - 1"
-              :aria-label="`Move ${option.label} later`"
+              :aria-label="`Move ${option.actionName} later`"
               @click="onMoveTrack(option.id, trackIndex + 1)"
             >
               ↓
@@ -256,7 +262,7 @@ function onMoveTargetChange(cycle: string, event: Event): void {
               type="button"
               class="ghost"
               :disabled="!option.empty"
-              :aria-label="`Remove ${option.label}`"
+              :aria-label="`Remove ${option.actionName}`"
               @click="onRemoveTrack(option.id)"
             >
               Remove
@@ -308,7 +314,7 @@ function onMoveTargetChange(cycle: string, event: Event): void {
                       :key="target.id"
                       :value="target.id"
                     >
-                      {{ target.label }}
+                      {{ target.optionLabel }}
                     </option>
                   </select>
                 </label>

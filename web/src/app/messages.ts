@@ -45,7 +45,7 @@ export function refusalMessage(rejection: Rejection): string {
   if (rejection.kind === "cycleOverlap")
     return "That cycle would overlap another cycle on the track. The change was dropped.";
   if (rejection.kind === "commandFailed")
-    return `A bulk step failed (${String(rejection.index)}): ${refusalMessage(rejection.detail)}`;
+    return refusalMessage(rejection.detail);
   if (rejection.code === "invalidCredentials")
     return "That username and password did not match.";
   if (rejection.code === "inviteInvalid")

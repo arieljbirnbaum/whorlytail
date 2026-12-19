@@ -1,10 +1,18 @@
-import { resolveInstantMs } from "../domain/datetime.ts";
+import {
+  addLocalDaysMs,
+  addLocalHoursMs,
+  floorLocalHoursMs,
+  resolveInstantMs,
+  startOfLocalDayMs,
+  startOfLocalIsoWeekMs,
+} from "../domain/datetime.ts";
 import type { WireCycleRow, WireTrackRow } from "../domain/tracks.ts";
 import { formatRhythmLabel } from "../ui/labels.ts";
 
 const MS_PER_HOUR = 60 * 60 * 1000;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
 const MS_PER_WEEK = 7 * MS_PER_DAY;
+const WEEKISH_MS = 6 * MS_PER_DAY;
 
 /** Target pixel height of one rhythm unit (a typical cycle on that track). */
 export const RHYTHM_HEIGHT_PX = 96;
@@ -210,11 +218,6 @@ export function cycleBoundsMs(cycle: WireCycleRow): CycleBounds | null {
   return { cycle: cycle.cycle, startMs, endMs };
 }
 
-/**
- * Label ticks along a track at its rhythm, covering the visible time window.
- * Instant 0 of each tick is an integer multiple of rhythm relative to epoch —
- * enough for a stable rhythm read without inventing wall-clock calendars.
- */
 export function rhythmLabels(input: {
   readonly rhythmMs: number;
   readonly viewedInstantMs: number;
@@ -230,25 +233,134 @@ export function rhythmLabels(input: {
   const bottomMs =
     input.viewedInstantMs +
     (input.viewportBottom - input.alignY) / input.pxPerMs;
-  const first = Math.floor(topMs / rhythmMs) * rhythmMs;
+  const first = firstRhythmTickMs({
+    topMs,
+    rhythmMs,
+    timeZone: input.timeZone,
+  });
   const labels: TimeLabel[] = [];
   const maxLabels = 64;
-  for (
-    let instantMs = first, count = 0;
-    instantMs <= bottomMs + rhythmMs && count < maxLabels;
-    instantMs += rhythmMs, count += 1
-  ) {
-    if (instantMs < topMs - rhythmMs) continue;
-    labels.push({
-      instantMs,
-      text: formatRhythmLabel({
+  let instantMs = first;
+  for (let count = 0; count < maxLabels; count += 1) {
+    if (instantMs > bottomMs + rhythmMs) break;
+    if (instantMs >= topMs - rhythmMs) {
+      labels.push({
         instantMs,
-        rhythmMs,
-        timeZone: input.timeZone,
-      }),
+        text: formatRhythmLabel({
+          instantMs,
+          rhythmMs,
+          timeZone: input.timeZone,
+        }),
+      });
+    }
+    const next = nextRhythmTickMs({
+      instantMs,
+      rhythmMs,
+      timeZone: input.timeZone,
     });
+    if (next === null || next <= instantMs) break;
+    instantMs = next;
   }
   return labels;
+}
+
+function firstRhythmTickMs(input: {
+  readonly topMs: number;
+  readonly rhythmMs: number;
+  readonly timeZone: string;
+}): number {
+  const aligned = floorRhythmTickMs({
+    instantMs: input.topMs,
+    rhythmMs: input.rhythmMs,
+    timeZone: input.timeZone,
+  });
+  const previous = previousRhythmTickMs({
+    instantMs: aligned,
+    rhythmMs: input.rhythmMs,
+    timeZone: input.timeZone,
+  });
+  if (previous !== null && previous >= input.topMs - input.rhythmMs) {
+    return previous;
+  }
+  return aligned;
+}
+
+function floorRhythmTickMs(input: {
+  readonly instantMs: number;
+  readonly rhythmMs: number;
+  readonly timeZone: string;
+}): number {
+  if (input.rhythmMs >= WEEKISH_MS) {
+    const weekStart = startOfLocalIsoWeekMs(input.instantMs, input.timeZone);
+    if (weekStart !== null) return weekStart;
+  } else if (input.rhythmMs >= MS_PER_DAY) {
+    const dayStart = startOfLocalDayMs(input.instantMs, input.timeZone);
+    if (dayStart !== null) return dayStart;
+  } else {
+    const hourStart = floorLocalHoursMs({
+      instantMs: input.instantMs,
+      stepHours: hourStep(input.rhythmMs),
+      timeZone: input.timeZone,
+    });
+    if (hourStart !== null) return hourStart;
+  }
+  return Math.floor(input.instantMs / input.rhythmMs) * input.rhythmMs;
+}
+
+function nextRhythmTickMs(input: {
+  readonly instantMs: number;
+  readonly rhythmMs: number;
+  readonly timeZone: string;
+}): number | null {
+  if (input.rhythmMs >= WEEKISH_MS) {
+    return addLocalDaysMs({
+      instantMs: input.instantMs,
+      days: 7 * Math.max(1, Math.round(input.rhythmMs / MS_PER_WEEK)),
+      timeZone: input.timeZone,
+    });
+  }
+  if (input.rhythmMs >= MS_PER_DAY) {
+    return addLocalDaysMs({
+      instantMs: input.instantMs,
+      days: Math.max(1, Math.round(input.rhythmMs / MS_PER_DAY)),
+      timeZone: input.timeZone,
+    });
+  }
+  return addLocalHoursMs({
+    instantMs: input.instantMs,
+    hours: hourStep(input.rhythmMs),
+    timeZone: input.timeZone,
+  });
+}
+
+function previousRhythmTickMs(input: {
+  readonly instantMs: number;
+  readonly rhythmMs: number;
+  readonly timeZone: string;
+}): number | null {
+  if (input.rhythmMs >= WEEKISH_MS) {
+    return addLocalDaysMs({
+      instantMs: input.instantMs,
+      days: -7 * Math.max(1, Math.round(input.rhythmMs / MS_PER_WEEK)),
+      timeZone: input.timeZone,
+    });
+  }
+  if (input.rhythmMs >= MS_PER_DAY) {
+    return addLocalDaysMs({
+      instantMs: input.instantMs,
+      days: -Math.max(1, Math.round(input.rhythmMs / MS_PER_DAY)),
+      timeZone: input.timeZone,
+    });
+  }
+  return addLocalHoursMs({
+    instantMs: input.instantMs,
+    hours: -hourStep(input.rhythmMs),
+    timeZone: input.timeZone,
+  });
+}
+
+function hourStep(rhythmMs: number): number {
+  return Math.max(1, Math.round(rhythmMs / MS_PER_HOUR));
 }
 
 function fallbackRhythmMs(trackIndex: number): number {

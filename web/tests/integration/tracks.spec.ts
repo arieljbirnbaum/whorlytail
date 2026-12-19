@@ -90,7 +90,13 @@ test("Tracks panel can add a second track and remove an empty track", async ({
   const second = panel.locator(".tracks-row").nth(1);
   await second.getByRole("button", { name: "Remove cycle" }).click();
   await expect(second.locator(".cycle-row")).toHaveCount(0);
-  await second.getByRole("button", { name: "Remove" }).click();
+  await expect(
+    second.getByRole("button", { name: "Remove empty track" }),
+  ).toBeVisible();
+  await expect(
+    second.getByRole("button", { name: "Move empty track earlier" }),
+  ).toBeVisible();
+  await second.getByRole("button", { name: "Remove empty track" }).click();
   await expect(panel.locator(".tracks-row")).toHaveCount(1);
 });
 

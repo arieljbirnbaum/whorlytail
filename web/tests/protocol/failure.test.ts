@@ -42,7 +42,7 @@ test("a replay after 412 keeps the idempotency key and uses the server version",
   );
 });
 
-test("a dependency cycle is shown with its witness, and an unknown endpoint is explained", () => {
+test("a dependency cycle and an unknown endpoint are explained without raw IDs", () => {
   const edges = [edge("goal-b", "goal-a"), edge("goal-a", "goal-b")];
   const cycle = classifyFailure(
     422,

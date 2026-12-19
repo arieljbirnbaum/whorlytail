@@ -83,24 +83,51 @@ test("track headings follow cycle dates rather than ordinals", () => {
     trackHeading({
       track: {
         track: "track/week",
+        cycles: [weekCycle("cycle/week", start)],
+      },
+      timeZone: "UTC",
+    }),
+    "Week of 15 Dec",
+  );
+});
+
+test("multi-cycle track headings use one overall date span", () => {
+  const first = Date.parse("2026-12-01T00:00:00.000Z");
+  const second = Date.parse("2026-12-15T00:00:00.000Z");
+  assert.equal(
+    trackHeading({
+      track: {
+        track: "track/span",
+        cycles: [
+          fortnightCycle("cycle/a", first),
+          fortnightCycle("cycle/b", second),
+        ],
+      },
+      timeZone: "UTC",
+    }),
+    "1 Dec – 29 Dec",
+  );
+});
+
+test("unresolvable cycles do not pull a track heading to 1970", () => {
+  const start = Date.parse("2026-12-15T00:00:00.000Z");
+  assert.equal(
+    trackHeading({
+      track: {
+        track: "track/mixed",
         cycles: [
           {
-            cycle: "cycle/week",
+            cycle: "cycle/bad",
             interval: {
               startTime: {
-                fixed: {
-                  instant: new Date(start).toISOString(),
-                  timeZone: "UTC",
-                },
+                wall: { local: "not-a-stamp", timeZone: "UTC" },
               },
               endTime: {
-                fixed: {
-                  instant: new Date(start + weekMs).toISOString(),
-                  timeZone: "UTC",
-                },
+                wall: { local: "also-bad", timeZone: "UTC" },
               },
             },
           },
+          weekCycle("cycle/week", start),
         ],
       },
       timeZone: "UTC",
@@ -136,3 +163,43 @@ test("rhythm ticks use plan-timezone dates rather than UTC week codes", () => {
     "Fri 18 Dec",
   );
 });
+
+function weekCycle(cycle: string, startMs: number) {
+  return {
+    cycle,
+    interval: {
+      startTime: {
+        fixed: {
+          instant: new Date(startMs).toISOString(),
+          timeZone: "UTC",
+        },
+      },
+      endTime: {
+        fixed: {
+          instant: new Date(startMs + weekMs).toISOString(),
+          timeZone: "UTC",
+        },
+      },
+    },
+  };
+}
+
+function fortnightCycle(cycle: string, startMs: number) {
+  return {
+    cycle,
+    interval: {
+      startTime: {
+        fixed: {
+          instant: new Date(startMs).toISOString(),
+          timeZone: "UTC",
+        },
+      },
+      endTime: {
+        fixed: {
+          instant: new Date(startMs + 14 * dayMs).toISOString(),
+          timeZone: "UTC",
+        },
+      },
+    },
+  };
+}
