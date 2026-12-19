@@ -3,7 +3,7 @@ import {
   fitLine,
   type PixiContainer,
   type PixiModule,
-  planTintForPlan,
+  planTintForTrack,
 } from "./board-paint-helpers.ts";
 import {
   CHRONOMETER_FOOTER_PX,
@@ -102,7 +102,7 @@ function paintVertical(input: {
   caption.x = 8;
   caption.y = 4;
   world.addChild(caption);
-  for (const track of layout.tracks) {
+  for (const [index, track] of layout.tracks.entries()) {
     paintVerticalTrack({
       pixi,
       world,
@@ -113,6 +113,7 @@ function paintVertical(input: {
       quiet,
       surface,
       planId,
+      trackIndex: index,
     });
   }
   paintNowPolyline({
@@ -134,10 +135,21 @@ function paintVerticalTrack(input: {
   readonly quiet: number;
   readonly surface: number;
   readonly planId: string;
+  readonly trackIndex: number;
 }): void {
-  const { pixi, world, track, height, ink, marigold, quiet, surface, planId } =
-    input;
-  const tint = planTintForPlan(planId);
+  const {
+    pixi,
+    world,
+    track,
+    height,
+    ink,
+    marigold,
+    quiet,
+    surface,
+    planId,
+    trackIndex,
+  } = input;
+  const tint = planTintForTrack(planId, trackIndex);
   const heading = new pixi.Text({
     text: fitLine(track.heading, track.width),
     style: {
@@ -284,8 +296,8 @@ function paintHorizontal(input: {
   world.addChild(caption);
 
   const metrics = horizontalBarMetrics({ width });
-  for (const track of layout.tracks) {
-    const tint = planTintForPlan(planId);
+  for (const [index, track] of layout.tracks.entries()) {
+    const tint = planTintForTrack(planId, index);
     const heading = new pixi.Text({
       text: fitLine(track.heading, metrics.barLeft - 12),
       style: {

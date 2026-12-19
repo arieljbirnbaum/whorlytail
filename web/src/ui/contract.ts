@@ -63,15 +63,32 @@ export type ViewActions = {
   removeCycleRemark(plan: string, cycle: string, remark: CycleRemark): void;
   finishCycle(plan: string, cycle: string): void;
   unfinishCycle(plan: string, cycle: string): void;
-  addTrack(plan: string): void;
+  addTrack(plan: string): AddedTrack | null;
+  putTrack(plan: string, track: string, index: number): void;
   removeTrack(plan: string, track: string): void;
   moveTrack(plan: string, track: string, index: number): void;
-  addCycle(plan: string, track: string, timeZone: string): void;
-  addCycleInterval(plan: string, track: string, interval: CycleInterval): void;
+  addCycle(plan: string, track: string, timeZone: string): string | null;
+  addCycleInterval(
+    plan: string,
+    track: string,
+    interval: CycleInterval,
+  ): string | null;
+  putCycle(
+    plan: string,
+    track: string,
+    cycle: string,
+    interval: CycleInterval,
+  ): void;
   removeCycle(plan: string, cycle: string): void;
   setCycleInterval(plan: string, cycle: string, interval: CycleInterval): void;
   moveCycle(plan: string, cycle: string, track: string): void;
   puntGoal(plan: string, input: PuntGoalInput): string;
+};
+
+export type AddedTrack = {
+  readonly track: string;
+  readonly cycle: string;
+  readonly interval: CycleInterval;
 };
 
 export type NoticeTone = "error" | "info" | "clear";

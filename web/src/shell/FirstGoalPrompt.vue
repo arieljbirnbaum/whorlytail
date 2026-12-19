@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref, useTemplateRef } from "vue";
+import { onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
+import {
+  consumeEscape,
+  rememberFocus,
+  restoreFocus,
+  trapTabKey,
+} from "../ui/overlay-a11y.ts";
 
 const emit = defineEmits<{
   close: [];
@@ -8,10 +14,26 @@ const emit = defineEmits<{
 
 const title = ref("");
 const titleInput = useTemplateRef<HTMLInputElement>("titleInput");
+const promptRoot = useTemplateRef<HTMLElement>("promptRoot");
+const previousFocus = rememberFocus();
 
 onMounted(() => {
   titleInput.value?.focus();
 });
+
+onBeforeUnmount(() => {
+  restoreFocus(previousFocus);
+});
+
+function onPromptKey(event: KeyboardEvent): void {
+  const root = promptRoot.value;
+  if (root !== null) trapTabKey(event, root);
+}
+
+function onEscape(event: KeyboardEvent): void {
+  if (!consumeEscape(event)) return;
+  emit("close");
+}
 
 function onSubmit(event: Event): void {
   event.preventDefault();
@@ -23,13 +45,15 @@ function onSubmit(event: Event): void {
 
 <template>
   <div
+    ref="promptRoot"
     class="first-goal-backdrop"
     id="first-goal-prompt"
     role="dialog"
     aria-modal="true"
     aria-labelledby="first-goal-title"
     @click.self="emit('close')"
-    @keydown.escape="emit('close')"
+    @keydown.escape.stop="onEscape"
+    @keydown="onPromptKey"
   >
     <form
       id="first-goal-form"

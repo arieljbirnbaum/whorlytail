@@ -141,7 +141,10 @@ export class ClientApp {
         this.workspace.unfinishCycle(plan, cycle);
       },
       addTrack: (plan) => {
-        this.workspace.addTrack(plan);
+        return this.workspace.addTrack(plan);
+      },
+      putTrack: (plan, track, index) => {
+        this.workspace.putTrack(plan, track, index);
       },
       removeTrack: (plan, track) => {
         this.workspace.removeTrack(plan, track);
@@ -150,10 +153,13 @@ export class ClientApp {
         this.workspace.moveTrack(plan, track, index);
       },
       addCycle: (plan, track, timeZone) => {
-        this.workspace.addCycle(plan, track, timeZone);
+        return this.workspace.addCycle(plan, track, timeZone);
       },
       addCycleInterval: (plan, track, interval) => {
-        this.workspace.addCycleInterval(plan, track, interval);
+        return this.workspace.addCycleInterval(plan, track, interval);
+      },
+      putCycle: (plan, track, cycle, interval) => {
+        this.workspace.putCycle(plan, track, cycle, interval);
       },
       removeCycle: (plan, cycle) => {
         this.workspace.removeCycle(plan, cycle);

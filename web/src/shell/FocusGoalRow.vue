@@ -44,6 +44,11 @@ const moreButton = ref<HTMLButtonElement | null>(null);
 const menuPanel = ref<HTMLElement | null>(null);
 const menuStyle = ref({ top: "0px", left: "0px" });
 
+const visibleMarkers = computed(() =>
+  props.dueTether === null
+    ? props.markers
+    : props.markers.filter((marker) => marker !== "overdue"),
+);
 const visibleNeighbors = computed(() => props.neighbors.slice(0, 4));
 const overflowNeighbors = computed(() =>
   Math.max(0, props.neighbors.length - visibleNeighbors.value.length),
@@ -217,12 +222,12 @@ function onOpenDepth(event: Event): void {
       <span class="focus-due-tether-flag">Overdue</span>
     </p>
     <ul
-      v-if="markers.length > 0"
+      v-if="visibleMarkers.length > 0"
       class="focus-row-markers"
       aria-label="Markers"
     >
       <li
-        v-for="marker in markers"
+        v-for="marker in visibleMarkers"
         :key="marker"
         class="focus-marker"
         :data-marker="marker"

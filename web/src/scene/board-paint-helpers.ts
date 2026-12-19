@@ -95,6 +95,14 @@ export function planTintForPlan(planId: string): number {
   return cssHex(name);
 }
 
+export function planTintForTrack(planId: string, trackIndex: number): number {
+  const slot =
+    (planTintSlot(planId) + Math.max(0, trackIndex)) % PLAN_TINT_VARS.length;
+  const name = PLAN_TINT_VARS[slot];
+  if (name === undefined) return cssHex("--wt-plan-tint-0");
+  return cssHex(name);
+}
+
 export function occupantsInCycle(input: {
   readonly cycle: string;
   readonly schedule: readonly SchedulePlacement[];

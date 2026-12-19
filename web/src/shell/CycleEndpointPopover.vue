@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 import {
   cycleIntervalMs,
   findCyclePlacement,
@@ -12,6 +12,7 @@ import {
   endpointDraftsFromInterval,
   intervalFromEndpointText,
 } from "../ui/cycle-endpoints.ts";
+import { consumeEscape, focusFirst, trapTabKey } from "../ui/overlay-a11y.ts";
 
 const props = defineProps<{
   cycle: string;
@@ -28,6 +29,19 @@ const emit = defineEmits<{
 const startText = ref("");
 const endText = ref("");
 const error = ref("");
+const popoverRoot = useTemplateRef<HTMLElement>("popoverRoot");
+
+function onPopoverKey(event: KeyboardEvent): void {
+  const root = popoverRoot.value;
+  if (root !== null) trapTabKey(event, root);
+  if (!consumeEscape(event)) return;
+  emit("close");
+}
+
+onMounted(() => {
+  const root = popoverRoot.value;
+  if (root !== null) focusFirst(root);
+});
 
 const placement = computed(() => findCyclePlacement(props.tracks, props.cycle));
 
@@ -93,9 +107,13 @@ function onApply(): void {
 
 <template>
   <section
+    ref="popoverRoot"
     class="cycle-endpoint-popover"
     id="cycle-endpoint-popover"
+    role="dialog"
+    aria-modal="true"
     aria-labelledby="cycle-endpoint-title"
+    @keydown="onPopoverKey"
   >
     <header class="cycle-endpoint-head">
       <h2 id="cycle-endpoint-title">Precise cycle endpoints</h2>

@@ -12,10 +12,8 @@ export const TRAY_PAD = 12;
 export const TRAY_HANDLE_INSET = 6;
 export const TRAY_HANDLE_THICKNESS = 8;
 export const TRAY_HANDLE_CLEARANCE = 6;
-
-export function trayHandleContentInset(): number {
-  return TRAY_HANDLE_INSET + TRAY_HANDLE_THICKNESS + TRAY_HANDLE_CLEARANCE;
-}
+export const TRAY_HANDLE_CONTENT_INSET =
+  TRAY_HANDLE_INSET + TRAY_HANDLE_THICKNESS + TRAY_HANDLE_CLEARANCE;
 
 export type TrayNodeLayout = {
   readonly goal: string;
@@ -221,7 +219,7 @@ export function trayContentHeight(input: {
   readonly trayWidth: number;
 }): number {
   if (input.components.length === 0) return 0;
-  return stackHeight(input) + TRAY_PAD + trayHandleContentInset();
+  return stackHeight(input) + TRAY_PAD + TRAY_HANDLE_CONTENT_INSET;
 }
 
 export function trayComponentIdAt(input: {
@@ -497,12 +495,12 @@ function trayContentTop(input: {
   readonly contentHeight: number;
 }): number {
   if (input.dock === "bottom") {
-    return input.trayTop + trayHandleContentInset() - input.scrollY;
+    return input.trayTop + TRAY_HANDLE_CONTENT_INSET - input.scrollY;
   }
   return (
     input.trayTop +
     input.trayHeight -
-    trayHandleContentInset() -
+    TRAY_HANDLE_CONTENT_INSET -
     input.contentHeight +
     input.scrollY
   );

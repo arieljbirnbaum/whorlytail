@@ -37,6 +37,7 @@ export type UiModel = {
   readonly firstGoalOpen: Ref<boolean>;
   readonly noticeText: Ref<string>;
   readonly noticeTone: Ref<NoticeTone>;
+  readonly noticeUndo: Ref<boolean>;
   readonly who: Ref<string | null>;
   readonly verifiedEmail: Ref<string | null>;
   readonly authClearToken: Ref<number>;
@@ -104,6 +105,7 @@ export function createUiModel(): UiModel {
   const firstGoalOpen = ref(false);
   const noticeText = ref("");
   const noticeTone = ref<NoticeTone>("clear");
+  const noticeUndo = ref(false);
   const who = ref<string | null>(null);
   const verifiedEmail = ref<string | null>(null);
   const authClearToken = ref(0);
@@ -354,6 +356,11 @@ export function createUiModel(): UiModel {
 
   function undo(): void {
     undoStack.undo();
+    if (noticeUndo.value) {
+      noticeText.value = "";
+      noticeTone.value = "clear";
+      noticeUndo.value = false;
+    }
   }
 
   function redo(): void {
@@ -365,14 +372,16 @@ export function createUiModel(): UiModel {
   }
 
   function flashUndoHint(label: string): void {
-    noticeText.value = `${label} · Undo`;
+    noticeText.value = label;
     noticeTone.value = "info";
+    noticeUndo.value = true;
     if (hintTimer !== null) clearTimeout(hintTimer);
     hintTimer = setTimeout(() => {
       hintTimer = null;
-      if (noticeText.value === `${label} · Undo`) {
+      if (noticeUndo.value && noticeText.value === label) {
         noticeText.value = "";
         noticeTone.value = "clear";
+        noticeUndo.value = false;
       }
     }, 2800);
   }
@@ -383,6 +392,7 @@ export function createUiModel(): UiModel {
     firstGoalOpen,
     noticeText,
     noticeTone,
+    noticeUndo,
     who,
     verifiedEmail,
     authClearToken,

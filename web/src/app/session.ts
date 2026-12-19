@@ -430,6 +430,23 @@ export function addTrack(
   return track;
 }
 
+export function putTrack(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  track: string,
+  index: number,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    idempotencyKey: newId(),
+    mutation: {
+      kind: "addTrack",
+      track,
+      index,
+    },
+  });
+}
+
 export function removeTrack(
   session: Session,
   sink: SessionSink,
@@ -468,13 +485,34 @@ export function addCycle(
   plan: string,
   track: string,
   interval: CycleInterval,
+): string {
+  const cycle = cycleUri(plan, newId());
+  enqueueBacklog(session, sink, plan, {
+    idempotencyKey: newId(),
+    mutation: {
+      kind: "addCycle",
+      track,
+      cycle,
+      interval,
+    },
+  });
+  return cycle;
+}
+
+export function putCycle(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  track: string,
+  cycle: string,
+  interval: CycleInterval,
 ): void {
   enqueueBacklog(session, sink, plan, {
     idempotencyKey: newId(),
     mutation: {
       kind: "addCycle",
       track,
-      cycle: cycleUri(plan, newId()),
+      cycle,
       interval,
     },
   });

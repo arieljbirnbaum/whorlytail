@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onMounted, useTemplateRef } from "vue";
 import { findCyclePlacement } from "../domain/cycle-geometry.ts";
 import type { GoalRecord } from "../domain/goals.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
@@ -15,6 +15,7 @@ import {
   goalTitleIsUntitled,
   goalTitleLabel,
 } from "../ui/labels.ts";
+import { consumeEscape, focusFirst, trapTabKey } from "../ui/overlay-a11y.ts";
 
 const props = defineProps<{
   cycle: string;
@@ -58,10 +59,32 @@ const occupants = computed(() => {
 function onEditDates(): void {
   props.bus.publish({ kind: "openCycleEndpoints", cycle: props.cycle });
 }
+
+const cardRoot = useTemplateRef<HTMLElement>("cardRoot");
+
+function onCardKey(event: KeyboardEvent): void {
+  const root = cardRoot.value;
+  if (root !== null) trapTabKey(event, root);
+  if (!consumeEscape(event)) return;
+  emit("close");
+}
+
+onMounted(() => {
+  const root = cardRoot.value;
+  if (root !== null) focusFirst(root);
+});
 </script>
 
 <template>
-  <section class="cycle-card" id="cycle-card" aria-labelledby="cycle-card-title">
+  <section
+    ref="cardRoot"
+    class="cycle-card"
+    id="cycle-card"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="cycle-card-title"
+    @keydown="onCardKey"
+  >
     <header class="cycle-card-header">
       <h2 id="cycle-card-title">{{ place }}</h2>
       <button type="button" class="ghost" id="cycle-card-close" @click="emit('close')">

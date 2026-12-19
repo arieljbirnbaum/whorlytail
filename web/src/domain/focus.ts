@@ -109,12 +109,19 @@ export function layoutWithoutOverdue(layout: DoLayout): DoLayout {
 
 export function layoutFocusBands(layout: DoLayout): DoLayout {
   const withoutOverdue = layoutWithoutOverdue(layout);
-  if (withoutOverdue.currentCycles.length === 0) return withoutOverdue;
+  const withoutEndedLater = {
+    currentCycles: withoutOverdue.currentCycles,
+    bands: withoutOverdue.bands.map((band) => {
+      if (band.band.kind !== "further") return band;
+      return bandWithoutGoals(band, (row) => !row.onEndedCycle);
+    }),
+  };
+  if (withoutEndedLater.currentCycles.length === 0) return withoutEndedLater;
   const displaced: DoPlacement[] = [];
-  const bands = withoutOverdue.bands.map((band) => {
+  const bands = withoutEndedLater.bands.map((band) => {
     if (band.band.kind !== "now") return band;
     for (const row of [...band.shown, ...band.hidden]) {
-      if (!row.inCurrentCycle) {
+      if (!row.inCurrentCycle && !row.onEndedCycle) {
         displaced.push({
           ...row,
           band: { kind: "further" },
@@ -124,12 +131,12 @@ export function layoutFocusBands(layout: DoLayout): DoLayout {
     return bandWithoutGoals(band, (row) => row.inCurrentCycle);
   });
   if (displaced.length === 0) {
-    return { currentCycles: withoutOverdue.currentCycles, bands };
+    return { currentCycles: withoutEndedLater.currentCycles, bands };
   }
   const laterIndex = bands.findIndex((band) => band.band.kind === "further");
   if (laterIndex < 0) {
     return {
-      currentCycles: withoutOverdue.currentCycles,
+      currentCycles: withoutEndedLater.currentCycles,
       bands: [
         ...bands,
         bandWithRows({
@@ -142,7 +149,7 @@ export function layoutFocusBands(layout: DoLayout): DoLayout {
   }
   const later = bands[laterIndex];
   if (later === undefined) {
-    return { currentCycles: withoutOverdue.currentCycles, bands };
+    return { currentCycles: withoutEndedLater.currentCycles, bands };
   }
   const laterBudget =
     later.signpost === null
@@ -154,7 +161,7 @@ export function layoutFocusBands(layout: DoLayout): DoLayout {
     rows: [...later.shown, ...later.hidden, ...displaced],
     budget: laterBudget,
   });
-  return { currentCycles: withoutOverdue.currentCycles, bands: nextBands };
+  return { currentCycles: withoutEndedLater.currentCycles, bands: nextBands };
 }
 
 function bandWithoutGoals(

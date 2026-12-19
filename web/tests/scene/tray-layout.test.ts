@@ -10,10 +10,10 @@ import {
   stackComponents,
   stackHeight,
   TRAY_HANDLE_CLEARANCE,
+  TRAY_HANDLE_CONTENT_INSET,
   TRAY_HANDLE_INSET,
   TRAY_HANDLE_THICKNESS,
   trayComponentIdAt,
-  trayHandleContentInset,
 } from "../../src/scene/tray-layout.ts";
 
 function goal(id: string, title: string): GoalRecord {
@@ -160,7 +160,7 @@ test("bottom dock stacks from the calendar-facing top rim", () => {
   assert.equal(chip === undefined, false);
   if (chip === undefined) return;
   const handleBottom = 400 + TRAY_HANDLE_INSET + TRAY_HANDLE_THICKNESS;
-  assert.equal(chip.y, 400 + trayHandleContentInset());
+  assert.equal(chip.y, 400 + TRAY_HANDLE_CONTENT_INSET);
   assert.equal(chip.y >= handleBottom + TRAY_HANDLE_CLEARANCE, true);
 });
 
@@ -190,7 +190,7 @@ test("top dock hugs the calendar-facing bottom rim", () => {
   assert.equal(rects.length, 1);
   assert.equal(
     rects[0]?.y,
-    trayTop + trayHeight - trayHandleContentInset() - height,
+    trayTop + trayHeight - TRAY_HANDLE_CONTENT_INSET - height,
   );
 });
 

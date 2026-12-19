@@ -1,4 +1,4 @@
-import type { WireTrackRow } from "../domain/tracks.ts";
+import type { WireCycleRow, WireTrackRow } from "../domain/tracks.ts";
 import type { IntentBus } from "../intent/bus.ts";
 import {
   type CalendarPaintResult,
@@ -54,6 +54,7 @@ import {
   calendarMinColumnWidth,
   centeredTrackIndex,
   clampScaleFocus,
+  cycleBoundsMs,
   defaultCalendarCamera,
   defaultMobileScaleFocus,
   isMobileCalendarViewport,
@@ -78,13 +79,13 @@ import {
   clampTrayScrollY,
   layoutTrayGraph,
   stackComponents,
+  TRAY_HANDLE_CONTENT_INSET,
   TRAY_HANDLE_INSET,
   TRAY_HANDLE_THICKNESS,
   TRAY_PAD,
   type TrayGraphLayout,
   trayComponentIdAt,
   trayContentHeight,
-  trayHandleContentInset,
 } from "./tray-layout.ts";
 
 export type { BoardPaintInput } from "./board-paint-helpers.ts";
@@ -92,7 +93,6 @@ export type { BoardPaintInput } from "./board-paint-helpers.ts";
 type Application = InstanceType<PixiModule["Application"]>;
 type Container = PixiContainer;
 
-const KEY_SCROLL_PX = 48;
 const PAGE_SCROLL_FRACTION = 0.85;
 const CLOCK_TICK_MS = 30_000;
 const DRAG_THRESHOLD_PX = 5;
@@ -202,6 +202,9 @@ export class PlanBoard {
   private occupantHits: readonly OccupantHit[] = [];
   private trayGoalHits: readonly TrayGoalHit[] = [];
   private calendarHits: CalendarHitLayout | null = null;
+  private selectedCycle: string | null = null;
+  private selectedGoal: string | null = null;
+  private selectedPlanId: string | null = null;
   private overlay: CalendarOverlay = EMPTY_CALENDAR_OVERLAY;
   private pendingCreateTimer = 0;
   private pendingCreate: {
@@ -297,18 +300,7 @@ export class PlanBoard {
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (this.focusOpen || this.overlayOpen) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const target = event.target;
-    if (target instanceof HTMLElement) {
-      const tag = target.tagName;
-      if (
-        tag === "INPUT" ||
-        tag === "TEXTAREA" ||
-        tag === "SELECT" ||
-        target.isContentEditable
-      ) {
-        return;
-      }
-    }
+    if (this.keyTargetsControl(event.target)) return;
     this.cancelGlide();
     const paint = this.lastPaint;
     if (paint === null) return;
@@ -316,13 +308,7 @@ export class PlanBoard {
     const height = Math.max(1, this.host.clientHeight);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      const sign = event.key === "ArrowDown" ? 1 : -1;
-      this.scrollByPixels({
-        deltaYPx: sign * KEY_SCROLL_PX,
-        tracks: paint.tracks,
-        viewportWidth: width,
-      });
-      this.paint(paint);
+      this.stepCanvasSelection(event.key === "ArrowDown" ? 1 : -1);
       return;
     }
     if (event.key === "PageDown" || event.key === "PageUp") {
@@ -338,13 +324,12 @@ export class PlanBoard {
     }
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
-      const sign = event.key === "ArrowRight" ? 1 : -1;
-      this.panHorizontally({
-        deltaXPx: sign * this.minColumnWidth(width, paint.tracks.length),
-        tracks: paint.tracks,
-        viewportWidth: width,
-      });
-      this.paint(paint);
+      this.stepCanvasTrack(event.key === "ArrowRight" ? 1 : -1, paint);
+      return;
+    }
+    if (event.key === "Enter") {
+      event.preventDefault();
+      this.activateCanvasSelection();
       return;
     }
     if (event.key === "0" || event.key === "Home") {
@@ -455,25 +440,7 @@ export class PlanBoard {
   };
 
   private readonly onCanvasHover = (event: PointerEvent): void => {
-    const canvas = this.app?.canvas;
-    if (canvas === undefined) return;
-    if (this.focusOpen) {
-      canvas.style.cursor = "";
-      return;
-    }
-    if (this.pointers.size > 0) {
-      if (this.gesture?.kind === "resize") canvas.style.cursor = "ns-resize";
-      return;
-    }
-    const layout = this.calendarHits;
-    if (layout === null) {
-      canvas.style.cursor = "";
-      return;
-    }
-    const point = this.canvasPoint(event);
-    const hit = cycleHitAt(layout.cycleHits, point.x, point.y);
-    canvas.style.cursor =
-      hit !== null && cycleEdgeAt(hit, point.y) !== null ? "ns-resize" : "";
+    this.updateCanvasCursor(event);
   };
 
   private readonly onCanvasLeave = (): void => {
@@ -486,7 +453,7 @@ export class PlanBoard {
     if (this.focusOpen || this.overlayOpen) return;
     const paint = this.lastPaint;
     if (paint === null) return;
-    this.updateHandleCursor(event);
+    this.updateCanvasCursor(event);
     const point = this.canvasPoint(event);
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
@@ -604,7 +571,7 @@ export class PlanBoard {
           const switchIndex = this.trackSwitchIndexAt(point);
           if (switchIndex !== null) {
             this.selectMobileTrack(switchIndex);
-          } else {
+          } else if (!this.activateSceneTap(drag.startX, drag.startY)) {
             this.tryCreateOnEmptyClick({
               x: drag.startX,
               y: drag.startY,
@@ -826,9 +793,9 @@ export class PlanBoard {
     const trayBottom = tray.top + tray.height;
     let nextScroll = this.trayScrollY;
     const topInset =
-      this.trayDock === "bottom" ? trayHandleContentInset() : TRAY_PAD;
+      this.trayDock === "bottom" ? TRAY_HANDLE_CONTENT_INSET : TRAY_PAD;
     const bottomInset =
-      this.trayDock === "bottom" ? TRAY_PAD : trayHandleContentInset();
+      this.trayDock === "bottom" ? TRAY_PAD : TRAY_HANDLE_CONTENT_INSET;
     if (rect.y < tray.top + topInset) {
       const delta = tray.top + topInset - rect.y;
       nextScroll =
@@ -871,6 +838,7 @@ export class PlanBoard {
   }
 
   paint(input: BoardPaintInput): void {
+    this.reconcileCanvasSelection(input);
     this.lastPaint = input;
     const calendarTracks = tracksForCalendar(input.tracks);
     const app = this.app;
@@ -1019,6 +987,8 @@ export class PlanBoard {
       didDrag: () => this.didDrag || this.ignoreSceneTap,
       ground,
       signals,
+      selectedCycle: this.selectedCycle,
+      selectedGoal: this.selectedGoal,
     });
     this.camera = painted.camera;
     this.lastColumns = painted.columns;
@@ -1078,6 +1048,7 @@ export class PlanBoard {
     });
     this.publishBoardSignals(input, tray, signals);
     this.emitColumns();
+    this.publishCanvasSelection();
     this.renderScene();
   }
 
@@ -1168,11 +1139,8 @@ export class PlanBoard {
         x: input.event.offsetX,
         y: localY,
       });
-      const componentId =
-        hitId === null ? (layout.components[0]?.id ?? "") : hitId;
-      const component = layout.components.find(
-        (item) => item.id === componentId,
-      );
+      if (hitId === null) return;
+      const component = layout.components.find((item) => item.id === hitId);
       if (component === undefined) return;
       const next = clampComponentScrollX({
         scrollX: (this.componentScrollX.get(component.id) ?? 0) + deltaX,
@@ -1660,7 +1628,7 @@ export class PlanBoard {
 
   private readonly onFollowupPointerDown = (event: PointerEvent): void => {
     if (this.followupPhase !== "followupPointer") return;
-    if (!this.eventTargetsCanvas(event.target)) {
+    if (!this.eventTargetsFollowupSurface(event.target)) {
       this.clearFollowupPointerSwallow();
       return;
     }
@@ -1671,11 +1639,17 @@ export class PlanBoard {
 
   private readonly onFollowupClick = (event: MouseEvent): void => {
     if (this.followupPhase === "armingClick") {
+      if (this.eventTargetsCycleChromeBackdrop(event.target)) {
+        this.clearFollowupPointerSwallow();
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       this.followupPhase = "followupPointer";
       return;
     }
     if (this.followupPhase !== "followupClick") return;
-    if (!this.eventTargetsCanvas(event.target)) {
+    if (!this.eventTargetsFollowupSurface(event.target)) {
       this.clearFollowupPointerSwallow();
       return;
     }
@@ -1688,6 +1662,28 @@ export class PlanBoard {
     const canvas = this.app?.canvas;
     if (canvas === undefined) return false;
     return target === canvas;
+  }
+
+  private eventTargetsCycleChromeBackdrop(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false;
+    return target.closest(".cycle-chrome-backdrop") !== null;
+  }
+
+  private eventTargetsFollowupSurface(target: EventTarget | null): boolean {
+    return (
+      this.eventTargetsCanvas(target) ||
+      this.eventTargetsCycleChromeBackdrop(target)
+    );
+  }
+
+  private keyTargetsControl(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false;
+    if (target === this.app?.canvas) return false;
+    return (
+      target.closest(
+        "button, a, input, textarea, select, summary, [contenteditable], [role=button], [role=link], [role=menuitem], [role=tab]",
+      ) !== null
+    );
   }
 
   private armFollowupPointerSwallow(): void {
@@ -1994,6 +1990,209 @@ export class PlanBoard {
     return null;
   }
 
+  private activateSceneTap(x: number, y: number): boolean {
+    const occupant = this.occupantAt(x, y);
+    if (occupant !== null) {
+      this.selectedCycle = occupant.cycle;
+      this.selectedGoal = occupant.goal;
+      this.armFollowupPointerSwallow();
+      this.bus.publish({ kind: "selectGoal", goal: occupant.goal });
+      this.bus.publish({ kind: "openGoalEdit", goal: occupant.goal });
+      return true;
+    }
+    const layout = this.calendarHits;
+    if (layout === null) return false;
+    const hit = cycleHitAt(layout.cycleHits, x, y);
+    if (hit === null || cycleEdgeAt(hit, y) !== null) return false;
+    this.selectedCycle = hit.cycle;
+    this.selectedGoal = null;
+    this.armFollowupPointerSwallow();
+    if (hit.ended) {
+      this.bus.publish({ kind: "openCycleReview", cycle: hit.cycle });
+    } else {
+      this.bus.publish({ kind: "inspectCycle", cycle: hit.cycle });
+    }
+    return true;
+  }
+
+  private canvasSelectionItems(): readonly CanvasSelectionItem[] {
+    const paint = this.lastPaint;
+    if (paint === null) return [];
+    const items: CanvasSelectionItem[] = [];
+    for (const track of paint.tracks) {
+      const cycles = track.cycles
+        .slice()
+        .sort((left, right) => cycleStartMs(left) - cycleStartMs(right));
+      for (const cycle of cycles) {
+        items.push({
+          cycle: cycle.cycle,
+          goal: null,
+          track: track.track,
+        });
+        for (const placement of paint.schedule) {
+          if (placement.cycle !== cycle.cycle) continue;
+          items.push({
+            cycle: cycle.cycle,
+            goal: placement.goal,
+            track: track.track,
+          });
+        }
+      }
+    }
+    return items;
+  }
+
+  private currentSelectionIndex(items: readonly CanvasSelectionItem[]): number {
+    return items.findIndex(
+      (item) =>
+        item.cycle === this.selectedCycle && item.goal === this.selectedGoal,
+    );
+  }
+
+  private applyCanvasSelection(item: CanvasSelectionItem): void {
+    this.selectedCycle = item.cycle;
+    this.selectedGoal = item.goal;
+    this.revealCanvasSelection(item);
+  }
+
+  private revealCanvasSelection(item: CanvasSelectionItem): void {
+    const paint = this.lastPaint;
+    if (paint === null) return;
+    this.cancelGlide();
+    const width = Math.max(1, this.host.clientWidth);
+    const next = jumpCameraToCycle({
+      camera: this.camera,
+      tracks: paint.tracks,
+      cycle: item.cycle,
+      viewportWidth: width,
+      padLeft: calendarPadLeft(width),
+      padRight: PAD_X,
+      minColumnWidth: this.minColumnWidth(width, paint.tracks.length),
+      compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+    });
+    if (next !== null) this.camera = next;
+    if (isMobileCalendarViewport(width)) {
+      const index = paint.tracks.findIndex(
+        (track) => track.track === item.track,
+      );
+      if (index >= 0) {
+        this.camera = recenterScaleFocus({
+          camera: {
+            viewedInstantMs: this.camera.viewedInstantMs,
+            trackOriginX: this.camera.trackOriginX,
+            timeZoom: this.camera.timeZoom,
+            scaleZoom: this.camera.scaleZoom,
+            scaleFocus: index,
+          },
+          tracks: paint.tracks,
+          viewportWidth: width,
+          padLeft: calendarPadLeft(width),
+          padRight: PAD_X,
+          minColumnWidth: this.minColumnWidth(width, paint.tracks.length),
+          compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+        });
+        this.mobileUserFocused = true;
+      }
+    }
+    if (item.goal !== null) this.ensureGoalVisible(item.goal);
+    this.paint(paint);
+  }
+
+  private stepCanvasSelection(delta: number): void {
+    const items = this.canvasSelectionItems();
+    if (items.length === 0) return;
+    const current = this.currentSelectionIndex(items);
+    const nextIndex =
+      current < 0
+        ? delta > 0
+          ? 0
+          : items.length - 1
+        : (current + delta + items.length) % items.length;
+    const next = items[nextIndex];
+    if (next === undefined) return;
+    this.applyCanvasSelection(next);
+  }
+
+  private stepCanvasTrack(delta: number, paint: BoardPaintInput): void {
+    const items = this.canvasSelectionItems();
+    if (items.length === 0) return;
+    const tracks = paint.tracks.map((track) => track.track);
+    if (tracks.length === 0) return;
+    const current = this.currentSelectionIndex(items);
+    const currentTrack =
+      current < 0
+        ? (tracks[0] ?? "")
+        : (items[current]?.track ?? tracks[0] ?? "");
+    const foundIndex = tracks.indexOf(currentTrack);
+    const trackIndex = Math.max(foundIndex, 0);
+    for (let step = 1; step <= tracks.length; step += 1) {
+      const rawIndex = trackIndex + delta * step;
+      const wrapped =
+        ((rawIndex % tracks.length) + tracks.length) % tracks.length;
+      const nextTrack = tracks[wrapped];
+      if (nextTrack === undefined) continue;
+      const next = items.find((item) => item.track === nextTrack);
+      if (next === undefined) continue;
+      this.applyCanvasSelection(next);
+      return;
+    }
+  }
+
+  private activateCanvasSelection(): void {
+    const paint = this.lastPaint;
+    if (paint === null) return;
+    if (this.selectedGoal !== null) {
+      if (!paint.goals.has(this.selectedGoal)) return;
+      this.bus.publish({ kind: "selectGoal", goal: this.selectedGoal });
+      this.bus.publish({ kind: "openGoalEdit", goal: this.selectedGoal });
+      return;
+    }
+    if (this.selectedCycle === null) return;
+    if (cycleEnded(paint, this.selectedCycle)) {
+      this.bus.publish({ kind: "openCycleReview", cycle: this.selectedCycle });
+      return;
+    }
+    this.bus.publish({ kind: "inspectCycle", cycle: this.selectedCycle });
+  }
+
+  private reconcileCanvasSelection(paint: BoardPaintInput): void {
+    if (this.selectedPlanId !== null && this.selectedPlanId !== paint.planId) {
+      this.selectedCycle = null;
+      this.selectedGoal = null;
+    }
+    this.selectedPlanId = paint.planId;
+    if (
+      this.selectedCycle !== null &&
+      !paintHasCycle(paint, this.selectedCycle)
+    ) {
+      this.selectedCycle = null;
+      this.selectedGoal = null;
+      return;
+    }
+    if (this.selectedGoal === null) return;
+    if (!paint.goals.has(this.selectedGoal)) {
+      this.selectedGoal = null;
+      return;
+    }
+    const placement = paint.schedule.find(
+      (row) => row.goal === this.selectedGoal,
+    );
+    if (placement === undefined || placement.cycle !== this.selectedCycle) {
+      this.selectedGoal = null;
+    }
+  }
+
+  private publishCanvasSelection(): void {
+    const canvas = this.app?.canvas;
+    if (canvas === undefined) return;
+    if (this.selectedCycle === null)
+      canvas.removeAttribute("data-selected-cycle");
+    else canvas.setAttribute("data-selected-cycle", this.selectedCycle);
+    if (this.selectedGoal === null)
+      canvas.removeAttribute("data-selected-goal");
+    else canvas.setAttribute("data-selected-goal", this.selectedGoal);
+  }
+
   private occupantAt(x: number, y: number): OccupantHit | null {
     for (const hit of this.occupantHits) {
       if (
@@ -2073,20 +2272,34 @@ export class PlanBoard {
     });
   }
 
-  private updateHandleCursor(event: PointerEvent): void {
+  private updateCanvasCursor(event: PointerEvent): void {
     const canvas = this.app?.canvas;
     if (canvas === undefined) return;
-    if (this.trayHandleDrag !== null) {
+    if (this.focusOpen) {
+      canvas.style.cursor = "";
+      return;
+    }
+    if (this.trayHandleDrag !== null || this.gesture?.kind === "resize") {
       canvas.style.cursor = "ns-resize";
       return;
     }
+    if (this.pointers.size > 0) return;
     const point = this.canvasPoint(event);
     const height = Math.max(1, this.host.clientHeight);
     const width = Math.max(1, this.host.clientWidth);
     const tray = this.currentTray(height, this.interactionLayout());
     if (this.handleContains(point, tray, width)) {
       canvas.style.cursor = "ns-resize";
+      return;
     }
+    const layout = this.calendarHits;
+    if (layout === null) {
+      canvas.style.cursor = "";
+      return;
+    }
+    const hit = cycleHitAt(layout.cycleHits, point.x, point.y);
+    canvas.style.cursor =
+      hit !== null && cycleEdgeAt(hit, point.y) !== null ? "ns-resize" : "";
   }
 
   private handleContains(
@@ -2329,4 +2542,33 @@ export class PlanBoard {
     this.pixi = null;
     this.world = null;
   }
+}
+
+type CanvasSelectionItem = {
+  readonly cycle: string;
+  readonly goal: string | null;
+  readonly track: string;
+};
+
+function cycleStartMs(cycle: WireCycleRow): number {
+  const bounds = cycleBoundsMs(cycle);
+  return bounds === null ? 0 : bounds.startMs;
+}
+
+function paintHasCycle(paint: BoardPaintInput, cycle: string): boolean {
+  for (const track of paint.tracks) {
+    if (track.cycles.some((row) => row.cycle === cycle)) return true;
+  }
+  return false;
+}
+
+function cycleEnded(paint: BoardPaintInput, cycle: string): boolean {
+  for (const track of paint.tracks) {
+    for (const row of track.cycles) {
+      if (row.cycle !== cycle) continue;
+      const bounds = cycleBoundsMs(row);
+      return bounds !== null && bounds.endMs <= paint.nowMs;
+    }
+  }
+  return false;
 }

@@ -210,13 +210,8 @@ test("settings experiments stay behind the dev flag until opened", async ({
   await expect(page.getByText("Signed in as ada")).toBeVisible({
     timeout: 60_000,
   });
-  await page.getByRole("button", { name: "Settings" }).click();
-  await expect(page.getByRole("form", { name: "Do experiments" })).toHaveCount(
-    0,
-  );
-  await expect(page.locator("#experiments-panel")).toContainText(
-    "Nothing to tune",
-  );
+  await expect(page.getByRole("button", { name: "Settings" })).toHaveCount(0);
+  await expect(page.locator("#experiments-panel")).toHaveCount(0);
 });
 
 test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {

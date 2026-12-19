@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useTemplateRef } from "vue";
+import { consumeEscape } from "../ui/overlay-a11y.ts";
+
 defineProps<{
   dock: "top" | "bottom";
   searchQuery: string;
@@ -10,16 +13,34 @@ defineProps<{
 const emit = defineEmits<{
   "add-goal": [];
   "toggle-search": [];
+  "close-search": [];
   "update:searchQuery": [value: string];
   "search-prev": [];
   "search-next": [];
 }>();
+
+const searchInput = useTemplateRef<HTMLInputElement>("searchInput");
 
 function onSearchInput(event: Event): void {
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
   emit("update:searchQuery", target.value);
 }
+
+function onSearchKey(event: KeyboardEvent): void {
+  if (!consumeEscape(event)) return;
+  emit("close-search");
+}
+
+function focusSearch(): void {
+  const input = searchInput.value;
+  if (input === null) return;
+  input.focus();
+}
+
+defineExpose({
+  focusSearch,
+});
 </script>
 
 <template>
@@ -61,10 +82,12 @@ function onSearchInput(event: Event): void {
         >Find
         <input
           id="tray-search-input"
+          ref="searchInput"
           type="search"
           aria-label="Find goals"
           :value="searchQuery"
           @input="onSearchInput"
+          @keydown="onSearchKey"
       /></label>
       <p class="tray-search-count" aria-live="polite">
         <template v-if="searchQuery.trim().length === 0">Type to highlight</template>

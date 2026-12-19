@@ -23,6 +23,48 @@ test.beforeEach(async ({ page, request }) => {
   await waitForSignedOutShell(page);
 });
 
+test("Enter on focused notice Undo reverses the last mutation", async ({
+  page,
+}) => {
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Home");
+  await page.locator("#add-track").click();
+  await expect(page.locator("#board-empty")).toBeHidden();
+  await waitForBacklogSettled(page);
+  await addGoal(page, "Ship notes", "");
+
+  const canvas = page.locator("canvas.plan-board-canvas");
+  await expect(canvas).toBeVisible();
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  if (box === null) return;
+
+  const trayHeight = await liveTrayHeight(page);
+  const chipX = box.x + 12 + 40;
+  const chipY = box.y + box.height - trayHeight + 28;
+  const cycleX = box.x + box.width / 2;
+  const cycleY = box.y + (box.height - trayHeight) / 2;
+
+  const beforeSchedule = await version(page);
+  await page.mouse.move(chipX, chipY);
+  await page.mouse.down();
+  await page.mouse.move(cycleX, cycleY, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => version(page)).toBeGreaterThan(beforeSchedule);
+  await waitForBacklogSettled(page);
+  await expect(page.locator("#notice")).toContainText("Scheduled");
+
+  const undo = page.locator("#notice-undo");
+  await undo.focus();
+  await expect(undo).toBeFocused();
+  await page.keyboard.press("Enter");
+  await waitForBacklogSettled(page);
+  await expect(page.locator("#plan-board")).toHaveAttribute(
+    "data-occupant-x",
+    "",
+  );
+});
+
 test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints", async ({
   page,
 }) => {
@@ -51,6 +93,22 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
   await page.mouse.move(cycleX, cycleY, { steps: 12 });
   await page.mouse.up();
   await expect.poll(async () => version(page)).toBeGreaterThan(beforeSchedule);
+  await waitForBacklogSettled(page);
+  await expect(page.locator("#notice")).toContainText("Scheduled");
+  await page.locator("#notice-undo").click();
+  await waitForBacklogSettled(page);
+  await expect(page.locator("#plan-board")).toHaveAttribute(
+    "data-occupant-x",
+    "",
+  );
+  const beforeReschedule = await version(page);
+  await page.mouse.move(chipX, chipY);
+  await page.mouse.down();
+  await page.mouse.move(cycleX, cycleY, { steps: 12 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => version(page))
+    .toBeGreaterThan(beforeReschedule);
   await waitForBacklogSettled(page);
 
   await page.mouse.click(cycleX, cycleY);

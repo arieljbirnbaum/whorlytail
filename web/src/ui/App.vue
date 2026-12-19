@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import {
+  computed,
+  inject,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import {
   cycleIntervalMs,
   findCyclePlacement,
@@ -26,6 +35,16 @@ import TracksPanel from "../shell/TracksPanel.vue";
 import TrayChrome from "../shell/TrayChrome.vue";
 import type { SignUpInput } from "./contract.ts";
 import { intentBusKey, uiModelKey, viewActionsKey } from "./keys.ts";
+import {
+  consumeEscape,
+  focusFirst,
+  pointerInsideId,
+  rememberFocus,
+  restoreFocus,
+  topModalHoldsPointer,
+  topModalOpen,
+  trapTabKey,
+} from "./overlay-a11y.ts";
 
 const injectedModel = inject(uiModelKey);
 const injectedBus = inject(intentBusKey);
@@ -46,6 +65,7 @@ const retryVisible = model.retryVisible;
 const firstGoalOpen = model.firstGoalOpen;
 const noticeText = model.noticeText;
 const noticeTone = model.noticeTone;
+const noticeUndo = model.noticeUndo;
 const who = model.who;
 const verifiedEmail = model.verifiedEmail;
 const authClearToken = model.authClearToken;
@@ -90,6 +110,11 @@ const canRedo = model.canRedo;
 
 const passwordForm = useTemplateRef<HTMLFormElement>("passwordForm");
 const emailForm = useTemplateRef<HTMLFormElement>("emailForm");
+const passwordRoot = useTemplateRef<HTMLElement>("passwordRoot");
+const settingsRoot = useTemplateRef<HTMLElement>("settingsRoot");
+let passwordReturnFocus: HTMLElement | null = null;
+let settingsReturnFocus: HTMLElement | null = null;
+let cycleChromeReturnFocus: HTMLElement | null = null;
 const boardLeaf = useTemplateRef<{
   ensureGoalVisible: (goal: string) => void;
 } | null>("boardLeaf");
@@ -99,6 +124,9 @@ const inspectedCycle = ref<string | null>(null);
 const endpointCycle = ref<string | null>(null);
 const devMode = new URLSearchParams(window.location.search).get("dev") === "1";
 const searchOpen = ref(false);
+const trayChrome = useTemplateRef<{
+  focusSearch: () => void;
+} | null>("trayChrome");
 const barRoot = useTemplateRef<HTMLElement>("barRoot");
 let stopInspect: (() => void) | null = null;
 let stopEndpoints: (() => void) | null = null;
@@ -124,6 +152,20 @@ const noticeRole = computed(() => {
   if (noticeTone.value === "error") return "alert";
   return "status";
 });
+const cycleChromeOpen = computed(
+  () => inspectedCycle.value !== null || endpointCycle.value !== null,
+);
+const boardOverlayOpen = computed(
+  () =>
+    goalEdit.value !== null ||
+    firstGoalOpen.value ||
+    reviewCycle.value !== null ||
+    inspectedCycle.value !== null ||
+    endpointCycle.value !== null ||
+    tracksOpen.value ||
+    passwordOpen.value ||
+    settingsOpen.value,
+);
 const showTrayChrome = computed(
   () =>
     model.planReady.value && !focusOpen.value && reviewCycle.value === null,
@@ -195,6 +237,41 @@ watch(reviewCycle, (cycle) => {
   overflowOpen.value = false;
 });
 
+watch(passwordOpen, async (open) => {
+  if (open) {
+    passwordReturnFocus = rememberFocus();
+    await nextTick();
+    const root = passwordRoot.value;
+    if (root !== null) focusFirst(root);
+    return;
+  }
+  restoreFocus(passwordReturnFocus);
+  passwordReturnFocus = null;
+});
+
+watch(settingsOpen, async (open) => {
+  if (open) {
+    settingsReturnFocus = rememberFocus();
+    await nextTick();
+    const root = settingsRoot.value;
+    if (root !== null) focusFirst(root);
+    return;
+  }
+  restoreFocus(settingsReturnFocus);
+  settingsReturnFocus = null;
+});
+
+watch(cycleChromeOpen, (open, wasOpen) => {
+  if (open && !wasOpen) {
+    cycleChromeReturnFocus = rememberFocus();
+    return;
+  }
+  if (!open && wasOpen) {
+    restoreFocus(cycleChromeReturnFocus);
+    cycleChromeReturnFocus = null;
+  }
+});
+
 watch(tracks, (rows) => {
   const cycle = inspectedCycle.value;
   if (cycle !== null) {
@@ -241,6 +318,20 @@ function onTogglePassword(): void {
   const next = !passwordOpen.value;
   passwordOpen.value = next;
   if (next) dismissChrome("account");
+}
+
+function onPasswordKey(event: KeyboardEvent): void {
+  const root = passwordRoot.value;
+  if (root !== null) trapTabKey(event, root);
+  if (!consumeEscape(event)) return;
+  passwordOpen.value = false;
+}
+
+function onSettingsKey(event: KeyboardEvent): void {
+  const root = settingsRoot.value;
+  if (root !== null) trapTabKey(event, root);
+  if (!consumeEscape(event)) return;
+  settingsOpen.value = false;
 }
 
 function onToggleOverflow(): void {
@@ -316,6 +407,7 @@ function onPlansMenu(open: boolean): void {
 
 function onHistoryKey(event: KeyboardEvent): void {
   if (event.key === "Escape" && mode.value === "workspace") {
+    if (topModalOpen()) return;
     const chromeOpen =
       plansMenuOpen.value ||
       overflowOpen.value ||
@@ -332,6 +424,10 @@ function onHistoryKey(event: KeyboardEvent): void {
       tracksOpen.value = false;
       inspectedCycle.value = null;
       endpointCycle.value = null;
+      return;
+    }
+    if (reviewCycle.value !== null) {
+      model.closeReview();
       return;
     }
     if (firstGoalOpen.value) {
@@ -357,12 +453,45 @@ function onHistoryKey(event: KeyboardEvent): void {
 }
 
 function onBarPointer(event: PointerEvent): void {
-  if (!overflowOpen.value) return;
   const target = event.target;
+  if (!(target instanceof Node)) return;
+  if (topModalHoldsPointer(target)) return;
   const bar = barRoot.value;
-  if (!(target instanceof Node) || bar === null) return;
-  if (bar.contains(target)) return;
-  overflowOpen.value = false;
+  if (overflowOpen.value && bar !== null && !bar.contains(target)) {
+    overflowOpen.value = false;
+  }
+  if (tracksOpen.value) {
+    const panel = document.getElementById("tracks-panel");
+    if (panel !== null && !panel.contains(target)) {
+      const trigger = document.getElementById("show-tracks");
+      if (trigger === null || !trigger.contains(target)) tracksOpen.value = false;
+    }
+  }
+  if (passwordOpen.value) {
+    const panel = document.getElementById("password-panel");
+    if (panel !== null && !panel.contains(target)) {
+      const trigger = document.getElementById("show-password");
+      if (trigger === null || !trigger.contains(target))
+        passwordOpen.value = false;
+    }
+  }
+  if (settingsOpen.value) {
+    const panel = document.getElementById("experiments-panel");
+    if (panel !== null && !panel.contains(target)) {
+      const trigger = document.getElementById("show-settings");
+      if (trigger === null || !trigger.contains(target))
+        settingsOpen.value = false;
+    }
+  }
+  if (reviewCycle.value !== null) {
+    const panel = document.getElementById("review-panel");
+    if (panel !== null && !panel.contains(target)) model.closeReview();
+  }
+  if (inspectedCycle.value !== null || endpointCycle.value !== null) {
+    const inCard = pointerInsideId("cycle-card", target);
+    const inPopover = pointerInsideId("cycle-endpoint-popover", target);
+    if (!inCard && !inPopover) onCycleChromeOutside();
+  }
 }
 
 onMounted(() => {
@@ -558,9 +687,19 @@ function onRetryLoad(): void {
   actions.value?.retryLoad();
 }
 
-function onToggleSearch(): void {
+async function onToggleSearch(): Promise<void> {
   searchOpen.value = !searchOpen.value;
-  if (!searchOpen.value) model.setSearchQuery("");
+  if (!searchOpen.value) {
+    model.setSearchQuery("");
+    return;
+  }
+  await nextTick();
+  trayChrome.value?.focusSearch();
+}
+
+function onCloseSearch(): void {
+  searchOpen.value = false;
+  model.setSearchQuery("");
 }
 
 function onSearchQuery(value: string): void {
@@ -707,8 +846,8 @@ function fieldValue(form: HTMLFormElement, name: string): string {
   >
     <header ref="barRoot" class="bar" :data-menu="overflowOpen ? 'open' : 'closed'">
       <div class="bar-start">
-        <p class="brand">Whorlytail</p>
         <p class="brand-mark" aria-hidden="true">W</p>
+        <p class="brand">Whorlytail</p>
         <div
           class="bar-main"
           id="session-actions"
@@ -724,7 +863,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
             @create-plan="onCreatePlan"
           />
           <template v-if="planVisible">
-            <p class="mode-label" id="plan-mode">{{ focusLabel }}</p>
+            <p class="mode-label visually-hidden" id="plan-mode">{{ focusLabel }}</p>
             <button
               type="button"
               id="focus-toggle"
@@ -780,6 +919,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
             Tracks
           </button>
           <button
+            v-if="devMode"
             type="button"
             id="show-settings"
             class="ghost"
@@ -824,7 +964,20 @@ function fieldValue(form: HTMLFormElement, name: string): string {
     </header>
 
     <div class="notice-stack" id="notice-stack">
-      <p class="notice" id="notice" :role="noticeRole">{{ noticeText }}</p>
+      <p class="notice" id="notice" :role="noticeRole">
+        <template v-if="noticeUndo">
+          {{ noticeText }} ·
+          <button
+            type="button"
+            id="notice-undo"
+            class="notice-undo"
+            @click="onUndo"
+          >
+            Undo
+          </button>
+        </template>
+        <template v-else>{{ noticeText }}</template>
+      </p>
       <p class="retry-row" id="retry-row" :hidden="!retryVisible">
         <button type="button" id="retry-load" class="primary-act" @click="onRetryLoad">
           Retry
@@ -856,9 +1009,14 @@ function fieldValue(form: HTMLFormElement, name: string): string {
         :data-plans-version="plansVersionAttr"
       >
         <section
+          ref="passwordRoot"
           class="password-hud"
           id="password-panel"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="password-title"
           :hidden="!passwordOpen"
+          @keydown="onPasswordKey"
         >
           <header class="password-hud-header">
             <h2 id="password-title">Account</h2>
@@ -947,9 +1105,15 @@ function fieldValue(form: HTMLFormElement, name: string): string {
             Loading goals…
           </p>
           <section
+            v-if="devMode"
+            ref="settingsRoot"
             class="settings-hud"
             id="experiments-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="settings-title"
             :hidden="!settingsOpen"
+            @keydown="onSettingsKey"
           >
             <header class="settings-hud-header">
               <h2 id="settings-title">Settings</h2>
@@ -961,10 +1125,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
                 Close
               </button>
             </header>
-            <DoExperimentsPanel v-if="devMode" v-model="experiments" />
-            <p v-else class="settings-quiet">
-              Nothing to tune here. Planning stays on the calendar and the tray.
-            </p>
+            <DoExperimentsPanel v-model="experiments" />
           </section>
 
           <TracksPanel
@@ -1011,7 +1172,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               ref="boardLeaf"
               :bus="bus"
               :focus-open="focusOpen"
-              :overlay-open="goalEdit !== null || firstGoalOpen"
+              :overlay-open="boardOverlayOpen"
               :paint="boardPaint"
               @columns="onBoardColumns"
             >
@@ -1070,6 +1231,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
 
             <TrayChrome
               v-if="showTrayChrome"
+              ref="trayChrome"
               :dock="trayDock"
               :search-query="searchQuery"
               :match-count="searchMatches.length"
@@ -1077,6 +1239,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               :search-open="searchOpen"
               @add-goal="onAddGoalFab"
               @toggle-search="onToggleSearch"
+              @close-search="onCloseSearch"
               @update:search-query="onSearchQuery"
               @search-prev="onSearchPrev"
               @search-next="onSearchNext"

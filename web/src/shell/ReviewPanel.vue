@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import type { GoalRecord, GoalState } from "../domain/goals.ts";
 import {
   canFinishCycle,
@@ -13,6 +21,13 @@ import {
 import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import { formatShortInstant } from "../ui/labels.ts";
+import {
+  consumeEscape,
+  focusFirst,
+  rememberFocus,
+  restoreFocus,
+  trapTabKey,
+} from "../ui/overlay-a11y.ts";
 import ReviewGoalRow from "./ReviewGoalRow.vue";
 
 const SETTLE_MS = 420;
@@ -41,6 +56,8 @@ const emit = defineEmits<{
 
 const seating = ref(false);
 const remarkDraft = ref("");
+const panelRoot = useTemplateRef<HTMLElement>("panelRoot");
+const previousFocus = rememberFocus();
 let settleTimer: ReturnType<typeof setTimeout> | undefined;
 
 const meta = computed(() =>
@@ -115,6 +132,22 @@ function onAppendRemark(): void {
   remarkDraft.value = "";
 }
 
+function onPanelKey(event: KeyboardEvent): void {
+  const root = panelRoot.value;
+  if (root !== null) trapTabKey(event, root);
+  if (!consumeEscape(event)) return;
+  onClose();
+}
+
+onMounted(() => {
+  const root = panelRoot.value;
+  if (root !== null) focusFirst(root);
+});
+
+onBeforeUnmount(() => {
+  restoreFocus(previousFocus);
+});
+
 async function onFinishCycle(): Promise<void> {
   if (!finishReady.value || seating.value) return;
   const cycle = props.cycle;
@@ -158,13 +191,17 @@ function playClack(): void {
 
 <template>
   <section
+    ref="panelRoot"
     class="review-hud"
     :class="{ 'review-hud-seating': seating }"
     id="review-panel"
+    role="dialog"
+    aria-modal="true"
     :data-cycle="cycle"
     :data-plan="plan ?? undefined"
     :data-finished="cycleNotes.finished ? 'true' : undefined"
     aria-labelledby="review-heading"
+    @keydown="onPanelKey"
   >
     <div class="review-toolbar">
       <div class="review-heading-block">
@@ -260,25 +297,25 @@ function playClack(): void {
           </li>
         </ul>
         <p v-else class="empty">No remarks yet.</p>
-        <div v-if="!cycleNotes.finished" class="review-remark-compose">
-          <label>
-            Add remark
-            <textarea
-              v-model="remarkDraft"
-              rows="2"
-              aria-label="Add cycle remark"
-              placeholder="Timestamped note from the run"
-            ></textarea>
-          </label>
+        <form
+          v-if="!cycleNotes.finished"
+          class="review-remark-compose focus-cycle-remark-compose"
+          @submit.prevent="onAppendRemark"
+        >
+          <input
+            v-model="remarkDraft"
+            type="text"
+            aria-label="Add cycle remark"
+            placeholder="Jot a remark"
+          />
           <button
-            type="button"
+            type="submit"
             class="ghost"
             :disabled="remarkDraft.trim().length === 0"
-            @click="onAppendRemark"
           >
             Add remark
           </button>
-        </div>
+        </form>
       </section>
 
       <div class="review-finish-row">
