@@ -1,0 +1,21 @@
+{
+  "$comment": "WorkingData",
+  "additionalProperties": false,
+  "properties": {
+    "idempotencyKey": {
+      "$comment": "Client write key",
+      "type": "string"
+    },
+    "version": {
+      "$comment": "Expected resource version",
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "idempotencyKey"
+  ],
+  "type": "object"
+}

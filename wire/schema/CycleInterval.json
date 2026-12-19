@@ -1,0 +1,17 @@
+{
+  "$comment": "CycleInterval",
+  "additionalProperties": false,
+  "properties": {
+    "endTime": {
+      "$comment": "Interval end"
+    },
+    "startTime": {
+      "$comment": "Interval start"
+    }
+  },
+  "required": [
+    "endTime",
+    "startTime"
+  ],
+  "type": "object"
+}

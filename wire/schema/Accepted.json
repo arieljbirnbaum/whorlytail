@@ -1,0 +1,14 @@
+{
+  "$comment": "Accepted",
+  "additionalProperties": false,
+  "properties": {
+    "accepted": {
+      "$comment": "Command accepted",
+      "type": "null"
+    }
+  },
+  "required": [
+    "accepted"
+  ],
+  "type": "object"
+}

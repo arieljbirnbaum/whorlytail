@@ -1,0 +1,104 @@
+{
+  "$comment": "Backlog",
+  "additionalProperties": false,
+  "properties": {
+    "blocks": {
+      "$comment": "Dependency edges",
+      "items": {
+        "$comment": "DependencyEdge",
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "$comment": "Goal waiting on the blocker",
+            "type": "string"
+          },
+          "blocker": {
+            "$comment": "Goal that must be finished first",
+            "type": "string"
+          }
+        },
+        "required": [
+          "blocked",
+          "blocker"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "goals": {
+      "$comment": "Goals in the backlog",
+      "items": {
+        "$comment": "Goal",
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "$comment": "Goal description",
+            "type": "string"
+          },
+          "goal": {
+            "$comment": "Goal id",
+            "type": "string"
+          },
+          "state": {
+            "$comment": "Goal status",
+            "oneOf": [
+              {
+                "const": "needsAction"
+              },
+              {
+                "const": "inProgress"
+              },
+              {
+                "const": "completed"
+              },
+              {
+                "const": "cancelled"
+              }
+            ]
+          },
+          "title": {
+            "$comment": "Goal title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "description",
+          "title",
+          "goal"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "parents": {
+      "$comment": "Parent links",
+      "items": {
+        "$comment": "ParentEdge",
+        "additionalProperties": false,
+        "properties": {
+          "child": {
+            "$comment": "Child goal",
+            "type": "string"
+          },
+          "parent": {
+            "$comment": "Parent goal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent",
+          "child"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "parents",
+    "blocks",
+    "goals"
+  ],
+  "type": "object"
+}

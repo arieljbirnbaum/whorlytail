@@ -1,0 +1,140 @@
+{
+  "$comment": "AccountCommand",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "requestPasswordReset"
+        },
+        "username": {
+          "$comment": "Username",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "username"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "signUp"
+        },
+        "deliverSessionAs": {
+          "$comment": "How the session reaches the client",
+          "oneOf": [
+            {
+              "const": "token"
+            },
+            {
+              "const": "cookie"
+            }
+          ]
+        },
+        "invite": {
+          "$comment": "Invite code",
+          "type": "string"
+        },
+        "password": {
+          "$comment": "Password",
+          "type": "string"
+        },
+        "timeZone": {
+          "$comment": "Requested time zone",
+          "type": "string"
+        },
+        "username": {
+          "$comment": "Username",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "deliverSessionAs",
+        "timeZone",
+        "password",
+        "username",
+        "invite"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "completePasswordReset"
+        },
+        "newPassword": {
+          "$comment": "Replacement password",
+          "type": "string"
+        },
+        "token": {
+          "$comment": "One-time token",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "newPassword",
+        "token"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "logIn"
+        },
+        "deliverSessionAs": {
+          "$comment": "How the session reaches the client",
+          "oneOf": [
+            {
+              "const": "token"
+            },
+            {
+              "const": "cookie"
+            }
+          ]
+        },
+        "password": {
+          "$comment": "Password",
+          "type": "string"
+        },
+        "username": {
+          "$comment": "Username",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "deliverSessionAs",
+        "password",
+        "username"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "verifyEmail"
+        },
+        "token": {
+          "$comment": "One-time token",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "token"
+      ],
+      "type": "object"
+    }
+  ],
+  "type": "object"
+}

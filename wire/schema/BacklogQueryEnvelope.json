@@ -1,0 +1,44 @@
+{
+  "$comment": "BacklogQueryEnvelope",
+  "additionalProperties": false,
+  "properties": {
+    "plan": {
+      "$comment": "Plan URI",
+      "type": "string"
+    },
+    "query": {
+      "$comment": "Backlog query tag",
+      "oneOf": [
+        {
+          "const": "goals"
+        },
+        {
+          "const": "blocks"
+        },
+        {
+          "const": "parents"
+        },
+        {
+          "const": "tracks"
+        },
+        {
+          "const": "schedule"
+        },
+        {
+          "const": "dues"
+        }
+      ]
+    },
+    "version": {
+      "$comment": "Conditional read version",
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "plan",
+    "query"
+  ],
+  "type": "object"
+}

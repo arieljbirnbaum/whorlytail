@@ -1,0 +1,10 @@
+{
+  "oneOf": [
+    {
+      "const": "token"
+    },
+    {
+      "const": "cookie"
+    }
+  ]
+}

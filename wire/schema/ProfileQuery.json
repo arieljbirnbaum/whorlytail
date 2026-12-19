@@ -1,0 +1,14 @@
+{
+  "$comment": "ProfileQuery",
+  "additionalProperties": false,
+  "properties": {
+    "query": {
+      "$comment": "Profile query tag",
+      "const": "account"
+    }
+  },
+  "required": [
+    "query"
+  ],
+  "type": "object"
+}

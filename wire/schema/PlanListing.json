@@ -1,0 +1,41 @@
+{
+  "$comment": "PlanListing",
+  "additionalProperties": false,
+  "properties": {
+    "createdAt": {
+      "$comment": "Creation timestamp",
+      "type": "string"
+    },
+    "effectiveTimeZone": {
+      "$comment": "Zone new dates start in",
+      "type": "string"
+    },
+    "name": {
+      "$comment": "Plan name",
+      "type": "string"
+    },
+    "plan": {
+      "$comment": "Plan URI",
+      "type": "string"
+    },
+    "timeZone": {
+      "$comment": "Plan zone override, or null",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "required": [
+    "effectiveTimeZone",
+    "timeZone",
+    "createdAt",
+    "name",
+    "plan"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,62 @@
+{
+  "$comment": "ProfileCommand",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "setTimeZone"
+        },
+        "timeZone": {
+          "$comment": "Requested time zone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "timeZone"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "requestEmailChange"
+        },
+        "email": {
+          "$comment": "New email address",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "email"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "changePassword"
+        },
+        "currentPassword": {
+          "$comment": "Current password",
+          "type": "string"
+        },
+        "newPassword": {
+          "$comment": "Replacement password",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "newPassword",
+        "currentPassword"
+      ],
+      "type": "object"
+    }
+  ],
+  "type": "object"
+}

@@ -63,14 +63,25 @@ library
     Whorlytail.Tenant.Erasure
     Whorlytail.Tenant.Migrations
     Whorlytail.Wire
+    Whorlytail.Wire.Accepted
+    Whorlytail.Wire.Account
     Whorlytail.Wire.Backlog
     Whorlytail.Wire.Command
+    Whorlytail.Wire.Envelope
+    Whorlytail.Wire.Error
     Whorlytail.Wire.Plan
+    Whorlytail.Wire.Plans
+    Whorlytail.Wire.Profile
+    Whorlytail.Wire.Query
+    Whorlytail.Wire.Rejection
+    Whorlytail.Wire.Schema
     Whorlytail.Wire.Time
     Whorlytail.Wire.Versioned
+    Whorlytail.Wire.WorkingData
 
   build-depends:
     aeson,
+    aeson-pretty,
     autodocodec ^>=0.7,
     autodocodec-schema ^>=0.2.0.2,
     base ^>=4.22.0.0,
@@ -110,6 +121,17 @@ executable whorlytail-server
   main-is: Main.hs
   build-depends:
     base ^>=4.22.0.0,
+    whorlytail-server,
+
+executable whorlytail-wire-schema
+  import: extensions
+  import: ghc-options
+  import: rts-options
+  hs-source-dirs: app
+  main-is: WireSchemaMain.hs
+  build-depends:
+    base ^>=4.22.0.0,
+    text,
     whorlytail-server,
 
 test-suite whorlytail-server-test

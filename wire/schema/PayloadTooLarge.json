@@ -1,0 +1,16 @@
+{
+  "$comment": "PayloadTooLarge",
+  "additionalProperties": false,
+  "properties": {
+    "maxBytes": {
+      "$comment": "Maximum request body bytes",
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "maxBytes"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,207 @@
+{
+  "$comment": "PlanSnapshot",
+  "additionalProperties": false,
+  "properties": {
+    "blocks": {
+      "$comment": "Dependency edges",
+      "items": {
+        "$comment": "DependencyEdge",
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "$comment": "Goal waiting on the blocker",
+            "type": "string"
+          },
+          "blocker": {
+            "$comment": "Goal that must be finished first",
+            "type": "string"
+          }
+        },
+        "required": [
+          "blocked",
+          "blocker"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "dues": {
+      "$comment": "Goal due points",
+      "items": {
+        "$comment": "DueRow",
+        "additionalProperties": false,
+        "properties": {
+          "due": {
+            "$comment": "Due point"
+          },
+          "goal": {
+            "$comment": "Goal with a due",
+            "type": "string"
+          }
+        },
+        "required": [
+          "due",
+          "goal"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "goals": {
+      "$comment": "Goals in the plan backlog",
+      "items": {
+        "$comment": "Goal",
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "$comment": "Goal description",
+            "type": "string"
+          },
+          "goal": {
+            "$comment": "Goal id",
+            "type": "string"
+          },
+          "state": {
+            "$comment": "Goal status",
+            "oneOf": [
+              {
+                "const": "needsAction"
+              },
+              {
+                "const": "inProgress"
+              },
+              {
+                "const": "completed"
+              },
+              {
+                "const": "cancelled"
+              }
+            ]
+          },
+          "title": {
+            "$comment": "Goal title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "description",
+          "title",
+          "goal"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "parents": {
+      "$comment": "Parent links",
+      "items": {
+        "$comment": "ParentEdge",
+        "additionalProperties": false,
+        "properties": {
+          "child": {
+            "$comment": "Child goal",
+            "type": "string"
+          },
+          "parent": {
+            "$comment": "Parent goal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent",
+          "child"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "schedule": {
+      "$comment": "Goal schedule placements",
+      "items": {
+        "$comment": "SchedulePlacement",
+        "additionalProperties": false,
+        "properties": {
+          "cycle": {
+            "$comment": "Target cycle",
+            "type": "string"
+          },
+          "goal": {
+            "$comment": "Scheduled goal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cycle",
+          "goal"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "tracks": {
+      "$comment": "Tracks in display order",
+      "items": {
+        "$comment": "TrackRow",
+        "additionalProperties": false,
+        "properties": {
+          "cycles": {
+            "$comment": "Cycles on the track",
+            "items": {
+              "$comment": "CycleRow",
+              "additionalProperties": false,
+              "properties": {
+                "cycle": {
+                  "$comment": "Cycle id",
+                  "type": "string"
+                },
+                "interval": {
+                  "$comment": "Cycle bounds\nCycleInterval",
+                  "additionalProperties": false,
+                  "properties": {
+                    "endTime": {
+                      "$comment": "Interval end"
+                    },
+                    "startTime": {
+                      "$comment": "Interval start"
+                    }
+                  },
+                  "required": [
+                    "endTime",
+                    "startTime"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "interval",
+                "cycle"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "track": {
+            "$comment": "Track id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cycles",
+          "track"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "dues",
+    "schedule",
+    "tracks",
+    "parents",
+    "blocks",
+    "goals"
+  ],
+  "type": "object"
+}

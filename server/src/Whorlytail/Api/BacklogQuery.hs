@@ -1,4 +1,5 @@
 {-# LANGUAGE GADTs #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Whorlytail.Api.BacklogQuery
@@ -10,14 +11,14 @@ module Whorlytail.Api.BacklogQuery
   )
 where
 
-import Data.Aeson (Object, Value, (.:))
+import Data.Aeson (Object, Value (..))
 import Data.Aeson.Types (Parser)
 import Data.Map.Strict (Map)
 import Data.Set (Set)
-import Data.Text (Text)
 import Whorlytail.Backlog (GoalId, GoalPayload, GoalStatus, blocks, goals, parents)
 import Whorlytail.Json
 import Whorlytail.Plan (Plan, planBacklog)
+import Whorlytail.Wire.Query (WireBacklogQuery (..), parseWireBacklogQuery)
 
 data BacklogQuery r where
   Goals :: BacklogQuery (Map GoalId (GoalPayload, GoalStatus))
@@ -49,14 +50,13 @@ encodeQueryResult ids query = case query of
   Dues -> encodeDues ids
 
 parseBacklogQuery :: Object -> Parser SomeBacklogQuery
-parseBacklogQuery fields = do
-  unexpectedFields ["plan", "query", "version"] fields
-  tag <- fields .: "query"
-  case tag :: Text of
-    "goals" -> pure (SomeBacklogQuery Goals)
-    "blocks" -> pure (SomeBacklogQuery Blocks)
-    "parents" -> pure (SomeBacklogQuery Parents)
-    "tracks" -> pure (SomeBacklogQuery Tracks)
-    "schedule" -> pure (SomeBacklogQuery Schedule)
-    "dues" -> pure (SomeBacklogQuery Dues)
-    unknown -> fail ("unknown query " <> show unknown)
+parseBacklogQuery fields = fromWire <$> parseWireBacklogQuery ["plan", "version"] fields
+
+fromWire :: WireBacklogQuery -> SomeBacklogQuery
+fromWire = \case
+  WireGoals -> SomeBacklogQuery Goals
+  WireBlocks -> SomeBacklogQuery Blocks
+  WireParents -> SomeBacklogQuery Parents
+  WireTracks -> SomeBacklogQuery Tracks
+  WireSchedule -> SomeBacklogQuery Schedule
+  WireDues -> SomeBacklogQuery Dues

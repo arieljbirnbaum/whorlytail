@@ -1,0 +1,797 @@
+{
+  "$comment": "Rejected",
+  "additionalProperties": false,
+  "properties": {
+    "rejected": {
+      "$comment": "Domain rejection",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$comment": "GoalNotFound",
+          "additionalProperties": false,
+          "properties": {
+            "goalNotFound": {
+              "$comment": "Missing goal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "goalNotFound"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "DependencyCycle",
+          "additionalProperties": false,
+          "properties": {
+            "dependencyCycle": {
+              "$comment": "Dependency cycle witness",
+              "items": {
+                "$comment": "DependencyEdge",
+                "additionalProperties": false,
+                "properties": {
+                  "blocked": {
+                    "$comment": "Goal waiting on the blocker",
+                    "type": "string"
+                  },
+                  "blocker": {
+                    "$comment": "Goal that must be finished first",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "blocked",
+                  "blocker"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "dependencyCycle"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "UnknownGoal",
+          "additionalProperties": false,
+          "properties": {
+            "unknownGoal": {
+              "$comment": "Goal missing from blocks",
+              "type": "string"
+            }
+          },
+          "required": [
+            "unknownGoal"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "EmptyBlockSet",
+          "additionalProperties": false,
+          "properties": {
+            "emptyBlockSet": {
+              "$comment": "Goal with empty block set",
+              "type": "string"
+            }
+          },
+          "required": [
+            "emptyBlockSet"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "ParentWithoutBlock",
+          "additionalProperties": false,
+          "properties": {
+            "parentWithoutBlock": {
+              "$comment": "Parent edge without a block\nParentEdge",
+              "additionalProperties": false,
+              "properties": {
+                "child": {
+                  "$comment": "Child goal",
+                  "type": "string"
+                },
+                "parent": {
+                  "$comment": "Parent goal",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "parent",
+                "child"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "parentWithoutBlock"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "TrackNotFound",
+          "additionalProperties": false,
+          "properties": {
+            "trackNotFound": {
+              "$comment": "Missing track",
+              "type": "string"
+            }
+          },
+          "required": [
+            "trackNotFound"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "CycleNotFound",
+          "additionalProperties": false,
+          "properties": {
+            "cycleNotFound": {
+              "$comment": "Missing cycle",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cycleNotFound"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "CycleIntervalInvalid",
+          "additionalProperties": false,
+          "properties": {
+            "cycleIntervalInvalid": {
+              "$comment": "Invalid cycle interval\nCycleInterval",
+              "additionalProperties": false,
+              "properties": {
+                "endTime": {
+                  "$comment": "Interval end"
+                },
+                "startTime": {
+                  "$comment": "Interval start"
+                }
+              },
+              "required": [
+                "endTime",
+                "startTime"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "cycleIntervalInvalid"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "CycleAlreadyExists",
+          "additionalProperties": false,
+          "properties": {
+            "cycleAlreadyExists": {
+              "$comment": "Cycle already present",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cycleAlreadyExists"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "TrackIndexInvalid",
+          "additionalProperties": false,
+          "properties": {
+            "trackIndexInvalid": {
+              "$comment": "Bad track index",
+              "maximum": 9223372036854775807,
+              "minimum": -9223372036854775808,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "trackIndexInvalid"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "TrackNotEmpty",
+          "additionalProperties": false,
+          "properties": {
+            "trackNotEmpty": {
+              "$comment": "Track still has cycles",
+              "type": "string"
+            }
+          },
+          "required": [
+            "trackNotEmpty"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "TimeZoneInvalid",
+          "additionalProperties": false,
+          "properties": {
+            "timeZoneInvalid": {
+              "$comment": "Unknown time zone",
+              "type": "string"
+            }
+          },
+          "required": [
+            "timeZoneInvalid"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "CycleOverlapRejection",
+          "additionalProperties": false,
+          "properties": {
+            "cycleOverlap": {
+              "$comment": "Overlapping cycles\nCycleOverlap",
+              "additionalProperties": false,
+              "properties": {
+                "attempted": {
+                  "$comment": "Attempted cycle interval\nCycleRow",
+                  "additionalProperties": false,
+                  "properties": {
+                    "cycle": {
+                      "$comment": "Cycle id",
+                      "type": "string"
+                    },
+                    "interval": {
+                      "$comment": "Cycle bounds\nCycleInterval",
+                      "additionalProperties": false,
+                      "properties": {
+                        "endTime": {
+                          "$comment": "Interval end"
+                        },
+                        "startTime": {
+                          "$comment": "Interval start"
+                        }
+                      },
+                      "required": [
+                        "endTime",
+                        "startTime"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "interval",
+                    "cycle"
+                  ],
+                  "type": "object"
+                },
+                "existing": {
+                  "$comment": "Existing cycle on the track\nCycleRow",
+                  "additionalProperties": false,
+                  "properties": {
+                    "cycle": {
+                      "$comment": "Cycle id",
+                      "type": "string"
+                    },
+                    "interval": {
+                      "$comment": "Cycle bounds\nCycleInterval",
+                      "additionalProperties": false,
+                      "properties": {
+                        "endTime": {
+                          "$comment": "Interval end"
+                        },
+                        "startTime": {
+                          "$comment": "Interval start"
+                        }
+                      },
+                      "required": [
+                        "endTime",
+                        "startTime"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "interval",
+                    "cycle"
+                  ],
+                  "type": "object"
+                },
+                "track": {
+                  "$comment": "Track that would overlap",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "attempted",
+                "existing",
+                "track"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "cycleOverlap"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "CommandFailed",
+          "additionalProperties": false,
+          "properties": {
+            "commandFailed": {
+              "$comment": "Bulk command failure",
+              "oneOf": [
+                {
+                  "$comment": "FailedGoalNotFound",
+                  "additionalProperties": false,
+                  "properties": {
+                    "goalNotFound": {
+                      "$comment": "Missing goal",
+                      "type": "string"
+                    },
+                    "index": {
+                      "$comment": "Failed command index",
+                      "maximum": 9223372036854775807,
+                      "minimum": -9223372036854775808,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "goalNotFound",
+                    "index"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "FailedNestedBulk",
+                  "additionalProperties": false,
+                  "properties": {
+                    "index": {
+                      "$comment": "Failed command index",
+                      "maximum": 9223372036854775807,
+                      "minimum": -9223372036854775808,
+                      "type": "integer"
+                    },
+                    "nestedBulk": {
+                      "$comment": "Nested bulk is refused\nEmptyObject",
+                      "additionalProperties": false,
+                      "properties": {},
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "nestedBulk",
+                    "index"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "FailedTrackNotFound",
+                  "additionalProperties": false,
+                  "properties": {
+                    "index": {
+                      "$comment": "Failed command index",
+                      "maximum": 9223372036854775807,
+                      "minimum": -9223372036854775808,
+                      "type": "integer"
+                    },
+                    "trackNotFound": {
+                      "$comment": "Missing track",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "trackNotFound",
+                    "index"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "FailedCycleNotFound",
+                  "additionalProperties": false,
+                  "properties": {
+                    "cycleNotFound": {
+                      "$comment": "Missing cycle",
+                      "type": "string"
+                    },
+                    "index": {
+                      "$comment": "Failed command index",
+                      "maximum": 9223372036854775807,
+                      "minimum": -9223372036854775808,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "cycleNotFound",
+                    "index"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "FailedCycleIntervalInvalid",
+                  "additionalProperties": false,
+                  "properties": {
+                    "cycleIntervalInvalid": {
+                      "$comment": "Invalid cycle interval\nCycleInterval",
+                      "additionalProperties": false,
+                      "properties": {
+                        "endTime": {
+                          "$comment": "Interval end"
+                        },
+                        "startTime": {
+                          "$comment": "Interval start"
+                        }
+                      },
+                      "required": [
+                        "endTime",
+                        "startTime"
+                      ],
+                      "type": "object"
+                    },
+                    "index": {
+                      "$comment": "Failed command index",
+                      "maximum": 9223372036854775807,
+                      "minimum": -9223372036854775808,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "cycleIntervalInvalid",
+                    "index"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "FailedCycleAlreadyExists",
+                  "additionalProperties": false,
+                  "properties": {
+                    "cycleAlreadyExists": {
+                      "$comment": "Cycle already present",
+                      "type": "string"
+                    },
+                    "index": {
+                      "$comment": "Failed command index",
+                      "maximum": 9223372036854775807,
+                      "minimum": -9223372036854775808,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "cycleAlreadyExists",
+                    "index"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "FailedTrackIndexInvalid",
+                  "additionalProperties": false,
+                  "properties": {
+                    "index": {
+                      "$comment": "Failed command index",
+                      "maximum": 9223372036854775807,
+                      "minimum": -9223372036854775808,
+                      "type": "integer"
+                    },
+                    "trackIndexInvalid": {
+                      "$comment": "Bad track index",
+                      "maximum": 9223372036854775807,
+                      "minimum": -9223372036854775808,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "trackIndexInvalid",
+                    "index"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "FailedTrackNotEmpty",
+                  "additionalProperties": false,
+                  "properties": {
+                    "index": {
+                      "$comment": "Failed command index",
+                      "maximum": 9223372036854775807,
+                      "minimum": -9223372036854775808,
+                      "type": "integer"
+                    },
+                    "trackNotEmpty": {
+                      "$comment": "Track still has cycles",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "trackNotEmpty",
+                    "index"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "FailedTimeZoneInvalid",
+                  "additionalProperties": false,
+                  "properties": {
+                    "index": {
+                      "$comment": "Failed command index",
+                      "maximum": 9223372036854775807,
+                      "minimum": -9223372036854775808,
+                      "type": "integer"
+                    },
+                    "timeZoneInvalid": {
+                      "$comment": "Unknown time zone",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "timeZoneInvalid",
+                    "index"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "FailedCycleOverlap",
+                  "additionalProperties": false,
+                  "properties": {
+                    "cycleOverlap": {
+                      "$comment": "Overlapping cycles\nCycleOverlap",
+                      "additionalProperties": false,
+                      "properties": {
+                        "attempted": {
+                          "$comment": "Attempted cycle interval\nCycleRow",
+                          "additionalProperties": false,
+                          "properties": {
+                            "cycle": {
+                              "$comment": "Cycle id",
+                              "type": "string"
+                            },
+                            "interval": {
+                              "$comment": "Cycle bounds\nCycleInterval",
+                              "additionalProperties": false,
+                              "properties": {
+                                "endTime": {
+                                  "$comment": "Interval end"
+                                },
+                                "startTime": {
+                                  "$comment": "Interval start"
+                                }
+                              },
+                              "required": [
+                                "endTime",
+                                "startTime"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "interval",
+                            "cycle"
+                          ],
+                          "type": "object"
+                        },
+                        "existing": {
+                          "$comment": "Existing cycle on the track\nCycleRow",
+                          "additionalProperties": false,
+                          "properties": {
+                            "cycle": {
+                              "$comment": "Cycle id",
+                              "type": "string"
+                            },
+                            "interval": {
+                              "$comment": "Cycle bounds\nCycleInterval",
+                              "additionalProperties": false,
+                              "properties": {
+                                "endTime": {
+                                  "$comment": "Interval end"
+                                },
+                                "startTime": {
+                                  "$comment": "Interval start"
+                                }
+                              },
+                              "required": [
+                                "endTime",
+                                "startTime"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "interval",
+                            "cycle"
+                          ],
+                          "type": "object"
+                        },
+                        "track": {
+                          "$comment": "Track that would overlap",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "attempted",
+                        "existing",
+                        "track"
+                      ],
+                      "type": "object"
+                    },
+                    "index": {
+                      "$comment": "Failed command index",
+                      "maximum": 9223372036854775807,
+                      "minimum": -9223372036854775808,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "cycleOverlap",
+                    "index"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "FailedGoalNotFound",
+                  "additionalProperties": false,
+                  "properties": {
+                    "goalNotFound": {
+                      "$comment": "Missing goal",
+                      "type": "string"
+                    },
+                    "index": {
+                      "$comment": "Failed command index",
+                      "maximum": 9223372036854775807,
+                      "minimum": -9223372036854775808,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "goalNotFound",
+                    "index"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "commandFailed"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "InvalidBacklog",
+          "additionalProperties": false,
+          "properties": {
+            "invalidBacklog": {
+              "$comment": "Invalid final backlog",
+              "oneOf": [
+                {
+                  "$comment": "UnknownGoal",
+                  "additionalProperties": false,
+                  "properties": {
+                    "unknownGoal": {
+                      "$comment": "Goal missing from blocks",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "unknownGoal"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "EmptyBlockSet",
+                  "additionalProperties": false,
+                  "properties": {
+                    "emptyBlockSet": {
+                      "$comment": "Goal with empty block set",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "emptyBlockSet"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "ParentWithoutBlock",
+                  "additionalProperties": false,
+                  "properties": {
+                    "parentWithoutBlock": {
+                      "$comment": "Parent edge without a block\nParentEdge",
+                      "additionalProperties": false,
+                      "properties": {
+                        "child": {
+                          "$comment": "Child goal",
+                          "type": "string"
+                        },
+                        "parent": {
+                          "$comment": "Parent goal",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "parent",
+                        "child"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "parentWithoutBlock"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "DependencyCycle",
+                  "additionalProperties": false,
+                  "properties": {
+                    "dependencyCycle": {
+                      "$comment": "Cycle among blocks",
+                      "items": {
+                        "$comment": "DependencyEdge",
+                        "additionalProperties": false,
+                        "properties": {
+                          "blocked": {
+                            "$comment": "Goal waiting on the blocker",
+                            "type": "string"
+                          },
+                          "blocker": {
+                            "$comment": "Goal that must be finished first",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "blocked",
+                          "blocker"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "dependencyCycle"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "UnknownGoal",
+                  "additionalProperties": false,
+                  "properties": {
+                    "unknownGoal": {
+                      "$comment": "Goal missing from blocks",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "unknownGoal"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "invalidBacklog"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "GoalNotFound",
+          "additionalProperties": false,
+          "properties": {
+            "goalNotFound": {
+              "$comment": "Missing goal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "goalNotFound"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "required": [
+    "rejected"
+  ],
+  "type": "object"
+}

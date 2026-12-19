@@ -1,0 +1,121 @@
+{
+  "AccountCommand": [
+    {
+      "command": "signUp",
+      "invite": "dev-invite",
+      "username": "alice",
+      "password": "password1",
+      "timeZone": "Europe/Berlin",
+      "deliverSessionAs": "cookie"
+    },
+    {
+      "command": "logIn",
+      "username": "alice",
+      "password": "password1",
+      "deliverSessionAs": "token"
+    },
+    {
+      "command": "requestPasswordReset",
+      "username": "alice"
+    },
+    {
+      "command": "completePasswordReset",
+      "token": "reset-token",
+      "newPassword": "password2"
+    },
+    {
+      "command": "verifyEmail",
+      "token": "email-token"
+    }
+  ],
+  "ProfileCommand": [
+    {
+      "command": "setTimeZone",
+      "timeZone": "Europe/Berlin"
+    },
+    {
+      "command": "changePassword",
+      "currentPassword": "password1",
+      "newPassword": "password2"
+    },
+    {
+      "command": "requestEmailChange",
+      "email": "alice@example.com"
+    }
+  ],
+  "ProfileQuery": [{ "query": "account" }],
+  "PlanCommand": [
+    {
+      "command": "createPlan",
+      "plan": "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
+      "name": "Main"
+    },
+    {
+      "command": "renamePlan",
+      "plan": "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
+      "name": "Renamed"
+    },
+    {
+      "command": "setPlanTimeZone",
+      "plan": "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
+      "timeZone": "UTC"
+    },
+    {
+      "command": "clearPlanTimeZone",
+      "plan": "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001"
+    }
+  ],
+  "PlanQuery": [{ "query": "listPlans" }],
+  "BacklogQuery": [
+    { "query": "goals" },
+    { "query": "blocks" },
+    { "query": "parents" },
+    { "query": "tracks" },
+    { "query": "schedule" },
+    { "query": "dues" }
+  ],
+  "BacklogCommand": [
+    {
+      "command": "setGoal",
+      "goal": "00000000-0000-0000-0000-000000000001",
+      "title": "Ship",
+      "description": ""
+    },
+    {
+      "command": "addDependencyEdge",
+      "edge": {
+        "blocker": "00000000-0000-0000-0000-000000000001",
+        "blocked": "00000000-0000-0000-0000-000000000002"
+      }
+    },
+    {
+      "command": "setParent",
+      "child": "00000000-0000-0000-0000-000000000002",
+      "parent": "00000000-0000-0000-0000-000000000001"
+    },
+    {
+      "command": "addTrack",
+      "track": "00000000-0000-0000-0000-000000000010",
+      "index": 0
+    },
+    {
+      "command": "setSchedule",
+      "placement": {
+        "goal": "00000000-0000-0000-0000-000000000001",
+        "cycle": "00000000-0000-0000-0000-000000000020"
+      }
+    }
+  ],
+  "DependencyEdge": [
+    {
+      "blocker": "00000000-0000-0000-0000-000000000001",
+      "blocked": "00000000-0000-0000-0000-000000000002"
+    }
+  ],
+  "ParentEdge": [
+    {
+      "child": "00000000-0000-0000-0000-000000000002",
+      "parent": "00000000-0000-0000-0000-000000000001"
+    }
+  ]
+}

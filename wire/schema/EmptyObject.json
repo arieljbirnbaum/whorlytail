@@ -1,0 +1,6 @@
+{
+  "$comment": "EmptyObject",
+  "additionalProperties": false,
+  "properties": {},
+  "type": "object"
+}

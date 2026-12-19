@@ -1,0 +1,380 @@
+{
+  "$comment": "ErrorBody",
+  "additionalProperties": false,
+  "properties": {
+    "error": {
+      "$comment": "Error detail object",
+      "oneOf": [
+        {
+          "$comment": "MalformedRequest",
+          "additionalProperties": false,
+          "properties": {
+            "malformedRequest": {
+              "$comment": "Parse failure",
+              "type": "string"
+            }
+          },
+          "required": [
+            "malformedRequest"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "UriRejection",
+          "additionalProperties": false,
+          "properties": {
+            "uri": {
+              "$comment": "URI rejection",
+              "oneOf": [
+                {
+                  "$comment": "MalformedUri",
+                  "additionalProperties": false,
+                  "properties": {
+                    "malformedUri": {
+                      "$comment": "Unparseable URI",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "malformedUri"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "ForeignServer",
+                  "additionalProperties": false,
+                  "properties": {
+                    "foreignServer": {
+                      "$comment": "Foreign server name",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "foreignServer"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "ForeignUser",
+                  "additionalProperties": false,
+                  "properties": {
+                    "foreignUser": {
+                      "$comment": "Foreign username",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "foreignUser"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "OtherPlan",
+                  "additionalProperties": false,
+                  "properties": {
+                    "otherPlan": {
+                      "$comment": "Plan owned by another user",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "otherPlan"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$comment": "MalformedUri",
+                  "additionalProperties": false,
+                  "properties": {
+                    "malformedUri": {
+                      "$comment": "Unparseable URI",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "malformedUri"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "uri"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "UnsupportedMediaType",
+          "additionalProperties": false,
+          "properties": {
+            "unsupportedMediaType": {
+              "$comment": "Media type",
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "required": [
+            "unsupportedMediaType"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "PayloadTooLargeDetail",
+          "additionalProperties": false,
+          "properties": {
+            "payloadTooLarge": {
+              "$comment": "Size limit\nPayloadTooLarge",
+              "additionalProperties": false,
+              "properties": {
+                "maxBytes": {
+                  "$comment": "Maximum request body bytes",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "maxBytes"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "payloadTooLarge"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "NotFound",
+          "additionalProperties": false,
+          "properties": {
+            "notFound": {
+              "$comment": "Missing path",
+              "type": "string"
+            }
+          },
+          "required": [
+            "notFound"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "PlanNotFound",
+          "additionalProperties": false,
+          "properties": {
+            "planNotFound": {
+              "$comment": "Unknown plan URI",
+              "type": "string"
+            }
+          },
+          "required": [
+            "planNotFound"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "MethodNotAllowed",
+          "additionalProperties": false,
+          "properties": {
+            "methodNotAllowed": {
+              "$comment": "HTTP method",
+              "type": "string"
+            }
+          },
+          "required": [
+            "methodNotAllowed"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "NotAcceptable",
+          "additionalProperties": false,
+          "properties": {
+            "notAcceptable": {
+              "$comment": "Not acceptable\nEmptyObject",
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "notAcceptable"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "Unauthorized",
+          "additionalProperties": false,
+          "properties": {
+            "unauthorized": {
+              "$comment": "Missing session\nEmptyObject",
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "unauthorized"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "OriginNotAllowed",
+          "additionalProperties": false,
+          "properties": {
+            "originNotAllowed": {
+              "$comment": "Foreign origin\nEmptyObject",
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "originNotAllowed"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "RateLimitedDetail",
+          "additionalProperties": false,
+          "properties": {
+            "rateLimited": {
+              "$comment": "Rate limit\nRateLimited",
+              "additionalProperties": false,
+              "properties": {
+                "retryAfterSeconds": {
+                  "$comment": "Seconds until retry is allowed",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                },
+                "scope": {
+                  "$comment": "Which limiter fired",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "retryAfterSeconds"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "rateLimited"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "ServerBusy",
+          "additionalProperties": false,
+          "properties": {
+            "serverBusy": {
+              "$comment": "Server busy\nRetryAfter",
+              "additionalProperties": false,
+              "properties": {
+                "retryAfterSeconds": {
+                  "$comment": "Seconds until retry is allowed",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "retryAfterSeconds"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "serverBusy"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "SessionExpired",
+          "additionalProperties": false,
+          "properties": {
+            "sessionExpired": {
+              "$comment": "Expired session\nEmptyObject",
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "sessionExpired"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "Internal",
+          "additionalProperties": false,
+          "properties": {
+            "internal": {
+              "$comment": "Internal error\nEmptyObject",
+              "additionalProperties": false,
+              "properties": {},
+              "type": "object"
+            }
+          },
+          "required": [
+            "internal"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "VersionMismatchDetail",
+          "additionalProperties": false,
+          "properties": {
+            "versionMismatch": {
+              "$comment": "Stale version\nVersionMismatch",
+              "additionalProperties": false,
+              "properties": {
+                "version": {
+                  "$comment": "Current resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "version"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "versionMismatch"
+          ],
+          "type": "object"
+        },
+        {
+          "$comment": "MalformedRequest",
+          "additionalProperties": false,
+          "properties": {
+            "malformedRequest": {
+              "$comment": "Parse failure",
+              "type": "string"
+            }
+          },
+          "required": [
+            "malformedRequest"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "required": [
+    "error"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,62 @@
+{
+  "Accepted": [{ "accepted": null }],
+  "AcceptedAt": [{ "accepted": null, "version": 3 }],
+  "Rejected": [{ "rejected": "usernameTaken" }],
+  "RejectedAt": [{ "rejected": "unknownPlan", "version": 7 }],
+  "SessionBody": [{ "session": "session-token" }],
+  "Profile": [
+    {
+      "username": "alice",
+      "timeZone": "Europe/Berlin",
+      "email": null
+    },
+    {
+      "username": "alice",
+      "timeZone": "Europe/Berlin",
+      "email": { "address": "alice@example.com", "verified": true }
+    }
+  ],
+  "ProfileEmail": [{ "address": "alice@example.com", "verified": true }],
+  "PlanListing": [
+    {
+      "plan": "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
+      "name": "Main",
+      "createdAt": "2026-01-01T00:00:00Z",
+      "timeZone": null,
+      "effectiveTimeZone": "Europe/Berlin"
+    }
+  ],
+  "VersionedRead": [
+    { "unmodified": null, "version": 4 },
+    {
+      "version": 4,
+      "result": { "username": "alice", "timeZone": "UTC", "email": null }
+    }
+  ],
+  "ErrorBody": [
+    { "error": { "sessionExpired": {} } },
+    { "error": { "unauthorized": {} } },
+    { "error": { "originNotAllowed": {} } },
+    { "error": { "planNotFound": "whorlytail://missing" } },
+    { "error": { "versionMismatch": { "version": 9 } } },
+    {
+      "error": {
+        "rateLimited": { "retryAfterSeconds": 1, "scope": "client" }
+      }
+    },
+    { "error": { "serverBusy": { "retryAfterSeconds": 1 } } }
+  ],
+  "Goal": [
+    {
+      "goal": "00000000-0000-0000-0000-000000000001",
+      "title": "Ship",
+      "description": "",
+      "state": "needsAction"
+    }
+  ],
+  "EmptyObject": [{}],
+  "RetryAfter": [{ "retryAfterSeconds": 1 }],
+  "RateLimited": [{ "retryAfterSeconds": 2, "scope": "username" }],
+  "VersionMismatch": [{ "version": 11 }],
+  "PayloadTooLarge": [{ "maxBytes": 1048576 }]
+}

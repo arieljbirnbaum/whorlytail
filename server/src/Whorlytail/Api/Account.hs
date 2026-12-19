@@ -1,18 +1,20 @@
 {-# LANGUAGE GADTs #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Whorlytail.Api.Account
   ( AccountCommand (..),
     SessionDelivery (..),
     SomeAccountCommand (..),
+    parseSomeAccountCommand,
     runAccountCommand,
     encodeAccountResult,
     encodeSessionToken,
   )
 where
 
+import Data.Aeson (FromJSON (..), Value (..))
 import Data.Aeson.Types (Parser)
-import Data.Aeson (FromJSON (..), Value (..), object, withObject, (.:), (.=))
 import Data.Text (Text)
 import Data.Time (UTCTime, addUTCTime)
 import Whorlytail.Accounts.Db
@@ -33,9 +35,16 @@ import Whorlytail.Accounts.SessionPolicy (SessionPolicy)
 import Whorlytail.Accounts.Token (hashToken, randomToken)
 import Whorlytail.Accounts.Types
 import Whorlytail.Config (MailFileSettings (..))
-import Whorlytail.Json (encodeOutcome, unexpectedFields)
+import Whorlytail.Json (encodeOutcome)
 import Whorlytail.Mail (MailIdentity, Mailer (..), passwordResetMessage)
 import Whorlytail.Time.Zone (parseZoneName)
+import Whorlytail.Wire.Accepted (encodeWireAccepted)
+import Whorlytail.Wire.Account
+  ( WireAccountCommand (..),
+    WireSessionDelivery (..),
+    parseWireAccountCommand,
+  )
+import Whorlytail.Wire.Error (encodeWireSession)
 
 -- How the new session reaches the client. A browser has it set as a cookie that scripts cannot read, and
 -- other clients (the phone app, tools) get the token in the response, to send as a bearer token.
@@ -121,12 +130,12 @@ encodeAccountResult :: AccountCommand r -> r -> Value
 encodeAccountResult command = case command of
   SignUp {} -> encodeOutcome encodeSignUpRejection encodeSessionToken
   LogIn {} -> encodeOutcome encodeLogInRejection encodeSessionToken
-  RequestPasswordReset {} -> const (object ["accepted" .= Null])
-  CompletePasswordReset {} -> encodeOutcome encodeCompletePasswordResetRejection (const (object ["accepted" .= Null]))
-  VerifyEmail {} -> encodeOutcome encodeVerifyEmailRejection (const (object ["accepted" .= Null]))
+  RequestPasswordReset {} -> const encodeWireAccepted
+  CompletePasswordReset {} -> encodeOutcome encodeCompletePasswordResetRejection (const encodeWireAccepted)
+  VerifyEmail {} -> encodeOutcome encodeVerifyEmailRejection (const encodeWireAccepted)
 
 encodeSessionToken :: SessionToken -> Value
-encodeSessionToken (SessionToken token) = object ["session" .= token]
+encodeSessionToken (SessionToken token) = encodeWireSession token
 
 encodeSignUpRejection :: SignUpRejection -> Value
 encodeSignUpRejection InviteInvalid = "inviteInvalid"
@@ -145,33 +154,32 @@ encodeCompletePasswordResetRejection (ResetPasswordRejected rejection) = String 
 encodeVerifyEmailRejection :: VerifyEmailRejection -> Value
 encodeVerifyEmailRejection EmailTokenInvalid = "emailTokenInvalid"
 
-instance FromJSON SomeAccountCommand where
-  parseJSON = withObject "AccountCommand" $ \fields -> do
-    tag <- fields .: "command"
-    let username = Username <$> fields .: "username"
-        password = Password <$> fields .: "password"
-        delivery = fields .: "deliverSessionAs" >>= parseDelivery
-    case tag of
-      "signUp" -> do
-        unexpectedFields ["command", "invite", "username", "password", "timeZone", "deliverSessionAs"] fields
-        SomeAccountCommand <$> (SignUp . InviteCode <$> fields .: "invite" <*> username <*> password <*> (RequestedZone <$> fields .: "timeZone") <*> delivery)
-      "logIn" -> do
-        unexpectedFields ["command", "username", "password", "deliverSessionAs"] fields
-        SomeAccountCommand <$> (LogIn <$> username <*> password <*> delivery)
-      "requestPasswordReset" -> do
-        unexpectedFields ["command", "username"] fields
-        SomeAccountCommand . RequestPasswordReset <$> username
-      "completePasswordReset" -> do
-        unexpectedFields ["command", "token", "newPassword"] fields
-        token <- fields .: "token"
-        newPassword <- Password <$> fields .: "newPassword"
-        pure (SomeAccountCommand (CompletePasswordReset token newPassword))
-      "verifyEmail" -> do
-        unexpectedFields ["command", "token"] fields
-        SomeAccountCommand . VerifyEmail <$> fields .: "token"
-      unknown -> fail ("unknown account command " <> show (unknown :: String))
+parseSomeAccountCommand :: Value -> Parser SomeAccountCommand
+parseSomeAccountCommand value = fromWire <$> parseWireAccountCommand value
 
-parseDelivery :: Text -> Parser SessionDelivery
-parseDelivery "token" = pure AsToken
-parseDelivery "cookie" = pure AsCookie
-parseDelivery other = fail ("deliverSessionAs must be \"token\" or \"cookie\", not " <> show other)
+instance FromJSON SomeAccountCommand where
+  parseJSON = parseSomeAccountCommand
+
+fromWire :: WireAccountCommand -> SomeAccountCommand
+fromWire = \case
+  WireSignUp invite username password zone delivery ->
+    SomeAccountCommand
+      ( SignUp
+          (InviteCode invite)
+          (Username username)
+          (Password password)
+          (RequestedZone zone)
+          (fromDelivery delivery)
+      )
+  WireLogIn username password delivery ->
+    SomeAccountCommand (LogIn (Username username) (Password password) (fromDelivery delivery))
+  WireRequestPasswordReset username ->
+    SomeAccountCommand (RequestPasswordReset (Username username))
+  WireCompletePasswordReset token password ->
+    SomeAccountCommand (CompletePasswordReset token (Password password))
+  WireVerifyEmail token ->
+    SomeAccountCommand (VerifyEmail token)
+
+fromDelivery :: WireSessionDelivery -> SessionDelivery
+fromDelivery WireAsToken = AsToken
+fromDelivery WireAsCookie = AsCookie

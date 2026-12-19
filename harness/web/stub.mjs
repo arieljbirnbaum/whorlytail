@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { extname, join, normalize, resolve, sep } from "node:path";
+import { faultBody } from "./stub-wire-samples.mjs";
 
 const port = readPort("PORT");
 const allowedOrigin = required("ALLOWED_ORIGIN");
@@ -1642,16 +1643,6 @@ function faultStatus(fault) {
   if (fault === "originNotAllowed") return 403;
   if (fault === "rateLimited") return 429;
   return 503;
-}
-
-function faultBody(fault) {
-  if (fault === "sessionExpired") return { error: { sessionExpired: {} } };
-  if (fault === "originNotAllowed") return { error: { originNotAllowed: {} } };
-  if (fault === "rateLimited")
-    return {
-      error: { rateLimited: { retryAfterSeconds: 12, scope: "client" } },
-    };
-  return { error: { serverBusy: { retryAfterSeconds: 1 } } };
 }
 
 function faultHeaders(fault) {

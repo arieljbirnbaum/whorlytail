@@ -1,0 +1,16 @@
+{
+  "$comment": "VersionMismatch",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "$comment": "Current resource version",
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "type": "object"
+}

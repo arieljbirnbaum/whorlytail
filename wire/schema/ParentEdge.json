@@ -1,0 +1,19 @@
+{
+  "$comment": "ParentEdge",
+  "additionalProperties": false,
+  "properties": {
+    "child": {
+      "$comment": "Child goal",
+      "type": "string"
+    },
+    "parent": {
+      "$comment": "Parent goal",
+      "type": "string"
+    }
+  },
+  "required": [
+    "parent",
+    "child"
+  ],
+  "type": "object"
+}

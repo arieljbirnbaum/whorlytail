@@ -1,0 +1,18 @@
+{
+  "$comment": "DueRow",
+  "additionalProperties": false,
+  "properties": {
+    "due": {
+      "$comment": "Due point"
+    },
+    "goal": {
+      "$comment": "Goal with a due",
+      "type": "string"
+    }
+  },
+  "required": [
+    "due",
+    "goal"
+  ],
+  "type": "object"
+}

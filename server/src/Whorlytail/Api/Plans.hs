@@ -1,4 +1,5 @@
 {-# LANGUAGE GADTs #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module Whorlytail.Api.Plans
@@ -19,10 +20,9 @@ where
 
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (except)
-import Data.Aeson (Object, Value, object, toJSON, (.:), (.=))
+import Data.Aeson (Object, Value (..), toJSON)
 import Data.Aeson.Types (Parser)
 import Data.Int (Int64)
-import Data.Text (Text)
 import Database.SQLite.Simple (Connection)
 import Whorlytail.Accounts.Db
   ( AccountsDb,
@@ -40,8 +40,15 @@ import Whorlytail.Accounts.Types
 import Whorlytail.Api.Conditional (workingDataFields)
 import Whorlytail.Api.Errors (ApiError (..))
 import Whorlytail.Api.Uri (UriContext, UriRejection, parsePlanUri, renderPlanUri)
-import Whorlytail.Json (IdParser, encodeAccepted, encodeOutcome, unexpectedFields)
+import Whorlytail.Json (IdParser, encodeAccepted, encodeOutcome)
 import Whorlytail.Time.Zone (ZoneName, effectiveZone, parseZoneName, renderZoneName)
+import Whorlytail.Wire.Plans
+  ( WirePlanCommand (..),
+    WirePlanListing (..),
+    WirePlanQuery (..),
+    parseWirePlanCommand,
+    parseWirePlanQuery,
+  )
 
 data PlanCommand r where
   CreatePlan :: PlanId -> PlanName -> PlanCommand (Either CreatePlanRejection ())
@@ -66,33 +73,29 @@ data SomePlanQuery where
 
 parsePlanCommand :: UriContext -> Object -> IdParser UriRejection SomePlanCommand
 parsePlanCommand context fields = do
-  tag <- lift (fields .: "command")
-  lift (planCommandFields tag fields)
-  plan <- lift (fields .: "plan") >>= except . parsePlanUri context
-  let name = lift (PlanName <$> fields .: "name")
-      zone = lift (RequestedZone <$> fields .: "timeZone")
-  case tag :: Text of
-    "createPlan" -> SomePlanCommand . CreatePlan plan <$> name
-    "renamePlan" -> SomePlanCommand . RenamePlan plan <$> name
-    "setPlanTimeZone" -> SomePlanCommand . SetPlanTimeZone plan <$> zone
-    "clearPlanTimeZone" -> pure (SomePlanCommand (ClearPlanTimeZone plan))
-    unknown -> lift (fail ("unknown plan command " <> show unknown))
+  wire <- lift (parseWirePlanCommand workingDataFields fields)
+  fromWireCommand context wire
 
-planCommandFields :: Text -> Object -> Parser ()
-planCommandFields tag = case tag of
-  "createPlan" -> unexpectedFields (["command", "plan", "name"] <> workingDataFields)
-  "renamePlan" -> unexpectedFields (["command", "plan", "name"] <> workingDataFields)
-  "setPlanTimeZone" -> unexpectedFields (["command", "plan", "timeZone"] <> workingDataFields)
-  "clearPlanTimeZone" -> unexpectedFields (["command", "plan"] <> workingDataFields)
-  _ -> const (pure ())
+fromWireCommand :: UriContext -> WirePlanCommand -> IdParser UriRejection SomePlanCommand
+fromWireCommand context = \case
+  WireCreatePlan planText name -> do
+    plan <- except (parsePlanUri context planText)
+    pure (SomePlanCommand (CreatePlan plan (PlanName name)))
+  WireRenamePlan planText name -> do
+    plan <- except (parsePlanUri context planText)
+    pure (SomePlanCommand (RenamePlan plan (PlanName name)))
+  WireSetPlanTimeZone planText zone -> do
+    plan <- except (parsePlanUri context planText)
+    pure (SomePlanCommand (SetPlanTimeZone plan (RequestedZone zone)))
+  WireClearPlanTimeZone planText -> do
+    plan <- except (parsePlanUri context planText)
+    pure (SomePlanCommand (ClearPlanTimeZone plan))
 
 parsePlanQuery :: Object -> Parser SomePlanQuery
-parsePlanQuery fields = do
-  unexpectedFields ["query", "version"] fields
-  tag <- fields .: "query"
-  case tag :: Text of
-    "listPlans" -> pure (SomePlanQuery ListPlans)
-    unknown -> fail ("unknown plan query " <> show unknown)
+parsePlanQuery fields = fromWireQuery <$> parseWirePlanQuery ["version"] fields
+
+fromWireQuery :: WirePlanQuery -> SomePlanQuery
+fromWireQuery WireListPlans = SomePlanQuery ListPlans
 
 runPlanCommand :: AccountsDb -> Session -> PlanCommand r -> IO r
 runPlanCommand db session command = case command of
@@ -145,13 +148,13 @@ encodeSetPlanTimeZoneRejection PlanTimeZoneUnknownPlan = "unknownPlan"
 
 encodePlanQueryResult :: UriContext -> PlanQuery r -> r -> Value
 encodePlanQueryResult context query = case query of
-  ListPlans -> toJSON . map summary
+  ListPlans -> toJSON . map toWireListing
   where
-    summary (PlanListing (PlanSummary plan (PlanName name) createdAt override) effective) =
-      object
-        [ "plan" .= renderPlanUri context plan,
-          "name" .= name,
-          "createdAt" .= createdAt,
-          "timeZone" .= fmap renderZoneName override,
-          "effectiveTimeZone" .= renderZoneName effective
-        ]
+    toWireListing (PlanListing (PlanSummary plan (PlanName name) createdAt override) effective) =
+      WirePlanListing
+        { wireListedPlan = renderPlanUri context plan,
+          wireListedName = name,
+          wireListedCreatedAt = createdAt,
+          wireListedTimeZone = fmap renderZoneName override,
+          wireListedEffectiveTimeZone = renderZoneName effective
+        }

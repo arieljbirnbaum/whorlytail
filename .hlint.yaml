@@ -4,12 +4,13 @@
 #   Email             leaf shared by Accounts, Config and Mail
 #   Accounts.*        imports only Accounts.* and Email
 #   Mail              imports only Email
-#   Wire              imports only core (Wire.Backlog / Wire.Command)
+#   Wire              imports only core (and other Wire modules)
 #   Json              imports Wire and core
 #   BacklogCommand    imports Wire, Json and core
 #   Tenant.*          imports Accounts.Session and Accounts.Types (Tenant.Db only), BacklogCommand, Json and core
 #   Api.*             imports Accounts, Tenant, BacklogCommand, Json, Wire, Config and core
-#   Server            composes everything
+#   Server            composes the HTTP server (not the wire-schema CLI)
+#   Main (wire-schema CLI) may import Whorlytail.Wire.Schema only
 - modules:
     - name: "Whorlytail.Api.*"
       within: ["Whorlytail.Api.*", "Whorlytail.Server"]
@@ -26,6 +27,9 @@
     - name: "Whorlytail.Json"
       within: ["Whorlytail.BacklogCommand", "Whorlytail.Tenant.*", "Whorlytail.Api.*"]
       message: "Json depends only on Wire and core"
+    - name: "Whorlytail.Wire.Schema"
+      within: ["Whorlytail.Wire", "Whorlytail.Wire.*", "Whorlytail.Json", "Whorlytail.BacklogCommand", "Whorlytail.Tenant.*", "Whorlytail.Api.*", "Main"]
+      message: "Wire.Schema may be imported by Wire consumers and the wire-schema Main"
     - name: ["Whorlytail.Wire", "Whorlytail.Wire.*"]
       within: ["Whorlytail.Wire", "Whorlytail.Wire.*", "Whorlytail.Json", "Whorlytail.BacklogCommand", "Whorlytail.Tenant.*", "Whorlytail.Api.*"]
       message: "Wire may be imported only by Json, BacklogCommand, Tenant and Api"

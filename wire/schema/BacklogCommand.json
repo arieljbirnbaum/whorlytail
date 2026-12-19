@@ -1,0 +1,472 @@
+{
+  "$comment": "BacklogCommand",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "removeGoal"
+        },
+        "goal": {
+          "$comment": "Goal id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "goal"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "unsetSchedule"
+        },
+        "goal": {
+          "$comment": "Goal id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "goal"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "removeCycle"
+        },
+        "cycle": {
+          "$comment": "Cycle id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "cycle"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "removeTrack"
+        },
+        "track": {
+          "$comment": "Track id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "track"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "removeDependencyEdge"
+        },
+        "edge": {
+          "$comment": "Dependency edge\nDependencyEdge",
+          "additionalProperties": false,
+          "properties": {
+            "blocked": {
+              "$comment": "Goal waiting on the blocker",
+              "type": "string"
+            },
+            "blocker": {
+              "$comment": "Goal that must be finished first",
+              "type": "string"
+            }
+          },
+          "required": [
+            "blocked",
+            "blocker"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "command",
+        "edge"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "child": {
+          "$comment": "Child goal",
+          "type": "string"
+        },
+        "command": {
+          "const": "setParent"
+        },
+        "parent": {
+          "$comment": "Parent goal",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "parent",
+        "child"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "setState"
+        },
+        "goal": {
+          "$comment": "Goal id",
+          "type": "string"
+        },
+        "state": {
+          "$comment": "New status",
+          "oneOf": [
+            {
+              "const": "needsAction"
+            },
+            {
+              "const": "inProgress"
+            },
+            {
+              "const": "completed"
+            },
+            {
+              "const": "cancelled"
+            }
+          ]
+        }
+      },
+      "required": [
+        "command",
+        "goal",
+        "state"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "addCycle"
+        },
+        "cycle": {
+          "$comment": "Cycle id",
+          "type": "string"
+        },
+        "interval": {
+          "$comment": "Cycle interval\nCycleInterval",
+          "additionalProperties": false,
+          "properties": {
+            "endTime": {
+              "$comment": "Interval end"
+            },
+            "startTime": {
+              "$comment": "Interval start"
+            }
+          },
+          "required": [
+            "endTime",
+            "startTime"
+          ],
+          "type": "object"
+        },
+        "track": {
+          "$comment": "Track id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "interval",
+        "cycle",
+        "track"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "moveTrack"
+        },
+        "index": {
+          "$comment": "Track index",
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        },
+        "track": {
+          "$comment": "Track id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "index",
+        "track"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "unsetDue"
+        },
+        "goal": {
+          "$comment": "Goal id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "goal"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "moveCycle"
+        },
+        "cycle": {
+          "$comment": "Cycle id",
+          "type": "string"
+        },
+        "track": {
+          "$comment": "Track id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "track",
+        "cycle"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "addTrack"
+        },
+        "index": {
+          "$comment": "Track index",
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        },
+        "track": {
+          "$comment": "Track id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "index",
+        "track"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "unsetParent"
+        },
+        "goal": {
+          "$comment": "Goal id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "goal"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "addDependencyEdge"
+        },
+        "edge": {
+          "$comment": "Dependency edge\nDependencyEdge",
+          "additionalProperties": false,
+          "properties": {
+            "blocked": {
+              "$comment": "Goal waiting on the blocker",
+              "type": "string"
+            },
+            "blocker": {
+              "$comment": "Goal that must be finished first",
+              "type": "string"
+            }
+          },
+          "required": [
+            "blocked",
+            "blocker"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "command",
+        "edge"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "setDue"
+        },
+        "due": {
+          "$comment": "Due point"
+        },
+        "goal": {
+          "$comment": "Goal id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "due",
+        "goal"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "setGoal"
+        },
+        "description": {
+          "$comment": "Goal description",
+          "type": "string"
+        },
+        "goal": {
+          "$comment": "Goal id",
+          "type": "string"
+        },
+        "title": {
+          "$comment": "Goal title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "description",
+        "title",
+        "goal"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "bulk"
+        },
+        "commands": {
+          "$comment": "Bulk entries",
+          "items": {},
+          "type": "array"
+        }
+      },
+      "required": [
+        "command",
+        "commands"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "setCycleInterval"
+        },
+        "cycle": {
+          "$comment": "Cycle id",
+          "type": "string"
+        },
+        "interval": {
+          "$comment": "Cycle interval\nCycleInterval",
+          "additionalProperties": false,
+          "properties": {
+            "endTime": {
+              "$comment": "Interval end"
+            },
+            "startTime": {
+              "$comment": "Interval start"
+            }
+          },
+          "required": [
+            "endTime",
+            "startTime"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "command",
+        "interval",
+        "cycle"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "setSchedule"
+        },
+        "placement": {
+          "$comment": "Schedule placement\nSchedulePlacement",
+          "additionalProperties": false,
+          "properties": {
+            "cycle": {
+              "$comment": "Target cycle",
+              "type": "string"
+            },
+            "goal": {
+              "$comment": "Scheduled goal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cycle",
+            "goal"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "command",
+        "placement"
+      ],
+      "type": "object"
+    }
+  ],
+  "type": "object"
+}

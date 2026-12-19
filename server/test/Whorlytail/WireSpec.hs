@@ -7,12 +7,19 @@ import Data.Aeson (Value (..), encode, object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (parseEither)
 import Data.ByteString.Lazy.Char8 qualified as LB
+import Data.Foldable (for_)
 import Data.List (isInfixOf)
 import Data.Text (Text)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import Autodocodec (toJSONViaCodec)
 import Whorlytail.Wire (jsonSchemaSealedViaCodec, parseJSONClosedViaCodec, sealObjectSchemas)
+import Whorlytail.Wire.Accepted (WireAccepted (..), encodeWireAccepted)
+import Whorlytail.Wire.Account
+  ( WireAccountCommand (..),
+    WireSessionDelivery (..),
+    parseWireAccountCommand,
+  )
 import Whorlytail.Wire.Backlog
   ( WireBacklog,
     WireDependencyEdge (..),
@@ -23,6 +30,7 @@ import Whorlytail.Wire.Command
     parseWireBacklogCommand,
     parseWireBacklogCommandFromLog,
   )
+import Whorlytail.Wire.Schema (WireSchemaEntry (..), wireSchemaCatalog)
 import Whorlytail.Wire.Versioned
   ( WireVersionedRead (..),
     parseWireVersionedRead,
@@ -41,7 +49,10 @@ tests =
       testCase "log decode rejects mixed edge and flat endpoints" logDecodeRejectsMixedDependency,
       testCase "bulk entry rejects envelope fields" bulkEntryRejectsExtras,
       testCase "sealed backlog schema sets additionalProperties false" sealedSchemaClosesObjects,
-      testCase "versioned read codec round-trips and rejects unknowns" versionedReadCodec
+      testCase "versioned read codec round-trips and rejects unknowns" versionedReadCodec,
+      testCase "account command codec rejects unknown fields" accountCommandRejectsUnknown,
+      testCase "accepted envelope encodes null accepted" acceptedEnvelope,
+      testCase "schema catalog covers every sealed export" schemaCatalogNonEmpty
     ]
 
 edgeRejectsUnknown :: IO ()
@@ -236,10 +247,55 @@ versionedReadCodec = do
 hasClosedObjects :: Value -> Bool
 hasClosedObjects value = case value of
   Object o ->
-    let here =
+    let nested = all hasClosedObjects (KeyMap.elems o)
+        isUnion =
+          KeyMap.member "oneOf" o
+            || KeyMap.member "anyOf" o
+            || KeyMap.member "allOf" o
+        isObject =
+          KeyMap.lookup "type" o == Just (String "object")
+            || KeyMap.member "properties" o
+        sealed =
           KeyMap.member "properties" o
             && KeyMap.lookup "additionalProperties" o == Just (Bool False)
-        nested = all hasClosedObjects (KeyMap.elems o)
-     in (not (KeyMap.member "properties" o) || here) && nested
+     in nested && (isUnion || not isObject || sealed)
   Array xs -> all hasClosedObjects xs
   _ -> True
+
+accountCommandRejectsUnknown :: IO ()
+accountCommandRejectsUnknown = do
+  case parseEither parseWireAccountCommand valid of
+    Right (WireLogIn "alice" "password1" WireAsCookie) -> pure ()
+    other -> assertFailure ("valid account command failed: " <> show other)
+  case parseEither parseWireAccountCommand invalid of
+    Left message -> assertBool message ("unexpected" `isInfixOf` message)
+    Right _ -> assertFailure "unknown account field was accepted"
+  where
+    valid =
+      object
+        [ "command" .= ("logIn" :: Text),
+          "username" .= ("alice" :: Text),
+          "password" .= ("password1" :: Text),
+          "deliverSessionAs" .= ("cookie" :: Text)
+        ]
+    invalid =
+      object
+        [ "command" .= ("logIn" :: Text),
+          "username" .= ("alice" :: Text),
+          "password" .= ("password1" :: Text),
+          "deliverSessionAs" .= ("cookie" :: Text),
+          "note" .= ("x" :: Text)
+        ]
+
+acceptedEnvelope :: IO ()
+acceptedEnvelope = do
+  encodeWireAccepted @?= object ["accepted" .= Null]
+  toJSONViaCodec WireAccepted @?= object ["accepted" .= Null]
+
+schemaCatalogNonEmpty :: IO ()
+schemaCatalogNonEmpty = do
+  assertBool "wire schema catalog is empty" (not (null wireSchemaCatalog))
+  for_ wireSchemaCatalog $ \entry ->
+    assertBool
+      ("schema " <> show (schemaName entry) <> " is not fully sealed")
+      (hasClosedObjects (schemaValue entry))
