@@ -21,7 +21,11 @@ test.beforeEach(async ({ page, request }) => {
 
 test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   page,
+  baseURL,
 }) => {
+  if (typeof baseURL !== "string") {
+    throw new Error("baseURL is not set");
+  }
   await signUp(page, "ada");
   await createPlan(page, "Home");
   await addGoal(page, "Carry", "Still open");
@@ -43,7 +47,7 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   const end = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const rpcHeaders = {
     "Content-Type": "application/json",
-    Origin: "https://127.0.0.1:8443",
+    Origin: baseURL,
   };
 
   const addTrack = await page.request.post("/rpc", {

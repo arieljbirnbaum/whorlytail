@@ -63,7 +63,11 @@ test("paints Do bands for ready, blocked, and finished goals", async ({
 test("marks current-cycle prominence after schedule seeding", async ({
   page,
   request,
+  baseURL,
 }) => {
+  if (typeof baseURL !== "string") {
+    throw new Error("baseURL is not set");
+  }
   await signUp(page, "ada");
   await createPlan(page, "Home");
   await addGoal(page, "In cycle", "Scheduled");
@@ -86,7 +90,7 @@ test("marks current-cycle prominence after schedule seeding", async ({
   const addTrack = await page.request.post("/rpc", {
     headers: {
       "Content-Type": "application/json",
-      Origin: "https://127.0.0.1:8443",
+      Origin: baseURL,
     },
     data: {
       plan: {
@@ -107,7 +111,7 @@ test("marks current-cycle prominence after schedule seeding", async ({
   const afterTrack: { version: number } = await addTrack.json();
   const rpcHeaders = {
     "Content-Type": "application/json",
-    Origin: "https://127.0.0.1:8443",
+    Origin: baseURL,
   };
   const addCycle = await page.request.post("/rpc", {
     headers: rpcHeaders,
