@@ -27,14 +27,16 @@ test("paints Do bands for ready, blocked, and finished goals", async ({
   await closeFocusForPlanning(page);
   await openGoalEdit(page, "Blocked");
   const modal = page.locator("#goal-edit-modal");
-  await modal.getByLabel("Add blocker").selectOption({ label: "Ready" });
+  await modal.getByRole("button", { name: "Add blocker" }).click();
+  await page
+    .getByRole("listbox", { name: "Add blocker" })
+    .getByRole("option", { name: "Ready" })
+    .click();
   await modal.getByRole("button", { name: "Close" }).click();
   await expect(modal).toBeHidden();
   await openGoalEdit(page, "Done");
-  await page
-    .locator("#goal-edit-modal")
-    .getByLabel("Goal status")
-    .selectOption("completed");
+  await page.locator("#goal-edit-modal").getByLabel("Goal status").click();
+  await page.getByRole("option", { name: "Completed" }).click();
   await page
     .locator("#goal-edit-modal")
     .getByRole("button", { name: "Close" })
