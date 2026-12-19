@@ -35,7 +35,7 @@ export function wrapViewActionsForUndo(input: {
   readonly snapshot: UndoSnapshot;
   readonly hint: UndoHint;
 }): ViewActions {
-  const { actions, stack, snapshot, hint } = input;
+  const { actions, stack, snapshot } = input;
   let applyingHistory = false;
 
   function runHistory(run: () => void): void {
@@ -62,6 +62,11 @@ export function wrapViewActionsForUndo(input: {
         runHistory(entry.redo);
       },
     });
+  }
+
+  function hint(label: string): void {
+    if (applyingHistory) return;
+    input.hint(label);
   }
 
   function pushCoalesced(
@@ -199,7 +204,7 @@ export function wrapViewActionsForUndo(input: {
           actions.removeGoal(plan, goal);
         },
       });
-      if (!applyingHistory) hint("Removed");
+      hint("Removed");
     },
     addRequirement: (plan, blocker, blocked) => {
       actions.addRequirement(plan, blocker, blocked);
@@ -266,7 +271,7 @@ export function wrapViewActionsForUndo(input: {
           actions.setSchedule(plan, goal, cycle);
         },
       });
-      if (!applyingHistory) hint("Scheduled");
+      hint("Scheduled");
     },
     unsetSchedule: (plan, goal) => {
       const before = snapshot.scheduleOf(goal);
@@ -281,7 +286,7 @@ export function wrapViewActionsForUndo(input: {
           actions.unsetSchedule(plan, goal);
         },
       });
-      if (!applyingHistory) hint("Unscheduled");
+      hint("Unscheduled");
     },
     setDue: (plan, goal, due) => {
       const before = snapshot.dueOf(goal);
@@ -353,7 +358,7 @@ export function wrapViewActionsForUndo(input: {
           actions.appendCycleRemark(plan, cycle, stored);
         },
       });
-      if (!applyingHistory) hint("Cycle remark");
+      hint("Cycle remark");
     },
     removeCycleRemark: (plan, cycle, remark) => {
       actions.removeCycleRemark(plan, cycle, remark);
@@ -392,6 +397,7 @@ export function wrapViewActionsForUndo(input: {
           actions.putCycle(plan, added.track, added.cycle, added.interval);
         },
       });
+      hint("Added track");
       return added;
     },
     putTrack: (plan, track, index) => {
@@ -440,6 +446,7 @@ export function wrapViewActionsForUndo(input: {
           actions.putCycle(plan, track, cycle, interval);
         },
       });
+      hint("Added cycle");
       return cycle;
     },
     addCycleInterval: (plan, track, interval) => {
@@ -454,6 +461,7 @@ export function wrapViewActionsForUndo(input: {
           actions.putCycle(plan, track, cycle, interval);
         },
       });
+      hint("Added cycle");
       return cycle;
     },
     putCycle: (plan, track, cycle, interval) => {
@@ -480,6 +488,7 @@ export function wrapViewActionsForUndo(input: {
           actions.removeCycle(plan, cycle);
         },
       });
+      hint("Removed cycle");
     },
     setCycleInterval: (plan, cycle, interval) => {
       const before = cycleIntervalOnTracks(snapshot.tracks(), cycle);
@@ -494,6 +503,7 @@ export function wrapViewActionsForUndo(input: {
           actions.setCycleInterval(plan, cycle, interval);
         },
       });
+      hint("Resized cycle");
     },
     moveCycle: (plan, cycle, track) => {
       const before = findCycleTrack(snapshot.tracks(), cycle);
@@ -534,7 +544,7 @@ export function wrapViewActionsForUndo(input: {
           replayPunt(actions, plan, deferred, puntInput);
         },
       });
-      if (!applyingHistory) hint("Punted");
+      hint("Punted");
       return deferred;
     },
   };

@@ -300,18 +300,7 @@ export class PlanBoard {
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (this.focusOpen || this.overlayOpen) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const target = event.target;
-    if (target instanceof HTMLElement) {
-      const tag = target.tagName;
-      if (
-        tag === "INPUT" ||
-        tag === "TEXTAREA" ||
-        tag === "SELECT" ||
-        target.isContentEditable
-      ) {
-        return;
-      }
-    }
+    if (this.keyTargetsControl(event.target)) return;
     this.cancelGlide();
     const paint = this.lastPaint;
     if (paint === null) return;
@@ -1639,7 +1628,7 @@ export class PlanBoard {
 
   private readonly onFollowupPointerDown = (event: PointerEvent): void => {
     if (this.followupPhase !== "followupPointer") return;
-    if (!this.eventTargetsCanvas(event.target)) {
+    if (!this.eventTargetsFollowupSurface(event.target)) {
       this.clearFollowupPointerSwallow();
       return;
     }
@@ -1650,11 +1639,17 @@ export class PlanBoard {
 
   private readonly onFollowupClick = (event: MouseEvent): void => {
     if (this.followupPhase === "armingClick") {
+      if (this.eventTargetsCycleChromeBackdrop(event.target)) {
+        this.clearFollowupPointerSwallow();
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       this.followupPhase = "followupPointer";
       return;
     }
     if (this.followupPhase !== "followupClick") return;
-    if (!this.eventTargetsCanvas(event.target)) {
+    if (!this.eventTargetsFollowupSurface(event.target)) {
       this.clearFollowupPointerSwallow();
       return;
     }
@@ -1667,6 +1662,42 @@ export class PlanBoard {
     const canvas = this.app?.canvas;
     if (canvas === undefined) return false;
     return target === canvas;
+  }
+
+  private eventTargetsCycleChromeBackdrop(target: EventTarget | null): boolean {
+    if (!(target instanceof Element)) return false;
+    return target.closest(".cycle-chrome-backdrop") !== null;
+  }
+
+  private eventTargetsFollowupSurface(target: EventTarget | null): boolean {
+    return (
+      this.eventTargetsCanvas(target) ||
+      this.eventTargetsCycleChromeBackdrop(target)
+    );
+  }
+
+  private keyTargetsControl(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false;
+    if (target === this.app?.canvas) return false;
+    const tag = target.tagName;
+    if (
+      tag === "INPUT" ||
+      tag === "TEXTAREA" ||
+      tag === "SELECT" ||
+      tag === "BUTTON" ||
+      tag === "A" ||
+      tag === "SUMMARY"
+    ) {
+      return true;
+    }
+    if (target.isContentEditable) return true;
+    const role = target.getAttribute("role");
+    return (
+      role === "button" ||
+      role === "link" ||
+      role === "menuitem" ||
+      role === "tab"
+    );
   }
 
   private armFollowupPointerSwallow(): void {

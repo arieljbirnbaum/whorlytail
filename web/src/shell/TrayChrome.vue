@@ -10,6 +10,7 @@ defineProps<{
 const emit = defineEmits<{
   "add-goal": [];
   "toggle-search": [];
+  "close-search": [];
   "update:searchQuery": [value: string];
   "search-prev": [];
   "search-next": [];
@@ -19,6 +20,13 @@ function onSearchInput(event: Event): void {
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
   emit("update:searchQuery", target.value);
+}
+
+function onSearchKey(event: KeyboardEvent): void {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  event.stopPropagation();
+  emit("close-search");
 }
 </script>
 
@@ -65,6 +73,7 @@ function onSearchInput(event: Event): void {
           aria-label="Find goals"
           :value="searchQuery"
           @input="onSearchInput"
+          @keydown="onSearchKey"
       /></label>
       <p class="tray-search-count" aria-live="polite">
         <template v-if="searchQuery.trim().length === 0">Type to highlight</template>

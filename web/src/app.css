@@ -341,21 +341,25 @@ button.quiet-history:disabled {
   pointer-events: auto;
 }
 
-.stage > .auth {
-  min-height: 100%;
-}
-
-.stage > .workspace {
-  position: absolute;
-  inset: 0;
-}
-
 .auth {
   display: grid;
   gap: 1.25rem;
   justify-items: center;
   align-content: start;
   padding: 2.5rem 1rem 3rem;
+}
+
+.stage > .auth {
+  min-height: 100%;
+}
+
+.workspace {
+  overflow: hidden;
+}
+
+.stage > .workspace {
+  position: absolute;
+  inset: 0;
 }
 
 .auth-brand {
@@ -447,10 +451,6 @@ label {
   gap: 0.2rem;
   color: var(--wt-quiet);
   font-size: 0.92rem;
-}
-
-.workspace {
-  overflow: hidden;
 }
 
 .workspace:has(> .plan-setup) {
@@ -1666,6 +1666,7 @@ body:has(#goal-edit-modal) .plan-board-canvas,
     overflow: hidden;
     text-overflow: ellipsis;
     flex: 0 1 auto;
+    white-space: normal;
   }
 
   .mode-label,
@@ -1724,10 +1725,6 @@ body:has(#goal-edit-modal) .plan-board-canvas,
     padding-left: 0;
     margin-left: 0;
     gap: 0.35rem;
-  }
-
-  .who {
-    white-space: normal;
   }
 
   .shell[data-focus="open"] .scene-frame {

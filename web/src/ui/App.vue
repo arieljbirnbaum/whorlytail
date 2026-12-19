@@ -684,9 +684,20 @@ function onRetryLoad(): void {
   actions.value?.retryLoad();
 }
 
-function onToggleSearch(): void {
+async function onToggleSearch(): Promise<void> {
   searchOpen.value = !searchOpen.value;
-  if (!searchOpen.value) model.setSearchQuery("");
+  if (!searchOpen.value) {
+    model.setSearchQuery("");
+    return;
+  }
+  await nextTick();
+  const input = document.getElementById("tray-search-input");
+  if (input instanceof HTMLInputElement) input.focus();
+}
+
+function onCloseSearch(): void {
+  searchOpen.value = false;
+  model.setSearchQuery("");
 }
 
 function onSearchQuery(value: string): void {
@@ -1225,6 +1236,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               :search-open="searchOpen"
               @add-goal="onAddGoalFab"
               @toggle-search="onToggleSearch"
+              @close-search="onCloseSearch"
               @update:search-query="onSearchQuery"
               @search-prev="onSearchPrev"
               @search-next="onSearchNext"

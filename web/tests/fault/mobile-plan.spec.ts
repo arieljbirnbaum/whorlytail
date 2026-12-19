@@ -20,6 +20,8 @@ let invite = "";
 const password = "long-enough-password";
 const zone = "Europe/Berlin";
 
+test.use({ hasTouch: true });
+
 test.beforeEach(async ({ page, request }) => {
   invite = await resetHarness(request);
   await page.context().clearCookies();
@@ -128,6 +130,40 @@ test("mobile Plan touch tap opens the cycle card", async ({ page }) => {
     y: canvasBox.y + canvasBox.height * 0.48,
   });
   await expect(page.locator("#cycle-card")).toBeVisible();
+});
+
+test("mobile Plan page.tap keeps the cycle card open until a later outside tap", async ({
+  page,
+}) => {
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Alpha");
+  await page.locator("#add-track").click();
+  await expect(page.locator("#board-empty")).toBeHidden();
+
+  const canvas = page.locator(".plan-board-canvas");
+  await expect(canvas).toBeVisible();
+  const canvasBox = await canvas.boundingBox();
+  expect(canvasBox).not.toBeNull();
+  if (canvasBox === null) return;
+  await page.tap(".plan-board-canvas", {
+    position: {
+      x: canvasBox.width * 0.5,
+      y: canvasBox.height * 0.48,
+    },
+  });
+  const card = page.locator("#cycle-card");
+  await expect(card).toBeVisible();
+  await page.waitForTimeout(400);
+  await expect(card).toBeVisible();
+
+  await expect(page.locator(".cycle-chrome-backdrop")).toBeVisible();
+  await page.tap(".cycle-chrome-backdrop", {
+    position: {
+      x: 16,
+      y: 16,
+    },
+  });
+  await expect(card).toBeHidden();
 });
 
 test("mobile Plan touch pan locks to one axis and pinch zooms time", async ({

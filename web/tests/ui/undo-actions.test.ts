@@ -232,10 +232,11 @@ function wrapMemory(memory: Memory): {
 
 test("addTrack undo removes the created track and cycle, redo restores them", () => {
   const memory = createMemory();
-  const { actions, stack } = wrapMemory(memory);
+  const { actions, stack, hints } = wrapMemory(memory);
   const added = actions.addTrack(plan);
   assert.notEqual(added, null);
   if (added === null) return;
+  assert.deepEqual(hints, ["Added track"]);
   assert.equal(memory.tracks.length, 1);
   assert.equal(stack.canUndo(), true);
   stack.undo();
@@ -268,14 +269,16 @@ test("addCycleInterval undo removes the cycle and redo restores it", () => {
 
 test("removeCycle undo restores the cycle and its occupants", () => {
   const memory = createMemory();
-  const { actions, stack } = wrapMemory(memory);
+  const { actions, stack, hints } = wrapMemory(memory);
   const added = actions.addTrack(plan);
   assert.notEqual(added, null);
   if (added === null) return;
   const goal = actions.addGoal(plan, "Ship notes", "");
   actions.setSchedule(plan, goal, added.cycle);
   stack.clear();
+  hints.length = 0;
   actions.removeCycle(plan, added.cycle);
+  assert.deepEqual(hints, ["Removed cycle"]);
   assert.equal(memory.tracks[0]?.cycles.length, 0);
   assert.equal(memory.schedule.length, 0);
   stack.undo();
@@ -285,18 +288,20 @@ test("removeCycle undo restores the cycle and its occupants", () => {
 
 test("setCycleInterval and moveCycle undo restore the prior placement", () => {
   const memory = createMemory();
-  const { actions, stack } = wrapMemory(memory);
+  const { actions, stack, hints } = wrapMemory(memory);
   const first = actions.addTrack(plan);
   const second = actions.addTrack(plan);
   assert.notEqual(first, null);
   assert.notEqual(second, null);
   if (first === null || second === null) return;
   stack.clear();
+  hints.length = 0;
   const later = defaultCycleInterval(
     zone,
     Date.parse("2026-12-23T12:00:00.000Z"),
   );
   actions.setCycleInterval(plan, first.cycle, later);
+  assert.deepEqual(hints, ["Resized cycle"]);
   assert.deepEqual(memory.tracks[0]?.cycles[0]?.interval, later);
   stack.undo();
   assert.deepEqual(memory.tracks[0]?.cycles[0]?.interval, first.interval);

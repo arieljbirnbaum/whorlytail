@@ -49,6 +49,28 @@ export default defineConfig(({ command }) => {
     build: {
       outDir: "dist",
       emptyOutDir: true,
+      rollupOptions: {
+        output: {
+          manualChunks(id: string): string | undefined {
+            const normalized = id.replaceAll("\\", "/");
+            const pixiLib = "/node_modules/pixi.js/lib/";
+            const pixiAt = normalized.indexOf(pixiLib);
+            if (pixiAt !== -1) {
+              const rest = normalized.slice(pixiAt + pixiLib.length);
+              const slash = rest.indexOf("/");
+              const group = slash === -1 ? "index" : rest.slice(0, slash);
+              return `pixi-${group}`;
+            }
+            if (
+              normalized.includes("/node_modules/pixi.js/") ||
+              normalized.includes("/node_modules/@pixi/")
+            ) {
+              return "pixi";
+            }
+            return undefined;
+          },
+        },
+      },
     },
     plugins: [vue(), devConfigPlugin()],
   };
