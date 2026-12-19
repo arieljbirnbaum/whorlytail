@@ -21,18 +21,19 @@ instantiates it concretely:
 | `ι` (uids) | `ℕ` | Decidable equality and a total order, so states print canonically. |
 | `τ` (instants) | `ℤ` | A linear order, unbounded both ways. |
 
-**Reference interpreter.** `spec/WhorlytailReference/Backlog.lean` runs the Haskell backlog API
-through the spec's own mutations. Spec mutations take their preconditions as proofs; the
-interpreter decides each one with the spec's decidability instances and reports the failed
-precondition (`goalNotFound` or `dependencyCycle`). Theorems in the same file pin each command
-and the state lists to the spec definition they stand for (see [Equivalences](#equivalences)).
+**Reference interpreter.** `WhorlytailReference` is a thin instantiation of `WhorlytailSpec` on
+concrete carriers: it decides each mutation precondition and applies the matching spec
+operation, or reports which check failed. It does not re-implement backlog or plan logic.
 
-`spec/WhorlytailReference/Plan.lean` runs the product-shaped plan API from
-[tracks-cycles-api.md](tracks-cycles-api.md): ordered track ids, plan-scoped cycle ids, goal→cycle
-schedule, and dues. Cycle overlap uses the spec's `Cycle.Overlaps` on Instant `ℤ`. The formal
-`WhorlytailSpec.Plan` still indexes schedules by track position; the reference matches the
-Haskell `Whorlytail.Plan` surface (flat cycle ids, `moveCycle`, dues) rather than replaying that
-formal schedule shape.
+`spec/WhorlytailReference/Backlog.lean` runs the Haskell backlog API through the spec's own
+mutations (`goalNotFound` or `dependencyCycle` on failure). Theorems in the same file pin each
+command and the state lists to the spec definition they stand for (see
+[Equivalences](#equivalences)).
+
+`spec/WhorlytailReference/Plan.lean` does the same for the plan API in
+[tracks-cycles-api.md](tracks-cycles-api.md): it calls `WhorlytailSpec.Plan` mutations (flat
+track ids, plan-scoped cycle ids, goal→cycle schedule, dues, `moveCycle`) after deciding
+membership, index bounds, interval well-formedness, and overlap.
 
 `setGoal` takes `title` and `description`. The interpreter checks the strings and does not store
 them. A new uid is `addGoal` with status `needsAction`. An existing uid leaves the spec backlog
@@ -88,7 +89,7 @@ replacement. The bridging lemmas, all proved (no `sorry`, no axioms beyond Lean'
 | `run_setStatus`, `run_setStatus_missing` | The command is `updateGoal` on an existing goal and a `goalNotFound` refusal otherwise. |
 | `mem_blocks_iff`, `mem_parents_iff` | The `state` lists contain exactly the dependency edges and the `IsChildOf` links. |
 
-`spec/WhorlytailReference/Examples.lean` evaluates `Track.cycleAt?` at build time, through
+`spec/WhorlytailReference/Examples.lean` evaluates `Plan.cycleAt?` at build time, through
 `Fintype.choose`. Non-overlap on a track makes the cycle containing an instant unique, and
 `cycleAt?` is that cycle.
 
@@ -152,32 +153,32 @@ contains them.
 `setGoal` on an existing id replaces the payload in the core and leaves the spec backlog unchanged
 (`run_setGoal_existing`).
 
-### Cycles and tracks (`Cycle.lean`, `Track.lean`)
+### Cycles and tracks (`Cycle.lean`, `Plan.lean`)
 
 | Spec item | Meaning | Computable | Haskell counterpart | Test strategy | Status |
 | --- | --- | --- | --- | --- | --- |
 | `Cycle` | `startTime < endTime` | yes | `CycleInterval` with `DateTime` bounds | Differential + core units | tested |
 | membership | half-open `[startTime, endTime)` | yes | resolved-instant membership in `Plan` | Differential overlap cases | tested |
-| `Cycle.Overlaps`, `overlaps_of_common_point` | Overlap of half-open intervals | yes | `intervalsOverlap` | Differential | tested |
-| `Track` | cycles, pairwise non-overlapping | yes | cycles keyed by plan-scoped id, grouped by track; `cycleOverlap` names the earliest-inserted overlapping cycle (reference list order / core `cycleOrder`; snapshots store that order under each track; `moveCycle` appends so plan-wide order stays recoverable) | Differential | tested |
-| `addCycle`, `removeCycle`, `updateCycle` | Freshness and disjointness preconditions | yes | `addCycle`, `removeCycle`, `setCycleInterval`, `moveCycle` | Differential + core units | tested |
-| `cycleAt?` | The unique cycle containing an instant, through `Fintype.choose` | yes, checked in `Examples.lean` | none exported (client-side in alpha) | — | gap |
+| `Cycle.Overlaps`, `overlaps_comm`, `overlaps_of_common_point` | Overlap of half-open intervals | yes | `intervalsOverlap` | Differential | tested |
+| `Plan` cycle ops | Freshness, track membership, and disjointness on a track; `cycleOverlap` names the earliest-inserted overlapping cycle (spec/reference `cycleOrder` / core `cycleOrder`; snapshots store that order under each track; `moveCycle` appends so plan-wide order stays recoverable) | yes | `addCycle`, `removeCycle`, `setCycleInterval`, `moveCycle` | Differential + core units | tested |
+| `Plan.cycleAt?` | The unique cycle on a track containing an instant, through `Fintype.choose` | yes, checked in `Examples.lean` | none exported (client-side in alpha) | — | gap |
 
 ### Plans (`Plan.lean`)
 
-The formal spec `Plan` indexes schedules by track position. The Haskell core and the reference
-interpreter follow the product shape in [tracks-cycles-api.md](tracks-cycles-api.md): flat
-plan-scoped cycle ids, schedule as goal→cycle, dues as goal→`DateTime` / Instant, and
-`removeTrack` refusing while cycles remain.
+The formal `Plan` matches the product shape in [tracks-cycles-api.md](tracks-cycles-api.md):
+ordered track ids, plan-scoped cycles (track membership plus interval), schedule as goal→cycle,
+and dues as goal→Instant. `removeTrack` requires the track to hold no cycles. The reference
+interpreter applies these mutations; the Haskell core uses the same surface.
 
 | Spec item | Meaning | Status |
 | --- | --- | --- |
-| `Plan.tracks` | Ordered tracks of the plan | tested (`addTrack` / `moveTrack` / `removeTrack`) |
-| `Plan.scheduled?` | Each goal in at most one cycle that exists | tested (`setSchedule` / `unsetSchedule`; product goal→cycle) |
-| `addTrack`, `removeTrack`, `updateTrack` | Track order and membership | tested (`moveTrack` instead of formal `updateTrack`) |
+| `Plan.tracks` | Ordered track ids | tested (`addTrack` / `moveTrack` / `removeTrack`) |
+| `Plan.cycles` / `Plan.cycleOrder` | Plan-scoped cycle id → track + interval; non-overlap on a track; insertion order for `cycleOverlap` witnesses (`moveCycle` appends) | tested (`addCycle` / `removeCycle` / `setCycleInterval` / `moveCycle`) |
+| `Plan.scheduled?` | Each goal in at most one cycle that exists | tested (`setSchedule` / `unsetSchedule`) |
+| `Plan.due?` | Each goal at most one due Instant | tested (`setDue` / `unsetDue`) |
+| `addTrack`, `removeTrack`, `moveTrack` | Track order and membership | tested |
 | `setSchedule`, `unsetSchedule` | Place a goal into a cycle, or clear that placement | tested |
-| `withBacklog` and the lifted backlog mutations | Keep each goal's schedule by uid; dues clear with the goal | tested |
-| dues (product; not in formal `Plan.lean`) | Goal → due Instant / `DateTime` | tested |
+| `withBacklog` and the lifted backlog mutations | Keep each goal's schedule and due by uid | tested |
 | `cycleOf?`, `trackOf?`, `goalsInCycle` | Where a goal is placed, and which goals share a cycle | gap (derived client-side) |
 
 ### Proof infrastructure
@@ -193,5 +194,5 @@ Haskell counterpart.
 - Goals and statuses: 2 rows, both tested. Payload text is core state, checked against the command.
 - Backlog structure: 9 rows. 6 are tested, 1 is a gap (`IsDescendantOf`) and 2 are n/a.
 - Backlog mutations: 10 rows. 7 are tested and 3 are n/a. Every mutation the spec defines runs as written in Lean.
-- Cycles and tracks: 6 rows. 5 are tested; `cycleAt?` remains a gap (evaluated in `Examples.lean`).
-- Plans: 7 rows. 6 are tested (including dues); derived lookups stay a gap.
+- Cycles and tracks: 5 rows. 4 are tested and `Plan.cycleAt?` remains a gap (evaluated in `Examples.lean`).
+- Plans: 8 rows. 7 are tested (including dues and plan-scoped cycle ops); derived lookups stay a gap.

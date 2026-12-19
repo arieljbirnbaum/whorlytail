@@ -35,14 +35,17 @@ end Cycle
 
 open scoped Cycle
 
-instance Cycle.decidableOverlaps (cycle other : Cycle τ) :
-    Decidable (cycle overlaps other) := by
+instance Cycle.decidableOverlaps (cycle other : Cycle τ) : Decidable (cycle overlaps other) := by
   unfold Overlaps
   infer_instance
 
+/-- Overlap is symmetric. -/
+theorem Cycle.overlaps_comm {c₁ c₂ : Cycle τ} : c₁ overlaps c₂ ↔ c₂ overlaps c₁ := by
+  simp [Overlaps, or_comm]
+
 /-- Half-open intervals that share a point overlap. -/
-theorem Cycle.overlaps_of_common_point {c₁ c₂ : Cycle τ} {t : τ} (h₁ : t ∈ c₁)
-    (h₂ : t ∈ c₂) : c₁ overlaps c₂ := by
+theorem Cycle.overlaps_of_common_point {c₁ c₂ : Cycle τ} {t : τ} (h₁ : t ∈ c₁) (h₂ : t ∈ c₂) :
+    c₁ overlaps c₂ := by
   have h₁' := (mem_iff c₁ t).mp h₁
   have h₂' := (mem_iff c₂ t).mp h₂
   cases Instant.le_total c₁.startTime c₂.startTime with

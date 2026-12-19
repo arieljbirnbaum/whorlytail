@@ -459,12 +459,12 @@ server wire/RPC/persistence slice, not after alpha.
 
 | Spec                                       | Sketch                                                                           |
 | ------------------------------------------ | -------------------------------------------------------------------------------- |
-| `Plan.tracks : List (Track D)`             | Ordered `tracks` query; production UUIDs; abstract ids in core                   |
-| `Track.cycles` + `no_overlaps`             | Nested `cycles` under each track + `cycleOverlap` refusal; cycle ids plan-scoped |
+| `Plan.tracks : List D.Uid`                 | Ordered `tracks` query; production UUIDs; abstract ids in core                   |
+| `Plan.cycles` + per-track `no_overlaps`    | Plan-scoped cycle ids; track membership; `cycleOverlap` refusal                  |
 | `Cycle` bounds + membership                | `interval` with full `DateTime` bounds; membership via track / `moveCycle`       |
-| `addTrack` / `removeTrack` / `updateTrack` | `addTrack` (with index), `removeTrack`, `moveTrack`                              |
-| `addCycle` / `removeCycle` / `updateCycle` | `addCycle`, `removeCycle`, `setCycleInterval`, `moveCycle`                       |
+| `addTrack` / `removeTrack` / `moveTrack`   | `addTrack` (with index), `removeTrack`, `moveTrack`                              |
+| `addCycle` / `removeCycle` / `setCycleInterval` / `moveCycle` | same names                                                          |
 | `setSchedule` / `unsetSchedule`            | same names; `placement: { goal, cycle }`                                         |
-| Goal due (Do UX)                           | `dues` query; `setDue` / `unsetDue`                                              |
+| `due?` / `setDue` / `unsetDue`             | `dues` query; `setDue` / `unsetDue`                                              |
 | `cycleOf?` / `trackOf?` / `goalsInCycle`   | Derived client-side from `schedule` + `tracks`                                   |
-| `cycleAt?`                                 | Derived client-side                                                              |
+| `Plan.cycleAt?`                            | Derived client-side                                                              |
