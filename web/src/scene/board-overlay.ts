@@ -39,6 +39,18 @@ export const EMPTY_CALENDAR_OVERLAY: CalendarOverlay = {
   insertionTitle: null,
 };
 
+export function calendarOverlayIsEmpty(overlay: CalendarOverlay): boolean {
+  return (
+    overlay.highlightCycle === null &&
+    overlay.tension === false &&
+    overlay.trayDrop === false &&
+    overlay.preview === null &&
+    overlay.tooltip === null &&
+    overlay.ghost === null &&
+    overlay.insertionTitle === null
+  );
+}
+
 export function paintCalendarOverlay(input: {
   readonly pixi: PixiModule;
   readonly world: PixiContainer;

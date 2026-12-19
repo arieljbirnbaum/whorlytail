@@ -895,6 +895,12 @@ label {
   touch-action: none;
 }
 
+.scene-host:has(#goal-edit-modal) .plan-board-canvas,
+.scene-host:has(#first-goal-prompt) .plan-board-canvas,
+.scene-host:has(#focus-depth-dialog) .plan-board-canvas {
+  pointer-events: none;
+}
+
 .board-empty {
   position: absolute;
   inset: 0;

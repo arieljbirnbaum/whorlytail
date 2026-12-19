@@ -17,6 +17,7 @@ import {
 } from "./board-gestures.ts";
 import {
   type CalendarOverlay,
+  calendarOverlayIsEmpty,
   EMPTY_CALENDAR_OVERLAY,
   paintCalendarOverlay,
 } from "./board-overlay.ts";
@@ -142,6 +143,8 @@ export class PlanBoard {
   private lastColumns: readonly TrackColumnLayout[] = [];
   private hostObserver: ResizeObserver | null = null;
   private relayoutFrame = 0;
+  private gesturePaintFrame = 0;
+  private pendingGesturePaint: BoardPaintInput | null = null;
   private unsubJump: (() => void) | null = null;
   private unsubJumpCycle: (() => void) | null = null;
   private unsubDock: (() => void) | null = null;
@@ -486,6 +489,7 @@ export class PlanBoard {
       this.trayDrag = null;
     }
     if (this.gesture !== null && this.gesture.pointerId === event.pointerId) {
+      this.flushGesturePaint();
       if (paint !== null) this.finishDirectGesture(paint, point);
       this.gesture = null;
       this.overlay = EMPTY_CALENDAR_OVERLAY;
@@ -567,6 +571,7 @@ export class PlanBoard {
       antialias: true,
       resolution: Math.min(window.devicePixelRatio || 1, 2),
       autoDensity: true,
+      autoStart: false,
     });
     this.app = app;
     this.host.append(app.canvas);
@@ -806,6 +811,7 @@ export class PlanBoard {
       this.nowTick = null;
       this.trackSwitchHits = [];
       this.emitColumns();
+      this.renderScene();
       return;
     }
 
@@ -869,17 +875,19 @@ export class PlanBoard {
     this.nowTick = painted.nowTick;
     this.trackSwitchHits = painted.trackSwitchHits;
     this.occupantHits = painted.occupantHits;
-    paintCalendarOverlay({
-      pixi,
-      world,
-      layout: this.calendarHits,
-      overlay: this.overlay,
-      marigold,
-      urgency,
-      surface,
-      ink,
-      width,
-    });
+    if (!calendarOverlayIsEmpty(this.overlay)) {
+      paintCalendarOverlay({
+        pixi,
+        world,
+        layout: this.calendarHits,
+        overlay: this.overlay,
+        marigold,
+        urgency,
+        surface,
+        ink,
+        width,
+      });
+    }
 
     const trayPaint = paintTrayLayer({
       trayDock: this.trayDock,
@@ -896,7 +904,7 @@ export class PlanBoard {
       marigold,
       quiet,
       surface,
-      didDrag: () => this.didDrag,
+      didDrag: () => this.didDrag || this.ignoreSceneTap,
     });
     this.trayScrollY = trayPaint.trayScrollY;
     this.lastTrayLayout = trayPaint.lastTrayLayout;
@@ -917,6 +925,13 @@ export class PlanBoard {
       pagerDotXs: painted.pagerDotXs,
     });
     this.emitColumns();
+    this.renderScene();
+  }
+
+  private renderScene(): void {
+    const app = this.app;
+    if (app === null) return;
+    app.render();
   }
 
   private emitColumns(): void {
@@ -1569,7 +1584,28 @@ export class PlanBoard {
       trayTop: tray.top,
       trayHeight: tray.height,
     });
-    this.paint(input.paint);
+    this.scheduleGesturePaint(input.paint);
+  }
+
+  private scheduleGesturePaint(paint: BoardPaintInput): void {
+    this.pendingGesturePaint = paint;
+    if (this.gesturePaintFrame !== 0) return;
+    this.gesturePaintFrame = requestAnimationFrame(() => {
+      this.gesturePaintFrame = 0;
+      const next = this.pendingGesturePaint;
+      this.pendingGesturePaint = null;
+      if (next !== null) this.paint(next);
+    });
+  }
+
+  private flushGesturePaint(): void {
+    if (this.gesturePaintFrame !== 0) {
+      cancelAnimationFrame(this.gesturePaintFrame);
+      this.gesturePaintFrame = 0;
+    }
+    const next = this.pendingGesturePaint;
+    this.pendingGesturePaint = null;
+    if (next !== null) this.paint(next);
   }
 
   private finishDirectGesture(
@@ -1900,6 +1936,11 @@ export class PlanBoard {
       cancelAnimationFrame(this.relayoutFrame);
       this.relayoutFrame = 0;
     }
+    if (this.gesturePaintFrame !== 0) {
+      cancelAnimationFrame(this.gesturePaintFrame);
+      this.gesturePaintFrame = 0;
+    }
+    this.pendingGesturePaint = null;
     this.unsubJump?.();
     this.unsubJump = null;
     this.unsubJumpCycle?.();
