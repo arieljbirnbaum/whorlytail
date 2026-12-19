@@ -75,6 +75,30 @@ export function blockedGoals(
     .map((edge) => edge.blocked);
 }
 
+export function downstreamBlockedIds(
+  goal: string,
+  blocks: readonly DependencyEdge[],
+): ReadonlySet<string> {
+  const children = new Map<string, string[]>();
+  for (const edge of blocks) {
+    const list = children.get(edge.blocker);
+    if (list === undefined) children.set(edge.blocker, [edge.blocked]);
+    else list.push(edge.blocked);
+  }
+  const found = new Set<string>();
+  const stack = [...(children.get(goal) ?? [])];
+  while (stack.length > 0) {
+    const next = stack.pop();
+    if (next === undefined) break;
+    if (found.has(next)) continue;
+    found.add(next);
+    const nested = children.get(next);
+    if (nested === undefined) continue;
+    for (const child of nested) stack.push(child);
+  }
+  return found;
+}
+
 export function goalIsBlocked(
   goal: string,
   edges: readonly DependencyEdge[],

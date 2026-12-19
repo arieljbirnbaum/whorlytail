@@ -106,6 +106,37 @@ test("yearless named dates roll forward past today and explicit years parse", ()
   assert.equal(parseNaturalDue("next tuesday 9am", now, "UTC", time), null);
 });
 
+test("yearless 29 Feb rolls forward to the next leap day", () => {
+  const time = { hour: 9, minute: 0 };
+  const inNonLeapDecember = Date.parse("2026-12-18T10:00:00.000Z");
+  assert.deepEqual(parseNaturalDue("29 Feb", inNonLeapDecember, "UTC", time), {
+    kind: "when",
+    year: 2028,
+    month: 2,
+    day: 29,
+    hour: 9,
+    minute: 0,
+  });
+  const beforeLeapDay = Date.parse("2028-02-28T10:00:00.000Z");
+  assert.deepEqual(parseNaturalDue("29 Feb", beforeLeapDay, "UTC", time), {
+    kind: "when",
+    year: 2028,
+    month: 2,
+    day: 29,
+    hour: 9,
+    minute: 0,
+  });
+  const afterLeapDay = Date.parse("2028-03-01T10:00:00.000Z");
+  assert.deepEqual(parseNaturalDue("29 Feb", afterLeapDay, "UTC", time), {
+    kind: "when",
+    year: 2032,
+    month: 2,
+    day: 29,
+    hour: 9,
+    minute: 0,
+  });
+});
+
 test("the calendar grid starts on Monday", () => {
   const cells = mondayFirstCalendar(2026, 12);
   const first = cells[0];
@@ -178,10 +209,29 @@ test("dependency pickers hide existing edges and the implied parent block", () =
     matchingGoals(goals, "", blockedByPickerExclude("notes", blocks)).map(
       (row) => row.id,
     ),
-    ["alpha", "launch"],
+    ["launch"],
   );
   assert.deepEqual(
     matchingGoals(goals, "", blocksPickerExclude("notes", blocks, parents)).map(
+      (row) => row.id,
+    ),
+    ["invite"],
+  );
+});
+
+test("blocked-by picker hides goals already downstream of this goal", () => {
+  const goals = goalMap([
+    goal("alpha", "Alpha"),
+    goal("launch", "Launch"),
+    goal("notes", "Notes"),
+    goal("invite", "Invite"),
+  ]);
+  const blocks = [
+    { blocker: "notes", blocked: "alpha" },
+    { blocker: "alpha", blocked: "launch" },
+  ];
+  assert.deepEqual(
+    matchingGoals(goals, "", blockedByPickerExclude("notes", blocks)).map(
       (row) => row.id,
     ),
     ["invite"],

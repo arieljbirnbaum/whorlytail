@@ -1014,9 +1014,9 @@ label {
 }
 
 .goal-edit-backdrop {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 6;
+  z-index: 8;
   display: grid;
   place-items: center;
   padding: 0.75rem;
@@ -1253,6 +1253,9 @@ label {
 }
 
 .goal-card-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4rem;
   border: 1px solid var(--wt-line);
   border-radius: 999px;
   background: var(--wt-ground);
@@ -1261,6 +1264,16 @@ label {
   font-size: 0.84rem;
   padding: 0.28rem 0.7rem;
   cursor: pointer;
+}
+
+.goal-card-chip-label {
+  color: var(--wt-quiet);
+  font-weight: 500;
+}
+
+.goal-card-chip-value {
+  color: var(--wt-ink);
+  font-weight: 650;
 }
 
 .goal-card-due {

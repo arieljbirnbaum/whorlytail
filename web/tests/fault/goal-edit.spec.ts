@@ -136,6 +136,62 @@ test("parent picker hides descendants that would cycle", async ({ page }) => {
   ).toHaveCount(0);
 });
 
+test("types notes with Shift+Enter and @ without a page error", async ({
+  page,
+}) => {
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Home");
+  await addNamedGoal(page, "Alpha Launch");
+  await closeFocusForPlanning(page);
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => {
+    pageErrors.push(error.message);
+  });
+  await page.locator("#add-goal-fab").click();
+  const card = page.locator("#goal-edit-modal");
+  await expect(card).toBeVisible();
+  await card.getByLabel("Goal title").fill("Draft alpha release notes");
+  await card.getByLabel("Goal title").press("Enter");
+  const notes = card.getByRole("textbox", { name: "Goal description" });
+  await expect(notes).toBeVisible();
+  await notes.click();
+  await notes.pressSequentially("First line");
+  await notes.press("Shift+Enter");
+  await notes.pressSequentially("Second line");
+  await expect(notes.locator("p")).toHaveCount(1);
+  await expect(notes.locator("p br")).toHaveCount(1);
+  await expect(notes.locator("p")).toContainText("First line");
+  await expect(notes.locator("p")).toContainText("Second line");
+  await notes.pressSequentially(" @alp");
+  await expect(card.getByRole("region", { name: "Link a goal" })).toBeVisible();
+  expect(pageErrors).toEqual([]);
+  await notes.press("Escape");
+  await expect(card.getByRole("region", { name: "Link a goal" })).toHaveCount(
+    0,
+  );
+  await card.getByRole("button", { name: "Close" }).click();
+  await expect(card).toBeHidden();
+});
+
+test("discards an uncaptured draft when Delete is clicked", async ({
+  page,
+}) => {
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Home");
+  await closeFocusForPlanning(page);
+  await page.locator("#add-goal-fab").click();
+  const card = page.locator("#goal-edit-modal");
+  await expect(card).toBeVisible();
+  await card.getByLabel("Goal title").fill("Uncaptured draft");
+  await card.getByRole("button", { name: "Delete · Undoable" }).click();
+  await expect(card).toBeHidden();
+  await expect(page.getByText("Uncaptured draft")).toHaveCount(0);
+  await expect(page.locator("#goal-list")).toHaveAttribute(
+    "data-goal-count",
+    "0",
+  );
+});
+
 test("deletes a goal and restores it with undo", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");

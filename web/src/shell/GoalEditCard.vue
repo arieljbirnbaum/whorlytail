@@ -6,6 +6,7 @@ import {
   onBeforeUnmount,
   onMounted,
   ref,
+  shallowRef,
   useTemplateRef,
   watch,
 } from "vue";
@@ -51,7 +52,11 @@ import {
   shiftMonth,
   wallDue,
 } from "../ui/goal-edit.ts";
-import { goalStateLabel } from "../ui/labels.ts";
+import {
+  goalStateLabel,
+  goalTitleIsUntitled,
+  UNTITLED_GOAL,
+} from "../ui/labels.ts";
 import type { GoalEditTarget } from "../ui/model.ts";
 
 const DEFAULT_DUE_TIME: CivilTime = { hour: 9, minute: 0 };
@@ -87,7 +92,7 @@ const emit = defineEmits<{
 
 const bodyHost = useTemplateRef<HTMLElement>("bodyHost");
 const titleInput = useTemplateRef<HTMLInputElement>("titleInput");
-const editor = ref<Editor | null>(null);
+const editor = shallowRef<Editor | null>(null);
 const title = ref("");
 const saved = ref(false);
 const popover = ref<CardPopover | null>(null);
@@ -106,6 +111,7 @@ let suppress = false;
 let description = "";
 let persistTimer: number | null = null;
 let loadGeneration = 0;
+let discarded = false;
 const draftGoalId = ref<string | null>(null);
 const sessionGoalId = ref<string | null>(null);
 
@@ -164,12 +170,12 @@ const dueRow = computed((): DueRow | null => {
   return row === undefined ? null : row;
 });
 
-const dueLabel = computed((): string => {
+const dueValue = computed((): string => {
   const row = dueRow.value;
   if (row === null) return "Add due date";
   const ms = resolveInstantMs(row.due);
   if (ms === null) return "Add due date";
-  return `Due ${dueHumanLabel(ms, props.timeZone, nowMs.value)}`;
+  return dueHumanLabel(ms, props.timeZone, nowMs.value);
 });
 
 const dueTime = computed((): string => {
@@ -263,6 +269,7 @@ watch(
       return;
     }
     flushPersist();
+    discarded = false;
     draftGoalId.value = null;
     saved.value = false;
     closePopovers();
@@ -376,6 +383,7 @@ function destroyEditor(): void {
 }
 
 function persistText(): void {
+  if (discarded) return;
   if (props.actions === null) return;
   const nextTitle = title.value;
   const body = editor.value?.getText({ blockSeparator: "\n" }) ?? description;
@@ -402,6 +410,7 @@ function persistText(): void {
 }
 
 function schedulePersist(): void {
+  if (discarded) return;
   saved.value = false;
   if (persistTimer !== null) window.clearTimeout(persistTimer);
   persistTimer = window.setTimeout(() => {
@@ -415,6 +424,7 @@ function flushPersist(): void {
     window.clearTimeout(persistTimer);
     persistTimer = null;
   }
+  if (discarded) return;
   persistText();
 }
 
@@ -607,6 +617,11 @@ function onShiftCalendar(delta: number): void {
 
 function onDelete(): void {
   if (props.actions === null) return;
+  discarded = true;
+  if (persistTimer !== null) {
+    window.clearTimeout(persistTimer);
+    persistTimer = null;
+  }
   const id = editingGoalId.value;
   if (id === null) {
     emit("close");
@@ -633,6 +648,12 @@ function ensurePersistedGoal(): string | null {
 
 function goalLabel(id: string): string {
   return goalDisplayTitle(props.goals.get(id));
+}
+
+function goalLabelUntitled(id: string): boolean {
+  const found = props.goals.get(id);
+  if (found === undefined) return true;
+  return goalTitleIsUntitled(found.title);
 }
 
 function descriptionDocument(text: string): JSONContent {
@@ -799,6 +820,7 @@ function linkBlocksDisabled(goal: string): boolean {
             <button
               type="button"
               class="goal-card-crumb"
+              :class="{ 'goal-title-untitled': goalLabelUntitled(crumb) }"
               @click="onOpenCrumb(crumb)"
             >
               {{ goalLabel(crumb) }}
@@ -847,6 +869,7 @@ function linkBlocksDisabled(goal: string): boolean {
           type="button"
           class="goal-card-option"
           role="option"
+          :class="{ 'goal-title-untitled': goalTitleIsUntitled(goal.title) }"
           @click="onParentPick(goal.id)"
         >
           {{ goalDisplayTitle(goal) }}
@@ -924,7 +947,7 @@ function linkBlocksDisabled(goal: string): boolean {
           class="goal-card-title"
           name="title"
           aria-label="Goal title"
-          placeholder="Untitled"
+          :placeholder="UNTITLED_GOAL"
           v-model="title"
           @input="onTitleInput"
           @keydown="onTitleKey"
@@ -970,7 +993,10 @@ function linkBlocksDisabled(goal: string): boolean {
           :key="goal.id"
           class="goal-card-link-row"
         >
-          <span>{{ goalDisplayTitle(goal) }}</span>
+          <span
+            :class="{ 'goal-title-untitled': goalTitleIsUntitled(goal.title) }"
+            >{{ goalDisplayTitle(goal) }}</span
+          >
           <button
             type="button"
             class="goal-card-link-act"
@@ -996,7 +1022,10 @@ function linkBlocksDisabled(goal: string): boolean {
           <p class="goal-card-flow-label">Blocked by →</p>
           <ul>
             <li v-for="blocker in blockedBy" :key="blocker">
-              <span>{{ goalLabel(blocker) }}</span>
+              <span
+                :class="{ 'goal-title-untitled': goalLabelUntitled(blocker) }"
+                >{{ goalLabel(blocker) }}</span
+              >
               <button
                 type="button"
                 class="ghost"
@@ -1021,7 +1050,11 @@ function linkBlocksDisabled(goal: string): boolean {
           <p class="goal-card-flow-label">→ Blocks</p>
           <ul>
             <li v-for="row in blocksGoals" :key="row.goal">
-              <span>
+              <span
+                :class="{
+                  'goal-title-untitled': goalLabelUntitled(row.goal),
+                }"
+              >
                 {{ goalLabel(row.goal) }}
                 <em v-if="row.viaParent">via parent</em>
               </span>
@@ -1059,6 +1092,7 @@ function linkBlocksDisabled(goal: string): boolean {
           type="button"
           class="goal-card-option"
           role="option"
+          :class="{ 'goal-title-untitled': goalTitleIsUntitled(goal.title) }"
           @click="
             popover === 'blockedBy'
               ? onAddBlockedBy(goal.id)
@@ -1077,7 +1111,8 @@ function linkBlocksDisabled(goal: string): boolean {
           aria-label="Schedule cycle"
           @click="togglePopover('schedule')"
         >
-          Schedule {{ scheduleLabel }}
+          <span class="goal-card-chip-label">Schedule</span>
+          <span class="goal-card-chip-value">{{ scheduleLabel }}</span>
         </button>
         <button
           type="button"
@@ -1086,8 +1121,11 @@ function linkBlocksDisabled(goal: string): boolean {
           aria-label="Due"
           @click="toggleDue"
         >
-          {{ dueLabel }}
-          <span v-if="dueTime.length > 0">{{ dueTime }}</span>
+          <span class="goal-card-chip-label">Due</span>
+          <span class="goal-card-chip-value">{{ dueValue }}</span>
+          <span v-if="dueTime.length > 0" class="goal-card-chip-value">{{
+            dueTime
+          }}</span>
         </button>
         <button
           type="button"

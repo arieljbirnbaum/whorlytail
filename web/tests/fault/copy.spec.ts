@@ -145,7 +145,11 @@ async function addBlocker(
   const before = raw === null ? 0 : Number(raw);
   await openGoalEdit(page, blockedTitle);
   const modal = page.locator("#goal-edit-modal");
-  await modal.getByLabel("Add blocker").selectOption({ label: blockerTitle });
+  await modal.getByRole("button", { name: "Add blocker" }).click();
+  await page
+    .getByRole("listbox", { name: "Add blocker" })
+    .getByRole("option", { name: blockerTitle })
+    .click();
   await expect
     .poll(async () => {
       const next = await page

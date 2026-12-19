@@ -4,6 +4,7 @@ import {
   blockedByGoals,
   blockedGoals,
   type DependencyEdge,
+  downstreamBlockedIds,
   edgesWithoutGoal,
   goalIsBlocked,
 } from "../../src/domain/dependencies.ts";
@@ -136,6 +137,19 @@ test("blocked-by and blocked lists follow edge direction", () => {
   const blocks = [edge("goal-b", "goal-a"), edge("goal-a", "goal-c")];
   assert.deepEqual(blockedByGoals("goal-a", blocks), ["goal-b"]);
   assert.deepEqual(blockedGoals("goal-a", blocks), ["goal-c"]);
+});
+
+test("downstream blocked ids follow the chain of explicit edges", () => {
+  const blocks = [
+    edge("notes", "alpha"),
+    edge("alpha", "launch"),
+    edge("invite", "notes"),
+  ];
+  assert.deepEqual([...downstreamBlockedIds("notes", blocks)].sort(), [
+    "alpha",
+    "launch",
+  ]);
+  assert.deepEqual([...downstreamBlockedIds("launch", blocks)], []);
 });
 
 test("removing a goal drops edges that touch it", () => {

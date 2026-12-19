@@ -7,6 +7,7 @@ import {
   blockedByGoals,
   blockedGoals,
   type DependencyEdge,
+  downstreamBlockedIds,
 } from "../domain/dependencies.ts";
 import type { GoalRecord } from "../domain/goals.ts";
 import {
@@ -16,6 +17,7 @@ import {
   parentOf,
 } from "../domain/parents.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
+import { goalTitleLabel } from "./labels.ts";
 
 const MONTHS: readonly string[] = [
   "Jan",
@@ -104,9 +106,8 @@ export type LinkQuery = {
 };
 
 export function goalDisplayTitle(record: GoalRecord | undefined): string {
-  if (record === undefined) return "Untitled";
-  const title = record.title.trim();
-  return title.length === 0 ? "Untitled" : record.title;
+  if (record === undefined) return goalTitleLabel("");
+  return goalTitleLabel(record.title);
 }
 
 export function dueHumanLabel(
@@ -350,6 +351,8 @@ export function blockedByPickerExclude(
   if (goal === null) return exclude;
   exclude.add(goal);
   for (const blocker of blockedByGoals(goal, blocks)) exclude.add(blocker);
+  for (const blocked of downstreamBlockedIds(goal, blocks))
+    exclude.add(blocked);
   return exclude;
 }
 
@@ -479,10 +482,12 @@ function namedCivil(
   if (yearText !== undefined) {
     return validCivil(Number(yearText), month, day);
   }
-  const inCurrentYear = validCivil(today.year, month, day);
-  if (inCurrentYear === null) return null;
-  if (!civilBefore(inCurrentYear, today)) return inCurrentYear;
-  return validCivil(today.year + 1, month, day);
+  for (let year = today.year; year <= today.year + 8; year += 1) {
+    const candidate = validCivil(year, month, day);
+    if (candidate === null) continue;
+    if (!civilBefore(candidate, today)) return candidate;
+  }
+  return null;
 }
 
 function civilBefore(left: CivilDate, right: CivilDate): boolean {
