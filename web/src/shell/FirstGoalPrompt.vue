@@ -28,6 +28,8 @@ function onSubmit(event: Event): void {
     role="dialog"
     aria-modal="true"
     aria-labelledby="first-goal-title"
+    @click.self="emit('close')"
+    @keydown.escape="emit('close')"
   >
     <form
       id="first-goal-form"

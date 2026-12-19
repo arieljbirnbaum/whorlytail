@@ -154,6 +154,10 @@ test("keeps the signed-out shell hidden until a delayed boot query finishes", as
   expect(delayed.ok()).toBe(true);
   await page.goto("/app/");
   await expect(page.locator("#session-boot")).toBeVisible();
+  await expect(page.locator("#session-boot")).toContainText(
+    "Loading Whorlytail…",
+  );
+  await expect(page.locator("#notice")).toBeHidden();
   await expect(page.getByRole("form", { name: "Log in" })).toBeHidden();
   await expect(page.getByRole("tab", { name: "Sign up" })).toBeHidden();
   await waitForSignedOutShell(page);
@@ -175,7 +179,7 @@ async function signUp(page: Page, username: string): Promise<void> {
   const form = page.getByRole("form", { name: "Sign up" });
   await form.getByLabel("Invite code").fill(invite);
   await form.getByLabel("Username").fill(username);
-  await form.getByLabel("Password").fill(password);
+  await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByText(`Signed in as ${username}`)).toBeVisible();
@@ -188,7 +192,7 @@ async function logIn(
 ): Promise<void> {
   const form = page.getByRole("form", { name: "Log in" });
   await form.getByLabel("Username").fill(username);
-  await form.getByLabel("Password").fill(secret);
+  await form.getByLabel("Password", { exact: true }).fill(secret);
   await form.getByRole("button", { name: "Log in" }).click();
 }
 

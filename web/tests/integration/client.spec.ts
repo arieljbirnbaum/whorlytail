@@ -27,7 +27,7 @@ test("refuses an unknown time zone", async ({ page }) => {
   const form = page.getByRole("form", { name: "Sign up" });
   await form.getByLabel("Invite code").fill(invite);
   await form.getByLabel("Username").fill("ada");
-  await form.getByLabel("Password").fill(password);
+  await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill("NotAZone");
   await form.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByRole("alert")).toHaveText(
@@ -69,7 +69,7 @@ test("keeps the workspace after a fast sign-up during boot session cleanup", asy
   const form = page.getByRole("form", { name: "Sign up" });
   await form.getByLabel("Invite code").fill(invite);
   await form.getByLabel("Username").fill("ada");
-  await form.getByLabel("Password").fill(password);
+  await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByText("Signed in as ada")).toBeVisible({

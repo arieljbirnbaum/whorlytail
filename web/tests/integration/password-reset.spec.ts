@@ -72,7 +72,7 @@ test("verifies email and resets password from the auth screen", async ({
     .fill("ada");
   await page
     .getByRole("form", { name: "Log in" })
-    .getByLabel("Password")
+    .getByLabel("Password", { exact: true })
     .fill(nextPassword);
   await page
     .getByRole("form", { name: "Log in" })
@@ -95,7 +95,7 @@ async function signUp(page: Page, username: string): Promise<void> {
     .fill(username);
   await page
     .getByRole("form", { name: "Sign up" })
-    .getByLabel("Password")
+    .getByLabel("Password", { exact: true })
     .fill(password);
   await page
     .getByRole("form", { name: "Sign up" })

@@ -67,7 +67,7 @@ export async function signUp(
   const form = page.getByRole("form", { name: "Sign up" });
   await form.getByLabel("Invite code").fill(invite);
   await form.getByLabel("Username").fill(username);
-  await form.getByLabel("Password").fill(password);
+  await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByText(`Signed in as ${username}`)).toBeVisible({
@@ -82,7 +82,7 @@ export async function logIn(
 ): Promise<void> {
   const form = page.getByRole("form", { name: "Log in" });
   await form.getByLabel("Username").fill(username);
-  await form.getByLabel("Password").fill(secret);
+  await form.getByLabel("Password", { exact: true }).fill(secret);
   await form.getByRole("button", { name: "Log in" }).click();
 }
 

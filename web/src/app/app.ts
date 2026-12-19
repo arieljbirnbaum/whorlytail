@@ -161,7 +161,7 @@ export class ClientApp {
   private async startBody(): Promise<void> {
     this.view.setMode("boot");
     this.view.setRetryVisible(false);
-    this.view.setNotice("Loading Whorlytail…", "info");
+    this.view.setNotice("", "clear");
     const profile = await this.readProfile(true);
     if (profile !== null) {
       await this.restoreAfterSession(profile);

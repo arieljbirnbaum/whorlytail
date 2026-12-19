@@ -152,7 +152,7 @@ const emptyFocus = computed(
     }
     return {
       title: "Nothing to act on right now.",
-      body: "Nothing to act on right now.",
+      body: "Open Plan to add or schedule a goal.",
       cta: "Go to Plan",
     };
   },

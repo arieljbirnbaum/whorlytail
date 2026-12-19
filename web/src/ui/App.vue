@@ -627,16 +627,18 @@ function fieldValue(form: HTMLFormElement, name: string): string {
       </button>
     </header>
 
-    <p class="notice" id="notice" :role="noticeRole">{{ noticeText }}</p>
-    <p class="retry-row" id="retry-row" :hidden="!retryVisible">
-      <button type="button" id="retry-load" class="primary-act" @click="onRetryLoad">
-        Retry
-      </button>
-    </p>
+    <div class="notice-stack" id="notice-stack">
+      <p class="notice" id="notice" :role="noticeRole">{{ noticeText }}</p>
+      <p class="retry-row" id="retry-row" :hidden="!retryVisible">
+        <button type="button" id="retry-load" class="primary-act" @click="onRetryLoad">
+          Retry
+        </button>
+      </p>
+    </div>
 
     <main class="stage">
       <div class="boot" id="session-boot" :hidden="mode !== 'boot'">
-        <p class="boot-copy">Loading Whorlytail…</p>
+        <p class="boot-copy" :hidden="retryVisible">Loading Whorlytail…</p>
       </div>
 
       <div class="auth" id="auth" :hidden="mode !== 'auth'">

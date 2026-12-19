@@ -224,12 +224,31 @@ button.quiet-history:disabled {
   display: none;
 }
 
-.notice {
+.notice-stack {
   position: absolute;
-  z-index: 9;
   left: 50%;
-  margin: 0;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  width: max-content;
+  max-width: min(36rem, calc(100% - 1.5rem));
   transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.notice-stack:has(.notice[role="status"]) {
+  bottom: 1.35rem;
+}
+
+.notice-stack:has(.notice[role="alert"]),
+.notice-stack:has(#retry-row:not([hidden])) {
+  top: 3.6rem;
+}
+
+.notice {
+  margin: 0;
   pointer-events: none;
 }
 
@@ -239,7 +258,6 @@ button.quiet-history:disabled {
 }
 
 .notice[role="status"] {
-  bottom: 1.35rem;
   padding: 0.55rem 0.95rem;
   background: var(--wt-ink);
   color: var(--wt-surface);
@@ -252,8 +270,6 @@ button.quiet-history:disabled {
 }
 
 .notice[role="alert"] {
-  top: 3.6rem;
-  max-width: min(36rem, calc(100% - 1.5rem));
   padding: 0.55rem 0.85rem;
   background: var(--wt-surface);
   color: var(--wt-urgency);
@@ -289,12 +305,8 @@ button.quiet-history:disabled {
 }
 
 .retry-row {
-  position: absolute;
-  top: 6.4rem;
-  left: 50%;
-  z-index: 9;
   margin: 0;
-  transform: translateX(-50%);
+  pointer-events: auto;
 }
 
 .stage > .auth {
@@ -501,11 +513,11 @@ label {
 @keyframes wt-toast {
   from {
     opacity: 0;
-    transform: translateX(-50%) translateY(6px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: translateX(-50%);
+    transform: none;
   }
 }
 

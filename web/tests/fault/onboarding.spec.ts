@@ -27,14 +27,20 @@ test("auth screen separates Log in and Sign up and can reveal a password", async
 
   const signupPassword = page
     .getByRole("form", { name: "Sign up" })
-    .getByLabel("Password");
+    .getByLabel("Password", { exact: true });
   await expect(signupPassword).toHaveAccessibleName("Password");
   await expect(signupPassword).toHaveAttribute("type", "password");
-  await page
+  const showPassword = page
     .getByRole("form", { name: "Sign up" })
-    .getByRole("button", { name: "Show" })
-    .click();
+    .getByRole("button", { name: "Show password" });
+  await expect(showPassword).toBeVisible();
+  await showPassword.click();
   await expect(signupPassword).toHaveAttribute("type", "text");
+  await expect(
+    page
+      .getByRole("form", { name: "Sign up" })
+      .getByRole("button", { name: "Hide password" }),
+  ).toBeVisible();
 });
 
 test("auth tabs move with arrow keys", async ({ page }) => {
@@ -62,6 +68,10 @@ test("plans landing uses plain language and first goal is title-first", async ({
   await page.locator("#add-goal-fab").click();
   await expect(page.locator("#first-goal-prompt")).toBeVisible();
   await expect(page.locator("#goal-edit-modal")).toHaveCount(0);
+  await page.locator("#first-goal-prompt").click({ position: { x: 8, y: 8 } });
+  await expect(page.locator("#first-goal-prompt")).toBeHidden();
+  await page.locator("#add-goal-fab").click();
+  await expect(page.locator("#first-goal-prompt")).toBeVisible();
   await page.locator("#first-goal-title-input").fill("Ship the draft");
   await page.keyboard.press("Enter");
   await expect(page.locator("#first-goal-prompt")).toBeHidden();
@@ -155,10 +165,24 @@ test("reloading a signed-in session does not flash the login form", async ({
 });
 
 test("a failed boot query offers Retry", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.route("**/query", (route) => route.abort());
   await page.goto("/app/");
   await expect(page.locator("#retry-load")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("form", { name: "Log in" })).toBeHidden();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Could not reach the server.",
+  );
+  await expect(page.locator("#session-boot .boot-copy")).toBeHidden();
+  await expect(page.locator("#notice")).not.toContainText(
+    "Loading Whorlytail…",
+  );
+  const alertBox = await page.locator("#notice").boundingBox();
+  const retryBox = await page.locator("#retry-row").boundingBox();
+  expect(alertBox).not.toBeNull();
+  expect(retryBox).not.toBeNull();
+  if (alertBox === null || retryBox === null) return;
+  expect(retryBox.y).toBeGreaterThanOrEqual(alertBox.y + alertBox.height);
   await page.unroute("**/query");
   await page.locator("#retry-load").click();
   await waitForSignedOutShell(page);
@@ -175,7 +199,7 @@ async function signUp(page: Page, username: string): Promise<void> {
   const form = page.getByRole("form", { name: "Sign up" });
   await form.getByLabel("Invite code").fill(invite);
   await form.getByLabel("Username").fill(username);
-  await form.getByLabel("Password").fill(password);
+  await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByText(`Signed in as ${username}`)).toBeVisible();

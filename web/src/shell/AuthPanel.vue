@@ -92,6 +92,10 @@ function passwordToggleLabel(visible: boolean): string {
   return visible ? "Hide" : "Show";
 }
 
+function passwordToggleAriaLabel(visible: boolean): string {
+  return visible ? "Hide password" : "Show password";
+}
+
 function selectAuthTab(tab: "logIn" | "signUp"): void {
   authTab.value = tab;
   void focusAuthTab(tab);
@@ -149,6 +153,7 @@ function onAuthTabsKeydown(event: KeyboardEvent): void {
             type="button"
             class="ghost password-toggle"
             :aria-pressed="resetPasswordVisible ? 'true' : 'false'"
+            :aria-label="passwordToggleAriaLabel(resetPasswordVisible)"
             @click="resetPasswordVisible = !resetPasswordVisible"
           >
             {{ passwordToggleLabel(resetPasswordVisible) }}
@@ -224,6 +229,7 @@ function onAuthTabsKeydown(event: KeyboardEvent): void {
               type="button"
               class="ghost password-toggle"
               :aria-pressed="loginPasswordVisible ? 'true' : 'false'"
+              :aria-label="passwordToggleAriaLabel(loginPasswordVisible)"
               @click="loginPasswordVisible = !loginPasswordVisible"
             >
               {{ passwordToggleLabel(loginPasswordVisible) }}
@@ -300,6 +306,7 @@ function onAuthTabsKeydown(event: KeyboardEvent): void {
               type="button"
               class="ghost password-toggle"
               :aria-pressed="signupPasswordVisible ? 'true' : 'false'"
+              :aria-label="passwordToggleAriaLabel(signupPasswordVisible)"
               @click="signupPasswordVisible = !signupPasswordVisible"
             >
               {{ passwordToggleLabel(signupPasswordVisible) }}
