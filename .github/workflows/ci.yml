@@ -197,16 +197,19 @@ jobs:
 
       # Mathlib's cache and the package tree above restore oleans only.
       # `whorlytail-ref` is a lean_exe, so lake then rebuilds the :c.o
-      # facet for every imported module unless `.lake/build/ir` is
-      # restored. Package ir is keyed on the toolchain and manifest, not
-      # on Lean sources, so a spec edit reuses the same entry. The glob
-      # follows lake-manifest.json. lean-fmt keeps its own build cache.
-      # Restore after the package cache, which replaces package dirs.
+      # facet for every imported package module unless package
+      # `.lake/build/ir` is restored. Package ir is keyed on the
+      # toolchain and manifest, not on Lean sources, so a spec edit
+      # reuses the same entry. The project's own `spec/.lake/build`
+      # stays out of this cache: that tree changes with spec sources,
+      # and a key that ignores those sources would restore stale
+      # objects. The glob follows lake-manifest.json. lean-fmt keeps
+      # its own build cache. Restore after the package cache, which
+      # replaces package dirs.
       - name: Cache Lean native objects
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            spec/.lake/build
             spec/.lake/packages/*/.lake/build/ir
             !spec/.lake/packages/lean-fmt/.lake/build/ir
           key: lean-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-${{ hashFiles('spec/lake-manifest.json') }}

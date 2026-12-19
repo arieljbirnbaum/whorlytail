@@ -1,10 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const portFromEnv = process.env.PLAYWRIGHT_PORT;
-const port =
-  typeof portFromEnv === "string" && portFromEnv.length > 0
-    ? portFromEnv
-    : "8443";
+if (typeof portFromEnv !== "string" || portFromEnv.length === 0) {
+  throw new Error("PLAYWRIGHT_PORT is not set");
+}
+const port = portFromEnv;
 const origin = `https://127.0.0.1:${port}`;
 const clientAlreadyBuilt = process.env.PLAYWRIGHT_CLIENT_BUILT === "1";
 
