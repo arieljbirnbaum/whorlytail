@@ -487,22 +487,6 @@ const overdueRows = computed((): readonly {
           @expand="expandBand"
         />
 
-        <section
-          v-if="remarkCycles.length > 0"
-          class="do-band focus-cycle-remarks"
-          data-band="remarks"
-        >
-          <h3 class="do-band-title">Cycle remarks</h3>
-          <FocusCycleRemark
-            v-for="entry in remarkCycles"
-            :key="entry.cycle"
-            :cycle="entry.cycle"
-            :label="cycleRowLabel(entry.cycle)"
-            :notes="notes"
-            @append-remark="onAppendRemark"
-          />
-        </section>
-
         <p class="do-anchor" id="do-now-anchor">Now</p>
 
         <FocusBandSection
@@ -527,6 +511,23 @@ const overdueRows = computed((): readonly {
           @follow-neighbor="followNeighbor"
           @expand="expandBand"
         />
+
+        <section
+          v-if="remarkCycles.length > 0"
+          class="do-band focus-cycle-remarks"
+          data-band="remarks"
+        >
+          <h3 class="do-band-title">Cycle remarks</h3>
+          <FocusCycleRemark
+            v-for="entry in remarkCycles"
+            :key="entry.cycle"
+            :cycle="entry.cycle"
+            :label="cycleRowLabel(entry.cycle)"
+            :notes="notes"
+            :time-zone="timeZone"
+            @append-remark="onAppendRemark"
+          />
+        </section>
       </template>
     </div>
 

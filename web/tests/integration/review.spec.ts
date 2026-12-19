@@ -148,15 +148,28 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   await depth.getByLabel("Goal outcome").fill("Still writing this");
   await depth.getByRole("button", { name: "Close" }).click();
   await expect(depth).toHaveCount(0);
-  await page
-    .locator(".focus-cycle-remark-row")
-    .getByLabel("Add cycle remark")
-    .fill("Ran hot from Focus");
-  await page
-    .locator(".focus-cycle-remark-row")
-    .getByRole("button", { name: "Append remark" })
-    .click();
-  await expect(page.locator(".review-remark-list")).toContainText(
+  const cycleRemarks = page.locator(".focus-cycle-remarks");
+  await expect(page.getByRole("heading", { name: "Now" })).toBeVisible();
+  await expect(cycleRemarks).toBeVisible();
+  expect(
+    await page.evaluate(() => {
+      const now = document.getElementById("do-now-anchor");
+      const remarks = document.querySelector(".focus-cycle-remarks");
+      if (now === null || remarks === null) return false;
+      return (
+        (now.compareDocumentPosition(remarks) &
+          Node.DOCUMENT_POSITION_FOLLOWING) !==
+        0
+      );
+    }),
+  ).toBe(true);
+  const remarkRow = page.locator(
+    `.focus-cycle-remark-row[data-cycle="${cycle}"]`,
+  );
+  await remarkRow.getByRole("button", { name: /Jot a remark/ }).click();
+  await remarkRow.getByLabel("Add cycle remark").fill("Ran hot from Focus");
+  await remarkRow.getByRole("button", { name: "Add" }).click();
+  await expect(remarkRow.locator(".review-remark-list")).toContainText(
     "Ran hot from Focus",
   );
 
@@ -195,7 +208,7 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
     .getByLabel("Goal outcome")
     .fill("Deferred honestly");
   await review.getByLabel("Add cycle remark").fill("Ran hot mid-week");
-  await review.getByRole("button", { name: "Append remark" }).click();
+  await review.getByRole("button", { name: "Add remark" }).click();
   await expect(review.locator(".review-remark-list")).toContainText(
     "Ran hot mid-week",
   );

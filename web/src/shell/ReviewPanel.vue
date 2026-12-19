@@ -25,6 +25,7 @@ const props = defineProps<{
   schedule: readonly SchedulePlacement[];
   tracks: readonly WireTrackRow[];
   notes: ReviewPlanNotes;
+  timeZone: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -72,8 +73,16 @@ const intervalLabel = computed((): string => {
   const row = meta.value;
   if (row === null) return "";
   if (row.startMs === null || row.endMs === null) return "";
-  return `${formatShortInstant(row.startMs)} → ${formatShortInstant(row.endMs)}`;
+  const zone = props.timeZone;
+  if (zone === null) return "";
+  return `${formatShortInstant(row.startMs, zone)} → ${formatShortInstant(row.endMs, zone)}`;
 });
+
+function remarkTime(ms: number): string {
+  const zone = props.timeZone;
+  if (zone === null) return new Date(ms).toISOString();
+  return formatShortInstant(ms, zone);
+}
 
 watch(
   () => props.cycle,
@@ -245,7 +254,7 @@ function playClack(): void {
             :key="`${remark.atMs}-${index}`"
           >
             <time :datetime="new Date(remark.atMs).toISOString()">{{
-              formatShortInstant(remark.atMs)
+              remarkTime(remark.atMs)
             }}</time>
             {{ remark.text }}
           </li>
@@ -267,7 +276,7 @@ function playClack(): void {
             :disabled="remarkDraft.trim().length === 0"
             @click="onAppendRemark"
           >
-            Append remark
+            Add remark
           </button>
         </div>
       </section>

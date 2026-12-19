@@ -145,17 +145,28 @@ function weekdayFormatter(timeZone: string): Intl.DateTimeFormat {
   return created;
 }
 
-export function formatShortInstant(ms: number): string {
+const shortInstantFormatters = new Map<string, Intl.DateTimeFormat>();
+
+export function formatShortInstant(ms: number, timeZone: string): string {
   try {
-    return new Intl.DateTimeFormat(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(ms));
+    return shortInstantFormatter(timeZone).format(new Date(ms));
   } catch {
     return new Date(ms).toISOString();
   }
+}
+
+function shortInstantFormatter(timeZone: string): Intl.DateTimeFormat {
+  const cached = shortInstantFormatters.get(timeZone);
+  if (cached !== undefined) return cached;
+  const created = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  shortInstantFormatters.set(timeZone, created);
+  return created;
 }
 
 function dayMonth(parts: LocalParts): string {

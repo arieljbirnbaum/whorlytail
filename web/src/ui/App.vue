@@ -947,6 +947,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               :schedule="schedule"
               :tracks="tracks"
               :notes="reviewNotes"
+              :time-zone="zone"
               @close="onCloseReview"
               @update:cycle-outcome="onCycleOutcome"
               @update:goal-outcome="onGoalOutcome"
