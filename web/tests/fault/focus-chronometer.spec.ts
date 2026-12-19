@@ -74,7 +74,7 @@ test("overdue Focus rows sit in Unfinished Business above Now", async ({
   await addGoal(page, "Quiet goal", "");
   await scheduleGoal(page, "Overdue goal");
   await scheduleGoal(page, "Current goal");
-  await setDueLocal(page, "Overdue goal", localDateTime(-4));
+  await setDueLocal(page, "Overdue goal", naturalDate(-4));
   await openFocus(page);
 
   const headings = page.locator("#goal-list .do-band-title");
@@ -145,28 +145,35 @@ async function waitForCycleApplied(page: Page, before: string): Promise<void> {
 async function scheduleGoal(page: Page, title: string): Promise<void> {
   await closeFocusForPlanning(page);
   await openGoalEdit(page, title);
-  const modal = page.locator("#goal-edit-modal");
-  const schedule = modal.getByLabel("Schedule cycle");
-  const value = await schedule.locator("option").nth(1).getAttribute("value");
-  expect(value).not.toBeNull();
-  if (value === null) return;
-  await schedule.selectOption(value);
-  await modal.getByRole("button", { name: "Close" }).click();
-  await expect(modal).toBeHidden();
+  const card = page.locator("#goal-edit-modal");
+  await card.getByRole("button", { name: "Schedule cycle" }).click();
+  const cycles = page
+    .getByRole("listbox", { name: "Schedule cycle" })
+    .getByRole("option");
+  await cycles.nth(1).click();
+  await expect(
+    card.getByRole("button", { name: "Schedule cycle" }),
+  ).not.toContainText("On tray");
+  await card.getByRole("button", { name: "Close" }).click();
+  await expect(card).toBeHidden();
 }
 
 async function setDueLocal(
   page: Page,
   title: string,
-  local: string,
+  natural: string,
 ): Promise<void> {
   await closeFocusForPlanning(page);
   await openGoalEdit(page, title);
-  const modal = page.locator("#goal-edit-modal");
-  await modal.getByLabel("Due").fill(local);
-  await modal.getByLabel("Due").dispatchEvent("change");
-  await modal.getByRole("button", { name: "Close" }).click();
-  await expect(modal).toBeHidden();
+  const card = page.locator("#goal-edit-modal");
+  await card.getByRole("button", { name: "Due" }).click();
+  await card.getByLabel("Natural date").fill(natural);
+  await card.getByLabel("Natural date").press("Enter");
+  await expect(card.getByRole("button", { name: "Due" })).not.toContainText(
+    "Add due date",
+  );
+  await card.getByRole("button", { name: "Close" }).click();
+  await expect(card).toBeHidden();
 }
 
 async function endCurrentCycle(page: Page): Promise<void> {
@@ -201,4 +208,25 @@ function localDateTime(dayOffset: number): string {
   const hour = String(instant.getHours()).padStart(2, "0");
   const minute = String(instant.getMinutes()).padStart(2, "0");
   return `${year}-${month}-${day}T${hour}:${minute}`;
+}
+
+function naturalDate(dayOffset: number): string {
+  const instant = new Date(Date.now() + dayOffset * 24 * 60 * 60 * 1000);
+  const months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+  const month = months[instant.getMonth()];
+  if (month === undefined) return String(instant.getFullYear());
+  return `${String(instant.getDate())} ${month} ${String(instant.getFullYear())}`;
 }
