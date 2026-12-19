@@ -59,6 +59,44 @@ export function rhythmKind(rhythmMs: number): RhythmKind {
   return "hour";
 }
 
+export function wallDateTimeFromMs(
+  instantMs: number,
+  timeZone: string,
+): WireDateTime | null {
+  const parts = localPartsInZone(instantMs, timeZone);
+  if (parts === null) return null;
+  return {
+    wall: {
+      local: `${pad4(parts.year)}-${pad2(parts.month)}-${pad2(parts.day)}T${pad2(parts.hour)}:${pad2(parts.minute)}:${pad2(parts.second)}`,
+      timeZone,
+    },
+  };
+}
+
+export function addLocalMinutesMs(input: {
+  readonly instantMs: number;
+  readonly minutes: number;
+  readonly timeZone: string;
+}): number | null {
+  const parts = localPartsInZone(input.instantMs, input.timeZone);
+  if (parts === null) return null;
+  const total = parts.hour * 60 + parts.minute + input.minutes;
+  const dayDelta = Math.floor(total / (24 * 60));
+  const minuteOfDay = ((total % (24 * 60)) + 24 * 60) % (24 * 60);
+  const shifted = shiftCivilDays(parts, dayDelta);
+  return resolveLocalStamp(
+    {
+      year: shifted.year,
+      month: shifted.month,
+      day: shifted.day,
+      hour: Math.floor(minuteOfDay / 60),
+      minute: minuteOfDay % 60,
+      second: parts.second,
+    },
+    input.timeZone,
+  );
+}
+
 export function resolveInstantMs(value: WireDateTime): number | null {
   if ("fixed" in value) {
     const ms = Date.parse(value.fixed.instant);

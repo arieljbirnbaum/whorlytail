@@ -152,6 +152,9 @@ export class ClientApp {
       addCycle: (plan, track, timeZone) => {
         this.workspace.addCycle(plan, track, timeZone);
       },
+      addCycleInterval: (plan, track, interval) => {
+        this.workspace.addCycleInterval(plan, track, interval);
+      },
       removeCycle: (plan, cycle) => {
         this.workspace.removeCycle(plan, cycle);
       },
