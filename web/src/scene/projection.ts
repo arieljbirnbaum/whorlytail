@@ -10,7 +10,6 @@ import {
 } from "../domain/datetime.ts";
 import type { WireCycleRow, WireTrackRow } from "../domain/tracks.ts";
 import { formatRhythmLabel } from "../ui/labels.ts";
-import { CALENDAR_NARROW_VIEWPORT_PX } from "./board-paint-helpers.ts";
 
 const MS_PER_WEEK = 7 * MS_PER_DAY;
 
@@ -35,6 +34,9 @@ export const SCALE_ZOOM_MIN = 1;
 export const SCALE_ZOOM_MAX = 3.2;
 export const DEFAULT_TIME_ZOOM = 1;
 export const DEFAULT_SCALE_ZOOM = 1;
+
+/** Viewport width at or below which Plan uses the narrow calendar layout. */
+export const CALENDAR_NARROW_VIEWPORT_PX = 640;
 
 const SCALE_FOCUS_SIGMA = 0.85;
 
@@ -981,6 +983,7 @@ export function nowPolyline(input: {
   readonly columnGap: number;
   readonly viewportWidth: number;
   readonly padRight: number;
+  readonly edgeTickTop: number;
 }): NowPolyline {
   const visible = input.columns.filter((column) => column.visible);
   if (visible.length === 0) {
@@ -1046,9 +1049,13 @@ export function nowPolyline(input: {
     input.viewportWidth - input.padRight - 14,
   );
   const direction = lastOffscreen.nowY < input.viewportTop ? "up" : "down";
+  const tickY =
+    direction === "up"
+      ? Math.max(lastOffscreen.drawnY, input.edgeTickTop)
+      : lastOffscreen.drawnY;
   return {
     points,
-    edgeTick: { x: tickX, y: lastOffscreen.drawnY, direction },
+    edgeTick: { x: tickX, y: tickY, direction },
     labelAt,
   };
 }

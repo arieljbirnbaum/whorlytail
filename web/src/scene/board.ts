@@ -22,6 +22,7 @@ import {
   centeredTrackIndex,
   clampScaleFocus,
   defaultCalendarCamera,
+  defaultScaleFocus,
   isMobileCalendarViewport,
   jumpCameraToCycle,
   jumpCameraToNow,
@@ -131,6 +132,10 @@ export class PlanBoard {
   private trayDrag: TrayDragSession | null = null;
   private pinch: PinchSession | null = null;
   private framedMobile = false;
+  private mobileFrameKey = "";
+  private mobileUserFocused = false;
+  private nowTick: { readonly x: number; readonly y: number } | null = null;
+  private trackSwitchHits: CalendarPaintResult["trackSwitchHits"] = [];
   private readonly pointers = new Map<number, PointerSample>();
   private glideFrame = 0;
   private didDrag = false;
@@ -147,12 +152,11 @@ export class PlanBoard {
     const paint = this.lastPaint;
     if (paint === null) return;
     const width = Math.max(1, this.host.clientWidth);
-    const mobile = isMobileCalendarViewport(width);
-    if (this.canFrameMobile(width, paint.tracks.length) && !this.framedMobile) {
-      this.camera = this.framedMobileCamera(paint, width);
-      this.framedMobile = true;
-    }
-    if (!mobile) this.framedMobile = false;
+    this.syncMobileFrame({
+      paint,
+      width,
+      trackCount: tracksForCalendar(paint.tracks).length,
+    });
     this.paint(paint);
   };
 
@@ -418,6 +422,15 @@ export class PlanBoard {
       const drag = this.drag;
       this.drag = null;
       const paint = this.lastPaint;
+      const point = this.canvasPoint(event);
+      if (paint !== null && !drag.dragging) {
+        if (this.hitNowTick(point)) {
+          this.glideToNow();
+        } else {
+          const switchIndex = this.trackSwitchIndexAt(point);
+          if (switchIndex !== null) this.selectMobileTrack(switchIndex);
+        }
+      }
       const horizontal =
         drag.axis === "x" ||
         (drag.axis === "free" &&
@@ -430,6 +443,7 @@ export class PlanBoard {
         isMobileCalendarViewport(Math.max(1, this.host.clientWidth))
       ) {
         this.snapMobileTrack(paint);
+        this.mobileUserFocused = true;
         this.paint(paint);
       }
     }
@@ -648,6 +662,10 @@ export class PlanBoard {
   paint(input: BoardPaintInput): void {
     this.lastPaint = input;
     const calendarTracks = tracksForCalendar(input.tracks);
+    const app = this.app;
+    const pixi = this.pixi;
+    const world = this.world;
+    if (app !== null) this.resize();
     const seedWidth = Math.max(1, this.host.clientWidth);
     if (!this.cameraSeeded) {
       this.camera = defaultCalendarCamera({
@@ -655,10 +673,6 @@ export class PlanBoard {
         trackCount: calendarTracks.length,
       });
       this.cameraSeeded = true;
-      if (this.canFrameMobile(seedWidth, calendarTracks.length)) {
-        this.camera = this.framedMobileCamera(input, seedWidth);
-        this.framedMobile = true;
-      }
     } else {
       this.camera = {
         viewedInstantMs: this.camera.viewedInstantMs,
@@ -670,22 +684,16 @@ export class PlanBoard {
           trackCount: calendarTracks.length,
         }),
       };
-      if (
-        this.canFrameMobile(seedWidth, calendarTracks.length) &&
-        !this.framedMobile
-      ) {
-        this.camera = this.framedMobileCamera(input, seedWidth);
-        this.framedMobile = true;
-      }
     }
-    const app = this.app;
-    const pixi = this.pixi;
-    const world = this.world;
+    this.syncMobileFrame({
+      paint: input,
+      width: seedWidth,
+      trackCount: calendarTracks.length,
+    });
     if (app === null || pixi === null || world === null) {
       this.emitColumns();
       return;
     }
-    this.resize();
     const removed = world.removeChildren();
     for (const child of removed) {
       child.destroy({ children: true });
@@ -716,6 +724,8 @@ export class PlanBoard {
         quiet,
         surface,
       });
+      this.nowTick = null;
+      this.trackSwitchHits = [];
       this.emitColumns();
       return;
     }
@@ -741,6 +751,9 @@ export class PlanBoard {
       onNowTick: () => {
         this.glideToNow();
       },
+      onTrackSelect: (index) => {
+        this.selectMobileTrack(index);
+      },
       onCycleActivate: (cycle, ended) => {
         if (ended) {
           this.bus.publish({ kind: "openCycleReview", cycle });
@@ -757,6 +770,8 @@ export class PlanBoard {
     this.camera = painted.camera;
     this.cycleHits = painted.cycleHits;
     this.lastColumns = painted.columns;
+    this.nowTick = painted.nowTick;
+    this.trackSwitchHits = painted.trackSwitchHits;
 
     const trayPaint = paintTrayLayer({
       trayDock: this.trayDock,
@@ -781,6 +796,9 @@ export class PlanBoard {
       width,
       tracks: calendarTracks.length,
       columns: painted.columns,
+      scaleLabel: painted.scaleLabel,
+      leftPeek: painted.leftPeek,
+      rightPeek: painted.rightPeek,
     });
     this.emitColumns();
   }
@@ -1011,6 +1029,77 @@ export class PlanBoard {
     });
   }
 
+  private syncMobileFrame(input: {
+    readonly paint: BoardPaintInput;
+    readonly width: number;
+    readonly trackCount: number;
+  }): void {
+    if (!this.canFrameMobile(input.width, input.trackCount)) {
+      if (!isMobileCalendarViewport(input.width)) {
+        this.framedMobile = false;
+        this.mobileFrameKey = "";
+      }
+      return;
+    }
+    const key = `${String(input.width)}:${String(input.trackCount)}`;
+    if (this.framedMobile && this.mobileFrameKey === key) return;
+    if (!this.mobileUserFocused) {
+      this.camera = {
+        viewedInstantMs: this.camera.viewedInstantMs,
+        trackOriginX: this.camera.trackOriginX,
+        timeZoom: this.camera.timeZoom,
+        scaleZoom: this.camera.scaleZoom,
+        scaleFocus: defaultScaleFocus(input.trackCount),
+      };
+    }
+    this.camera = this.framedMobileCamera(input.paint, input.width);
+    this.framedMobile = true;
+    this.mobileFrameKey = key;
+  }
+
+  private selectMobileTrack(index: number): void {
+    const paint = this.lastPaint;
+    if (paint === null) return;
+    const width = Math.max(1, this.host.clientWidth);
+    this.camera = recenterScaleFocus({
+      camera: {
+        viewedInstantMs: this.camera.viewedInstantMs,
+        trackOriginX: this.camera.trackOriginX,
+        timeZoom: this.camera.timeZoom,
+        scaleZoom: this.camera.scaleZoom,
+        scaleFocus: index,
+      },
+      tracks: paint.tracks,
+      viewportWidth: width,
+      padLeft: calendarPadLeft(width),
+      padRight: PAD_X,
+      minColumnWidth: this.minColumnWidth(width, paint.tracks.length),
+      compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+    });
+    this.mobileUserFocused = true;
+    this.paint(paint);
+  }
+
+  private hitNowTick(point: PointerSample): boolean {
+    const tick = this.nowTick;
+    if (tick === null) return false;
+    return Math.abs(point.x - tick.x) <= 16 && Math.abs(point.y - tick.y) <= 16;
+  }
+
+  private trackSwitchIndexAt(point: PointerSample): number | null {
+    for (const hit of this.trackSwitchHits) {
+      if (
+        point.x >= hit.x &&
+        point.x <= hit.x + hit.width &&
+        point.y >= hit.y &&
+        point.y <= hit.y + hit.height
+      ) {
+        return hit.index;
+      }
+    }
+    return null;
+  }
+
   private snapMobileTrack(paint: BoardPaintInput): void {
     const width = Math.max(1, this.host.clientWidth);
     this.camera = snapCameraToNearestTrack({
@@ -1028,6 +1117,9 @@ export class PlanBoard {
     readonly width: number;
     readonly tracks: number;
     readonly columns: readonly TrackColumnLayout[];
+    readonly scaleLabel: string;
+    readonly leftPeek: string;
+    readonly rightPeek: string;
   }): void {
     const mobile = isMobileCalendarViewport(input.width);
     this.host.dataset.mobileLayout = mobile ? "true" : "false";
@@ -1040,6 +1132,15 @@ export class PlanBoard {
     });
     const focused = input.columns[focus];
     this.host.dataset.scaleFocus = String(focus);
+    this.host.dataset.scaleLabel = input.scaleLabel;
+    this.host.dataset.leftPeek = input.leftPeek;
+    this.host.dataset.rightPeek = input.rightPeek;
+    const tick = this.nowTick;
+    this.host.dataset.nowTick = tick === null ? "" : "true";
+    this.host.dataset.nowTickX =
+      tick === null ? "" : String(Math.round(tick.x));
+    this.host.dataset.nowTickY =
+      tick === null ? "" : String(Math.round(tick.y));
     this.host.dataset.focusedTrackWidth =
       focused === undefined ? "0" : String(Math.round(focused.width));
     this.host.dataset.timeZoom = String(this.camera.timeZoom);
@@ -1266,6 +1367,7 @@ export class PlanBoard {
 
   private resetFraming(paint: BoardPaintInput): void {
     const tracks = tracksForCalendar(paint.tracks);
+    this.mobileUserFocused = false;
     this.camera = resetScaleFraming({
       camera: this.camera,
       trackCount: tracks.length,
@@ -1274,9 +1376,11 @@ export class PlanBoard {
     if (this.canFrameMobile(width, tracks.length)) {
       this.camera = this.framedMobileCamera(paint, width);
       this.framedMobile = true;
+      this.mobileFrameKey = `${String(width)}:${String(tracks.length)}`;
       return;
     }
     this.framedMobile = false;
+    this.mobileFrameKey = "";
   }
 
   private glideToNow(): void {

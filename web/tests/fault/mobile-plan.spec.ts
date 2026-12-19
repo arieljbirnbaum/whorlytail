@@ -26,6 +26,31 @@ test.beforeEach(async ({ page, request }) => {
   await waitForSignedOutShell(page);
 });
 
+test("mobile Plan centers the focused track and pager on first load", async ({
+  page,
+}) => {
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Alpha");
+  await addThreeTracks(page);
+
+  const board = page.locator("#plan-board");
+  await expect(board).toHaveAttribute("data-mobile-layout", "true");
+  await expect(board).toHaveAttribute("data-track-count", "3");
+  await expect(board).toHaveAttribute("data-scale-focus", "1");
+  const scaleLabel = await board.getAttribute("data-scale-label");
+  expect(scaleLabel).not.toBeNull();
+  expect(scaleLabel?.length ?? 0).toBeGreaterThan(0);
+  await expect(board).not.toHaveAttribute("data-left-peek", "");
+  await expect(board).not.toHaveAttribute("data-right-peek", "");
+
+  await page.reload();
+  await expect(page.locator("#plan-board")).toBeVisible();
+  await expect(board).toHaveAttribute("data-scale-focus", "1");
+  await expect(board).toHaveAttribute("data-scale-label", scaleLabel ?? "");
+  await expect(board).not.toHaveAttribute("data-left-peek", "");
+  await expect(board).not.toHaveAttribute("data-right-peek", "");
+});
+
 test("mobile Plan keeps a single-row header, readable tracks, and a 44px Focus target", async ({
   page,
 }) => {
@@ -151,6 +176,71 @@ test("mobile Plan touch pan locks to one axis and pinch zooms time", async ({
     .toBeGreaterThan(beforeZoom);
 });
 
+test("mobile Now edge tick glides back on touch and peeks switch tracks", async ({
+  page,
+}) => {
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Alpha");
+  await addThreeTracks(page);
+
+  const board = page.locator("#plan-board");
+  const canvas = page.locator(".plan-board-canvas");
+  await expect(canvas).toBeVisible();
+  const canvasBox = await canvas.boundingBox();
+  expect(canvasBox).not.toBeNull();
+  if (canvasBox === null) return;
+
+  const leftPeek = await board.getAttribute("data-left-peek");
+  expect(leftPeek).not.toBeNull();
+  await touchTap({
+    page,
+    pointerId: 3,
+    x: canvasBox.x + 88,
+    y: canvasBox.y + 12,
+  });
+  await expect(board).toHaveAttribute("data-scale-focus", "0");
+  await expect(board).toHaveAttribute("data-scale-label", leftPeek ?? "");
+
+  await touchTap({
+    page,
+    pointerId: 6,
+    x: canvasBox.x + canvasBox.width - 18,
+    y: canvasBox.y + 220,
+  });
+  await expect(board).toHaveAttribute("data-scale-focus", "1");
+
+  const startX = canvasBox.x + canvasBox.width * 0.55;
+  const startY = canvasBox.y + canvasBox.height * 0.42;
+  const beforeInstant = await board.getAttribute("data-viewed-instant");
+  for (let pan = 0; pan < 6; pan += 1) {
+    await touchDrag({
+      page,
+      pointerId: 4,
+      fromX: startX,
+      fromY: startY,
+      toX: startX,
+      toY: startY - 140,
+    });
+    if ((await board.getAttribute("data-now-tick")) === "true") break;
+  }
+  await expect(board).toHaveAttribute("data-now-tick", "true");
+  const tickY = Number(await board.getAttribute("data-now-tick-y"));
+  expect(tickY).toBeGreaterThanOrEqual(36);
+  const tickX = Number(await board.getAttribute("data-now-tick-x"));
+  const pannedInstant = await board.getAttribute("data-viewed-instant");
+  expect(pannedInstant).not.toBe(beforeInstant);
+  await touchTap({
+    page,
+    pointerId: 5,
+    x: canvasBox.x + tickX,
+    y: canvasBox.y + tickY,
+  });
+  await expect
+    .poll(async () => board.getAttribute("data-viewed-instant"))
+    .not.toBe(pannedInstant);
+  await expect(board).toHaveAttribute("data-now-tick", "");
+});
+
 test("mobile Backlog touch scroll stays on the tree under the finger", async ({
   page,
 }) => {
@@ -220,6 +310,28 @@ async function setParent(
     .click();
   await card.getByRole("button", { name: "Close" }).click();
   await expect(card).toBeHidden();
+}
+
+async function touchTap(input: {
+  readonly page: Page;
+  readonly pointerId: number;
+  readonly x: number;
+  readonly y: number;
+}): Promise<void> {
+  await dispatchTouch(
+    input.page,
+    "pointerdown",
+    input.pointerId,
+    input.x,
+    input.y,
+  );
+  await dispatchTouch(
+    input.page,
+    "pointerup",
+    input.pointerId,
+    input.x,
+    input.y,
+  );
 }
 
 async function touchDrag(input: {

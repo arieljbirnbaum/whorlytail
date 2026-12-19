@@ -4,6 +4,7 @@ import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import { goalTitleIsUntitled, goalTitleLabel } from "../ui/labels.ts";
+import { CALENDAR_NARROW_VIEWPORT_PX } from "./projection.ts";
 
 export type BoardPaintInput = {
   readonly goals: ReadonlyMap<string, GoalRecord>;
@@ -24,7 +25,7 @@ export const PAD_X = 12;
 export const CALENDAR_PAD_X = 92;
 /** Left Now gutter on viewports at or below `CALENDAR_NARROW_VIEWPORT_PX`. */
 export const CALENDAR_PAD_X_NARROW = 68;
-export const CALENDAR_NARROW_VIEWPORT_PX = 640;
+export { CALENDAR_NARROW_VIEWPORT_PX };
 export const PAD_Y = 10;
 
 export function calendarPadLeft(viewportWidth: number): number {

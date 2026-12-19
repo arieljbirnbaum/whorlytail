@@ -509,6 +509,7 @@ test("now polyline steps in gutters and ends in an edge tick when off-screen", (
     columnGap: 6,
     viewportWidth: 600,
     padRight: 12,
+    edgeTickTop: 20,
   });
   assert.equal(aligned.edgeTick, null);
   assert.ok(aligned.points.length >= 4);
@@ -530,6 +531,7 @@ test("now polyline steps in gutters and ends in an edge tick when off-screen", (
     columnGap: 6,
     viewportWidth: 600,
     padRight: 12,
+    edgeTickTop: 20,
   });
   assert.ok(scrolled.edgeTick !== null);
   if (scrolled.edgeTick === null) assert.fail("expected an edge tick");
@@ -555,6 +557,7 @@ test("now polyline steps in gutters and ends in an edge tick when off-screen", (
     columnGap: 6,
     viewportWidth: 600,
     padRight: 12,
+    edgeTickTop: 20,
   });
   assert.ok(later.edgeTick !== null);
   if (later.edgeTick === null) assert.fail("expected a down edge tick");
@@ -586,12 +589,27 @@ test("off-screen Now edge tick stays inside the viewport right edge", () => {
     columnGap: 6,
     viewportWidth: 600,
     padRight: 12,
+    edgeTickTop: 20,
   });
   assert.ok(polyline.edgeTick !== null);
   if (polyline.edgeTick === null) assert.fail("expected a clamped edge tick");
   const unclampedTickX = 420 + Math.max(24, 260 - 6) - 10;
   assert.ok(unclampedTickX > 600 - 12 - 14);
   assert.equal(polyline.edgeTick.x, 600 - 12 - 14);
+  const raised = nowPolyline({
+    columns,
+    nowMs: 0,
+    viewedInstantMs: WEEK * 8,
+    alignY: 200,
+    viewportTop: 20,
+    viewportBottom: 380,
+    columnGap: 6,
+    viewportWidth: 600,
+    padRight: 12,
+    edgeTickTop: 36,
+  });
+  if (raised.edgeTick === null) assert.fail("expected a raised edge tick");
+  assert.equal(raised.edgeTick.y, 36);
   const last = polyline.points[polyline.points.length - 1];
   if (last === undefined) assert.fail("expected a polyline endpoint");
   assert.equal(last.x, 600 - 12);

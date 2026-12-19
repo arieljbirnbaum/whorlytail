@@ -331,4 +331,6 @@ test("track scale labels name the rhythm", () => {
   assert.equal(formatTrackScaleLabel(weekMs), "Weekly");
   assert.equal(formatTrackScaleLabel(dayMs), "Daily");
   assert.equal(formatTrackScaleLabel(6 * 60 * 60 * 1000), "Hourly");
+  assert.equal(formatTrackScaleLabel(30 * dayMs), "Monthly");
+  assert.equal(formatTrackScaleLabel(365 * dayMs), "Yearly");
 });

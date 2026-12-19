@@ -265,9 +265,18 @@ function paintTrayScrollCue(input: {
   readonly quiet: number;
   readonly surface: number;
 }): void {
+  const fadeWidth = 44;
+  const fadeX = input.direction === "left" ? 0 : input.x - 30;
   const fade = new input.pixi.Graphics()
-    .rect(input.direction === "left" ? 0 : input.x - 18, input.y - 18, 28, 36)
-    .fill({ color: input.surface, alpha: 0.72 });
+    .rect(fadeX, input.y - 18, fadeWidth, 36)
+    .fill({ color: input.surface, alpha: 0.55 })
+    .rect(
+      input.direction === "left" ? fadeX : fadeX + 12,
+      input.y - 18,
+      fadeWidth - 12,
+      36,
+    )
+    .fill({ color: input.surface, alpha: 0.92 });
   input.world.addChild(fade);
   const glyph = new input.pixi.Text({
     text: input.direction === "left" ? "‹" : "›",
