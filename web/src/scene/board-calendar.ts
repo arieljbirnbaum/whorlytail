@@ -24,7 +24,7 @@ import {
   cycleLabelFrame,
   instantToY,
   isMobileCalendarViewport,
-  layoutCalendarTracks,
+  type layoutCalendarTracks,
   MIN_CYCLE_LABEL_WIDTH_PX,
   MOBILE_SCALE_CHROME_HEIGHT_PX,
   nowPolyline,

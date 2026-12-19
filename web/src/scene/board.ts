@@ -1,6 +1,10 @@
 import type { WireTrackRow } from "../domain/tracks.ts";
 import type { IntentBus } from "../intent/bus.ts";
-import { type OccupantHit, paintCalendarLayer } from "./board-calendar.ts";
+import {
+  type CalendarPaintResult,
+  type OccupantHit,
+  paintCalendarLayer,
+} from "./board-calendar.ts";
 import { paintChronometerLayer } from "./board-chronometer.ts";
 import {
   type BoardGesture,
@@ -348,7 +352,10 @@ export class PlanBoard {
     this.didDrag = false;
     this.ignoreSceneTap = false;
     if (point.y >= tray.top && point.y <= tray.top + tray.height) {
-      const trayHit = this.trayGoalAt(point.x, point.y);
+      const trayHit =
+        event.pointerType === "touch"
+          ? null
+          : this.trayGoalAt(point.x, point.y);
       if (trayHit !== null) {
         this.capturePointer(event.pointerId);
         this.pointers.set(event.pointerId, point);
@@ -394,6 +401,19 @@ export class PlanBoard {
       this.gesture = null;
       this.overlay = EMPTY_CALENDAR_OVERLAY;
       this.didDrag = true;
+      return;
+    }
+    if (isMobileCalendarViewport(width)) {
+      this.drag = {
+        pointerId: event.pointerId,
+        startX: point.x,
+        startY: point.y,
+        lastX: point.x,
+        lastY: point.y,
+        dragging: false,
+        axis,
+      };
+      this.gesture = null;
       return;
     }
     this.beginCalendarGesture({
@@ -901,7 +921,6 @@ export class PlanBoard {
       ground,
     });
     this.camera = painted.camera;
-    this.cycleHits = painted.cycleHits;
     this.lastColumns = painted.columns;
     this.nowTick = painted.nowTick;
     this.trackSwitchHits = painted.trackSwitchHits;
@@ -1549,6 +1568,7 @@ export class PlanBoard {
         lastX: input.point.x,
         lastY: input.point.y,
         dragging: false,
+        axis: input.axis,
       };
       return;
     }

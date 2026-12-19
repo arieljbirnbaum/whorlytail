@@ -332,6 +332,42 @@ async function addFourScaleTracks(page: Page): Promise<void> {
   await expect(panel).toBeHidden();
 }
 
+function humanEndpoint(local: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(local);
+  if (match === null) return local;
+  const year = match[1];
+  const month = match[2];
+  const day = match[3];
+  const hour = match[4];
+  const minute = match[5];
+  if (
+    year === undefined ||
+    month === undefined ||
+    day === undefined ||
+    hour === undefined ||
+    minute === undefined
+  ) {
+    return local;
+  }
+  const months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+  const monthName = months[Number(month) - 1];
+  if (monthName === undefined) return local;
+  return `${String(Number(day))} ${monthName} ${year} · ${hour}:${minute}`;
+}
+
 async function setTrackInterval(
   panel: ReturnType<Page["locator"]>,
   trackIndex: number,
@@ -340,8 +376,8 @@ async function setTrackInterval(
 ): Promise<void> {
   const row = panel.locator(".tracks-row").nth(trackIndex);
   const cycle = row.locator(".cycle-row").first();
-  await cycle.locator('input[type="datetime-local"]').nth(0).fill(start);
-  await cycle.locator('input[type="datetime-local"]').nth(1).fill(end);
+  await cycle.getByLabel(/Cycle start/).fill(humanEndpoint(start));
+  await cycle.getByLabel(/Cycle end/).fill(humanEndpoint(end));
   await cycle.getByRole("button", { name: "Apply interval" }).click();
 }
 
