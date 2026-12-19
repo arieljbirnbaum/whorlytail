@@ -1124,6 +1124,20 @@ label {
   outline: none;
 }
 
+.goal-card-title-hint {
+  margin: -0.35rem 0 0;
+  color: var(--wt-quiet);
+  font-size: 0.78rem;
+}
+
+.goal-status-icon[data-state="completed"] {
+  color: var(--wt-plan-tint-1);
+}
+
+.goal-status-icon[data-state="completed"] .goal-status-check {
+  stroke: var(--wt-surface);
+}
+
 .goal-edit-body-host {
   min-height: 6.4rem;
   background:
@@ -1272,12 +1286,25 @@ label {
   background: var(--wt-surface);
   box-shadow: 0 0.45rem 1.1rem
     color-mix(in srgb, var(--wt-ink) 12%, transparent);
+  max-height: min(14rem, 40dvh);
+  overflow: auto;
+}
+
+.goal-card-popover-foot {
+  top: auto;
+  bottom: 3.15rem;
 }
 
 .goal-due-popover {
   top: 4.6rem;
   max-height: min(28rem, calc(92dvh - 6rem));
   overflow: auto;
+}
+
+.goal-due-error {
+  margin: 0;
+  color: var(--wt-urgency);
+  font-size: 0.78rem;
 }
 
 .goal-card-option,

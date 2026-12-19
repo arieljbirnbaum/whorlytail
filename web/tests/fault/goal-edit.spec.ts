@@ -98,12 +98,42 @@ test("shows parent crumbs, a status icon, via-parent blocks, and a human due", a
   await expect(card.getByText("Alpha Launch via parent")).toBeVisible();
 
   await card.getByRole("button", { name: "Due" }).click();
-  await card.getByLabel("Natural date").fill("Fri 18 Dec");
+  await card.getByLabel("Natural date").fill("not a date");
   await card.getByLabel("Natural date").press("Enter");
-  await expect(card.getByRole("button", { name: "Due" })).toContainText(
-    "Fri 18 Dec",
+  await expect(card.getByRole("alert")).toHaveText("Could not read that date");
+  await card.getByLabel("Natural date").fill("today");
+  await card.getByLabel("Natural date").press("Enter");
+  await expect(card.getByRole("button", { name: "Due" })).toContainText("Due");
+  await expect(card.getByRole("button", { name: "Due" })).not.toContainText(
+    "Add due date",
   );
   await card.getByRole("button", { name: "Close" }).click();
+});
+
+test("parent picker hides descendants that would cycle", async ({ page }) => {
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Home");
+  await addNamedGoal(page, "Alpha Launch");
+  await addNamedGoal(page, "Draft alpha release notes");
+  await closeFocusForPlanning(page);
+
+  await openGoalEdit(page, "Draft alpha release notes");
+  const notes = page.locator("#goal-edit-modal");
+  await notes.getByRole("button", { name: "Parent goal" }).click();
+  await page
+    .getByRole("listbox", { name: "Choose parent" })
+    .getByRole("option", { name: "Alpha Launch" })
+    .click();
+  await notes.getByRole("button", { name: "Close" }).click();
+
+  await openGoalEdit(page, "Alpha Launch");
+  const launch = page.locator("#goal-edit-modal");
+  await launch.getByRole("button", { name: "Parent goal" }).click();
+  await expect(
+    page
+      .getByRole("listbox", { name: "Choose parent" })
+      .getByRole("option", { name: "Draft alpha release notes" }),
+  ).toHaveCount(0);
 });
 
 test("deletes a goal and restores it with undo", async ({ page }) => {

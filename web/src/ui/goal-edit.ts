@@ -3,9 +3,19 @@ import {
   resolveInstantMs,
   type WireDateTime,
 } from "../domain/datetime.ts";
-import type { DependencyEdge } from "../domain/dependencies.ts";
+import {
+  blockedByGoals,
+  blockedGoals,
+  type DependencyEdge,
+} from "../domain/dependencies.ts";
 import type { GoalRecord } from "../domain/goals.ts";
-import type { ParentLink } from "../domain/parents.ts";
+import {
+  descendantIds,
+  downstreamBlocks,
+  type ParentLink,
+  parentOf,
+} from "../domain/parents.ts";
+import type { WireTrackRow } from "../domain/tracks.ts";
 
 const MONTHS: readonly string[] = [
   "Jan",
@@ -93,81 +103,26 @@ export type LinkQuery = {
   readonly query: string;
 };
 
-export type DownstreamBlock = {
-  readonly goal: string;
-  readonly viaParent: boolean;
-};
-
 export function goalDisplayTitle(record: GoalRecord | undefined): string {
   if (record === undefined) return "Untitled";
   const title = record.title.trim();
   return title.length === 0 ? "Untitled" : record.title;
 }
 
-export function parentChain(
-  goal: string,
-  parents: readonly ParentLink[],
-): readonly string[] {
-  const chain: string[] = [];
-  const seen = new Set<string>([goal]);
-  let current = goal;
-  for (;;) {
-    const link = parents.find((row) => row.child === current);
-    if (link === undefined) break;
-    if (seen.has(link.parent)) break;
-    seen.add(link.parent);
-    chain.push(link.parent);
-    current = link.parent;
-  }
-  chain.reverse();
-  return chain;
-}
-
-export function parentOf(
-  goal: string,
-  parents: readonly ParentLink[],
-): string | null {
-  const link = parents.find((row) => row.child === goal);
-  return link === undefined ? null : link.parent;
-}
-
-export function blockedByGoals(
-  goal: string,
-  blocks: readonly DependencyEdge[],
-): readonly string[] {
-  return blocks
-    .filter((edge) => edge.blocked === goal)
-    .map((edge) => edge.blocker);
-}
-
-export function downstreamBlocks(
-  goal: string,
-  blocks: readonly DependencyEdge[],
-  parents: readonly ParentLink[],
-): readonly DownstreamBlock[] {
-  const parent = parentOf(goal, parents);
-  const rows: DownstreamBlock[] = [];
-  const seen = new Set<string>();
-  if (parent !== null) {
-    rows.push({ goal: parent, viaParent: true });
-    seen.add(parent);
-  }
-  for (const edge of blocks) {
-    if (edge.blocker !== goal) continue;
-    if (seen.has(edge.blocked)) continue;
-    seen.add(edge.blocked);
-    rows.push({ goal: edge.blocked, viaParent: false });
-  }
-  return rows;
-}
-
-export function dueHumanLabel(instantMs: number, timeZone: string): string {
+export function dueHumanLabel(
+  instantMs: number,
+  timeZone: string,
+  nowMs: number,
+): string {
   const parts = localPartsInZone(instantMs, timeZone);
   if (parts === null) return "Due";
-  const weekday = weekdayShort(parts.year, parts.month, parts.day);
-  const month = MONTHS[parts.month - 1];
-  const monthText = month === undefined ? String(parts.month) : month;
-  return `${weekday} ${String(parts.day)} ${monthText}`;
+  const today = civilToday(nowMs, timeZone);
+  const includeYear = today === null || parts.year !== today.year;
+  return formatCivilDay(
+    { year: parts.year, month: parts.month, day: parts.day },
+    includeYear,
+    true,
+  );
 }
 
 export function dueTimeLabel(instantMs: number, timeZone: string): string {
@@ -177,9 +132,47 @@ export function dueTimeLabel(instantMs: number, timeZone: string): string {
 }
 
 export function monthHeading(year: number, month: number): string {
-  const name = MONTH_NAMES[month - 1];
-  const monthText = name === undefined ? String(month) : name;
-  return `${monthText} ${String(year)}`;
+  return new Intl.DateTimeFormat("en-GB", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, 1)));
+}
+
+export function cycleRangeLabel(
+  startMs: number | null,
+  endMs: number | null,
+  timeZone: string,
+): string {
+  if (startMs === null || endMs === null) return "Cycle";
+  const start = localPartsInZone(startMs, timeZone);
+  const end = localPartsInZone(endMs, timeZone);
+  if (start === null || end === null) return "Cycle";
+  const startDate = { year: start.year, month: start.month, day: start.day };
+  const endDate = { year: end.year, month: end.month, day: end.day };
+  const includeYear = start.year !== end.year;
+  const startText = formatCivilDay(startDate, includeYear, false);
+  const endText = formatCivilDay(endDate, includeYear, false);
+  if (startText === endText) return startText;
+  return `${startText} – ${endText}`;
+}
+
+export function cycleRangeLabelFor(
+  tracks: readonly WireTrackRow[],
+  cycle: string,
+  timeZone: string,
+): string {
+  for (const track of tracks) {
+    for (const row of track.cycles) {
+      if (row.cycle !== cycle) continue;
+      return cycleRangeLabel(
+        resolveInstantMs(row.interval.startTime),
+        resolveInstantMs(row.interval.endTime),
+        timeZone,
+      );
+    }
+  }
+  return "Cycle";
 }
 
 export function mondayFirstCalendar(
@@ -319,12 +312,12 @@ export function linkQueryFromNotes(text: string): LinkQuery | null {
 export function matchingGoals(
   goals: ReadonlyMap<string, GoalRecord>,
   query: string,
-  exclude: string | null,
+  exclude: ReadonlySet<string>,
 ): readonly GoalRecord[] {
   const needle = query.trim().toLowerCase();
   const rows: GoalRecord[] = [];
   for (const goal of goals.values()) {
-    if (exclude !== null && goal.id === exclude) continue;
+    if (exclude.has(goal.id)) continue;
     const title = goalDisplayTitle(goal).toLowerCase();
     if (needle.length > 0 && !title.includes(needle)) continue;
     rows.push(goal);
@@ -333,6 +326,46 @@ export function matchingGoals(
     goalDisplayTitle(left).localeCompare(goalDisplayTitle(right)),
   );
   return rows;
+}
+
+export function parentPickerExclude(
+  goal: string | null,
+  parents: readonly ParentLink[],
+): ReadonlySet<string> {
+  const exclude = new Set<string>();
+  if (goal === null) return exclude;
+  exclude.add(goal);
+  const parent = parentOf(goal, parents);
+  if (parent !== null) exclude.add(parent);
+  for (const descendant of descendantIds(goal, parents))
+    exclude.add(descendant);
+  return exclude;
+}
+
+export function blockedByPickerExclude(
+  goal: string | null,
+  blocks: readonly DependencyEdge[],
+): ReadonlySet<string> {
+  const exclude = new Set<string>();
+  if (goal === null) return exclude;
+  exclude.add(goal);
+  for (const blocker of blockedByGoals(goal, blocks)) exclude.add(blocker);
+  return exclude;
+}
+
+export function blocksPickerExclude(
+  goal: string | null,
+  blocks: readonly DependencyEdge[],
+  parents: readonly ParentLink[],
+): ReadonlySet<string> {
+  const exclude = new Set<string>();
+  if (goal === null) return exclude;
+  exclude.add(goal);
+  for (const blocked of blockedGoals(goal, blocks)) exclude.add(blocked);
+  for (const row of downstreamBlocks(goal, blocks, parents)) {
+    exclude.add(row.goal);
+  }
+  return exclude;
 }
 
 export function sameCivilDate(left: CivilDate, right: CivilDate): boolean {
@@ -408,36 +441,54 @@ function parseNamedDate(phrase: string, today: CivilDate): CivilDate | null {
     /^(sun|mon|tue|wed|thu|fri|sat)[a-z]*\s+/,
     "",
   );
-  const dayMonth = /^(\d{1,2})\s+([a-z]+)$/.exec(withoutWeekday);
-  if (dayMonth !== null) {
-    const dayText = dayMonth[1];
-    const monthText = dayMonth[2];
+  const dayMonthYear = /^(\d{1,2})\s+([a-z]+)(?:\s+(\d{4}))?$/.exec(
+    withoutWeekday,
+  );
+  if (dayMonthYear !== null) {
+    const dayText = dayMonthYear[1];
+    const monthText = dayMonthYear[2];
+    const yearText = dayMonthYear[3];
     if (dayText === undefined || monthText === undefined) return null;
     const month = monthIndex(monthText);
     if (month === null) return null;
-    return civilInYear(today.year, Number(dayText), month);
+    return namedCivil(today, Number(dayText), month, yearText);
   }
-  const monthDay = /^([a-z]+)\s+(\d{1,2})$/.exec(withoutWeekday);
-  if (monthDay !== null) {
-    const monthText = monthDay[1];
-    const dayText = monthDay[2];
+  const monthDayYear = /^([a-z]+)\s+(\d{1,2})(?:\s+(\d{4}))?$/.exec(
+    withoutWeekday,
+  );
+  if (monthDayYear !== null) {
+    const monthText = monthDayYear[1];
+    const dayText = monthDayYear[2];
+    const yearText = monthDayYear[3];
     if (monthText === undefined || dayText === undefined) return null;
     const month = monthIndex(monthText);
     if (month === null) return null;
-    return civilInYear(today.year, Number(dayText), month);
+    return namedCivil(today, Number(dayText), month, yearText);
   }
   const weekdayOnly = weekdayIndex(phrase);
   if (weekdayOnly !== null) return nextWeekdayDate(today, weekdayOnly);
   return null;
 }
 
-function civilInYear(
-  year: number,
+function namedCivil(
+  today: CivilDate,
   day: number,
   month: number,
+  yearText: string | undefined,
 ): CivilDate | null {
-  if (!Number.isInteger(day) || day < 1 || day > 31) return null;
-  return validCivil(year, month, day);
+  if (yearText !== undefined) {
+    return validCivil(Number(yearText), month, day);
+  }
+  const inCurrentYear = validCivil(today.year, month, day);
+  if (inCurrentYear === null) return null;
+  if (!civilBefore(inCurrentYear, today)) return inCurrentYear;
+  return validCivil(today.year + 1, month, day);
+}
+
+function civilBefore(left: CivilDate, right: CivilDate): boolean {
+  if (left.year !== right.year) return left.year < right.year;
+  if (left.month !== right.month) return left.month < right.month;
+  return left.day < right.day;
 }
 
 function civilFromParts(
@@ -492,10 +543,69 @@ function weekdayIndex(name: string): number | null {
   return null;
 }
 
-function weekdayShort(year: number, month: number, day: number): string {
-  const index = weekdaySunday0(year, month, day);
-  const label = WEEKDAYS[index];
-  return label === undefined ? "" : label;
+function formatCivilDay(
+  date: CivilDate,
+  includeYear: boolean,
+  includeWeekday: boolean,
+): string {
+  const utc = new Date(Date.UTC(date.year, date.month - 1, date.day));
+  const formatter = civilDayFormatter(includeWeekday, includeYear);
+  const parts = formatter.formatToParts(utc);
+  const weekday = partValue(parts, "weekday");
+  const day = partValue(parts, "day");
+  const month = partValue(parts, "month");
+  const year = partValue(parts, "year");
+  if (day === null || month === null) return "Due";
+  const pieces: string[] = [];
+  if (includeWeekday && weekday !== null) pieces.push(weekday);
+  pieces.push(day);
+  pieces.push(month);
+  if (includeYear && year !== null) pieces.push(year);
+  return pieces.join(" ");
+}
+
+function civilDayFormatter(
+  includeWeekday: boolean,
+  includeYear: boolean,
+): Intl.DateTimeFormat {
+  if (includeWeekday && includeYear) {
+    return new Intl.DateTimeFormat("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+  }
+  if (includeWeekday) {
+    return new Intl.DateTimeFormat("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      timeZone: "UTC",
+    });
+  }
+  if (includeYear) {
+    return new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+  }
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
+function partValue(
+  parts: Intl.DateTimeFormatPart[],
+  type: Intl.DateTimeFormatPartTypes,
+): string | null {
+  const part = parts.find((item) => item.type === type);
+  return part === undefined ? null : part.value;
 }
 
 function weekdaySunday0(year: number, month: number, day: number): number {

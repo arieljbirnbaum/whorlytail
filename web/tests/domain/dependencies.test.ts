@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  blockedByGoals,
+  blockedGoals,
   type DependencyEdge,
   edgesWithoutGoal,
   goalIsBlocked,
@@ -128,6 +130,12 @@ test("a finished goal with an unfinished requirement is blocked", () => {
     ),
     true,
   );
+});
+
+test("blocked-by and blocked lists follow edge direction", () => {
+  const blocks = [edge("goal-b", "goal-a"), edge("goal-a", "goal-c")];
+  assert.deepEqual(blockedByGoals("goal-a", blocks), ["goal-b"]);
+  assert.deepEqual(blockedGoals("goal-a", blocks), ["goal-c"]);
 });
 
 test("removing a goal drops edges that touch it", () => {

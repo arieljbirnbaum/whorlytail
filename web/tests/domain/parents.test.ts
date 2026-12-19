@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  descendantIds,
+  downstreamBlocks,
+  parentChain,
+  parentOf,
   parentsWithoutEdge,
   parentsWithoutGoal,
   setParentLink,
@@ -46,6 +50,39 @@ test("parentsWithoutGoal drops links that name the goal as child or parent", () 
     { child: "goal-d", parent: "goal-e" },
   ]);
   assert.equal(parentsWithoutGoal(links, "goal-z"), links);
+});
+
+test("parent chain walks containment from the root down", () => {
+  const links = [
+    { child: "notes", parent: "launch" },
+    { child: "launch", parent: "alpha" },
+  ];
+  assert.equal(parentOf("notes", links), "launch");
+  assert.deepEqual(parentChain("notes", links), ["alpha", "launch"]);
+});
+
+test("descendants include nested children and skip the goal itself", () => {
+  const found = descendantIds("alpha", [
+    { child: "launch", parent: "alpha" },
+    { child: "notes", parent: "launch" },
+    { child: "invite", parent: "other" },
+  ]);
+  assert.deepEqual([...found].sort(), ["launch", "notes"]);
+});
+
+test("a parent shows as a via-parent block and is not listed twice", () => {
+  const rows = downstreamBlocks(
+    "notes",
+    [
+      { blocker: "notes", blocked: "launch" },
+      { blocker: "notes", blocked: "invite" },
+    ],
+    [{ child: "notes", parent: "launch" }],
+  );
+  assert.deepEqual(rows, [
+    { goal: "launch", viaParent: true },
+    { goal: "invite", viaParent: false },
+  ]);
 });
 
 test("parentsWithoutEdge drops a parent that used that dependency edge", () => {

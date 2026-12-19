@@ -57,6 +57,24 @@ export function edgesWithoutGoal(
   return filtered.length === edges.length ? edges : filtered;
 }
 
+export function blockedByGoals(
+  goal: string,
+  blocks: readonly DependencyEdge[],
+): readonly string[] {
+  return blocks
+    .filter((edge) => edge.blocked === goal)
+    .map((edge) => edge.blocker);
+}
+
+export function blockedGoals(
+  goal: string,
+  blocks: readonly DependencyEdge[],
+): readonly string[] {
+  return blocks
+    .filter((edge) => edge.blocker === goal)
+    .map((edge) => edge.blocked);
+}
+
 export function goalIsBlocked(
   goal: string,
   edges: readonly DependencyEdge[],

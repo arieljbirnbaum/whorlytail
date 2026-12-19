@@ -10,24 +10,33 @@ import {
   watch,
 } from "vue";
 import { resolveInstantMs } from "../domain/datetime.ts";
-import type { DependencyEdge } from "../domain/dependencies.ts";
+import {
+  blockedByGoals,
+  type DependencyEdge,
+} from "../domain/dependencies.ts";
 import {
   type GoalRecord,
   type GoalState,
   goalStates,
   isGoalState,
 } from "../domain/goals.ts";
-import type { ParentLink } from "../domain/parents.ts";
+import {
+  downstreamBlocks,
+  type ParentLink,
+  parentChain,
+  parentOf,
+} from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import type { ViewActions } from "../ui/contract.ts";
 import {
   addCivilDays,
-  blockedByGoals,
+  blockedByPickerExclude,
+  blocksPickerExclude,
   type CivilDate,
   type CivilTime,
   civilToday,
-  downstreamBlocks,
+  cycleRangeLabelFor,
   dueHumanLabel,
   dueParts,
   dueTimeLabel,
@@ -36,17 +45,26 @@ import {
   matchingGoals,
   mondayFirstCalendar,
   monthHeading,
-  parentChain,
-  parentOf,
+  parentPickerExclude,
   parseNaturalDue,
   sameCivilDate,
   shiftMonth,
   wallDue,
 } from "../ui/goal-edit.ts";
-import { cycleSpanLabel, goalStateLabel } from "../ui/labels.ts";
+import { goalStateLabel } from "../ui/labels.ts";
 import type { GoalEditTarget } from "../ui/model.ts";
 
 const DEFAULT_DUE_TIME: CivilTime = { hour: 9, minute: 0 };
+const PERSIST_DELAY_MS = 400;
+
+type CardPopover =
+  | "status"
+  | "parent"
+  | "blockedBy"
+  | "blocks"
+  | "due"
+  | "schedule"
+  | "link";
 
 const props = defineProps<{
   target: GoalEditTarget;
@@ -72,27 +90,27 @@ const titleInput = useTemplateRef<HTMLInputElement>("titleInput");
 const editor = ref<Editor | null>(null);
 const title = ref("");
 const saved = ref(false);
-const statusOpen = ref(false);
-const parentOpen = ref(false);
-const picker = ref<"blockedBy" | "blocks" | null>(null);
-const dueOpen = ref(false);
-const scheduleOpen = ref(false);
-const linkOpen = ref(false);
+const popover = ref<CardPopover | null>(null);
 const linkQuery = ref("");
 const dueDraft = ref("");
+const dueError = ref("");
 const dueHour = ref(DEFAULT_DUE_TIME.hour);
 const dueMinute = ref(DEFAULT_DUE_TIME.minute);
-const calendarYear = ref(2026);
-const calendarMonth = ref(12);
 const nowMs = ref(Date.now());
+const initialDay = civilToday(nowMs.value, props.timeZone);
+const calendarYear = ref(initialDay === null ? 2026 : initialDay.year);
+const calendarMonth = ref(initialDay === null ? 1 : initialDay.month);
 
 let editorReady: Promise<void> | null = null;
 let suppress = false;
 let description = "";
+let persistTimer: number | null = null;
+let loadGeneration = 0;
 const draftGoalId = ref<string | null>(null);
+const sessionGoalId = ref<string | null>(null);
 
 const editingGoalId = computed((): string | null => {
-  if (props.target.kind === "edit") return props.target.goal;
+  if (sessionGoalId.value !== null) return sessionGoalId.value;
   return draftGoalId.value;
 });
 
@@ -151,7 +169,7 @@ const dueLabel = computed((): string => {
   if (row === null) return "Add due date";
   const ms = resolveInstantMs(row.due);
   if (ms === null) return "Add due date";
-  return `Due ${dueHumanLabel(ms, props.timeZone)}`;
+  return `Due ${dueHumanLabel(ms, props.timeZone, nowMs.value)}`;
 });
 
 const dueTime = computed((): string => {
@@ -165,25 +183,44 @@ const dueTime = computed((): string => {
 const scheduleLabel = computed((): string => {
   const cycle = scheduleCycle.value;
   if (cycle === null) return "On tray";
-  for (const track of props.tracks) {
-    for (const item of track.cycles) {
-      if (item.cycle !== cycle) continue;
-      return cycleSpanLabel({
-        startMs: resolveInstantMs(item.interval.startTime),
-        endMs: resolveInstantMs(item.interval.endTime),
-        timeZone: props.timeZone,
-      });
-    }
-  }
-  return "Scheduled";
+  return cycleRangeLabelFor(props.tracks, cycle, props.timeZone);
 });
 
-const otherGoals = computed((): readonly GoalRecord[] => {
-  return matchingGoals(props.goals, "", editingGoalId.value);
+const parentCandidates = computed((): readonly GoalRecord[] => {
+  return matchingGoals(
+    props.goals,
+    "",
+    parentPickerExclude(editingGoalId.value, props.parents),
+  );
+});
+
+const blockedByCandidates = computed((): readonly GoalRecord[] => {
+  return matchingGoals(
+    props.goals,
+    "",
+    blockedByPickerExclude(editingGoalId.value, props.blocks),
+  );
+});
+
+const blocksCandidates = computed((): readonly GoalRecord[] => {
+  return matchingGoals(
+    props.goals,
+    "",
+    blocksPickerExclude(editingGoalId.value, props.blocks, props.parents),
+  );
+});
+
+const pickerCandidates = computed((): readonly GoalRecord[] => {
+  if (popover.value === "blockedBy") return blockedByCandidates.value;
+  if (popover.value === "blocks") return blocksCandidates.value;
+  return [];
 });
 
 const linkMatches = computed((): readonly GoalRecord[] => {
-  return matchingGoals(props.goals, linkQuery.value, editingGoalId.value);
+  const exclude = new Set<string>();
+  const id = editingGoalId.value;
+  if (id !== null) exclude.add(id);
+  return matchingGoals(props.goals, linkQuery.value, exclude);
 });
 
 const cycleOptions = computed(
@@ -193,11 +230,7 @@ const cycleOptions = computed(
       for (const cycle of track.cycles) {
         rows.push({
           id: cycle.cycle,
-          label: cycleSpanLabel({
-            startMs: resolveInstantMs(cycle.interval.startTime),
-            endMs: resolveInstantMs(cycle.interval.endTime),
-            timeZone: props.timeZone,
-          }),
+          label: cycleRangeLabelFor(props.tracks, cycle.cycle, props.timeZone),
         });
       }
     }
@@ -225,16 +258,24 @@ watch(
   (target) => {
     const promoted =
       target.kind === "edit" && draftGoalId.value === target.goal;
-    if (promoted) return;
+    if (promoted) {
+      sessionGoalId.value = target.goal;
+      return;
+    }
+    flushPersist();
     draftGoalId.value = null;
     saved.value = false;
     closePopovers();
+    const generation = loadGeneration + 1;
+    loadGeneration = generation;
     suppress = true;
     if (target.kind === "create") {
+      sessionGoalId.value = null;
       description = "";
       title.value = "";
       destroyEditor();
       void ensureEditor().then(() => {
+        if (generation !== loadGeneration) return;
         editor.value?.commands.setContent(descriptionDocument(""), {
           emitUpdate: false,
         });
@@ -243,10 +284,12 @@ watch(
       });
       return;
     }
+    sessionGoalId.value = target.goal;
     const found = props.goals.get(target.goal);
     description = found === undefined ? "" : found.description;
     title.value = found === undefined ? "" : found.title;
     void ensureEditor().then(() => {
+      if (generation !== loadGeneration) return;
       editor.value?.commands.setContent(descriptionDocument(description), {
         emitUpdate: false,
       });
@@ -260,6 +303,7 @@ watch(
 watch(record, (next) => {
   if (next === null || props.target.kind === "create") return;
   if (suppress) return;
+  if (persistTimer !== null) return;
   if (title.value === next.title && description === next.description) return;
   suppress = true;
   if (title.value !== next.title) title.value = next.title;
@@ -283,6 +327,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  flushPersist();
   destroyEditor();
 });
 
@@ -305,10 +350,12 @@ function ensureEditor(): Promise<void> {
         if (suppress) return;
         description = editor.value?.getText({ blockSeparator: "\n" }) ?? "";
         refreshLinkPicker();
-        if (props.target.kind === "create" && draftGoalId.value === null) {
-          return;
-        }
-        persistText();
+        if (editingGoalId.value === null) return;
+        schedulePersist();
+      },
+      onBlur: () => {
+        if (editingGoalId.value === null) return;
+        flushPersist();
       },
       editorProps: {
         attributes: {
@@ -337,30 +384,61 @@ function persistText(): void {
     if (nextTitle.trim().length === 0 && body.trim().length === 0) return;
     const created = props.actions.addGoal(props.plan, nextTitle, body);
     draftGoalId.value = created;
+    sessionGoalId.value = created;
     saved.value = true;
     emit("created", created);
+    return;
+  }
+  if (
+    record.value !== null &&
+    record.value.title === nextTitle &&
+    record.value.description === body
+  ) {
+    saved.value = true;
     return;
   }
   props.actions.editGoal(props.plan, existing, nextTitle, body);
   saved.value = true;
 }
 
-function onTitleInput(): void {
-  if (props.target.kind === "create" && draftGoalId.value === null) return;
+function schedulePersist(): void {
+  saved.value = false;
+  if (persistTimer !== null) window.clearTimeout(persistTimer);
+  persistTimer = window.setTimeout(() => {
+    persistTimer = null;
+    persistText();
+  }, PERSIST_DELAY_MS);
+}
+
+function flushPersist(): void {
+  if (persistTimer !== null) {
+    window.clearTimeout(persistTimer);
+    persistTimer = null;
+  }
   persistText();
+}
+
+function onTitleInput(): void {
+  if (editingGoalId.value === null) return;
+  schedulePersist();
 }
 
 function onTitleKey(event: KeyboardEvent): void {
   if (event.key !== "Enter") return;
   event.preventDefault();
-  persistText();
+  flushPersist();
   void nextTick().then(() => {
     focusNotes();
   });
 }
 
+function onTitleBlur(): void {
+  if (editingGoalId.value === null) return;
+  flushPersist();
+}
+
 function onClose(): void {
-  persistText();
+  flushPersist();
   emit("close");
 }
 
@@ -374,7 +452,7 @@ function onParentPick(parent: string): void {
   const id = ensurePersistedGoal();
   if (id === null) return;
   props.actions.setParent(props.plan, id, parent);
-  parentOpen.value = false;
+  popover.value = null;
   saved.value = true;
 }
 
@@ -383,12 +461,12 @@ function onUnsetParent(): void {
   const id = editingGoalId.value;
   if (id === null) return;
   props.actions.unsetParent(props.plan, id);
-  parentOpen.value = false;
+  popover.value = null;
   saved.value = true;
 }
 
 function onOpenCrumb(goal: string): void {
-  persistText();
+  flushPersist();
   emit("openGoal", goal);
 }
 
@@ -397,7 +475,7 @@ function onAddBlockedBy(blocker: string): void {
   const id = ensurePersistedGoal();
   if (id === null) return;
   props.actions.addRequirement(props.plan, blocker, id);
-  picker.value = null;
+  popover.value = null;
   saved.value = true;
 }
 
@@ -406,7 +484,7 @@ function onAddBlocks(blocked: string): void {
   const id = ensurePersistedGoal();
   if (id === null) return;
   props.actions.addRequirement(props.plan, id, blocked);
-  picker.value = null;
+  popover.value = null;
   saved.value = true;
 }
 
@@ -431,7 +509,7 @@ function onPickState(next: GoalState): void {
   const id = ensurePersistedGoal();
   if (id === null) return;
   props.actions.setGoalState(props.plan, id, next);
-  statusOpen.value = false;
+  popover.value = null;
   saved.value = true;
 }
 
@@ -441,7 +519,7 @@ function onPickSchedule(cycle: string): void {
   if (id === null) return;
   if (cycle.length === 0) props.actions.unsetSchedule(props.plan, id);
   else props.actions.setSchedule(props.plan, id, cycle);
-  scheduleOpen.value = false;
+  popover.value = null;
   saved.value = true;
 }
 
@@ -452,6 +530,7 @@ function applyDue(date: CivilDate, time: CivilTime): void {
   props.actions.setDue(props.plan, id, wallDue(date, time, props.timeZone));
   dueHour.value = time.hour;
   dueMinute.value = time.minute;
+  dueError.value = "";
   saved.value = true;
 }
 
@@ -460,7 +539,8 @@ function onClearDue(): void {
   const id = editingGoalId.value;
   if (id === null) return;
   props.actions.unsetDue(props.plan, id);
-  dueOpen.value = false;
+  popover.value = null;
+  dueError.value = "";
   saved.value = true;
 }
 
@@ -477,7 +557,10 @@ function onDueDraft(): void {
     props.timeZone,
     { hour: dueHour.value, minute: dueMinute.value },
   );
-  if (parsed === null) return;
+  if (parsed === null) {
+    dueError.value = "Could not read that date";
+    return;
+  }
   if (parsed.kind === "clear") {
     onClearDue();
     return;
@@ -504,8 +587,6 @@ function onQuickDue(days: number): void {
 }
 
 function onNextMonday(): void {
-  const day = today.value;
-  if (day === null) return;
   const parsed = parseNaturalDue("next mon", nowMs.value, props.timeZone, {
     hour: dueHour.value,
     minute: dueMinute.value,
@@ -537,12 +618,14 @@ function onDelete(): void {
 
 function ensurePersistedGoal(): string | null {
   if (props.actions === null) return null;
+  flushPersist();
   const existing = editingGoalId.value;
   if (existing !== null) return existing;
   const nextTitle = title.value;
   const body = editor.value?.getText({ blockSeparator: "\n" }) ?? description;
   const created = props.actions.addGoal(props.plan, nextTitle, body);
   draftGoalId.value = created;
+  sessionGoalId.value = created;
   saved.value = true;
   emit("created", created);
   return created;
@@ -565,37 +648,18 @@ function descriptionDocument(text: string): JSONContent {
 }
 
 function closePopovers(): void {
-  statusOpen.value = false;
-  parentOpen.value = false;
-  picker.value = null;
-  dueOpen.value = false;
-  scheduleOpen.value = false;
-  linkOpen.value = false;
+  popover.value = null;
 }
 
-function toggleStatus(): void {
-  const next = !statusOpen.value;
-  closePopovers();
-  statusOpen.value = next;
-}
-
-function toggleParent(): void {
-  const next = !parentOpen.value;
-  closePopovers();
-  parentOpen.value = next;
-}
-
-function togglePicker(kind: "blockedBy" | "blocks"): void {
-  const next = picker.value === kind ? null : kind;
-  closePopovers();
-  picker.value = next;
+function togglePopover(kind: CardPopover): void {
+  popover.value = popover.value === kind ? null : kind;
 }
 
 function toggleDue(): void {
-  const next = !dueOpen.value;
-  closePopovers();
-  dueOpen.value = next;
-  if (!next) return;
+  const opening = popover.value !== "due";
+  popover.value = opening ? "due" : null;
+  if (!opening) return;
+  dueError.value = "";
   nowMs.value = Date.now();
   const selected = selectedDueDate.value;
   if (selected !== null) {
@@ -617,20 +681,20 @@ function toggleDue(): void {
   calendarMonth.value = day.month;
 }
 
-function toggleSchedule(): void {
-  const next = !scheduleOpen.value;
-  closePopovers();
-  scheduleOpen.value = next;
+function notesBeforeCaret(): string {
+  const current = editor.value;
+  if (current === null) return description;
+  return current.state.doc.textBetween(0, current.state.selection.from, "\n");
 }
 
 function refreshLinkPicker(): void {
-  const found = linkQueryFromNotes(description);
+  const found = linkQueryFromNotes(notesBeforeCaret());
   if (found === null) {
-    linkOpen.value = false;
+    if (popover.value === "link") popover.value = null;
     linkQuery.value = "";
     return;
   }
-  linkOpen.value = true;
+  popover.value = "link";
   linkQuery.value = found.query;
 }
 
@@ -638,34 +702,29 @@ function onPickLink(goal: string, direction: "blockedBy" | "blocks"): void {
   if (direction === "blockedBy") onAddBlockedBy(goal);
   else onAddBlocks(goal);
   stripLinkQuery();
-  linkOpen.value = false;
+  popover.value = null;
 }
 
 function stripLinkQuery(): void {
-  const found = linkQueryFromNotes(description);
+  const current = editor.value;
+  if (current === null) return;
+  const before = notesBeforeCaret();
+  const found = linkQueryFromNotes(before);
   if (found === null) return;
-  const cut = description.length - found.query.length - 1;
-  const next = description.slice(0, Math.max(0, cut)).trimEnd();
-  description = next;
-  suppress = true;
-  editor.value?.commands.setContent(descriptionDocument(next), {
-    emitUpdate: false,
-  });
-  suppress = false;
-  persistText();
+  const from = current.state.selection.from;
+  const cut = found.query.length + 1;
+  current
+    .chain()
+    .deleteRange({ from: Math.max(1, from - cut), to: from })
+    .run();
+  description = current.getText({ blockSeparator: "\n" });
+  flushPersist();
 }
 
 function onBackdropKey(event: KeyboardEvent): void {
   if (event.key !== "Escape") return;
   event.preventDefault();
-  if (
-    statusOpen.value ||
-    parentOpen.value ||
-    picker.value !== null ||
-    dueOpen.value ||
-    scheduleOpen.value ||
-    linkOpen.value
-  ) {
+  if (popover.value !== null) {
     closePopovers();
     return;
   }
@@ -709,6 +768,18 @@ function onDueMinuteInput(event: Event): void {
   dueMinute.value = minute;
   onDueTimeChange();
 }
+
+function linkBlockedByDisabled(goal: string): boolean {
+  return blockedByPickerExclude(editingGoalId.value, props.blocks).has(goal);
+}
+
+function linkBlocksDisabled(goal: string): boolean {
+  return blocksPickerExclude(
+    editingGoalId.value,
+    props.blocks,
+    props.parents,
+  ).has(goal);
+}
 </script>
 
 <template>
@@ -717,7 +788,7 @@ function onDueMinuteInput(event: Event): void {
     id="goal-edit-modal"
     role="dialog"
     aria-modal="true"
-    aria-labelledby="goal-edit-title-input"
+    aria-label="Goal card"
     @click="onBackdrop"
     @keydown="onBackdropKey"
   >
@@ -738,7 +809,7 @@ function onDueMinuteInput(event: Event): void {
             type="button"
             class="goal-card-crumb goal-card-crumb-set"
             aria-label="Parent goal"
-            @click="toggleParent"
+            @click="togglePopover('parent')"
           >
             {{ parentId === null ? "Add parent" : "Change" }}
           </button>
@@ -757,7 +828,7 @@ function onDueMinuteInput(event: Event): void {
       </header>
 
       <div
-        v-if="parentOpen"
+        v-if="popover === 'parent'"
         class="goal-card-popover"
         role="listbox"
         aria-label="Choose parent"
@@ -771,7 +842,7 @@ function onDueMinuteInput(event: Event): void {
           No parent
         </button>
         <button
-          v-for="goal in otherGoals"
+          v-for="goal in parentCandidates"
           :key="goal.id"
           type="button"
           class="goal-card-option"
@@ -789,8 +860,8 @@ function onDueMinuteInput(event: Event): void {
           id="goal-edit-state"
           aria-label="Goal status"
           :data-state="state"
-          :aria-expanded="statusOpen"
-          @click="toggleStatus"
+          :aria-expanded="popover === 'status'"
+          @click="togglePopover('status')"
         >
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <circle
@@ -817,11 +888,12 @@ function onDueMinuteInput(event: Event): void {
               />
             </g>
             <g v-else-if="state === 'completed'">
-              <circle cx="10" cy="10" r="8" fill="#6f8f71" />
+              <circle cx="10" cy="10" r="8" fill="currentColor" />
               <path
+                class="goal-status-check"
                 d="M6 10.2 8.6 13 14 7.4"
                 fill="none"
-                stroke="#fffdf8"
+                stroke="currentColor"
                 stroke-width="1.8"
                 stroke-linecap="round"
                 stroke-linejoin="round"
@@ -856,11 +928,13 @@ function onDueMinuteInput(event: Event): void {
           v-model="title"
           @input="onTitleInput"
           @keydown="onTitleKey"
+          @blur="onTitleBlur"
         />
       </div>
+      <p class="goal-card-title-hint">Enter captures the title</p>
 
       <div
-        v-if="statusOpen"
+        v-if="popover === 'status'"
         class="goal-card-popover"
         role="listbox"
         aria-label="Goal status"
@@ -881,15 +955,13 @@ function onDueMinuteInput(event: Event): void {
       <div class="goal-edit-body-host">
         <div ref="bodyHost"></div>
         <p class="goal-card-notes-hint">
-          Enter captures the title · Shift+Enter for a newline · Type @ or / to
-          link
+          Type @ or / to link a goal
         </p>
       </div>
 
-      <div
-        v-if="linkOpen"
+      <section
+        v-if="popover === 'link'"
         class="goal-card-popover"
-        role="listbox"
         aria-label="Link a goal"
       >
         <p class="goal-card-popover-label">Link a goal</p>
@@ -902,6 +974,7 @@ function onDueMinuteInput(event: Event): void {
           <button
             type="button"
             class="goal-card-link-act"
+            :disabled="linkBlockedByDisabled(goal.id)"
             @click="onPickLink(goal.id, 'blockedBy')"
           >
             Blocked by
@@ -909,12 +982,13 @@ function onDueMinuteInput(event: Event): void {
           <button
             type="button"
             class="goal-card-link-act"
+            :disabled="linkBlocksDisabled(goal.id)"
             @click="onPickLink(goal.id, 'blocks')"
           >
             Blocks
           </button>
         </div>
-      </div>
+      </section>
 
       <fieldset class="goal-card-flow">
         <legend class="visually-hidden">Dependencies</legend>
@@ -937,7 +1011,7 @@ function onDueMinuteInput(event: Event): void {
             type="button"
             class="goal-card-add"
             aria-label="Add blocker"
-            @click="togglePicker('blockedBy')"
+            @click="togglePopover('blockedBy')"
           >
             + Blocker
           </button>
@@ -966,7 +1040,7 @@ function onDueMinuteInput(event: Event): void {
             type="button"
             class="goal-card-add"
             aria-label="Add blocked goal"
-            @click="togglePicker('blocks')"
+            @click="togglePopover('blocks')"
           >
             + Blocks
           </button>
@@ -974,19 +1048,19 @@ function onDueMinuteInput(event: Event): void {
       </fieldset>
 
       <div
-        v-if="picker !== null"
+        v-if="popover === 'blockedBy' || popover === 'blocks'"
         class="goal-card-popover"
         role="listbox"
-        :aria-label="picker === 'blockedBy' ? 'Add blocker' : 'Add blocked goal'"
+        :aria-label="popover === 'blockedBy' ? 'Add blocker' : 'Add blocked goal'"
       >
         <button
-          v-for="goal in otherGoals"
+          v-for="goal in pickerCandidates"
           :key="goal.id"
           type="button"
           class="goal-card-option"
           role="option"
           @click="
-            picker === 'blockedBy'
+            popover === 'blockedBy'
               ? onAddBlockedBy(goal.id)
               : onAddBlocks(goal.id)
           "
@@ -1001,7 +1075,7 @@ function onDueMinuteInput(event: Event): void {
           class="goal-card-chip"
           id="goal-edit-schedule"
           aria-label="Schedule cycle"
-          @click="toggleSchedule"
+          @click="togglePopover('schedule')"
         >
           Schedule {{ scheduleLabel }}
         </button>
@@ -1026,8 +1100,8 @@ function onDueMinuteInput(event: Event): void {
       </footer>
 
       <div
-        v-if="scheduleOpen"
-        class="goal-card-popover"
+        v-if="popover === 'schedule'"
+        class="goal-card-popover goal-card-popover-foot"
         role="listbox"
         aria-label="Schedule cycle"
       >
@@ -1051,7 +1125,7 @@ function onDueMinuteInput(event: Event): void {
         </button>
       </div>
 
-      <div v-if="dueOpen" class="goal-due-popover">
+      <div v-if="popover === 'due'" class="goal-due-popover">
         <header class="goal-due-head">
           <input
             class="goal-due-natural"
@@ -1062,12 +1136,25 @@ function onDueMinuteInput(event: Event): void {
           />
           <span>Natural date</span>
         </header>
+        <p v-if="dueError.length > 0" class="goal-due-error" role="alert">
+          {{ dueError }}
+        </p>
         <div class="goal-due-month">
-          <button type="button" class="ghost" @click="onShiftCalendar(-1)">
+          <button
+            type="button"
+            class="ghost"
+            aria-label="Previous month"
+            @click="onShiftCalendar(-1)"
+          >
             ‹
           </button>
           <p>{{ monthHeading(calendarYear, calendarMonth) }}</p>
-          <button type="button" class="ghost" @click="onShiftCalendar(1)">
+          <button
+            type="button"
+            class="ghost"
+            aria-label="Next month"
+            @click="onShiftCalendar(1)"
+          >
             ›
           </button>
         </div>

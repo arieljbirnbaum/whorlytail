@@ -1,39 +1,20 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveInstantMs } from "../../src/domain/datetime.ts";
+import type { GoalRecord } from "../../src/domain/goals.ts";
 import {
   addCivilDays,
-  downstreamBlocks,
+  blockedByPickerExclude,
+  blocksPickerExclude,
+  cycleRangeLabel,
   dueHumanLabel,
   linkQueryFromNotes,
+  matchingGoals,
   mondayFirstCalendar,
-  parentChain,
+  parentPickerExclude,
   parseNaturalDue,
   wallDue,
 } from "../../src/ui/goal-edit.ts";
-
-test("parent chain walks containment from the root down", () => {
-  const chain = parentChain("notes", [
-    { child: "notes", parent: "launch" },
-    { child: "launch", parent: "alpha" },
-  ]);
-  assert.deepEqual(chain, ["alpha", "launch"]);
-});
-
-test("a parent shows as a via-parent block and is not listed twice", () => {
-  const rows = downstreamBlocks(
-    "notes",
-    [
-      { blocker: "notes", blocked: "launch" },
-      { blocker: "notes", blocked: "invite" },
-    ],
-    [{ child: "notes", parent: "launch" }],
-  );
-  assert.deepEqual(rows, [
-    { goal: "launch", viaParent: true },
-    { goal: "invite", viaParent: false },
-  ]);
-});
 
 test("due labels use weekday and the plan timezone", () => {
   const ms = resolveInstantMs({
@@ -41,7 +22,18 @@ test("due labels use weekday and the plan timezone", () => {
   });
   assert.equal(ms === null, false);
   if (ms === null) return;
-  assert.equal(dueHumanLabel(ms, "Europe/Berlin"), "Fri 18 Dec");
+  const now = Date.parse("2026-12-18T10:00:00.000Z");
+  assert.equal(dueHumanLabel(ms, "Europe/Berlin", now), "Fri 18 Dec");
+});
+
+test("due labels include the year when it differs from today", () => {
+  const ms = resolveInstantMs({
+    wall: { local: "2027-01-05T09:00:00", timeZone: "UTC" },
+  });
+  assert.equal(ms === null, false);
+  if (ms === null) return;
+  const now = Date.parse("2026-12-18T10:00:00.000Z");
+  assert.equal(dueHumanLabel(ms, "UTC", now), "Tue 5 Jan 2027");
 });
 
 test("natural dates read today, tomorrow, next Monday, and a named day", () => {
@@ -84,6 +76,36 @@ test("natural dates read today, tomorrow, next Monday, and a named day", () => {
   });
 });
 
+test("yearless named dates roll forward past today and explicit years parse", () => {
+  const now = Date.parse("2026-12-18T10:00:00.000Z");
+  const time = { hour: 9, minute: 0 };
+  assert.deepEqual(parseNaturalDue("5 Jan", now, "UTC", time), {
+    kind: "when",
+    year: 2027,
+    month: 1,
+    day: 5,
+    hour: 9,
+    minute: 0,
+  });
+  assert.deepEqual(parseNaturalDue("Jan 5", now, "UTC", time), {
+    kind: "when",
+    year: 2027,
+    month: 1,
+    day: 5,
+    hour: 9,
+    minute: 0,
+  });
+  assert.deepEqual(parseNaturalDue("19 Dec 2027", now, "UTC", time), {
+    kind: "when",
+    year: 2027,
+    month: 12,
+    day: 19,
+    hour: 9,
+    minute: 0,
+  });
+  assert.equal(parseNaturalDue("next tuesday 9am", now, "UTC", time), null);
+});
+
 test("the calendar grid starts on Monday", () => {
   const cells = mondayFirstCalendar(2026, 12);
   const first = cells[0];
@@ -122,3 +144,65 @@ test("wall due keeps the plan timezone", () => {
     day: 1,
   });
 });
+
+test("parent picker hides the current parent and descendants", () => {
+  const goals = goalMap([
+    goal("alpha", "Alpha"),
+    goal("launch", "Launch"),
+    goal("notes", "Notes"),
+    goal("invite", "Invite"),
+  ]);
+  const exclude = parentPickerExclude("launch", [
+    { child: "launch", parent: "alpha" },
+    { child: "notes", parent: "launch" },
+  ]);
+  assert.deepEqual(
+    matchingGoals(goals, "", exclude).map((row) => row.id),
+    ["invite"],
+  );
+});
+
+test("dependency pickers hide existing edges and the implied parent block", () => {
+  const goals = goalMap([
+    goal("alpha", "Alpha"),
+    goal("launch", "Launch"),
+    goal("notes", "Notes"),
+    goal("invite", "Invite"),
+  ]);
+  const blocks = [
+    { blocker: "invite", blocked: "notes" },
+    { blocker: "notes", blocked: "alpha" },
+  ];
+  const parents = [{ child: "notes", parent: "launch" }];
+  assert.deepEqual(
+    matchingGoals(goals, "", blockedByPickerExclude("notes", blocks)).map(
+      (row) => row.id,
+    ),
+    ["alpha", "launch"],
+  );
+  assert.deepEqual(
+    matchingGoals(goals, "", blocksPickerExclude("notes", blocks, parents)).map(
+      (row) => row.id,
+    ),
+    ["invite"],
+  );
+});
+
+test("cycle range labels use the interval dates", () => {
+  const start = Date.parse("2026-12-15T00:00:00.000Z");
+  const end = Date.parse("2026-12-22T00:00:00.000Z");
+  assert.equal(cycleRangeLabel(start, end, "UTC"), "15 Dec – 22 Dec");
+});
+
+function goal(id: string, title: string): GoalRecord {
+  return {
+    id,
+    title,
+    description: "",
+    state: "needsAction",
+  };
+}
+
+function goalMap(rows: readonly GoalRecord[]): ReadonlyMap<string, GoalRecord> {
+  return new Map(rows.map((row) => [row.id, row]));
+}
