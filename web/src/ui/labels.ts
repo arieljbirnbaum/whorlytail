@@ -32,6 +32,10 @@ export function goalTitleLabel(title: string): string {
   return title.trim().length === 0 ? UNTITLED_GOAL : title;
 }
 
+export function goalTitleIsUntitled(title: string): boolean {
+  return title.trim().length === 0;
+}
+
 export function goalStateLabel(state: GoalState): string {
   if (state === "needsAction") return "Needs action";
   if (state === "inProgress") return "In progress";

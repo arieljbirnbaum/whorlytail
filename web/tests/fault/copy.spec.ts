@@ -89,6 +89,50 @@ test("Focus copy uses Later and Open details", async ({ page }) => {
   );
 });
 
+test("untitled goals stay muted and details say Goal title", async ({
+  page,
+}) => {
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Home");
+  await addGoal(page, "Ready", "");
+  await addGoal(page, "Scratch", "");
+  await clearGoalTitle(page, "Scratch");
+  await openFocus(page);
+  const untitled = page
+    .locator(".focus-row-title")
+    .filter({ hasText: "Untitled goal" });
+  await expect(untitled).toHaveClass(/goal-title-untitled/);
+  await expect(untitled).toHaveCSS("color", "rgb(107, 83, 68)");
+  await expect(untitled).toHaveCSS("font-style", "italic");
+  await expect(untitled).toHaveCSS("font-weight", "500");
+  const named = page.locator(".focus-row-title").filter({ hasText: "Ready" });
+  await expect(named).not.toHaveClass(/goal-title-untitled/);
+  await untitled.click();
+  await expect(page.getByLabel("Goal title")).toBeVisible();
+  await expect(page.getByLabel("Depth title")).toHaveCount(0);
+});
+
+async function clearGoalTitle(page: Page, title: string): Promise<void> {
+  await closeFocusForPlanning(page);
+  const raw = await page
+    .locator("#plan-detail")
+    .getAttribute("data-backlog-version");
+  const before = raw === null ? 0 : Number(raw);
+  await openGoalEdit(page, title);
+  const modal = page.locator("#goal-edit-modal");
+  await modal.getByLabel("Goal title").fill("");
+  await modal.getByRole("button", { name: "Close" }).click();
+  await expect(modal).toBeHidden();
+  await expect
+    .poll(async () => {
+      const next = await page
+        .locator("#plan-detail")
+        .getAttribute("data-backlog-version");
+      return next === null ? 0 : Number(next);
+    })
+    .toBeGreaterThan(before);
+}
+
 async function addBlocker(
   page: Page,
   blockedTitle: string,

@@ -261,7 +261,9 @@ export function paintCalendarLayer(input: {
           style: {
             fontFamily: "Nunito, sans-serif",
             fontSize: 12,
-            fill: ink,
+            fontStyle: occupant.untitled ? "italic" : "normal",
+            fontWeight: occupant.untitled ? "500" : "normal",
+            fill: occupant.untitled ? quiet : ink,
           },
         });
         line.x = labelX;

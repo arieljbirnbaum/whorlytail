@@ -5,7 +5,12 @@ import type { GoalRecord } from "../domain/goals.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { CycleInterval, WireTrackRow } from "../domain/tracks.ts";
 import type { ViewActions } from "../ui/contract.ts";
-import { cyclePlaceLabel, goalStateLabel, goalTitleLabel } from "../ui/labels.ts";
+import {
+  cyclePlaceLabel,
+  goalStateLabel,
+  goalTitleIsUntitled,
+  goalTitleLabel,
+} from "../ui/labels.ts";
 
 const props = defineProps<{
   cycle: string;
@@ -168,7 +173,10 @@ function toDatetimeLocalValue(ms: number | null, timeZone: string): string {
     <ul v-if="occupants.length > 0" class="cycle-card-goals">
       <li v-for="goal in occupants" :key="goal.id">
         <button type="button" class="cycle-card-goal" @click="emit('openGoal', goal.id)">
-          <span>{{ goalTitleLabel(goal.title) }}</span>
+          <span
+            :class="{ 'goal-title-untitled': goalTitleIsUntitled(goal.title) }"
+            >{{ goalTitleLabel(goal.title) }}</span
+          >
           <span class="cycle-card-state">{{ goalStateLabel(goal.state) }}</span>
         </button>
       </li>

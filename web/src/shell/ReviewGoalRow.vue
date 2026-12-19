@@ -6,7 +6,7 @@ import {
   isGoalState,
 } from "../domain/goals.ts";
 import { goalOutcomeOf, type ReviewPlanNotes } from "../domain/review.ts";
-import { goalTitleLabel } from "../ui/labels.ts";
+import { goalTitleIsUntitled, goalTitleLabel } from "../ui/labels.ts";
 
 defineProps<{
   goal: GoalRecord;
@@ -70,7 +70,10 @@ function onOutcomeInput(event: Event): void {
           </option>
         </select>
       </label>
-      <p class="review-row-title">
+      <p
+        class="review-row-title"
+        :class="{ 'goal-title-untitled': goalTitleIsUntitled(goal.title) }"
+      >
         {{ goalTitleLabel(goal.title) }}
       </p>
       <button

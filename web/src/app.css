@@ -1641,3 +1641,17 @@ label {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+.goal-title-untitled {
+  color: var(--wt-quiet);
+  font-style: italic;
+  font-weight: 500;
+}
+
+.focus-row-title.goal-title-untitled,
+.focus-row-title.goal-title-untitled:hover,
+.review-row-title.goal-title-untitled,
+.cycle-card-goal .goal-title-untitled {
+  color: var(--wt-quiet);
+  font-weight: 500;
+}

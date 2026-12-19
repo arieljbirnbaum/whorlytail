@@ -5,6 +5,7 @@ import {
   cycleSpanLabel,
   formatRhythmLabel,
   goalStateLabel,
+  goalTitleIsUntitled,
   goalTitleLabel,
   trackHeading,
 } from "../../src/ui/labels.ts";
@@ -23,6 +24,9 @@ test("untitled goals use a human placeholder", () => {
   assert.equal(goalTitleLabel(""), "Untitled goal");
   assert.equal(goalTitleLabel("   "), "Untitled goal");
   assert.equal(goalTitleLabel("Ship"), "Ship");
+  assert.equal(goalTitleIsUntitled(""), true);
+  assert.equal(goalTitleIsUntitled("   "), true);
+  assert.equal(goalTitleIsUntitled("Ship"), false);
 });
 
 test("a week-long cycle reads as a week of the start day", () => {

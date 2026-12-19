@@ -179,7 +179,7 @@ function descriptionDocument(text: string): JSONContent {
           >Title
           <input
             class="editor-dock-title"
-            aria-label="Depth title"
+            aria-label="Goal title"
             v-model="title"
             @blur="onTitleBlur"
         /></label>

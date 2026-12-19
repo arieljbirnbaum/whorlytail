@@ -3,7 +3,7 @@ import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
-import { goalTitleLabel } from "../ui/labels.ts";
+import { goalTitleIsUntitled, goalTitleLabel } from "../ui/labels.ts";
 
 export type BoardPaintInput = {
   readonly goals: ReadonlyMap<string, GoalRecord>;
@@ -69,14 +69,23 @@ export function occupantsInCycle(input: {
   readonly cycle: string;
   readonly schedule: readonly SchedulePlacement[];
   readonly goals: ReadonlyMap<string, GoalRecord>;
-}): readonly { readonly id: string; readonly title: string }[] {
-  const rows: { readonly id: string; readonly title: string }[] = [];
+}): readonly {
+  readonly id: string;
+  readonly title: string;
+  readonly untitled: boolean;
+}[] {
+  const rows: {
+    readonly id: string;
+    readonly title: string;
+    readonly untitled: boolean;
+  }[] = [];
   for (const placement of input.schedule) {
     if (placement.cycle !== input.cycle) continue;
     const record = input.goals.get(placement.goal);
+    const untitled = record === undefined || goalTitleIsUntitled(record.title);
     const title =
-      record === undefined ? "Untitled goal" : goalTitleLabel(record.title);
-    rows.push({ id: placement.goal, title });
+      record === undefined ? goalTitleLabel("") : goalTitleLabel(record.title);
+    rows.push({ id: placement.goal, title, untitled });
   }
   rows.sort((left, right) => left.title.localeCompare(right.title));
   return rows;

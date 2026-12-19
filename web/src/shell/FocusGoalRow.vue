@@ -13,7 +13,11 @@ import {
   goalStates,
   isGoalState,
 } from "../domain/goals.ts";
-import { goalStateLabel, goalTitleLabel } from "../ui/labels.ts";
+import {
+  goalStateLabel,
+  goalTitleIsUntitled,
+  goalTitleLabel,
+} from "../ui/labels.ts";
 
 const props = defineProps<{
   placement: DoPlacement;
@@ -157,6 +161,7 @@ function onOpenDepth(event: Event): void {
       <button
         type="button"
         class="focus-row-title"
+        :class="{ 'goal-title-untitled': goalTitleIsUntitled(record.title) }"
         :aria-pressed="selected ? 'true' : 'false'"
         @click.stop="emit('openDepth')"
       >
@@ -234,7 +239,12 @@ function onOpenDepth(event: Event): void {
           <span class="focus-neighbor-kind">{{
             neighborKindLabel(neighbor.kind)
           }}</span>
-          {{ goalTitleLabel(neighbor.title) }}
+          <span
+            :class="{
+              'goal-title-untitled': goalTitleIsUntitled(neighbor.title),
+            }"
+            >{{ goalTitleLabel(neighbor.title) }}</span
+          >
         </button>
       </li>
       <li v-if="overflowNeighbors > 0" class="focus-neighbor-overflow">
