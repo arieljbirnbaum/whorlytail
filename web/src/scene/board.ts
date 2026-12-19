@@ -2158,7 +2158,10 @@ export class PlanBoard {
         viewportWidth: Math.max(1, this.host.clientWidth),
         padLeft: calendarPadLeft(Math.max(1, this.host.clientWidth)),
         padRight: PAD_X,
-        minColumnWidth: TRACK_MIN_WIDTH_PX,
+        minColumnWidth: this.minColumnWidth(
+          Math.max(1, this.host.clientWidth),
+          paint.tracks.length,
+        ),
         compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
       });
       if (next !== null) {
