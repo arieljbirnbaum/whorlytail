@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GoalRecord } from "../../src/domain/goals.ts";
 import {
+  clampComponentScrollX,
   clampTrayScrollY,
+  componentScrollCues,
   layoutTrayGraph,
   matchingGoalIds,
   stackComponents,
   stackHeight,
+  trayComponentIndexAt,
 } from "../../src/scene/tray-layout.ts";
 
 function goal(id: string, title: string): GoalRecord {
@@ -180,6 +183,123 @@ test("search matches unscheduled titles", () => {
       query: "alp",
     }),
     [],
+  );
+});
+
+test("each goal tree keeps its own horizontal scroll and edge cues", () => {
+  const goals = new Map([
+    ["g/parent", goal("g/parent", "Parent tree")],
+    ["g/child", goal("g/child", "Child tree")],
+    ["g/other", goal("g/other", "Other root")],
+    ["g/leaf", goal("g/leaf", "Other child")],
+  ]);
+  const layout = layoutTrayGraph({
+    goals,
+    parents: [
+      { child: "g/child", parent: "g/parent" },
+      { child: "g/leaf", parent: "g/other" },
+    ],
+    blocks: [],
+    schedule: [],
+  });
+  assert.equal(layout.components.length, 2);
+  const first = layout.components[0];
+  const second = layout.components[1];
+  if (first === undefined || second === undefined) {
+    assert.fail("expected two goal trees");
+  }
+  const trayWidth = 390;
+  const firstMax = clampComponentScrollX({
+    scrollX: 10_000,
+    component: first,
+    trayWidth,
+  });
+  const secondHeld = clampComponentScrollX({
+    scrollX: 0,
+    component: second,
+    trayWidth,
+  });
+  assert.ok(firstMax > 0);
+  assert.equal(secondHeld, 0);
+  const scrolled = componentScrollCues({
+    scrollX: firstMax,
+    component: first,
+    trayWidth,
+  });
+  assert.equal(scrolled.canScrollLeft, true);
+  assert.equal(scrolled.canScrollRight, false);
+  const parked = componentScrollCues({
+    scrollX: 0,
+    component: first,
+    trayWidth,
+  });
+  assert.equal(parked.canScrollLeft, false);
+  assert.equal(parked.canScrollRight, true);
+});
+
+test("a point in a later goal tree hits that tree, and empty tray space hits none", () => {
+  const goals = new Map([
+    ["g/parent", goal("g/parent", "Alpha parent")],
+    ["g/child", goal("g/child", "Alpha child")],
+    ["g/other", goal("g/other", "Bravo parent")],
+    ["g/leaf", goal("g/leaf", "Bravo child")],
+  ]);
+  const layout = layoutTrayGraph({
+    goals,
+    parents: [
+      { child: "g/child", parent: "g/parent" },
+      { child: "g/leaf", parent: "g/other" },
+    ],
+    blocks: [],
+    schedule: [],
+  });
+  assert.equal(layout.components.length, 2);
+  const trayTop = 500;
+  const trayHeight = 160;
+  const trayWidth = 390;
+  const firstBandY = trayTop + 12 + 8;
+  const secondBandY = trayTop + 12 + 34 + 18 + 8;
+  assert.equal(
+    trayComponentIndexAt({
+      components: layout.components,
+      dock: "bottom",
+      trayTop,
+      trayHeight,
+      scrollY: 0,
+      scrollXByComponent: new Map(),
+      trayWidth,
+      x: 40,
+      y: firstBandY,
+    }),
+    0,
+  );
+  assert.equal(
+    trayComponentIndexAt({
+      components: layout.components,
+      dock: "bottom",
+      trayTop,
+      trayHeight,
+      scrollY: 0,
+      scrollXByComponent: new Map(),
+      trayWidth,
+      x: 200,
+      y: secondBandY,
+    }),
+    1,
+  );
+  assert.equal(
+    trayComponentIndexAt({
+      components: layout.components,
+      dock: "bottom",
+      trayTop,
+      trayHeight,
+      scrollY: 0,
+      scrollXByComponent: new Map(),
+      trayWidth,
+      x: 200,
+      y: trayTop + 4,
+    }),
+    null,
   );
 });
 

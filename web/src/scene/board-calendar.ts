@@ -1,5 +1,9 @@
 import type { IntentBus } from "../intent/bus.ts";
-import { cycleSpanLabel, formatNowLabel } from "../ui/labels.ts";
+import {
+  cycleSpanLabel,
+  formatNowLabel,
+  formatTrackScaleLabel,
+} from "../ui/labels.ts";
 import {
   type BoardPaintInput,
   COLUMN_GAP,
@@ -14,15 +18,18 @@ import {
 } from "./board-paint-helpers.ts";
 import {
   type CalendarCamera,
+  calendarMinColumnWidth,
+  centeredTrackIndex,
   cycleBoundsMs,
   cycleLabelFrame,
   instantToY,
+  isMobileCalendarViewport,
   layoutCalendarTracks,
   MIN_CYCLE_LABEL_WIDTH_PX,
+  MOBILE_SCALE_CHROME_HEIGHT_PX,
   nowPolyline,
   rhythmLabels,
   TRACK_COMPRESSED_MIN_WIDTH_PX,
-  TRACK_MIN_WIDTH_PX,
 } from "./projection.ts";
 
 type Container = PixiContainer;
@@ -37,6 +44,21 @@ export type SceneRect = {
 export type CalendarPaintResult = {
   readonly camera: CalendarCamera;
   readonly cycleHits: readonly SceneRect[];
+  readonly columns: ReturnType<typeof layoutCalendarTracks>["columns"];
+  readonly nowTick: { readonly x: number; readonly y: number } | null;
+  readonly scaleLabel: string;
+  readonly leftPeek: string;
+  readonly rightPeek: string;
+  readonly pagerDotXs: readonly number[];
+  readonly trackSwitchHits: readonly TrackSwitchHit[];
+};
+
+export type TrackSwitchHit = {
+  readonly index: number;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
 };
 
 export function paintCalendarLayer(input: {
@@ -54,6 +76,7 @@ export function paintCalendarLayer(input: {
   readonly surface: number;
   readonly urgency: number;
   readonly onNowTick: () => void;
+  readonly onTrackSelect: (index: number) => void;
   readonly onCycleActivate: (cycle: string, ended: boolean) => void;
   readonly onSceneActivate: () => void;
   readonly didDrag: () => boolean;
@@ -73,26 +96,44 @@ export function paintCalendarLayer(input: {
     surface,
     urgency,
     onNowTick,
+    onTrackSelect,
     onCycleActivate,
     onSceneActivate,
     didDrag,
     ground,
   } = input;
   const padLeft = calendarPadLeft(width);
+  const orderedCount = paint.tracks.length;
+  const minColumnWidth = calendarMinColumnWidth({
+    viewportWidth: width,
+    padLeft,
+    padRight: PAD_X,
+    trackCount: orderedCount,
+  });
   const layout = layoutCalendarTracks({
     tracks: paint.tracks,
     camera: input.camera,
     viewportWidth: width,
     padLeft,
     padRight: PAD_X,
-    minColumnWidth: TRACK_MIN_WIDTH_PX,
+    minColumnWidth,
     compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
   });
   const camera = layout.camera;
   const tracks = layout.tracks;
   const columns = layout.columns;
   if (tracks.length === 0) {
-    return { camera, cycleHits: [] };
+    return {
+      camera,
+      cycleHits: [],
+      columns,
+      nowTick: null,
+      scaleLabel: "",
+      leftPeek: "",
+      rightPeek: "",
+      pagerDotXs: [],
+      trackSwitchHits: [],
+    };
   }
   const layer = new pixi.Container();
   const mask = new pixi.Graphics()
@@ -103,23 +144,40 @@ export function paintCalendarLayer(input: {
   world.addChild(layer);
   const alignY = calendarTop + calendarHeight / 2;
   const viewedInstantMs = camera.viewedInstantMs;
-  const viewportTop = calendarTop + PAD_Y;
+  const mobileChrome =
+    isMobileCalendarViewport(width) && tracks.length > 1
+      ? MOBILE_SCALE_CHROME_HEIGHT_PX
+      : 0;
+  const topInset = PAD_Y + mobileChrome;
+  const viewportTop = calendarTop + topInset;
   const viewportBottom = calendarTop + calendarHeight - PAD_Y;
   const calendarBottom = calendarTop + calendarHeight;
   const textRects: SceneRect[] = [];
   const cycleHits: SceneRect[] = [];
+  const focusIndex = centeredTrackIndex({
+    columns,
+    viewportWidth: width,
+    padLeft,
+    padRight: PAD_X,
+  });
 
   for (const [index, track] of tracks.entries()) {
     const column = columns[index];
     if (column === undefined || !column.visible) continue;
     const colInner = Math.max(24, column.width - COLUMN_GAP);
+    const visibleLeft = Math.max(column.x, padLeft);
+    const visibleRight = Math.min(column.x + colInner, width - PAD_X);
+    const peekColumn =
+      mobileChrome > 0 &&
+      index !== focusIndex &&
+      visibleRight - visibleLeft < 72;
     const tint = planTintAt(index);
     const well = new pixi.Graphics()
       .roundRect(
         column.x,
         viewportTop,
         colInner,
-        Math.max(8, calendarHeight - PAD_Y * 2),
+        Math.max(8, calendarHeight - topInset - PAD_Y),
         6,
       )
       .fill({ color: surface, alpha: 0.9 })
@@ -130,7 +188,7 @@ export function paintCalendarLayer(input: {
         column.x,
         viewportTop,
         colInner,
-        Math.max(8, calendarHeight - PAD_Y * 2),
+        Math.max(8, calendarHeight - topInset - PAD_Y),
         6,
       )
       .fill({ color: tint, alpha: 0.08 });
@@ -153,6 +211,7 @@ export function paintCalendarLayer(input: {
         pxPerMs: column.scale.pxPerMs,
       });
       if (y < viewportTop || y > viewportBottom) continue;
+      if (peekColumn) continue;
       const rule = new pixi.Graphics()
         .rect(column.x + 4, y, colInner - 8, 1)
         .fill({ color: quiet, alpha: 0.18 });
@@ -165,8 +224,13 @@ export function paintCalendarLayer(input: {
           fill: quiet,
         },
       });
+      const visibleWidth = visibleRight - visibleLeft;
       const tickX = Math.max(column.x + 8, padLeft + 4);
-      if (tickX + 8 < column.x + colInner) {
+      const tickFits =
+        visibleWidth >= 72 &&
+        tickX + tickLabel.width <= visibleRight - 4 &&
+        tickX + 8 < column.x + colInner;
+      if (tickFits) {
         tickLabel.x = tickX;
         tickLabel.y = y + 2;
         layer.addChild(tickLabel);
@@ -222,7 +286,7 @@ export function paintCalendarLayer(input: {
       const hitRight = Math.min(cellRight, width - PAD_X);
       const hitTop = Math.max(top, calendarTop);
       const hitBottom = Math.min(top + h, calendarBottom);
-      const hiddenByGutter = hitRight <= hitLeft;
+      const hiddenByGutter = hitRight <= hitLeft || peekColumn;
       if (!hiddenByGutter && hitBottom > hitTop) {
         cycleHits.push({
           x: hitLeft,
@@ -381,6 +445,34 @@ export function paintCalendarLayer(input: {
     padLeft,
   });
 
+  let scaleLabel = "";
+  let leftPeek = "";
+  let rightPeek = "";
+  let pagerDotXs: readonly number[] = [];
+  let trackSwitchHits: readonly TrackSwitchHit[] = [];
+  if (mobileChrome > 0) {
+    const chrome = paintMobileScaleChrome({
+      pixi,
+      world: layer,
+      columns,
+      width,
+      calendarTop,
+      calendarHeight,
+      padLeft,
+      quiet,
+      ink,
+      surface,
+      onTrackSelect,
+      didDrag,
+    });
+    scaleLabel = chrome.scaleLabel;
+    leftPeek = chrome.leftPeek;
+    rightPeek = chrome.rightPeek;
+    pagerDotXs = chrome.pagerDotXs;
+    trackSwitchHits = chrome.trackSwitchHits;
+  }
+  const edgeTickTop =
+    mobileChrome > 0 ? calendarTop + mobileChrome + 14 : viewportTop;
   const polyline = nowPolyline({
     columns,
     nowMs: paint.nowMs,
@@ -391,6 +483,7 @@ export function paintCalendarLayer(input: {
     columnGap: COLUMN_GAP,
     viewportWidth: width,
     padRight: PAD_X,
+    edgeTickTop,
   });
   paintNowPolyline({
     pixi,
@@ -408,7 +501,240 @@ export function paintCalendarLayer(input: {
     ground,
     padLeft,
   });
-  return { camera, cycleHits };
+  const tick = polyline.edgeTick;
+  return {
+    camera,
+    cycleHits,
+    columns,
+    nowTick: tick === null ? null : { x: tick.x, y: tick.y },
+    scaleLabel,
+    leftPeek,
+    rightPeek,
+    pagerDotXs,
+    trackSwitchHits,
+  };
+}
+
+function paintMobileScaleChrome(input: {
+  readonly pixi: PixiModule;
+  readonly world: Container;
+  readonly columns: ReturnType<typeof layoutCalendarTracks>["columns"];
+  readonly width: number;
+  readonly calendarTop: number;
+  readonly calendarHeight: number;
+  readonly padLeft: number;
+  readonly quiet: number;
+  readonly ink: number;
+  readonly surface: number;
+  readonly onTrackSelect: (index: number) => void;
+  readonly didDrag: () => boolean;
+}): {
+  readonly scaleLabel: string;
+  readonly leftPeek: string;
+  readonly rightPeek: string;
+  readonly pagerDotXs: readonly number[];
+  readonly trackSwitchHits: readonly TrackSwitchHit[];
+} {
+  const focusIndex = centeredTrackIndex({
+    columns: input.columns,
+    viewportWidth: input.width,
+    padLeft: input.padLeft,
+    padRight: PAD_X,
+  });
+  const focused = input.columns[focusIndex];
+  if (focused === undefined) {
+    return {
+      scaleLabel: "",
+      leftPeek: "",
+      rightPeek: "",
+      pagerDotXs: [],
+      trackSwitchHits: [],
+    };
+  }
+  const trackSwitchHits: TrackSwitchHit[] = [];
+
+  const backing = new input.pixi.Graphics()
+    .rect(
+      input.padLeft,
+      input.calendarTop,
+      Math.max(1, input.width - input.padLeft - PAD_X),
+      MOBILE_SCALE_CHROME_HEIGHT_PX,
+    )
+    .fill({ color: input.surface, alpha: 0.92 });
+  input.world.addChild(backing);
+
+  let leftPeek = "";
+  const left = input.columns[focusIndex - 1];
+  if (left?.visible) {
+    leftPeek = formatTrackScaleLabel(left.scale.rhythmMs);
+    const leftHit = paintTrackSwitchTarget({
+      pixi: input.pixi,
+      world: input.world,
+      text: `← ${leftPeek}`,
+      x: input.padLeft + 4,
+      y: input.calendarTop + 2,
+      fill: input.quiet,
+      index: focusIndex - 1,
+      alignRight: false,
+      minX: input.padLeft,
+      onTrackSelect: input.onTrackSelect,
+      didDrag: input.didDrag,
+    });
+    trackSwitchHits.push(leftHit);
+  }
+
+  let rightPeek = "";
+  const right = input.columns[focusIndex + 1];
+  if (right?.visible) {
+    rightPeek = formatTrackScaleLabel(right.scale.rhythmMs);
+    const rightHit = paintTrackSwitchTarget({
+      pixi: input.pixi,
+      world: input.world,
+      text: `${rightPeek} →`,
+      x: input.width - PAD_X - 4,
+      y: input.calendarTop + 2,
+      fill: input.quiet,
+      index: focusIndex + 1,
+      alignRight: true,
+      minX: input.padLeft,
+      onTrackSelect: input.onTrackSelect,
+      didDrag: input.didDrag,
+    });
+    trackSwitchHits.push(rightHit);
+  }
+
+  const scaleLabel = formatTrackScaleLabel(focused.scale.rhythmMs);
+  const name = new input.pixi.Text({
+    text: scaleLabel,
+    style: {
+      fontFamily: "Nunito, sans-serif",
+      fontSize: 11,
+      fontWeight: "700",
+      fill: input.ink,
+    },
+  });
+  const dotsWidth = input.columns.length * 10;
+  const clusterWidth = dotsWidth + 8 + name.width;
+  const clusterX = focused.x + focused.width / 2 - clusterWidth / 2;
+  const pagerDotXs: number[] = [];
+  for (const [index] of input.columns.entries()) {
+    pagerDotXs.push(clusterX + index * 10 + 3);
+    const hit = new input.pixi.Container();
+    hit.eventMode = "static";
+    hit.cursor = "pointer";
+    hit.x = clusterX + index * 10;
+    hit.y = input.calendarTop;
+    const pad = new input.pixi.Graphics()
+      .rect(0, 0, 10, MOBILE_SCALE_CHROME_HEIGHT_PX)
+      .fill({ color: input.surface, alpha: 0.01 });
+    hit.addChild(pad);
+    const dot = new input.pixi.Graphics().circle(3, 12, 3).fill({
+      color: index === focusIndex ? input.ink : input.quiet,
+      alpha: index === focusIndex ? 0.85 : 0.35,
+    });
+    hit.addChild(dot);
+    const trackIndex = index;
+    hit.on("pointertap", (event) => {
+      event.stopPropagation();
+      if (input.didDrag()) return;
+      input.onTrackSelect(trackIndex);
+    });
+    input.world.addChild(hit);
+    trackSwitchHits.push({
+      index,
+      x: hit.x,
+      y: hit.y,
+      width: 10,
+      height: MOBILE_SCALE_CHROME_HEIGHT_PX,
+    });
+  }
+  name.x = clusterX + dotsWidth + 8;
+  name.y = input.calendarTop + 4;
+  input.world.addChild(name);
+  for (const [index, column] of input.columns.entries()) {
+    if (index === focusIndex || !column.visible) continue;
+    const colInner = Math.max(24, column.width - COLUMN_GAP);
+    const visibleLeft = Math.max(column.x, input.padLeft);
+    const visibleRight = Math.min(column.x + colInner, input.width - PAD_X);
+    if (visibleRight <= visibleLeft) continue;
+    const peekHit = new input.pixi.Container();
+    peekHit.eventMode = "static";
+    peekHit.cursor = "pointer";
+    peekHit.x = visibleLeft;
+    peekHit.y = input.calendarTop + MOBILE_SCALE_CHROME_HEIGHT_PX;
+    const peekWidth = visibleRight - visibleLeft;
+    const peekHeight = Math.max(
+      1,
+      input.calendarHeight - MOBILE_SCALE_CHROME_HEIGHT_PX,
+    );
+    const pad = new input.pixi.Graphics()
+      .rect(0, 0, peekWidth, peekHeight)
+      .fill({ color: input.surface, alpha: 0.01 });
+    peekHit.addChild(pad);
+    const trackIndex = index;
+    peekHit.on("pointertap", (event) => {
+      event.stopPropagation();
+      if (input.didDrag()) return;
+      input.onTrackSelect(trackIndex);
+    });
+    input.world.addChild(peekHit);
+    trackSwitchHits.push({
+      index,
+      x: peekHit.x,
+      y: peekHit.y,
+      width: peekWidth,
+      height: peekHeight,
+    });
+  }
+  return { scaleLabel, leftPeek, rightPeek, pagerDotXs, trackSwitchHits };
+}
+
+function paintTrackSwitchTarget(input: {
+  readonly pixi: PixiModule;
+  readonly world: Container;
+  readonly text: string;
+  readonly x: number;
+  readonly y: number;
+  readonly fill: number;
+  readonly index: number;
+  readonly alignRight: boolean;
+  readonly minX: number;
+  readonly onTrackSelect: (index: number) => void;
+  readonly didDrag: () => boolean;
+}): TrackSwitchHit {
+  const hit = new input.pixi.Container();
+  hit.eventMode = "static";
+  hit.cursor = "pointer";
+  hit.y = input.y;
+  const label = new input.pixi.Text({
+    text: input.text,
+    style: {
+      fontFamily: "Nunito, sans-serif",
+      fontSize: 10,
+      fill: input.fill,
+    },
+  });
+  label.alpha = 0.72;
+  const hitWidth = Math.max(28, label.width);
+  hit.x = input.alignRight ? Math.max(input.minX, input.x - hitWidth) : input.x;
+  const pad = new input.pixi.Graphics()
+    .rect(0, 0, hitWidth, MOBILE_SCALE_CHROME_HEIGHT_PX - 2)
+    .fill({ color: 0xffffff, alpha: 0.01 });
+  hit.addChild(pad);
+  hit.addChild(label);
+  hit.on("pointertap", (event) => {
+    event.stopPropagation();
+    if (input.didDrag()) return;
+    input.onTrackSelect(input.index);
+  });
+  input.world.addChild(hit);
+  return {
+    index: input.index,
+    x: hit.x,
+    y: hit.y,
+    width: hitWidth,
+    height: MOBILE_SCALE_CHROME_HEIGHT_PX - 2,
+  };
 }
 
 function paintAlignHairline(input: {

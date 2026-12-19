@@ -14,6 +14,7 @@ export type BoardColumnRect = {
 const props = defineProps<{
   bus: IntentBus;
   focusOpen: boolean;
+  overlayOpen: boolean;
   paint: BoardPaintInput | null;
 }>();
 
@@ -50,6 +51,7 @@ onMounted(() => {
       return;
     }
     next.setFocusOpen(props.focusOpen);
+    next.setOverlayOpen(props.overlayOpen);
     if (props.paint !== null) next.paint(props.paint);
   });
 });
@@ -58,6 +60,13 @@ watch(
   () => props.focusOpen,
   (open) => {
     board?.setFocusOpen(open);
+  },
+);
+
+watch(
+  () => props.overlayOpen,
+  (open) => {
+    board?.setOverlayOpen(open);
   },
 );
 

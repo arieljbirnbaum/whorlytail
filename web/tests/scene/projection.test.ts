@@ -4,22 +4,28 @@ import { localPartsInZone } from "../../src/domain/datetime.ts";
 import type { WireTrackRow } from "../../src/domain/tracks.ts";
 import {
   applyScrollDelta,
+  calendarFocusCenterX,
+  calendarMinColumnWidth,
   centeredTrackIndex,
   clampTrackOriginX,
   columnWidths,
   cycleLabelFrame,
   DEFAULT_SCALE_ZOOM,
   DEFAULT_TIME_ZOOM,
+  defaultMobileScaleFocus,
+  defaultScaleFocus,
   instantToY,
   jumpCameraToCycle,
   jumpCameraToNow,
   layoutCalendarTracks,
   layoutTrackColumns,
   MIN_CYCLE_LABEL_WIDTH_PX,
+  MOBILE_TRACK_PEEK_PX,
   nowPolyline,
   originToCenterFocus,
   panScaleFocus,
   RHYTHM_HEIGHT_PX,
+  recenterScaleFocus,
   resetScaleFraming,
   rhythmHeightPx,
   rhythmLabels,
@@ -404,7 +410,15 @@ test("centered track is the column nearest viewport center", () => {
     scaleZoom: DEFAULT_SCALE_ZOOM,
     scaleFocus: 1,
   });
-  assert.equal(centeredTrackIndex({ columns, viewportWidth: 600 }), 1);
+  assert.equal(
+    centeredTrackIndex({
+      columns,
+      viewportWidth: 600,
+      padLeft: 0,
+      padRight: 0,
+    }),
+    1,
+  );
 });
 
 test("calendar tracks run coarser to finer left to right", () => {
@@ -497,6 +511,7 @@ test("now polyline steps in gutters and ends in an edge tick when off-screen", (
     columnGap: 6,
     viewportWidth: 600,
     padRight: 12,
+    edgeTickTop: 20,
   });
   assert.equal(aligned.edgeTick, null);
   assert.ok(aligned.points.length >= 4);
@@ -518,6 +533,7 @@ test("now polyline steps in gutters and ends in an edge tick when off-screen", (
     columnGap: 6,
     viewportWidth: 600,
     padRight: 12,
+    edgeTickTop: 20,
   });
   assert.ok(scrolled.edgeTick !== null);
   if (scrolled.edgeTick === null) assert.fail("expected an edge tick");
@@ -543,6 +559,7 @@ test("now polyline steps in gutters and ends in an edge tick when off-screen", (
     columnGap: 6,
     viewportWidth: 600,
     padRight: 12,
+    edgeTickTop: 20,
   });
   assert.ok(later.edgeTick !== null);
   if (later.edgeTick === null) assert.fail("expected a down edge tick");
@@ -574,12 +591,27 @@ test("off-screen Now edge tick stays inside the viewport right edge", () => {
     columnGap: 6,
     viewportWidth: 600,
     padRight: 12,
+    edgeTickTop: 20,
   });
   assert.ok(polyline.edgeTick !== null);
   if (polyline.edgeTick === null) assert.fail("expected a clamped edge tick");
   const unclampedTickX = 420 + Math.max(24, 260 - 6) - 10;
   assert.ok(unclampedTickX > 600 - 12 - 14);
   assert.equal(polyline.edgeTick.x, 600 - 12 - 14);
+  const raised = nowPolyline({
+    columns,
+    nowMs: 0,
+    viewedInstantMs: WEEK * 8,
+    alignY: 200,
+    viewportTop: 20,
+    viewportBottom: 380,
+    columnGap: 6,
+    viewportWidth: 600,
+    padRight: 12,
+    edgeTickTop: 36,
+  });
+  if (raised.edgeTick === null) assert.fail("expected a raised edge tick");
+  assert.equal(raised.edgeTick.y, 36);
   const last = polyline.points[polyline.points.length - 1];
   if (last === undefined) assert.fail("expected a polyline endpoint");
   assert.equal(last.x, 600 - 12);
@@ -719,6 +751,8 @@ test("origin centers the focused column", () => {
   });
   const origin = originToCenterFocus({
     viewportWidth: 600,
+    padLeft: 92,
+    padRight: 12,
     columns,
     scaleFocus: 1,
   });
@@ -736,7 +770,12 @@ test("origin centers the focused column", () => {
   const focused = shifted[1];
   if (focused === undefined) assert.fail("expected a focused column");
   const mid = focused.x + focused.width / 2;
-  assert.ok(Math.abs(mid - 300) < 0.001);
+  const focusCenter = calendarFocusCenterX({
+    viewportWidth: 600,
+    padLeft: 92,
+    padRight: 12,
+  });
+  assert.ok(Math.abs(mid - focusCenter) < 0.001);
 });
 
 test("reset scale framing restores the default zooms", () => {
@@ -786,6 +825,216 @@ test("track index at x hits columns and clamps outside the strip", () => {
   assert.equal(trackIndexAtX({ columns, x: second.x + 4 }), 1);
   assert.equal(trackIndexAtX({ columns, x: first.x - 20 }), 0);
   assert.equal(trackIndexAtX({ columns, x: 10_000 }), columns.length - 1);
+});
+
+test("a 390-wide Plan keeps one focused track with neighbour peeks", () => {
+  const tracks: WireTrackRow[] = [
+    {
+      track: "t/week",
+      cycles: [{ cycle: "c/w", interval: fixedInterval(0, WEEK) }],
+    },
+    {
+      track: "t/day",
+      cycles: [{ cycle: "c/d", interval: fixedInterval(0, DAY) }],
+    },
+    {
+      track: "t/hour",
+      cycles: [{ cycle: "c/h", interval: fixedInterval(0, HOUR * 6) }],
+    },
+  ];
+  const padLeft = 68;
+  const padRight = 12;
+  const minColumnWidth = calendarMinColumnWidth({
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    trackCount: tracks.length,
+  });
+  const inner = 390 - padLeft - padRight;
+  assert.equal(minColumnWidth, inner - MOBILE_TRACK_PEEK_PX * 2);
+  assert.ok(minColumnWidth >= 240);
+  const framed = layoutCalendarTracks({
+    tracks,
+    camera: {
+      viewedInstantMs: 0,
+      trackOriginX: 0,
+      timeZoom: DEFAULT_TIME_ZOOM,
+      scaleZoom: DEFAULT_SCALE_ZOOM,
+      scaleFocus: 1,
+    },
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    minColumnWidth,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+  });
+  const recentered = recenterScaleFocus({
+    camera: {
+      viewedInstantMs: 0,
+      trackOriginX: 0,
+      timeZoom: DEFAULT_TIME_ZOOM,
+      scaleZoom: DEFAULT_SCALE_ZOOM,
+      scaleFocus: 1,
+    },
+    tracks,
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    minColumnWidth,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+  });
+  const columns = layoutTrackColumns({
+    scales: framed.scales,
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    minColumnWidth,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+    trackOriginX: recentered.trackOriginX,
+    scaleZoom: DEFAULT_SCALE_ZOOM,
+    scaleFocus: 1,
+  });
+  const focused = columns[1];
+  const left = columns[0];
+  const right = columns[2];
+  if (focused === undefined || left === undefined || right === undefined) {
+    assert.fail("expected three laid out tracks");
+  }
+  assert.ok(focused.width >= 240);
+  const focusCenter = calendarFocusCenterX({
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+  });
+  assert.ok(Math.abs(focused.x + focused.width / 2 - focusCenter) < 0.001);
+  assert.equal(
+    centeredTrackIndex({
+      columns,
+      viewportWidth: 390,
+      padLeft,
+      padRight,
+    }),
+    1,
+  );
+  assert.ok(left.visible);
+  assert.ok(right.visible);
+  assert.ok(left.x + left.width > 0);
+  assert.ok(right.x < 390);
+  const focusedLabel = cycleLabelFrame({
+    columnX: focused.x,
+    colInner: Math.max(24, focused.width - 6),
+    padLeft,
+  });
+  assert.ok(focusedLabel.innerTextWidth >= 160);
+});
+
+test("a 390-wide Plan with four tracks centers an integer neighbour focus", () => {
+  const tracks: WireTrackRow[] = [
+    {
+      track: "t/day",
+      cycles: [{ cycle: "c/d", interval: fixedInterval(0, DAY) }],
+    },
+    {
+      track: "t/quarter",
+      cycles: [{ cycle: "c/q", interval: fixedInterval(0, DAY * 90) }],
+    },
+    {
+      track: "t/week",
+      cycles: [{ cycle: "c/w", interval: fixedInterval(0, WEEK) }],
+    },
+    {
+      track: "t/month",
+      cycles: [{ cycle: "c/m", interval: fixedInterval(0, DAY * 30) }],
+    },
+  ];
+  const padLeft = 68;
+  const padRight = 12;
+  const minColumnWidth = calendarMinColumnWidth({
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    trackCount: tracks.length,
+  });
+  assert.equal(defaultScaleFocus(4), 1.5);
+  assert.equal(defaultMobileScaleFocus(4), 1);
+  const midpoint = recenterScaleFocus({
+    camera: {
+      viewedInstantMs: 0,
+      trackOriginX: 0,
+      timeZoom: DEFAULT_TIME_ZOOM,
+      scaleZoom: DEFAULT_SCALE_ZOOM,
+      scaleFocus: defaultScaleFocus(4),
+    },
+    tracks,
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    minColumnWidth,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+  });
+  const midpointLayout = layoutCalendarTracks({
+    tracks,
+    camera: midpoint,
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    minColumnWidth,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+  });
+  const midpointLeft = midpointLayout.columns[0];
+  if (midpointLeft === undefined) assert.fail("expected a quarterly column");
+  assert.equal(midpointLeft.visible, false);
+  const framed = recenterScaleFocus({
+    camera: {
+      viewedInstantMs: 0,
+      trackOriginX: 0,
+      timeZoom: DEFAULT_TIME_ZOOM,
+      scaleZoom: DEFAULT_SCALE_ZOOM,
+      scaleFocus: defaultMobileScaleFocus(4),
+    },
+    tracks,
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    minColumnWidth,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+  });
+  const layout = layoutCalendarTracks({
+    tracks,
+    camera: framed,
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    minColumnWidth,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+  });
+  const left = layout.columns[0];
+  const focused = layout.columns[1];
+  const right = layout.columns[2];
+  if (left === undefined || focused === undefined || right === undefined) {
+    assert.fail("expected quarterly, monthly, and weekly columns");
+  }
+  const focusCenter = calendarFocusCenterX({
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+  });
+  assert.equal(layout.tracks[1]?.track, "t/month");
+  assert.ok(focused.width >= 240);
+  assert.ok(focused.x > 0);
+  assert.ok(focused.x + focused.width < 390);
+  assert.ok(Math.abs(focused.x + focused.width / 2 - focusCenter) < 0.001);
+  assert.equal(
+    centeredTrackIndex({
+      columns: layout.columns,
+      viewportWidth: 390,
+      padLeft,
+      padRight,
+    }),
+    1,
+  );
+  assert.equal(left.visible, true);
+  assert.equal(right.visible, true);
 });
 
 test("calendar layout orders tracks and clamps the origin", () => {

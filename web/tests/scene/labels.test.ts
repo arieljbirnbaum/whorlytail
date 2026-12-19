@@ -9,6 +9,7 @@ import {
   formatNowLabel,
   formatRhythmLabel,
   formatShortInstant,
+  formatTrackScaleLabel,
   goalStateLabel,
   goalTitleIsUntitled,
   goalTitleLabel,
@@ -324,4 +325,13 @@ test("short instants format in the plan time zone", () => {
   assert.match(berlin, /13:00/);
   assert.notEqual(utc, berlin);
   assert.equal(formatShortInstant(ms, "Not/AZone"), new Date(ms).toISOString());
+});
+
+test("track scale labels name the rhythm", () => {
+  assert.equal(formatTrackScaleLabel(weekMs), "Weekly");
+  assert.equal(formatTrackScaleLabel(dayMs), "Daily");
+  assert.equal(formatTrackScaleLabel(6 * 60 * 60 * 1000), "Hourly");
+  assert.equal(formatTrackScaleLabel(30 * dayMs), "Monthly");
+  assert.equal(formatTrackScaleLabel(90 * dayMs), "Quarterly");
+  assert.equal(formatTrackScaleLabel(365 * dayMs), "Yearly");
 });
