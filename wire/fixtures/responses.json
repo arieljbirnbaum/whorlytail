@@ -54,6 +54,79 @@
       "state": "needsAction"
     }
   ],
+  "PlanSnapshot": [
+    {
+      "goals": [],
+      "blocks": [],
+      "parents": [],
+      "tracks": [],
+      "schedule": [],
+      "dues": []
+    },
+    {
+      "goals": [
+        {
+          "goal": "00000000-0000-0000-0000-000000000001",
+          "title": "Ship",
+          "description": "",
+          "state": "needsAction"
+        }
+      ],
+      "blocks": [
+        {
+          "blocker": "00000000-0000-0000-0000-000000000001",
+          "blocked": "00000000-0000-0000-0000-000000000002"
+        }
+      ],
+      "parents": [
+        {
+          "child": "00000000-0000-0000-0000-000000000002",
+          "parent": "00000000-0000-0000-0000-000000000001"
+        }
+      ],
+      "tracks": [
+        {
+          "track": "00000000-0000-0000-0000-000000000010",
+          "cycles": [
+            {
+              "cycle": "00000000-0000-0000-0000-000000000020",
+              "interval": {
+                "startTime": {
+                  "wall": {
+                    "local": "2026-12-08T00:00:00",
+                    "timeZone": "Europe/Berlin"
+                  }
+                },
+                "endTime": {
+                  "wall": {
+                    "local": "2026-12-15T00:00:00",
+                    "timeZone": "Europe/Berlin"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "schedule": [
+        {
+          "goal": "00000000-0000-0000-0000-000000000001",
+          "cycle": "00000000-0000-0000-0000-000000000020"
+        }
+      ],
+      "dues": [
+        {
+          "goal": "00000000-0000-0000-0000-000000000001",
+          "due": {
+            "wall": {
+              "local": "2026-12-12T17:00:00",
+              "timeZone": "Europe/Berlin"
+            }
+          }
+        }
+      ]
+    }
+  ],
   "EmptyObject": [{}],
   "RetryAfter": [{ "retryAfterSeconds": 1 }],
   "RateLimited": [{ "retryAfterSeconds": 2, "scope": "username" }],

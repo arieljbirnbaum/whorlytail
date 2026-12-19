@@ -26,6 +26,9 @@
         },
         {
           "const": "dues"
+        },
+        {
+          "const": "snapshot"
         }
       ]
     },

@@ -182,7 +182,7 @@ test("reloads from the stored backlog when the version matches", async ({
     "1",
   );
   await expect
-    .poll(async () => matchingGoalsRead(await readLog(request)))
+    .poll(async () => matchingSnapshotRead(await readLog(request)))
     .toBe(true);
 });
 
@@ -582,10 +582,10 @@ function isLogEntry(value: unknown): value is LogEntry {
   return "arrivedMs" in value && "command" in value && "query" in value;
 }
 
-function matchingGoalsRead(entries: readonly LogEntry[]): boolean {
+function matchingSnapshotRead(entries: readonly LogEntry[]): boolean {
   return entries.some(
     (entry) =>
-      entry.query === "goals" &&
+      entry.query === "snapshot" &&
       entry.requestVersion === 1 &&
       entry.responseHasResult === false &&
       entry.finishedMs !== null,

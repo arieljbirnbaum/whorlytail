@@ -72,6 +72,7 @@ tests =
       testCase "working-data writes repeat by key and reject a stale version" conditionalWrites,
       testCase "a bulk command is one versioned write, and a failure writes nothing" bulkCommand,
       testCase "tracks, cycles, schedule, and dues share the plan log" tracksCyclesScheduleAndDues,
+      testCase "a plan snapshot query returns every slice at one version" planSnapshotQuery,
       testCase "an unexpected field is a malformed request" unexpectedFieldIsRejected,
       testCase "an expired session is 401 sessionExpired, distinct from an unknown token" expiredSessionIsTyped,
       testCase "use over HTTP slides the expiry, and idleness ends it" useSlidesExpiryOverHttp,
@@ -606,6 +607,137 @@ tracksCyclesScheduleAndDues = withAppAndServer $ \app testServer -> do
         ]
     )
     missingTrack
+
+planSnapshotQuery :: IO ()
+planSnapshotQuery = withAppAndServer $ \app testServer -> do
+  (token, session) <- signUpBearer testServer "ada"
+  plan <- newPlan testServer session 1
+  let auth = jsonHeaders <> bearerHeader token
+      context = UriContext (Username "ada") (ServerName "whorlytail.test")
+      planUri = renderPlanUri context plan
+      goal = renderGoalUri context plan (Uid (UUID.fromWords64 0 1))
+      track = renderTrackUri context plan (Uid (UUID.fromWords64 0 2))
+      cycleUri = renderCycleUri context plan (Uid (UUID.fromWords64 0 3))
+      wall local =
+        object
+          [ "wall"
+              .= object
+                [ "local" .= (local :: Text),
+                  "timeZone" .= ("Europe/Berlin" :: Text)
+                ]
+          ]
+      interval start end =
+        object
+          [ "startTime" .= wall start,
+            "endTime" .= wall end
+          ]
+      rpc body = expect app methodPost "/rpc" auth body
+      snapshotQuery version =
+        encode
+          ( object
+              [ "plan"
+                  .= object
+                    ( ["plan" .= planUri, "query" .= ("snapshot" :: Text)]
+                        <> maybe [] (\v -> ["version" .= (v :: Int)]) version
+                    )
+              ]
+          )
+  _ <- expectJson app methodPost "/rpc" auth (setGoal planUri goal "a" "g1" 0) 200 (has "accepted")
+  _ <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("addTrack" :: Text),
+                    "track" .= track,
+                    "index" .= (0 :: Int),
+                    "idempotencyKey" .= ("snap-track" :: Text),
+                    "version" .= (1 :: Int)
+                  ]
+            ]
+        )
+  _ <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("addCycle" :: Text),
+                    "track" .= track,
+                    "cycle" .= cycleUri,
+                    "interval" .= interval "2026-12-08T00:00:00" "2026-12-15T00:00:00",
+                    "idempotencyKey" .= ("snap-cycle" :: Text),
+                    "version" .= (2 :: Int)
+                  ]
+            ]
+        )
+  _ <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("setSchedule" :: Text),
+                    "placement" .= object ["goal" .= goal, "cycle" .= cycleUri],
+                    "idempotencyKey" .= ("snap-schedule" :: Text),
+                    "version" .= (3 :: Int)
+                  ]
+            ]
+        )
+  _ <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("setDue" :: Text),
+                    "goal" .= goal,
+                    "due" .= wall "2026-12-12T17:00:00",
+                    "idempotencyKey" .= ("snap-due" :: Text),
+                    "version" .= (4 :: Int)
+                  ]
+            ]
+        )
+  snapshot <- expect app methodPost "/query" auth (snapshotQuery Nothing)
+  jsonEq
+    ( object
+        [ "version" .= (5 :: Int),
+          "result"
+            .= object
+              [ "goals"
+                  .= [ object
+                         [ "goal" .= goal,
+                           "title" .= ("a" :: Text),
+                           "description" .= ("" :: Text),
+                           "state" .= ("needsAction" :: Text)
+                         ]
+                     ],
+                "blocks" .= ([] :: [Value]),
+                "parents" .= ([] :: [Value]),
+                "tracks"
+                  .= [ object
+                         [ "track" .= track,
+                           "cycles"
+                             .= [ object
+                                    [ "cycle" .= cycleUri,
+                                      "interval" .= interval "2026-12-08T00:00:00" "2026-12-15T00:00:00"
+                                    ]
+                                ]
+                         ]
+                     ],
+                "schedule" .= [object ["goal" .= goal, "cycle" .= cycleUri]],
+                "dues" .= [object ["goal" .= goal, "due" .= wall "2026-12-12T17:00:00"]]
+              ]
+        ]
+    )
+    snapshot
+  unmodified <- expect app methodPost "/query" auth (snapshotQuery (Just 5))
+  jsonEq (object ["unmodified" .= Null, "version" .= (5 :: Int)]) unmodified
 
 unexpectedFieldIsRejected :: IO ()
 unexpectedFieldIsRejected = withAppAndServer $ \app testServer -> do

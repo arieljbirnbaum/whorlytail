@@ -6,12 +6,11 @@ import type { SchedulePlacement } from "../../src/domain/schedule.ts";
 import type { CycleInterval, WireTrackRow } from "../../src/domain/tracks.ts";
 import { parseStoredBacklog } from "../../src/persist.ts";
 import {
-  decideBacklogPair,
   encodeCommand,
-  parseDuesRead,
-  parseScheduleRead,
-  parseTracksRead,
-  tracksQuery,
+  parseDueList,
+  parsePlanSnapshotRead,
+  parseScheduleList,
+  parseTrackList,
 } from "../../src/protocol/index.ts";
 import {
   applyBacklogCommand,
@@ -46,57 +45,10 @@ const interval: CycleInterval = {
   },
 };
 
-test("tracks, schedule, and dues queries carry the plan version", () => {
-  assert.deepEqual(tracksQuery(plan, null), {
-    plan: { plan, query: "tracks" },
-  });
-  assert.deepEqual(tracksQuery(plan, 7), {
-    plan: { plan, query: "tracks", version: 7 },
-  });
-  assert.deepEqual(parseTracksRead({ unmodified: null, version: 7 }), {
-    kind: "unmodified",
-    version: 7,
-  });
-  assert.deepEqual(parseTracksRead({ version: 8, result: [] }), {
-    kind: "snapshot",
-    version: 8,
-    tracks: [],
-  });
-  assert.deepEqual(parseScheduleRead({ version: 8, result: [] }), {
-    kind: "snapshot",
-    version: 8,
-    schedule: [],
-  });
-  assert.deepEqual(parseDuesRead({ version: 8, result: [] }), {
-    kind: "snapshot",
-    version: 8,
-    dues: [],
-  });
-});
-
-test("rejects track and schedule payloads that are not closed", () => {
-  assert.equal(parseTracksRead({ version: 7 }), null);
-  assert.equal(
-    parseTracksRead({
-      version: 7,
-      result: [{ track, cycles: [], unexpected: true }],
-    }),
-    null,
-  );
-  assert.equal(
-    parseScheduleRead({
-      version: 7,
-      result: [{ goal, cycle, unexpected: true }],
-    }),
-    null,
-  );
-  assert.equal(
-    parseDuesRead({
-      version: 7,
-      result: [{ goal, due: wallDue, unexpected: true }],
-    }),
-    null,
-  );
+test("rejects track, schedule, and due payloads that are not closed", () => {
+  assert.equal(parseTrackList([{ track, cycles: [], unexpected: true }]), null);
+  assert.equal(parseScheduleList([{ goal, cycle, unexpected: true }]), null);
+  assert.equal(parseDueList([{ goal, due: wallDue, unexpected: true }]), null);
 });
 
 test("track, cycle, schedule, and due bodies nest composites", () => {
@@ -356,33 +308,25 @@ test("a bulk punt sequence overlays create, schedule, and cancel", () => {
   assert.deepEqual(taken.dues, [{ goal: deferred, due: wallDue }]);
 });
 
-test("matching plan slices replace tracks, schedule, and dues together", () => {
+test("a plan snapshot replaces tracks, schedule, and dues together", () => {
   const tracks: readonly WireTrackRow[] = [
     { track, cycles: [{ cycle, interval }] },
   ];
   const schedule: readonly SchedulePlacement[] = [{ goal, cycle }];
   const dues = [{ goal, due: wallDue }];
-  assert.deepEqual(
-    decideBacklogPair({
-      localVersion: 1,
-      goals: { kind: "snapshot", version: 5, goals: [] },
-      blocks: { kind: "snapshot", version: 5, blocks: [] },
-      parents: { kind: "snapshot", version: 5, parents: [] },
-      tracks: { kind: "snapshot", version: 5, tracks },
-      schedule: { kind: "snapshot", version: 5, schedule },
-      dues: { kind: "snapshot", version: 5, dues },
-    }),
-    {
-      kind: "replace",
-      version: 5,
-      goals: [],
-      blocks: [],
-      parents: [],
-      tracks,
-      schedule,
-      dues,
-    },
-  );
+  const body = {
+    goals: [],
+    blocks: [],
+    parents: [],
+    tracks,
+    schedule,
+    dues,
+  };
+  assert.deepEqual(parsePlanSnapshotRead({ version: 5, result: body }), {
+    kind: "snapshot",
+    version: 5,
+    snapshot: body,
+  });
   const replaced = replaceBacklog(
     emptyBacklog(),
     5,

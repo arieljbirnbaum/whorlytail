@@ -163,7 +163,30 @@ schedule placements. Same nesting rule as `edge` on dependency commands.
 
 ## Queries
 
-Extend `parseBacklogQuery` with tags beside `goals` / `blocks` / `parents`:
+Plan-scoped backlog queries live under `POST /query` with kind `plan`. Slice tags
+(`goals`, `blocks`, `parents`, `tracks`, `schedule`, `dues`) remain available.
+Plan load uses the composite `snapshot` tag so every slice shares one log
+`version`.
+
+### `snapshot`
+
+Result: one `PlanSnapshot` object with all six slices at the same version.
+Closed keys: `{ goals, blocks, parents, tracks, schedule, dues }`. Nested row
+shapes match the slice queries below.
+
+```json
+{
+  "version": 8,
+  "result": {
+    "goals": [],
+    "blocks": [],
+    "parents": [],
+    "tracks": [],
+    "schedule": [],
+    "dues": []
+  }
+}
+```
 
 ### `tracks`
 

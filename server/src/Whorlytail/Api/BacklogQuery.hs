@@ -27,6 +27,7 @@ data BacklogQuery r where
   Tracks :: BacklogQuery Plan
   Schedule :: BacklogQuery Plan
   Dues :: BacklogQuery Plan
+  Snapshot :: BacklogQuery Plan
 
 data SomeBacklogQuery where
   SomeBacklogQuery :: BacklogQuery r -> SomeBacklogQuery
@@ -39,6 +40,7 @@ runQuery query plan = case query of
   Tracks -> plan
   Schedule -> plan
   Dues -> plan
+  Snapshot -> plan
 
 encodeQueryResult :: PlanIds e -> BacklogQuery r -> r -> Value
 encodeQueryResult ids query = case query of
@@ -48,6 +50,7 @@ encodeQueryResult ids query = case query of
   Tracks -> encodeTracks ids
   Schedule -> encodeSchedule ids
   Dues -> encodeDues ids
+  Snapshot -> encodePlan ids
 
 parseBacklogQuery :: Object -> Parser SomeBacklogQuery
 parseBacklogQuery fields = fromWire <$> parseWireBacklogQuery ["plan", "version"] fields
@@ -60,3 +63,4 @@ fromWire = \case
   WireTracks -> SomeBacklogQuery Tracks
   WireSchedule -> SomeBacklogQuery Schedule
   WireDues -> SomeBacklogQuery Dues
+  WireSnapshot -> SomeBacklogQuery Snapshot
