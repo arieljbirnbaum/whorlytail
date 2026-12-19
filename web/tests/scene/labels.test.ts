@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   cyclePlaceLabel,
   cycleSpanLabel,
+  formatNowLabel,
   formatRhythmLabel,
   formatShortInstant,
   goalStateLabel,
@@ -163,6 +164,16 @@ test("unresolvable cycles do not pull a track heading to 1970", () => {
       timeZone: "UTC",
     }),
     "Week of 15 Dec",
+  );
+});
+
+test("now label uses the plan-timezone day", () => {
+  assert.equal(
+    formatNowLabel({
+      instantMs: Date.parse("2026-12-18T08:00:00.000Z"),
+      timeZone: "Europe/Berlin",
+    }),
+    "Now · 18 Dec",
   );
 });
 
