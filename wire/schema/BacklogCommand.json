@@ -184,23 +184,6 @@
       "additionalProperties": false,
       "properties": {
         "command": {
-          "const": "popCycleRemark"
-        },
-        "cycle": {
-          "$comment": "Cycle id",
-          "type": "string"
-        }
-      },
-      "required": [
-        "command",
-        "cycle"
-      ],
-      "type": "object"
-    },
-    {
-      "additionalProperties": false,
-      "properties": {
-        "command": {
           "const": "addCycle"
         },
         "cycle": {
@@ -496,6 +479,45 @@
         "description",
         "title",
         "goal"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "removeCycleRemark"
+        },
+        "cycle": {
+          "$comment": "Cycle id",
+          "type": "string"
+        },
+        "remark": {
+          "$comment": "Cycle remark\nCycleRemark",
+          "additionalProperties": false,
+          "properties": {
+            "atMs": {
+              "$comment": "Remark instant in Unix milliseconds",
+              "maximum": 9223372036854775807,
+              "minimum": -9223372036854775808,
+              "type": "integer"
+            },
+            "text": {
+              "$comment": "Remark body",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text",
+            "atMs"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "command",
+        "remark",
+        "cycle"
       ],
       "type": "object"
     },

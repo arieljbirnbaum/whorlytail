@@ -373,8 +373,26 @@ reviewTests =
             )
         cycleRemarks (cycleReviewOf p3 (cid 1))
           @?= [CycleRemark {remarkAtMs = 10, remarkText = "hot"}]
-        let p4 = popCycleRemark (cid 1) p3
+        let p4 =
+              removeCycleRemark
+                (cid 1)
+                CycleRemark {remarkAtMs = 10, remarkText = "hot"}
+                p3
         cycleRemarks (cycleReviewOf p4 (cid 1)) @?= []
+        pLater <-
+          expectRight
+            ( appendCycleRemark
+                (cid 1)
+                CycleRemark {remarkAtMs = 20, remarkText = "later"}
+                p3
+            )
+        let pKeep =
+              removeCycleRemark
+                (cid 1)
+                CycleRemark {remarkAtMs = 10, remarkText = "hot"}
+                pLater
+        cycleRemarks (cycleReviewOf pKeep (cid 1))
+          @?= [CycleRemark {remarkAtMs = 20, remarkText = "later"}]
         p5 <- expectRight (finishCycle (cid 1) p2)
         cycleFinished (cycleReviewOf p5 (cid 1)) @?= True
         let p6 = unfinishCycle (cid 1) p5

@@ -770,7 +770,7 @@ function applyGoalCommand(planUri, plan, fields) {
     fields.command === "setCycleOutcome" ||
     fields.command === "setGoalOutcome" ||
     fields.command === "appendCycleRemark" ||
-    fields.command === "popCycleRemark" ||
+    fields.command === "removeCycleRemark" ||
     fields.command === "finishCycle" ||
     fields.command === "unfinishCycle"
   ) {
@@ -1164,7 +1164,7 @@ function applyPlanStructureCommand(planUri, plan, fields) {
       remark === null ||
       typeof remark !== "object" ||
       Array.isArray(remark) ||
-      typeof remark.atMs !== "number" ||
+      !Number.isInteger(remark.atMs) ||
       typeof remark.text !== "string"
     ) {
       return { kind: "malformed", message: "appendCycleRemark" };
@@ -1180,18 +1180,38 @@ function applyPlanStructureCommand(planUri, plan, fields) {
     });
     return { kind: "applied" };
   }
-  if (fields.command === "popCycleRemark") {
+  if (fields.command === "removeCycleRemark") {
+    const remark = fields.remark;
     if (
       typeof fields.cycle !== "string" ||
-      !fields.cycle.startsWith(`${planUri}/cycle/`)
+      !fields.cycle.startsWith(`${planUri}/cycle/`) ||
+      remark === null ||
+      typeof remark !== "object" ||
+      Array.isArray(remark) ||
+      !Number.isInteger(remark.atMs) ||
+      typeof remark.text !== "string"
     ) {
-      return { kind: "malformed", message: "popCycleRemark" };
+      return { kind: "malformed", message: "removeCycleRemark" };
     }
     if (!plan.cycles.has(fields.cycle)) return { kind: "applied" };
     const review = cycleReviewOf(plan, fields.cycle);
+    const remarks = [...review.remarks];
+    let match = -1;
+    for (let index = remarks.length - 1; index >= 0; index -= 1) {
+      const current = remarks[index];
+      if (
+        current !== undefined &&
+        current.atMs === remark.atMs &&
+        current.text === remark.text
+      ) {
+        match = index;
+        break;
+      }
+    }
+    if (match >= 0) remarks.splice(match, 1);
     storeCycleReview(plan, fields.cycle, {
       outcome: review.outcome,
-      remarks: review.remarks.slice(0, -1),
+      remarks,
       finished: review.finished,
     });
     return { kind: "applied" };

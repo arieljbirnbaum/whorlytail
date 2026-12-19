@@ -115,6 +115,24 @@
       "command": "appendCycleRemark",
       "cycle": "00000000-0000-0000-0000-000000000020",
       "remark": { "atMs": 1767225600000, "text": "Ran hot mid-week" }
+    },
+    {
+      "command": "setGoalOutcome",
+      "goal": "00000000-0000-0000-0000-000000000001",
+      "outcome": "Kept the deadline."
+    },
+    {
+      "command": "removeCycleRemark",
+      "cycle": "00000000-0000-0000-0000-000000000020",
+      "remark": { "atMs": 1767225600000, "text": "Ran hot mid-week" }
+    },
+    {
+      "command": "finishCycle",
+      "cycle": "00000000-0000-0000-0000-000000000020"
+    },
+    {
+      "command": "unfinishCycle",
+      "cycle": "00000000-0000-0000-0000-000000000020"
     }
   ],
   "DependencyEdge": [

@@ -165,6 +165,28 @@ test("track, cycle, schedule, and due bodies nest composites", () => {
       },
     },
   );
+  assert.deepEqual(
+    encodeCommand({
+      plan,
+      idempotencyKey: "o2",
+      version: 7,
+      mutation: {
+        kind: "removeCycleRemark",
+        cycle,
+        remark: { atMs: 1_767_225_600_000, text: "Ran hot mid-week" },
+      },
+    }),
+    {
+      plan: {
+        plan,
+        command: "removeCycleRemark",
+        cycle,
+        remark: { atMs: 1_767_225_600_000, text: "Ran hot mid-week" },
+        idempotencyKey: "o2",
+        version: 7,
+      },
+    },
+  );
 });
 
 test("pending track and schedule commands overlay the confirmed snapshot", () => {

@@ -143,16 +143,6 @@ export function jumpCameraToNow(input: {
   };
 }
 
-export function jumpCameraToInstant(input: {
-  readonly camera: CalendarCamera;
-  readonly instantMs: number;
-}): CalendarCamera {
-  return {
-    viewedInstantMs: input.instantMs,
-    trackOriginX: input.camera.trackOriginX,
-  };
-}
-
 export function layoutTrackColumns(input: {
   readonly scales: readonly TrackScale[];
   readonly viewportWidth: number;

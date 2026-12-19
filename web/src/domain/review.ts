@@ -1,12 +1,35 @@
+import { z } from "zod";
 import { resolveInstantMs } from "./datetime.ts";
 import { type GoalRecord, type GoalState, isFinished } from "./goals.ts";
 import type { SchedulePlacement } from "./schedule.ts";
 import type { WireCycleRow, WireTrackRow } from "./tracks.ts";
 
-export type CycleRemark = {
-  readonly atMs: number;
-  readonly text: string;
-};
+export const cycleRemarkSchema = z.strictObject({
+  atMs: z.number().int(),
+  text: z.string(),
+});
+
+export type CycleRemark = z.infer<typeof cycleRemarkSchema>;
+
+export const cycleReviewRowSchema = z.strictObject({
+  cycle: z.string(),
+  outcome: z.string(),
+  remarks: z.array(cycleRemarkSchema),
+  finished: z.boolean(),
+});
+
+export const cycleReviewRowListSchema = z.array(cycleReviewRowSchema);
+
+export type CycleReviewRow = z.infer<typeof cycleReviewRowSchema>;
+
+export const goalOutcomeRowSchema = z.strictObject({
+  goal: z.string(),
+  outcome: z.string(),
+});
+
+export const goalOutcomeRowListSchema = z.array(goalOutcomeRowSchema);
+
+export type GoalOutcomeRow = z.infer<typeof goalOutcomeRowSchema>;
 
 export type ReviewCycleNotes = {
   readonly outcome: string;
@@ -17,18 +40,6 @@ export type ReviewCycleNotes = {
 export type ReviewPlanNotes = {
   readonly cycles: ReadonlyMap<string, ReviewCycleNotes>;
   readonly goalOutcomes: ReadonlyMap<string, string>;
-};
-
-export type CycleReviewRow = {
-  readonly cycle: string;
-  readonly outcome: string;
-  readonly remarks: readonly CycleRemark[];
-  readonly finished: boolean;
-};
-
-export type GoalOutcomeRow = {
-  readonly goal: string;
-  readonly outcome: string;
 };
 
 export type ReviewBucketGoal = {
@@ -75,7 +86,7 @@ export function cycleReviewRows(
   return [...notes.cycles.entries()].map(([cycle, row]) => ({
     cycle,
     outcome: row.outcome,
-    remarks: row.remarks,
+    remarks: [...row.remarks],
     finished: row.finished,
   }));
 }
@@ -198,19 +209,36 @@ export function withoutGoalOutcome(
   return { cycles: notes.cycles, goalOutcomes };
 }
 
-export function withRemarksPopped(
+export function withRemarkRemoved(
   notes: ReviewPlanNotes,
   cycle: string,
+  remark: CycleRemark,
 ): ReviewPlanNotes {
   const prior = cycleNotesOf(notes, cycle);
-  if (prior.remarks.length === 0) return notes;
+  const index = lastRemarkIndex(prior.remarks, remark);
+  if (index < 0) return notes;
+  const remarks = prior.remarks.filter((_, at) => at !== index);
   const cycles = new Map(notes.cycles);
   cycles.set(cycle, {
     outcome: prior.outcome,
-    remarks: prior.remarks.slice(0, -1),
+    remarks,
     finished: prior.finished,
   });
   return { cycles, goalOutcomes: notes.goalOutcomes };
+}
+
+function lastRemarkIndex(
+  remarks: readonly CycleRemark[],
+  remark: CycleRemark,
+): number {
+  for (let index = remarks.length - 1; index >= 0; index -= 1) {
+    const current = remarks[index];
+    if (current === undefined) continue;
+    if (current.atMs === remark.atMs && current.text === remark.text) {
+      return index;
+    }
+  }
+  return -1;
 }
 
 export function finishedCycleIds(notes: ReviewPlanNotes): ReadonlySet<string> {

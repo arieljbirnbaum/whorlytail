@@ -1,5 +1,6 @@
 import type { WireDateTime } from "../domain/datetime.ts";
 import type { GoalState } from "../domain/goals.ts";
+import type { CycleRemark } from "../domain/review.ts";
 import type { CycleInterval } from "../domain/tracks.ts";
 import { visibleTracks } from "../sync/backlog.ts";
 import type { PuntGoalInput } from "../ui/contract.ts";
@@ -16,10 +17,10 @@ import {
   loadPlan,
   moveCycle,
   moveTrack,
-  popCycleRemark,
   puntGoal,
   putGoal,
   removeCycle,
+  removeCycleRemark,
   removeGoal,
   removeRequirement,
   removeTrack,
@@ -61,12 +62,8 @@ export type WorkspaceHandle = {
   unsetDue(plan: string, goal: string): void;
   setCycleOutcome(plan: string, cycle: string, outcome: string): void;
   setGoalOutcome(plan: string, goal: string, outcome: string): void;
-  appendCycleRemark(
-    plan: string,
-    cycle: string,
-    remark: { readonly atMs: number; readonly text: string },
-  ): void;
-  popCycleRemark(plan: string, cycle: string): void;
+  appendCycleRemark(plan: string, cycle: string, remark: CycleRemark): void;
+  removeCycleRemark(plan: string, cycle: string, remark: CycleRemark): void;
   finishCycle(plan: string, cycle: string): void;
   unfinishCycle(plan: string, cycle: string): void;
   addTrack(plan: string): void;
@@ -163,16 +160,12 @@ export class Workspace implements WorkspaceHandle {
     setGoalOutcome(this.session, this.sink, plan, goal, outcome);
   }
 
-  appendCycleRemark(
-    plan: string,
-    cycle: string,
-    remark: { readonly atMs: number; readonly text: string },
-  ): void {
+  appendCycleRemark(plan: string, cycle: string, remark: CycleRemark): void {
     appendCycleRemark(this.session, this.sink, plan, cycle, remark);
   }
 
-  popCycleRemark(plan: string, cycle: string): void {
-    popCycleRemark(this.session, this.sink, plan, cycle);
+  removeCycleRemark(plan: string, cycle: string, remark: CycleRemark): void {
+    removeCycleRemark(this.session, this.sink, plan, cycle, remark);
   }
 
   finishCycle(plan: string, cycle: string): void {
@@ -287,10 +280,14 @@ export class IdleWorkspace implements WorkspaceHandle {
   appendCycleRemark(
     _plan: string,
     _cycle: string,
-    _remark: { readonly atMs: number; readonly text: string },
+    _remark: CycleRemark,
   ): void {}
 
-  popCycleRemark(_plan: string, _cycle: string): void {}
+  removeCycleRemark(
+    _plan: string,
+    _cycle: string,
+    _remark: CycleRemark,
+  ): void {}
 
   finishCycle(_plan: string, _cycle: string): void {}
 

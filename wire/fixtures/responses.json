@@ -127,8 +127,41 @@
           }
         }
       ],
-      "cycleReviews": [],
-      "goalOutcomes": []
+      "cycleReviews": [
+        {
+          "cycle": "00000000-0000-0000-0000-000000000020",
+          "outcome": "Shipped the planned work.",
+          "remarks": [
+            { "atMs": 1767225600000, "text": "Ran hot mid-week" }
+          ],
+          "finished": false
+        }
+      ],
+      "goalOutcomes": [
+        {
+          "goal": "00000000-0000-0000-0000-000000000001",
+          "outcome": "Kept the deadline."
+        }
+      ]
+    }
+  ],
+  "CycleRemark": [
+    { "atMs": 1767225600000, "text": "Ran hot mid-week" }
+  ],
+  "CycleReview": [
+    {
+      "cycle": "00000000-0000-0000-0000-000000000020",
+      "outcome": "Shipped the planned work.",
+      "remarks": [
+        { "atMs": 1767225600000, "text": "Ran hot mid-week" }
+      ],
+      "finished": true
+    }
+  ],
+  "GoalOutcome": [
+    {
+      "goal": "00000000-0000-0000-0000-000000000001",
+      "outcome": "Kept the deadline."
     }
   ],
   "EmptyObject": [{}],

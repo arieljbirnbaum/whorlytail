@@ -4,6 +4,7 @@ import {
   cycleNotesOf,
   type ReviewPlanNotes,
 } from "../domain/review.ts";
+import { formatShortInstant } from "../ui/labels.ts";
 
 const props = defineProps<{
   cycle: string;
@@ -31,18 +32,6 @@ function onAppend(): void {
   draft.value = "";
 }
 
-function formatRemarkTime(ms: number): string {
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(ms));
-  } catch {
-    return new Date(ms).toISOString();
-  }
-}
 </script>
 
 <template>
@@ -58,7 +47,7 @@ function formatRemarkTime(ms: number): string {
         :key="`${remark.atMs}-${index}`"
       >
         <time :datetime="new Date(remark.atMs).toISOString()">{{
-          formatRemarkTime(remark.atMs)
+          formatShortInstant(remark.atMs)
         }}</time>
         {{ remark.text }}
       </li>

@@ -346,7 +346,7 @@ export function wrapViewActionsForUndo(input: {
       push({
         label: "Cycle remark",
         undo: () => {
-          actions.popCycleRemark(plan, cycle);
+          actions.removeCycleRemark(plan, cycle, stored);
         },
         redo: () => {
           actions.appendCycleRemark(plan, cycle, stored);
@@ -354,8 +354,8 @@ export function wrapViewActionsForUndo(input: {
       });
       hint("Cycle remark");
     },
-    popCycleRemark: (plan, cycle) => {
-      actions.popCycleRemark(plan, cycle);
+    removeCycleRemark: (plan, cycle, remark) => {
+      actions.removeCycleRemark(plan, cycle, remark);
     },
     finishCycle: (plan, cycle) => {
       if (cycleNotesOf(snapshot.notes(), cycle).finished) return;

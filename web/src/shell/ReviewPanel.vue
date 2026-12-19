@@ -12,6 +12,7 @@ import {
 } from "../domain/review.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
+import { formatShortInstant } from "../ui/labels.ts";
 import ReviewGoalRow from "./ReviewGoalRow.vue";
 
 const SETTLE_MS = 420;
@@ -71,7 +72,7 @@ const intervalLabel = computed((): string => {
   const row = meta.value;
   if (row === null) return "";
   if (row.startMs === null || row.endMs === null) return "";
-  return `${formatInstant(row.startMs)} → ${formatInstant(row.endMs)}`;
+  return `${formatShortInstant(row.startMs)} → ${formatShortInstant(row.endMs)}`;
 });
 
 watch(
@@ -118,32 +119,6 @@ async function onFinishCycle(): Promise<void> {
     seating.value = false;
     emit("close");
   }, SETTLE_MS);
-}
-
-function formatInstant(ms: number): string {
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(ms));
-  } catch {
-    return new Date(ms).toISOString();
-  }
-}
-
-function formatRemarkTime(ms: number): string {
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(ms));
-  } catch {
-    return new Date(ms).toISOString();
-  }
 }
 
 function playClack(): void {
@@ -270,7 +245,7 @@ function playClack(): void {
             :key="`${remark.atMs}-${index}`"
           >
             <time :datetime="new Date(remark.atMs).toISOString()">{{
-              formatRemarkTime(remark.atMs)
+              formatShortInstant(remark.atMs)
             }}</time>
             {{ remark.text }}
           </li>

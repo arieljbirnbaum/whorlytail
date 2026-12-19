@@ -62,7 +62,7 @@ backlogCommandOutcome ids command result = case command of
   SetCycleOutcome {} -> refused (encodePlanCommandRefusal ids) result
   SetGoalOutcome {} -> refused (encodePlanCommandRefusal ids) result
   AppendCycleRemark {} -> refused (encodePlanCommandRefusal ids) result
-  PopCycleRemark {} -> accepted
+  RemoveCycleRemark {} -> accepted
   FinishCycle {} -> refused (encodePlanCommandRefusal ids) result
   UnfinishCycle {} -> accepted
   Bulk {} -> refused (encodeBatchRejection ids) result

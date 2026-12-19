@@ -131,8 +131,8 @@ export class ClientApp {
       appendCycleRemark: (plan, cycle, remark) => {
         this.workspace.appendCycleRemark(plan, cycle, remark);
       },
-      popCycleRemark: (plan, cycle) => {
-        this.workspace.popCycleRemark(plan, cycle);
+      removeCycleRemark: (plan, cycle, remark) => {
+        this.workspace.removeCycleRemark(plan, cycle, remark);
       },
       finishCycle: (plan, cycle) => {
         this.workspace.finishCycle(plan, cycle);

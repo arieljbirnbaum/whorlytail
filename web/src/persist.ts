@@ -7,7 +7,11 @@ import { type GoalRecord, goalRecordSchema } from "./domain/goals.ts";
 import { type ParentLink, parentLinkListSchema } from "./domain/parents.ts";
 import { planListSchema } from "./domain/plans.ts";
 import {
+  type CycleReviewRow,
+  cycleReviewRowListSchema,
   cycleReviewRows,
+  type GoalOutcomeRow,
+  goalOutcomeRowListSchema,
   goalOutcomeRows,
   reviewNotesFromRows,
 } from "./domain/review.ts";
@@ -104,25 +108,8 @@ export const storedBacklogSchema = z.strictObject({
   tracks: wireTrackListSchema,
   schedule: schedulePlacementListSchema,
   dues: dueRowListSchema,
-  cycleReviews: z.array(
-    z.strictObject({
-      cycle: z.string(),
-      outcome: z.string(),
-      remarks: z.array(
-        z.strictObject({
-          atMs: z.number(),
-          text: z.string(),
-        }),
-      ),
-      finished: z.boolean(),
-    }),
-  ),
-  goalOutcomes: z.array(
-    z.strictObject({
-      goal: z.string(),
-      outcome: z.string(),
-    }),
-  ),
+  cycleReviews: cycleReviewRowListSchema,
+  goalOutcomes: goalOutcomeRowListSchema,
 });
 
 export type StoredBacklog = {
@@ -133,19 +120,8 @@ export type StoredBacklog = {
   readonly tracks: readonly WireTrackRow[];
   readonly schedule: readonly SchedulePlacement[];
   readonly dues: readonly DueRow[];
-  readonly cycleReviews: readonly {
-    readonly cycle: string;
-    readonly outcome: string;
-    readonly remarks: readonly {
-      readonly atMs: number;
-      readonly text: string;
-    }[];
-    readonly finished: boolean;
-  }[];
-  readonly goalOutcomes: readonly {
-    readonly goal: string;
-    readonly outcome: string;
-  }[];
+  readonly cycleReviews: readonly CycleReviewRow[];
+  readonly goalOutcomes: readonly GoalOutcomeRow[];
 };
 
 export interface CacheSnapshot {

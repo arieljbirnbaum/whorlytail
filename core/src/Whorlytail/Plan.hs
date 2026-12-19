@@ -48,7 +48,7 @@ module Whorlytail.Plan
     setCycleOutcome,
     setGoalOutcome,
     appendCycleRemark,
-    popCycleRemark,
+    removeCycleRemark,
     finishCycle,
     unfinishCycle,
     withBacklog,
@@ -422,20 +422,25 @@ appendCycleRemark cycleId remark plan
     review = cycleReviewOf plan cycleId
     review' = review {cycleRemarks = cycleRemarks review ++ [remark]}
 
-popCycleRemark :: CycleId -> Plan -> Plan
-popCycleRemark cycleId plan =
+removeCycleRemark :: CycleId -> CycleRemark -> Plan -> Plan
+removeCycleRemark cycleId remark plan =
   case Map.lookup cycleId (cycleMap plan) of
     Nothing -> plan
     Just _ ->
       plan {cycleReviewMap = storeCycleReview cycleId review' (cycleReviewMap plan)}
   where
     review = cycleReviewOf plan cycleId
-    remarks = cycleRemarks review
-    review' =
-      review
-        { cycleRemarks =
-            if null remarks then [] else take (length remarks - 1) remarks
-        }
+    review' = review {cycleRemarks = dropLastMatching remark (cycleRemarks review)}
+
+dropLastMatching :: (Eq a) => a -> [a] -> [a]
+dropLastMatching target items =
+  reverse (dropFirstMatching target (reverse items))
+
+dropFirstMatching :: (Eq a) => a -> [a] -> [a]
+dropFirstMatching _ [] = []
+dropFirstMatching target (item : rest)
+  | item == target = rest
+  | otherwise = item : dropFirstMatching target rest
 
 finishCycle :: CycleId -> Plan -> Either FinishCycleError Plan
 finishCycle cycleId plan

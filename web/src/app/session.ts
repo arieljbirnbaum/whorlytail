@@ -2,6 +2,7 @@ import { match } from "ts-pattern";
 import type { BacklogMutation } from "../domain/backlog.ts";
 import type { WireDateTime } from "../domain/datetime.ts";
 import type { GoalState } from "../domain/goals.ts";
+import type { CycleRemark } from "../domain/review.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { CycleInterval } from "../domain/tracks.ts";
 import { cycleUri, goalUri, newId, planUri, trackUri } from "../ids.ts";
@@ -629,7 +630,7 @@ export function appendCycleRemark(
   sink: SessionSink,
   plan: string,
   cycle: string,
-  remark: { readonly atMs: number; readonly text: string },
+  remark: CycleRemark,
 ): void {
   enqueueBacklog(session, sink, plan, {
     idempotencyKey: newId(),
@@ -641,17 +642,19 @@ export function appendCycleRemark(
   });
 }
 
-export function popCycleRemark(
+export function removeCycleRemark(
   session: Session,
   sink: SessionSink,
   plan: string,
   cycle: string,
+  remark: CycleRemark,
 ): void {
   enqueueBacklog(session, sink, plan, {
     idempotencyKey: newId(),
     mutation: {
-      kind: "popCycleRemark",
+      kind: "removeCycleRemark",
       cycle,
+      remark,
     },
   });
 }
@@ -868,10 +871,39 @@ function enqueueBacklog(
     schedule: loaded.backlog.schedule,
     dues: loaded.backlog.dues,
     notes: loaded.backlog.notes,
-    pending: [...loaded.backlog.pending, command],
+    pending: coalescePending(loaded.backlog.pending, command),
   };
   sink.changed();
   kickBacklog(session, sink);
+}
+
+function coalescePending(
+  pending: readonly BacklogCommand[],
+  command: BacklogCommand,
+): readonly BacklogCommand[] {
+  if (pending.length < 2) return [...pending, command];
+  const tail = pending[pending.length - 1];
+  if (tail === undefined) return [...pending, command];
+  if (!sameOutcomeTarget(tail.mutation, command.mutation)) {
+    return [...pending, command];
+  }
+  return [
+    ...pending.slice(0, -1),
+    { idempotencyKey: tail.idempotencyKey, mutation: command.mutation },
+  ];
+}
+
+function sameOutcomeTarget(
+  left: BacklogMutation,
+  right: BacklogMutation,
+): boolean {
+  if (left.kind === "setCycleOutcome" && right.kind === "setCycleOutcome") {
+    return left.cycle === right.cycle;
+  }
+  if (left.kind === "setGoalOutcome" && right.kind === "setGoalOutcome") {
+    return left.goal === right.goal;
+  }
+  return false;
 }
 
 function visibleGoal(session: Session, plan: string, goal: string) {

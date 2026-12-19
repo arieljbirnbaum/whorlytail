@@ -29,7 +29,7 @@ import {
   withGoalOutcome,
   withoutCycleNotes,
   withoutGoalOutcome,
-  withRemarksPopped,
+  withRemarkRemoved,
   withUnfinishedCycle,
 } from "./review.ts";
 import {
@@ -145,7 +145,11 @@ export type BacklogMutation =
       readonly cycle: string;
       readonly remark: CycleRemark;
     }
-  | { readonly kind: "popCycleRemark"; readonly cycle: string }
+  | {
+      readonly kind: "removeCycleRemark";
+      readonly cycle: string;
+      readonly remark: CycleRemark;
+    }
   | { readonly kind: "finishCycle"; readonly cycle: string }
   | { readonly kind: "unfinishCycle"; readonly cycle: string }
   | { readonly kind: "bulk"; readonly commands: readonly BacklogMutation[] };
@@ -258,9 +262,9 @@ export function applyBacklogMutation(
       ...data,
       notes: withAppendedRemark(data.notes, append.cycle, append.remark),
     }))
-    .with({ kind: "popCycleRemark" }, (pop) => ({
+    .with({ kind: "removeCycleRemark" }, (remove) => ({
       ...data,
-      notes: withRemarksPopped(data.notes, pop.cycle),
+      notes: withRemarkRemoved(data.notes, remove.cycle, remove.remark),
     }))
     .with({ kind: "finishCycle" }, (finish) => ({
       ...data,

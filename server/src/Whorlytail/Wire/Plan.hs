@@ -286,9 +286,6 @@ planSnapshotKeys =
     "goalOutcomes"
   ]
 
-storedPlanSnapshotKeys :: [Key]
-storedPlanSnapshotKeys = planSnapshotKeys
-
 wirePlanSnapshotCodec :: JSONCodec WirePlanSnapshot
 wirePlanSnapshotCodec = codec
 
@@ -323,7 +320,7 @@ instance FromJSON WirePlanSnapshot where
 -- | Decode a stored snapshot. Older rows may omit Review fields; live wire requires them.
 parseStoredPlanSnapshot :: Value -> Parser WirePlanSnapshot
 parseStoredPlanSnapshot = withObject "PlanSnapshot" $ \o -> do
-  unexpectedFields storedPlanSnapshotKeys o
+  unexpectedFields planSnapshotKeys o
   cycleReviews <- o .:? "cycleReviews"
   goalOutcomes <- o .:? "goalOutcomes"
   WirePlanSnapshot

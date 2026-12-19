@@ -145,6 +145,19 @@ function weekdayFormatter(timeZone: string): Intl.DateTimeFormat {
   return created;
 }
 
+export function formatShortInstant(ms: number): string {
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(ms));
+  } catch {
+    return new Date(ms).toISOString();
+  }
+}
+
 function dayMonth(parts: LocalParts): string {
   const month = MONTHS[parts.month - 1];
   if (month === undefined) return String(parts.day);

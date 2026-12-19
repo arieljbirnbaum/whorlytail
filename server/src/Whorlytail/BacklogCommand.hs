@@ -43,7 +43,7 @@ import Whorlytail.Plan
     finishCycle,
     moveCycle,
     moveTrack,
-    popCycleRemark,
+    removeCycleRemark,
     removeCycle,
     removeTrack,
     setCycleInterval,
@@ -113,7 +113,7 @@ data BacklogCommand r where
   SetCycleOutcome :: CycleId -> Text -> BacklogCommand (Either PlanCommandRefusal ())
   SetGoalOutcome :: GoalId -> Text -> BacklogCommand (Either PlanCommandRefusal ())
   AppendCycleRemark :: CycleId -> CycleRemark -> BacklogCommand (Either PlanCommandRefusal ())
-  PopCycleRemark :: CycleId -> BacklogCommand ()
+  RemoveCycleRemark :: CycleId -> CycleRemark -> BacklogCommand ()
   FinishCycle :: CycleId -> BacklogCommand (Either PlanCommandRefusal ())
   UnfinishCycle :: CycleId -> BacklogCommand ()
   Bulk :: [SomeBacklogCommand] -> BacklogCommand (Either BatchRejection ())
@@ -166,7 +166,7 @@ applyBacklogCommand command = case command of
     refusedPlan (\plan -> mapLeft RefusedGoalNotFound (setGoalOutcome goalId outcome plan))
   AppendCycleRemark cycleId remark ->
     refusedPlan (\plan -> mapLeft RefusedCycleNotFound (appendCycleRemark cycleId remark plan))
-  PopCycleRemark cycleId -> total (popCycleRemark cycleId)
+  RemoveCycleRemark cycleId remark -> total (removeCycleRemark cycleId remark)
   FinishCycle cycleId ->
     refusedPlan (\plan -> mapLeft RefusedCycleNotFound (finishCycle cycleId plan))
   UnfinishCycle cycleId -> total (unfinishCycle cycleId)
@@ -317,8 +317,8 @@ foldBulk index pending plan (SomeBacklogCommand command : rest) =
       applyPlanStep index pending plan rest (SetGoalOutcome goalId outcome)
     AppendCycleRemark cycleId remark ->
       applyPlanStep index pending plan rest (AppendCycleRemark cycleId remark)
-    PopCycleRemark cycleId ->
-      applyTotalStep index pending plan rest (PopCycleRemark cycleId)
+    RemoveCycleRemark cycleId remark ->
+      applyTotalStep index pending plan rest (RemoveCycleRemark cycleId remark)
     FinishCycle cycleId ->
       applyPlanStep index pending plan rest (FinishCycle cycleId)
     UnfinishCycle cycleId ->
@@ -416,7 +416,13 @@ toWire ids = \case
         { wireRemarkAtMs = remarkAtMs remark,
           wireRemarkText = remarkText remark
         }
-  PopCycleRemark cycleId -> WirePopCycleRemark (renderCycleId ids cycleId)
+  RemoveCycleRemark cycleId remark ->
+    WireRemoveCycleRemark
+      (renderCycleId ids cycleId)
+      WireCycleRemark
+        { wireRemarkAtMs = remarkAtMs remark,
+          wireRemarkText = remarkText remark
+        }
   FinishCycle cycleId -> WireFinishCycle (renderCycleId ids cycleId)
   UnfinishCycle cycleId -> WireUnfinishCycle (renderCycleId ids cycleId)
   Bulk commands -> WireBulk (map (encodeSomeWire ids) commands)
@@ -518,8 +524,16 @@ fromWire ids position = \case
                     remarkText = wireRemarkText remark
                   }
           )
-  WirePopCycleRemark cycleText ->
-    SomeBacklogCommand . PopCycleRemark <$> resolveCycle ids cycleText
+  WireRemoveCycleRemark cycleText remark ->
+    SomeBacklogCommand
+      <$> ( RemoveCycleRemark
+              <$> resolveCycle ids cycleText
+              <*> pure
+                CycleRemark
+                  { remarkAtMs = wireRemarkAtMs remark,
+                    remarkText = wireRemarkText remark
+                  }
+          )
   WireFinishCycle cycleText ->
     SomeBacklogCommand . FinishCycle <$> resolveCycle ids cycleText
   WireUnfinishCycle cycleText ->

@@ -12,7 +12,12 @@ import {
   parentLinkListSchema,
   parentLinkSchema,
 } from "../domain/parents.ts";
-import type { CycleReviewRow, GoalOutcomeRow } from "../domain/review.ts";
+import {
+  type CycleReviewRow,
+  cycleReviewRowListSchema,
+  type GoalOutcomeRow,
+  goalOutcomeRowListSchema,
+} from "../domain/review.ts";
 import {
   type DueRow,
   dueRowListSchema,
@@ -59,23 +64,6 @@ export const wireGoalListSchema = z
   .array(wireGoalSchema)
   .refine(uniqueOn<WireGoal, "goal">("goal"));
 
-const cycleRemarkSchema = z.strictObject({
-  atMs: z.number(),
-  text: z.string(),
-});
-
-const cycleReviewRowSchema = z.strictObject({
-  cycle: z.string(),
-  outcome: z.string(),
-  remarks: z.array(cycleRemarkSchema),
-  finished: z.boolean(),
-});
-
-const goalOutcomeRowSchema = z.strictObject({
-  goal: z.string(),
-  outcome: z.string(),
-});
-
 const planSnapshotSchema = z.strictObject({
   goals: wireGoalListSchema,
   blocks: dependencyEdgeListSchema,
@@ -83,8 +71,8 @@ const planSnapshotSchema = z.strictObject({
   tracks: wireTrackListSchema,
   schedule: schedulePlacementListSchema,
   dues: dueRowListSchema,
-  cycleReviews: z.array(cycleReviewRowSchema),
-  goalOutcomes: z.array(goalOutcomeRowSchema),
+  cycleReviews: cycleReviewRowListSchema,
+  goalOutcomes: goalOutcomeRowListSchema,
 });
 
 export function parseGoalList(value: unknown): readonly WireGoal[] | null {
@@ -348,9 +336,13 @@ function encodeCommandFields(
         text: append.remark.text,
       },
     }))
-    .with({ kind: "popCycleRemark" }, (pop) => ({
-      command: "popCycleRemark",
-      cycle: pop.cycle,
+    .with({ kind: "removeCycleRemark" }, (remove) => ({
+      command: "removeCycleRemark",
+      cycle: remove.cycle,
+      remark: {
+        atMs: remove.remark.atMs,
+        text: remove.remark.text,
+      },
     }))
     .with({ kind: "finishCycle" }, (finish) => ({
       command: "finishCycle",

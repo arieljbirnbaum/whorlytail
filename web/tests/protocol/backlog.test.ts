@@ -467,6 +467,30 @@ test("a stored backlog round-trips its blocks in wire order", () => {
   ]);
 });
 
+test("a stored backlog rejects a non-integer remark timestamp", () => {
+  assert.equal(
+    parseStoredBacklog({
+      version: 1,
+      goals: [],
+      blocks: [],
+      parents: [],
+      tracks: [],
+      schedule: [],
+      dues: [],
+      cycleReviews: [
+        {
+          cycle: "cycle-a",
+          outcome: "",
+          remarks: [{ atMs: 1.5, text: "hot" }],
+          finished: false,
+        },
+      ],
+      goalOutcomes: [],
+    }),
+    null,
+  );
+});
+
 test("a stored backlog without blocks, or with a damaged edge, is rejected", () => {
   assert.equal(
     parseStoredBacklog({

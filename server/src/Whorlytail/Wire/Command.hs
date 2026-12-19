@@ -74,7 +74,7 @@ data WireBacklogCommand
   | WireSetCycleOutcome Text Text
   | WireSetGoalOutcome Text Text
   | WireAppendCycleRemark Text WireCycleRemark
-  | WirePopCycleRemark Text
+  | WireRemoveCycleRemark Text WireCycleRemark
   | WireFinishCycle Text
   | WireUnfinishCycle Text
   | WireBulk [WireBacklogCommand]
@@ -104,7 +104,7 @@ commandKeys = \case
   "setCycleOutcome" -> Just ["command", "cycle", "outcome"]
   "setGoalOutcome" -> Just ["command", "goal", "outcome"]
   "appendCycleRemark" -> Just ["command", "cycle", "remark"]
-  "popCycleRemark" -> Just ["command", "cycle"]
+  "removeCycleRemark" -> Just ["command", "cycle", "remark"]
   "finishCycle" -> Just ["command", "cycle"]
   "unfinishCycle" -> Just ["command", "cycle"]
   "bulk" -> Just ["command", "commands"]
@@ -204,7 +204,8 @@ instance HasObjectCodec WireBacklogCommand where
           ("setGoalOutcome", mapToEncoder (goalId, outcome) setGoalOutcomeFields)
         WireAppendCycleRemark cycleId remark ->
           ("appendCycleRemark", mapToEncoder (cycleId, remark) appendRemarkFields)
-        WirePopCycleRemark cycleId -> ("popCycleRemark", mapToEncoder cycleId cycleField)
+        WireRemoveCycleRemark cycleId remark ->
+          ("removeCycleRemark", mapToEncoder (cycleId, remark) appendRemarkFields)
         WireFinishCycle cycleId -> ("finishCycle", mapToEncoder cycleId cycleField)
         WireUnfinishCycle cycleId -> ("unfinishCycle", mapToEncoder cycleId cycleField)
         WireBulk commands -> ("bulk", mapToEncoder commands commandsField)
@@ -245,7 +246,11 @@ instance HasObjectCodec WireBacklogCommand where
                 mapToDecoder (uncurry WireAppendCycleRemark) appendRemarkFields
               )
             ),
-            ("popCycleRemark", ("popCycleRemark", mapToDecoder WirePopCycleRemark cycleField)),
+            ( "removeCycleRemark",
+              ( "removeCycleRemark",
+                mapToDecoder (uncurry WireRemoveCycleRemark) appendRemarkFields
+              )
+            ),
             ("finishCycle", ("finishCycle", mapToDecoder WireFinishCycle cycleField)),
             ("unfinishCycle", ("unfinishCycle", mapToDecoder WireUnfinishCycle cycleField)),
             ("bulk", ("bulk", mapToDecoder WireBulk commandsField))
@@ -312,7 +317,8 @@ parseCommand source extra = withObject "BacklogCommand" $ \o -> do
         "setGoalOutcome" -> WireSetGoalOutcome <$> o .: "goal" <*> o .: "outcome"
         "appendCycleRemark" ->
           WireAppendCycleRemark <$> o .: "cycle" <*> o .: "remark"
-        "popCycleRemark" -> WirePopCycleRemark <$> o .: "cycle"
+        "removeCycleRemark" ->
+          WireRemoveCycleRemark <$> o .: "cycle" <*> o .: "remark"
         "finishCycle" -> WireFinishCycle <$> o .: "cycle"
         "unfinishCycle" -> WireUnfinishCycle <$> o .: "cycle"
         "bulk" -> do

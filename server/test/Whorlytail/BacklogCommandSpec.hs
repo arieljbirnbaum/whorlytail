@@ -49,7 +49,11 @@ commands =
           cycleA
           CycleRemark {remarkAtMs = 1, remarkText = "hot"}
       ),
-    SomeBacklogCommand (PopCycleRemark cycleA),
+    SomeBacklogCommand
+      ( RemoveCycleRemark
+          cycleA
+          CycleRemark {remarkAtMs = 1, remarkText = "hot"}
+      ),
     SomeBacklogCommand (FinishCycle cycleA),
     SomeBacklogCommand (UnfinishCycle cycleA),
     SomeBacklogCommand
