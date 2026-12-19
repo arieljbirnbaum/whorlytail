@@ -1780,7 +1780,7 @@ export class PlanBoard {
       }
     }
     const height = Math.max(1, this.host.clientHeight);
-    const tray = trayBand(this.trayDock, height);
+    const tray = this.currentTray(height, this.interactionLayout());
     this.overlay = overlayForGesture({
       gesture: input.gesture,
       paint: input.paint,
@@ -1945,7 +1945,7 @@ export class PlanBoard {
     paint: BoardPaintInput,
   ): void {
     const height = Math.max(1, this.host.clientHeight);
-    const tray = trayBand(this.trayDock, height);
+    const tray = this.currentTray(height, this.interactionLayout());
     const intent = dropGoalIntent({
       goal,
       point,

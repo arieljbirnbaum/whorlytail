@@ -43,6 +43,7 @@ const tracks: readonly WireTrackRow[] = [
 
 function paintInput(): BoardPaintInput {
   return {
+    planId: "plan/home",
     goals: new Map(),
     blocks: [],
     parents: [],

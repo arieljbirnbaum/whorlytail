@@ -158,14 +158,8 @@ async function shiftCurrentCycleToPastAndAddCurrent(page: Page): Promise<void> {
   const panel = page.locator("#tracks-panel");
   await expect(panel).toBeVisible();
   const row = panel.locator(".cycle-row").first();
-  await row
-    .locator('input[type="datetime-local"]')
-    .nth(0)
-    .fill(localDateTime(-10));
-  await row
-    .locator('input[type="datetime-local"]')
-    .nth(1)
-    .fill(localDateTime(-3));
+  await row.getByLabel(/Cycle start/).fill(humanEndpoint(-10, "09:00"));
+  await row.getByLabel(/Cycle end/).fill(humanEndpoint(-3, "23:59"));
   const beforeShift = await page
     .locator("#plan-detail")
     .getAttribute("data-backlog-version");
@@ -297,14 +291,21 @@ async function setBlockedBy(
   await expect(card).toBeHidden();
 }
 
-function localDateTime(dayOffset: number): string {
+function humanEndpoint(dayOffset: number, clock: string): string {
   const instant = new Date(Date.now() + dayOffset * 24 * 60 * 60 * 1000);
-  const year = String(instant.getFullYear());
-  const month = String(instant.getMonth() + 1).padStart(2, "0");
-  const day = String(instant.getDate()).padStart(2, "0");
-  const hour = String(instant.getHours()).padStart(2, "0");
-  const minute = String(instant.getMinutes()).padStart(2, "0");
-  return `${year}-${month}-${day}T${hour}:${minute}`;
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone,
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).formatToParts(instant);
+  const day = parts.find((part) => part.type === "day")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  const year = parts.find((part) => part.type === "year")?.value;
+  if (day === undefined || month === undefined || year === undefined) {
+    return clock;
+  }
+  return `${day} ${month} ${year} · ${clock}`;
 }
 
 function naturalDate(dayOffset: number): string {

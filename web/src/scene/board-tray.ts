@@ -100,7 +100,7 @@ export function paintTrayLayer(input: {
   world.addChild(handle);
 
   if (input.collapsed) {
-    return { trayScrollY, lastTrayLayout, goalHits: [] };
+    return { trayScrollY, lastTrayLayout: layout, goalHits: [] };
   }
 
   const matches = new Set(
@@ -126,7 +126,7 @@ export function paintTrayLayer(input: {
         ? trayTop + trayHandleContentInset() + 8
         : trayTop + trayHeight - trayHandleContentInset() - 16;
     world.addChild(empty);
-    return { trayScrollY, lastTrayLayout, goalHits: [] };
+    return { trayScrollY, lastTrayLayout: layout, goalHits: [] };
   }
 
   const clip = new pixi.Container();
@@ -291,7 +291,7 @@ export function paintTrayLayer(input: {
       width: rect.width,
       height: rect.height,
     }));
-  return { trayScrollY, lastTrayLayout, goalHits };
+  return { trayScrollY, lastTrayLayout: layout, goalHits };
 }
 
 function paintBlocksArrow(input: {
