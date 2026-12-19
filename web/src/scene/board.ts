@@ -22,6 +22,7 @@ import {
   scalesForTracks,
   scrollDeltaFromPixels,
   TRACK_MIN_WIDTH_PX,
+  type TrackColumnLayout,
 } from "./projection.ts";
 import {
   clampComponentScrollX,
@@ -64,6 +65,9 @@ export class PlanBoard {
     trackOriginX: 0,
   };
   private cameraSeeded = false;
+  private columnListener:
+    | ((columns: readonly TrackColumnLayout[]) => void)
+    | null = null;
 
   private readonly onResize = (): void => {
     this.resize();
@@ -271,6 +275,13 @@ export class PlanBoard {
     });
   }
 
+  setColumnListener(
+    listener: ((columns: readonly TrackColumnLayout[]) => void) | null,
+  ): void {
+    this.columnListener = listener;
+    this.emitColumns();
+  }
+
   paint(input: BoardPaintInput): void {
     this.lastPaint = input;
     if (!this.cameraSeeded) {
@@ -283,7 +294,10 @@ export class PlanBoard {
     const app = this.app;
     const pixi = this.pixi;
     const world = this.world;
-    if (app === null || pixi === null || world === null) return;
+    if (app === null || pixi === null || world === null) {
+      this.emitColumns();
+      return;
+    }
     this.resize();
     world.removeChildren();
     const width = Math.max(1, this.host.clientWidth);
@@ -310,6 +324,7 @@ export class PlanBoard {
         marigold,
         quiet,
       });
+      this.emitColumns();
       return;
     }
 
@@ -351,6 +366,36 @@ export class PlanBoard {
     });
     this.trayScrollY = trayPaint.trayScrollY;
     this.lastTrayLayout = trayPaint.lastTrayLayout;
+    this.emitColumns();
+  }
+
+  private emitColumns(): void {
+    const listener = this.columnListener;
+    if (listener === null) return;
+    listener(this.trackColumns());
+  }
+
+  private trackColumns(): readonly TrackColumnLayout[] {
+    const paint = this.lastPaint;
+    if (paint === null || paint.tracks.length === 0) return [];
+    const width = Math.max(1, this.host.clientWidth);
+    const trackOriginX = clampTrackOriginX({
+      trackOriginX: this.camera.trackOriginX,
+      trackCount: paint.tracks.length,
+      viewportWidth: width,
+      padX: PAD_X,
+      minColumnWidth: TRACK_MIN_WIDTH_PX,
+    });
+    return layoutTrackColumns({
+      scales: scalesForTracks({
+        tracks: paint.tracks,
+        rhythmHeightPx: RHYTHM_HEIGHT_PX,
+      }),
+      viewportWidth: width,
+      padX: PAD_X,
+      minColumnWidth: TRACK_MIN_WIDTH_PX,
+      trackOriginX,
+    });
   }
 
   private scrollTrayWheel(input: {
@@ -472,6 +517,7 @@ export class PlanBoard {
     this.unsubDock = null;
     this.hostObserver?.disconnect();
     this.hostObserver = null;
+    this.columnListener = null;
     window.removeEventListener("resize", this.onResize);
     const app = this.app;
     if (app !== null) {

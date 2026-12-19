@@ -19,6 +19,10 @@ import {
 import type { View } from "../ui/contract.ts";
 import { messageFor } from "./messages.ts";
 import {
+  NETWORK_RETRY_DELAY_MS,
+  retryNetworkFailure,
+} from "./network-retry.ts";
+import {
   type Account,
   disposeSession,
   hydrateSession,
@@ -36,6 +40,9 @@ export class ClientApp {
   private session: Session | null = null;
   private workspace: WorkspaceHandle = new IdleWorkspace();
   private authBusy = false;
+  private loadBusy = false;
+  private bootHeld = false;
+  private loadFailed = false;
 
   constructor(
     private readonly config: ClientConfig,
@@ -71,6 +78,9 @@ export class ClientApp {
       },
       openPlan: (plan) => {
         this.workspace.openPlan(plan);
+      },
+      retryLoad: () => {
+        void this.retryLoad();
       },
       addGoal: (plan, title, description) => {
         return this.workspace.addGoal(plan, title, description);
@@ -139,15 +149,50 @@ export class ClientApp {
   }
 
   async start(): Promise<void> {
-    this.view.setMode("auth");
-    this.view.setNotice("Checking the session…", "info");
+    if (this.loadBusy) return;
+    this.loadBusy = true;
+    try {
+      await this.startBody();
+    } finally {
+      this.loadBusy = false;
+    }
+  }
+
+  private async startBody(): Promise<void> {
+    this.view.setMode("boot");
+    this.view.setRetryVisible(false);
+    this.view.setNotice("", "clear");
     const profile = await this.readProfile(true);
     if (profile !== null) {
       await this.restoreAfterSession(profile);
       return;
     }
+    if (this.session !== null) return;
+    if (this.bootHeld) return;
+    this.view.setMode("auth");
     const verify = new URLSearchParams(window.location.search).get("verify");
     if (verify !== null) await this.verifyEmail(verify);
+  }
+
+  private async retryLoad(): Promise<void> {
+    if (this.loadBusy) return;
+    this.loadBusy = true;
+    try {
+      this.view.setRetryVisible(false);
+      const session = this.session;
+      if (session === null) {
+        await this.startBody();
+        return;
+      }
+      this.loadFailed = false;
+      this.view.setNotice("Loading Whorlytail…", "info");
+      await hydrateSession(session, this.sinkFor(session));
+      if (this.session !== session) return;
+      if (!this.loadFailed) this.view.setNotice("", "clear");
+      this.render();
+    } finally {
+      this.loadBusy = false;
+    }
   }
 
   private async logIn(username: string, password: string): Promise<void> {
@@ -222,6 +267,7 @@ export class ClientApp {
     }
     this.view.clearAuthFields();
     this.view.setMode("workspace");
+    this.view.setRetryVisible(false);
     this.view.setVerifiedEmail(
       profile.email === null ? null : profile.email.address,
     );
@@ -254,6 +300,7 @@ export class ClientApp {
       if (blocked) return;
       await this.clearSession();
       this.view.setMode("auth");
+      this.view.setRetryVisible(false);
       this.view.setNotice("", "clear");
       this.render();
     } finally {
@@ -389,21 +436,32 @@ export class ClientApp {
     quietUnauthorized: boolean,
   ): Promise<Profile | null> {
     const sessionAtStart = this.session;
-    const result = await queryProfile(this.config.apiOrigin);
+    const result = await retryNetworkFailure(
+      () => queryProfile(this.config.apiOrigin),
+      NETWORK_RETRY_DELAY_MS,
+    );
     if (result.kind === "failure") {
       const { failure } = result;
       if (ended(failure)) {
+        this.bootHeld = false;
         await this.dropSession(
           sessionAtStart,
           failure,
           !(quietUnauthorized && failure.kind === "unauthorized"),
         );
+      } else if (quietUnauthorized && sessionAtStart === null) {
+        this.bootHeld = true;
+        this.view.setMode("boot");
+        this.view.setNotice(messageFor(failure), "error");
+        this.view.setRetryVisible(true);
       } else {
         this.view.setMode("auth");
         this.view.setNotice(messageFor(failure), "error");
+        this.view.setRetryVisible(true);
       }
       return null;
     }
+    this.bootHeld = false;
     return match(result.value)
       .with({ kind: "unmodified" }, () => {
         this.view.setNotice("The server sent an unreadable profile.", "error");
@@ -422,6 +480,7 @@ export class ClientApp {
     await this.clearSession();
     if (this.session !== null) return;
     this.view.setMode("auth");
+    this.view.setRetryVisible(false);
     if (announce) this.view.setNotice(messageFor(failure), "error");
     else this.view.setNotice("", "clear");
     this.render();
@@ -435,6 +494,8 @@ export class ClientApp {
     const opened = await openRestoredSession(this.config, account);
     this.installSession(opened.session);
     this.view.setMode("workspace");
+    this.view.setRetryVisible(false);
+    this.loadFailed = false;
     this.view.setVerifiedEmail(
       profile.email === null ? null : profile.email.address,
     );
@@ -494,6 +555,16 @@ export class ClientApp {
       },
       backlogRefused: () => {
         if (this.session === session) this.view.clearUndoHistory();
+      },
+      loadFailed: () => {
+        if (this.session !== session) return;
+        this.loadFailed = true;
+        this.view.setRetryVisible(true);
+      },
+      loadSucceeded: () => {
+        if (this.session !== session) return;
+        this.loadFailed = false;
+        this.view.setRetryVisible(false);
       },
     };
   }

@@ -7,6 +7,7 @@ import {
   ref,
   watch,
 } from "vue";
+import { boardHasNoCycles } from "../domain/board-empty.ts";
 import type { DependencyEdge } from "../domain/dependencies.ts";
 import {
   bandKey,
@@ -126,18 +127,40 @@ const futureBands = computed(
     bandLayout.value?.bands.filter((band) => band.band.kind !== "past") ?? [],
 );
 
-const emptyGuide = computed((): string => {
-  if (props.tracks.length === 0) {
-    return "No tracks yet — close Focus and add a track on the calendar.";
-  }
-  if (props.tracks.every((track) => track.cycles.length === 0)) {
-    return "No cycles yet — close Focus and add a cycle on the calendar.";
-  }
-  if (props.goals.size === 0) {
-    return "No goals yet — close Focus and add one from the tray.";
-  }
-  return "Nothing to act on right now.";
-});
+const emptyFocus = computed(
+  (): { readonly title: string; readonly body: string; readonly cta: string } => {
+    if (props.tracks.length === 0) {
+      return {
+        title: "Nothing scheduled for today yet",
+        body: "Start by adding a track and your first cycle on Plan — Focus will light up automatically.",
+        cta: "Add your first track on Plan",
+      };
+    }
+    if (boardHasNoCycles(props.tracks)) {
+      return {
+        title: "Nothing scheduled for today yet",
+        body: "Add a cycle on Plan so Focus can show what is scheduled.",
+        cta: "Add a cycle on Plan",
+      };
+    }
+    if (props.goals.size === 0) {
+      return {
+        title: "Nothing scheduled for today yet",
+        body: "Add your first goal on Plan — Focus will show it here.",
+        cta: "Add your first goal on Plan",
+      };
+    }
+    return {
+      title: "Nothing to act on right now.",
+      body: "Open Plan to add or schedule a goal.",
+      cta: "Go to Plan",
+    };
+  },
+);
+
+function onEmptyFocusCta(): void {
+  props.bus.publish({ kind: "setFocus", open: false });
+}
 
 watch(
   () => props.open,
@@ -367,13 +390,22 @@ const overdueRows = computed((): readonly {
     aria-label="Focus"
   >
     <div class="do" id="goal-list" :data-goal-count="goals.size">
-      <p
+      <div
         v-if="layout === null && ubCycles.length === 0"
-        class="empty"
+        class="focus-empty"
         id="goal-empty"
       >
-        {{ emptyGuide }}
-      </p>
+        <h2 class="focus-empty-title">{{ emptyFocus.title }}</h2>
+        <p class="empty">{{ emptyFocus.body }}</p>
+        <button
+          type="button"
+          id="focus-empty-cta"
+          class="primary-act"
+          @click="onEmptyFocusCta"
+        >
+          {{ emptyFocus.cta }}
+        </button>
+      </div>
 
       <template v-else>
         <section v-if="showUb" class="do-band" data-band="ub">

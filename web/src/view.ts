@@ -109,6 +109,9 @@ export function createView(document: Document): View {
       model.mode.value = mode;
       if (mode !== "workspace") model.passwordOpen.value = false;
     },
+    setRetryVisible(visible) {
+      model.retryVisible.value = visible;
+    },
     setNotice(text, tone) {
       model.noticeText.value = text;
       model.noticeTone.value = tone;

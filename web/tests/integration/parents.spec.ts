@@ -5,7 +5,11 @@ import {
   type Page,
   test,
 } from "@playwright/test";
-import { resetHarness } from "../helpers/harness.ts";
+import {
+  captureNewGoalFromFab,
+  resetHarness,
+  waitForBacklogSettled,
+} from "../helpers/harness.ts";
 
 let invite = "";
 const password = "long-enough-password";
@@ -30,9 +34,10 @@ test("sets, unsets, and reloads a goal's parent", async ({ page, request }) => {
   await createPlan(page, "Home");
   await addGoal(page, "Child", "First");
   await addGoal(page, "Parent", "Second");
+  const afterGoals = await waitForBacklogSettled(page);
   await expect(page.locator("#plan-detail")).toHaveAttribute(
     "data-backlog-version",
-    "2",
+    String(afterGoals),
   );
   const child = await articleWithTitle(page, "Child");
   const parent = await articleWithTitle(page, "Parent");
@@ -53,14 +58,14 @@ test("sets, unsets, and reloads a goal's parent", async ({ page, request }) => {
   await expect(parent).toHaveAttribute("data-blocked", "true");
   await expect(page.locator("#plan-detail")).toHaveAttribute(
     "data-backlog-version",
-    "3",
+    String(afterGoals + 1),
   );
   const setWrites = await finishedCommands(request, "setParent");
   expect(setWrites).toHaveLength(1);
   const setWrite = setWrites[0];
   if (setWrite === undefined) throw new Error("missing setParent");
   expect(setWrite.status).toBe(200);
-  expect(setWrite.requestVersion).toBe(2);
+  expect(setWrite.requestVersion).toBe(afterGoals);
   expect(setWrite.child).toBe(childId);
   expect(setWrite.parent).toBe(parentId);
   expect(setWrite.idempotencyKey?.length).toBeGreaterThan(0);
@@ -71,21 +76,21 @@ test("sets, unsets, and reloads a goal's parent", async ({ page, request }) => {
   await expect(requirementItems(parent)).toContainText("Child");
   await expect(page.locator("#plan-detail")).toHaveAttribute(
     "data-backlog-version",
-    "4",
+    String(afterGoals + 2),
   );
   const unsetWrites = await finishedCommands(request, "unsetParent");
   expect(unsetWrites).toHaveLength(1);
   const unsetWrite = unsetWrites[0];
   if (unsetWrite === undefined) throw new Error("missing unsetParent");
   expect(unsetWrite.status).toBe(200);
-  expect(unsetWrite.requestVersion).toBe(3);
+  expect(unsetWrite.requestVersion).toBe(afterGoals + 1);
   expect(unsetWrite.idempotencyKey).not.toBe(setWrite.idempotencyKey);
 
   await child.getByLabel("Parent goal").selectOption({ label: "Parent" });
   await child.getByRole("button", { name: "Set parent" }).click();
   await expect(page.locator("#plan-detail")).toHaveAttribute(
     "data-backlog-version",
-    "5",
+    String(afterGoals + 3),
   );
   await request.post("/__test/clear-log");
   await page.reload();
@@ -162,17 +167,17 @@ test("removing a goal clears parent links that touch it", async ({ page }) => {
 async function waitForSignedOutShell(page: Page): Promise<void> {
   await expect(page.getByRole("heading", { name: "Whorlytail" })).toBeVisible();
   await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
-  const bootNotice = page
-    .getByText("Loading…", { exact: true })
-    .or(page.getByText("Checking the session…", { exact: true }));
+  await expect(page.locator("#session-boot")).toBeHidden();
+  const bootNotice = page.getByText("Loading…", { exact: true });
   await expect(bootNotice).toHaveCount(0);
 }
 
 async function signUp(page: Page, username: string): Promise<void> {
+  await page.getByRole("tab", { name: "Sign up" }).click();
   const form = page.getByRole("form", { name: "Sign up" });
   await form.getByLabel("Invite code").fill(invite);
   await form.getByLabel("Username").fill(username);
-  await form.getByLabel("Password").fill(password);
+  await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByText(`Signed in as ${username}`)).toBeVisible({
@@ -209,16 +214,7 @@ async function addGoal(
   description: string,
 ): Promise<void> {
   await closeFocusForPlanning(page);
-  await page.locator("#add-goal-fab").click();
-  const modal = page.locator("#goal-edit-modal");
-  await expect(modal).toBeVisible();
-  await modal.getByLabel("Goal title").fill(title);
-  if (description.length > 0) {
-    await modal.getByRole("textbox", { name: "Goal description" }).click();
-    await page.keyboard.type(description);
-  }
-  await modal.getByRole("button", { name: "Close" }).click();
-  await expect(modal).toBeHidden();
+  await captureNewGoalFromFab(page, title, description);
   await expect.poll(async () => titles(page)).toContain(title);
   await openFocus(page);
 }

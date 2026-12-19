@@ -37,6 +37,7 @@ export type ViewActions = {
   requestEmailChange(email: string): void;
   createPlan(name: string): void;
   openPlan(plan: string): void;
+  retryLoad(): void;
   addGoal(plan: string, title: string, description: string): string;
   editGoal(
     plan: string,
@@ -72,7 +73,8 @@ export type PlanPhase = "saving" | "loading" | "ready";
 /** Imperative facade ClientApp already speaks. Implemented by writing the UI model. */
 export type View = {
   bind(actions: ViewActions): void;
-  setMode(mode: "auth" | "workspace"): void;
+  setMode(mode: "boot" | "auth" | "workspace"): void;
+  setRetryVisible(visible: boolean): void;
   setNotice(text: string, tone: NoticeTone): void;
   setWho(username: string | null): void;
   setVerifiedEmail(email: string | null): void;

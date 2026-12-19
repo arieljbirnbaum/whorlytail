@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { resetHarness } from "../helpers/harness.ts";
+import { captureNewGoalFromFab, resetHarness } from "../helpers/harness.ts";
 
 let invite = "";
 const password = "long-enough-password";
@@ -257,10 +257,11 @@ test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {
 });
 
 async function signUp(page: Page, username: string): Promise<void> {
+  await page.getByRole("tab", { name: "Sign up" }).click();
   const form = page.getByRole("form", { name: "Sign up" });
   await form.getByLabel("Invite code").fill(invite);
   await form.getByLabel("Username").fill(username);
-  await form.getByLabel("Password").fill(password);
+  await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
   await expect(page.getByText(`Signed in as ${username}`)).toBeVisible({
@@ -308,16 +309,7 @@ async function addGoal(
     .locator("#plan-detail")
     .getAttribute("data-backlog-version");
   const before = raw === null ? 0 : Number(raw);
-  await page.locator("#add-goal-fab").click();
-  const modal = page.locator("#goal-edit-modal");
-  await expect(modal).toBeVisible();
-  await modal.getByLabel("Goal title").fill(title);
-  if (description.length > 0) {
-    await modal.getByRole("textbox", { name: "Goal description" }).click();
-    await page.keyboard.type(description);
-  }
-  await modal.getByRole("button", { name: "Close" }).click();
-  await expect(modal).toBeHidden();
+  await captureNewGoalFromFab(page, title, description);
   await expect
     .poll(async () => {
       const next = await page

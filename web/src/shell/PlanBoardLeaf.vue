@@ -2,6 +2,14 @@
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from "vue";
 import type { IntentBus } from "../intent/bus.ts";
 import { type BoardPaintInput, PlanBoard } from "../scene/board.ts";
+import type { TrackColumnLayout } from "../scene/projection.ts";
+
+export type BoardColumnRect = {
+  readonly track: string;
+  readonly x: number;
+  readonly width: number;
+  readonly visible: boolean;
+};
 
 const props = defineProps<{
   bus: IntentBus;
@@ -9,9 +17,25 @@ const props = defineProps<{
   paint: BoardPaintInput | null;
 }>();
 
+const emit = defineEmits<{
+  columns: [columns: readonly BoardColumnRect[]];
+}>();
+
 const host = useTemplateRef<HTMLElement>("host");
 let board: PlanBoard | null = null;
 let mountToken = 0;
+
+function publishColumns(columns: readonly TrackColumnLayout[]): void {
+  emit(
+    "columns",
+    columns.map((column) => ({
+      track: column.track,
+      x: column.x,
+      width: column.width,
+      visible: column.visible,
+    })),
+  );
+}
 
 onMounted(() => {
   const element = host.value;
@@ -19,6 +43,7 @@ onMounted(() => {
   const token = ++mountToken;
   const next = new PlanBoard(element, props.bus);
   board = next;
+  next.setColumnListener(publishColumns);
   void next.mount().then(() => {
     if (token !== mountToken || board !== next) {
       next.destroy();
@@ -45,6 +70,7 @@ watch(
 
 onBeforeUnmount(() => {
   mountToken += 1;
+  board?.setColumnListener(null);
   board?.destroy();
   board = null;
 });

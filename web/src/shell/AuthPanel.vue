@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { nextTick, onMounted, ref, useTemplateRef } from "vue";
 import type { SignUpInput } from "../ui/contract.ts";
 
 const props = defineProps<{
@@ -17,9 +17,15 @@ const loginForm = ref<HTMLFormElement | null>(null);
 const signupForm = ref<HTMLFormElement | null>(null);
 const resetRequestForm = ref<HTMLFormElement | null>(null);
 const resetCompleteForm = ref<HTMLFormElement | null>(null);
+const loginTab = useTemplateRef<HTMLButtonElement>("loginTab");
+const signupTab = useTemplateRef<HTMLButtonElement>("signupTab");
 const signupZone = ref("");
 const timeZones = ref<readonly string[]>([]);
 const showResetRequest = ref(false);
+const authTab = ref<"logIn" | "signUp">("logIn");
+const loginPasswordVisible = ref(false);
+const signupPasswordVisible = ref(false);
+const resetPasswordVisible = ref(false);
 
 onMounted(() => {
   try {
@@ -77,10 +83,53 @@ function onCompleteReset(event: Event): void {
     fieldValue(form, "newPassword"),
   );
 }
+
+function passwordInputType(visible: boolean): "text" | "password" {
+  return visible ? "text" : "password";
+}
+
+function passwordToggleLabel(visible: boolean): string {
+  return visible ? "Hide" : "Show";
+}
+
+function passwordToggleAriaLabel(visible: boolean): string {
+  return visible ? "Hide password" : "Show password";
+}
+
+function selectAuthTab(tab: "logIn" | "signUp"): void {
+  authTab.value = tab;
+  void focusAuthTab(tab);
+}
+
+async function focusAuthTab(tab: "logIn" | "signUp"): Promise<void> {
+  await nextTick();
+  const button = tab === "logIn" ? loginTab.value : signupTab.value;
+  if (button !== null) button.focus();
+}
+
+function onAuthTabsKeydown(event: KeyboardEvent): void {
+  if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+    event.preventDefault();
+    selectAuthTab(authTab.value === "logIn" ? "signUp" : "logIn");
+    return;
+  }
+  if (event.key === "Home") {
+    event.preventDefault();
+    selectAuthTab("logIn");
+    return;
+  }
+  if (event.key === "End") {
+    event.preventDefault();
+    selectAuthTab("signUp");
+  }
+}
 </script>
 
 <template>
-  <div class="auth-stack" :data-auth-mode="resetToken !== null ? 'reset' : 'sign-in'">
+  <div
+    class="auth-stack"
+    :data-auth-mode="resetToken !== null ? 'reset' : authTab"
+  >
     <section v-if="resetToken !== null" class="auth-card">
       <h2 id="reset-complete-title">Choose a new password</h2>
       <form
@@ -89,20 +138,73 @@ function onCompleteReset(event: Event): void {
         aria-labelledby="reset-complete-title"
         @submit="onCompleteReset"
       >
-        <label
-          >New password
+        <label class="password-field" for="reset-complete-password"
+          >New password</label
+        >
+        <span class="password-input-row">
           <input
+            id="reset-complete-password"
             name="newPassword"
-            type="password"
+            :type="passwordInputType(resetPasswordVisible)"
             autocomplete="new-password"
             required
-        /></label>
+          />
+          <button
+            type="button"
+            class="ghost password-toggle"
+            :aria-pressed="resetPasswordVisible ? 'true' : 'false'"
+            :aria-label="passwordToggleAriaLabel(resetPasswordVisible)"
+            @click="resetPasswordVisible = !resetPasswordVisible"
+          >
+            {{ passwordToggleLabel(resetPasswordVisible) }}
+          </button>
+        </span>
         <button type="submit" class="primary-act">Save new password</button>
       </form>
     </section>
 
     <template v-else>
-      <section class="auth-card">
+      <div
+        class="auth-tabs"
+        role="tablist"
+        aria-label="Account access"
+        @keydown="onAuthTabsKeydown"
+      >
+        <button
+          ref="loginTab"
+          type="button"
+          role="tab"
+          id="auth-tab-login"
+          class="auth-tab"
+          aria-controls="login-panel"
+          :aria-selected="authTab === 'logIn' ? 'true' : 'false'"
+          :tabindex="authTab === 'logIn' ? 0 : -1"
+          @click="selectAuthTab('logIn')"
+        >
+          Log in
+        </button>
+        <button
+          ref="signupTab"
+          type="button"
+          role="tab"
+          id="auth-tab-signup"
+          class="auth-tab"
+          aria-controls="signup-panel"
+          :aria-selected="authTab === 'signUp' ? 'true' : 'false'"
+          :tabindex="authTab === 'signUp' ? 0 : -1"
+          @click="selectAuthTab('signUp')"
+        >
+          Sign up
+        </button>
+      </div>
+
+      <section
+        v-show="authTab === 'logIn'"
+        class="auth-card"
+        id="login-panel"
+        role="tabpanel"
+        aria-labelledby="auth-tab-login"
+      >
         <h2 id="login-title">Log in</h2>
         <form
           id="login-form"
@@ -114,14 +216,25 @@ function onCompleteReset(event: Event): void {
             >Username
             <input name="username" autocomplete="username" required
           /></label>
-          <label
-            >Password
+          <label class="password-field" for="login-password">Password</label>
+          <span class="password-input-row">
             <input
+              id="login-password"
               name="password"
-              type="password"
+              :type="passwordInputType(loginPasswordVisible)"
               autocomplete="current-password"
               required
-          /></label>
+            />
+            <button
+              type="button"
+              class="ghost password-toggle"
+              :aria-pressed="loginPasswordVisible ? 'true' : 'false'"
+              :aria-label="passwordToggleAriaLabel(loginPasswordVisible)"
+              @click="loginPasswordVisible = !loginPasswordVisible"
+            >
+              {{ passwordToggleLabel(loginPasswordVisible) }}
+            </button>
+          </span>
           <button type="submit" class="primary-act">Log in</button>
         </form>
         <button
@@ -157,7 +270,13 @@ function onCompleteReset(event: Event): void {
         </div>
       </section>
 
-      <section class="auth-card">
+      <section
+        v-show="authTab === 'signUp'"
+        class="auth-card"
+        id="signup-panel"
+        role="tabpanel"
+        aria-labelledby="auth-tab-signup"
+      >
         <h2 id="signup-title">Sign up</h2>
         <form
           id="signup-form"
@@ -172,14 +291,30 @@ function onCompleteReset(event: Event): void {
             >Username
             <input name="username" autocomplete="username" required
           /></label>
-          <label
-            >Password
+          <label class="password-field" for="signup-password">Password</label>
+          <span class="password-input-row">
             <input
+              id="signup-password"
               name="password"
-              type="password"
+              :type="passwordInputType(signupPasswordVisible)"
               autocomplete="new-password"
+              minlength="8"
               required
-          /></label>
+              aria-describedby="signup-password-hint"
+            />
+            <button
+              type="button"
+              class="ghost password-toggle"
+              :aria-pressed="signupPasswordVisible ? 'true' : 'false'"
+              :aria-label="passwordToggleAriaLabel(signupPasswordVisible)"
+              @click="signupPasswordVisible = !signupPasswordVisible"
+            >
+              {{ passwordToggleLabel(signupPasswordVisible) }}
+            </button>
+          </span>
+          <p id="signup-password-hint" class="auth-copy">
+            At least 8 characters.
+          </p>
           <label
             >Time zone
             <input

@@ -1,0 +1,229 @@
+import { expect, type Page, test } from "@playwright/test";
+import { resetHarness } from "../helpers/harness.ts";
+
+const password = "long-enough-password";
+const zone = "Europe/Berlin";
+
+let invite = "";
+
+test.beforeEach(async ({ page, request }) => {
+  invite = await resetHarness(request);
+  await page.context().clearCookies();
+  await page.goto("/app/");
+  await waitForSignedOutShell(page);
+});
+
+test("auth screen separates Log in and Sign up and can reveal a password", async ({
+  page,
+}) => {
+  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Sign up" })).toBeHidden();
+  await expect(page.getByText("At least 8 characters.")).toBeHidden();
+
+  await page.getByRole("tab", { name: "Sign up" }).click();
+  await expect(page.getByRole("form", { name: "Sign up" })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Log in" })).toBeHidden();
+  await expect(page.getByText("At least 8 characters.")).toBeVisible();
+
+  const signupPassword = page
+    .getByRole("form", { name: "Sign up" })
+    .getByLabel("Password", { exact: true });
+  await expect(signupPassword).toHaveAccessibleName("Password");
+  await expect(signupPassword).toHaveAttribute("type", "password");
+  const showPassword = page
+    .getByRole("form", { name: "Sign up" })
+    .getByRole("button", { name: "Show password" });
+  await expect(showPassword).toBeVisible();
+  await showPassword.click();
+  await expect(signupPassword).toHaveAttribute("type", "text");
+  await expect(
+    page
+      .getByRole("form", { name: "Sign up" })
+      .getByRole("button", { name: "Hide password" }),
+  ).toBeVisible();
+});
+
+test("auth tabs move with arrow keys", async ({ page }) => {
+  await page.getByRole("tab", { name: "Log in" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Sign up" })).toBeFocused();
+  await expect(page.getByRole("form", { name: "Sign up" })).toBeVisible();
+  await page.keyboard.press("Home");
+  await expect(page.getByRole("tab", { name: "Log in" })).toBeFocused();
+  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  await page.keyboard.press("End");
+  await expect(page.getByRole("tab", { name: "Sign up" })).toBeFocused();
+});
+
+test("plans landing uses plain language and first goal is title-first", async ({
+  page,
+}) => {
+  await signUp(page, "ada");
+  await expect(page.locator(".plan-setup-copy")).toHaveText(
+    "Open a plan to view your calendar, or create one to start.",
+  );
+  await expect(page.getByText("calendar scene")).toHaveCount(0);
+
+  await createPlan(page, "Home");
+  await page.locator("#add-goal-fab").click();
+  await expect(page.locator("#first-goal-prompt")).toBeVisible();
+  await expect(page.locator("#goal-edit-modal")).toHaveCount(0);
+  await page.locator("#first-goal-prompt").click({ position: { x: 8, y: 8 } });
+  await expect(page.locator("#first-goal-prompt")).toBeHidden();
+  await page.locator("#add-goal-fab").click();
+  await expect(page.locator("#first-goal-prompt")).toBeVisible();
+  await page.locator("#first-goal-title-input").fill("Ship the draft");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#first-goal-prompt")).toBeHidden();
+  await expect(page.locator("#plan-detail")).toHaveAttribute(
+    "data-backlog-version",
+    "1",
+  );
+
+  await page.locator("#add-goal-fab").click();
+  await expect(page.locator("#goal-edit-modal")).toBeVisible();
+});
+
+test("empty Focus offers a path back to Plan", async ({ page }) => {
+  await signUp(page, "ada");
+  await createPlan(page, "Home");
+  await openFocus(page);
+  await expect(page.locator("#goal-empty")).toBeVisible();
+  await expect(page.locator("#focus-empty-cta")).toHaveText(
+    "Add your first track on Plan",
+  );
+  await page.locator("#focus-empty-cta").click();
+  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  await expect(page.locator("#add-track")).toBeVisible();
+});
+
+test("an empty track does not cover populated tracks", async ({ page }) => {
+  await signUp(page, "ada");
+  await createPlan(page, "Home");
+  await page.locator("#add-track").click();
+  await expect(page.locator("#board-empty")).toBeHidden();
+
+  await page.locator("#show-tracks").click();
+  const panel = page.locator("#tracks-panel");
+  await panel.locator("#tracks-add-track").click();
+  await expect(panel.locator(".tracks-row")).toHaveCount(2);
+  const second = panel.locator(".tracks-row").nth(1);
+  await second.getByRole("button", { name: "Remove cycle" }).click();
+  await expect(second.locator(".cycle-row")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Close" }).click();
+
+  await expect(page.locator("#board-empty")).toBeHidden();
+  await expect(page.locator("#empty-track-hints")).toBeVisible();
+  await expect(page.locator("#plan-board")).toBeVisible();
+  const hint = page.locator(".empty-track-hint");
+  await expect(hint).toBeVisible();
+  await expect(hint.getByRole("button", { name: "+ Add cycle" })).toBeVisible();
+  const populated = await page.locator("#plan-board").boundingBox();
+  const hintBox = await hint.boundingBox();
+  expect(populated).not.toBeNull();
+  expect(hintBox).not.toBeNull();
+  if (populated === null || hintBox === null) return;
+  expect(hintBox.x).toBeGreaterThanOrEqual(
+    populated.x + populated.width / 2 - 8,
+  );
+});
+
+test("reloading a signed-in session does not flash the login form", async ({
+  page,
+  request,
+}) => {
+  await signUp(page, "ada");
+  const delayed = await request.post("/__test/settings", {
+    data: { writeDelayMs: 0, queryDelayMs: 1500 },
+  });
+  expect(delayed.ok()).toBe(true);
+  await page.addInitScript(() => {
+    Reflect.set(window, "__whorlytailSawAuth", false);
+    const markIfAuth = (): void => {
+      const shell = document.querySelector(".shell");
+      if (shell !== null && shell.getAttribute("data-mode") === "auth") {
+        Reflect.set(window, "__whorlytailSawAuth", true);
+      }
+    };
+    const observer = new MutationObserver(markIfAuth);
+    observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["data-mode", "hidden"],
+    });
+    document.addEventListener("DOMContentLoaded", markIfAuth);
+  });
+  await page.reload();
+  await expect(page.getByText("Signed in as ada")).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(page.getByRole("form", { name: "Log in" })).toBeHidden();
+  expect(
+    await page.evaluate(() => Reflect.get(window, "__whorlytailSawAuth")),
+  ).toBe(false);
+});
+
+test("a failed boot query offers Retry", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/query", (route) => route.abort());
+  await page.goto("/app/");
+  await expect(page.locator("#retry-load")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("form", { name: "Log in" })).toBeHidden();
+  await expect(page.getByRole("alert")).toHaveText(
+    "Could not reach the server.",
+  );
+  await expect(page.locator("#session-boot .boot-copy")).toBeHidden();
+  await expect(page.locator("#notice")).not.toContainText(
+    "Loading Whorlytail…",
+  );
+  const alertBox = await page.locator("#notice").boundingBox();
+  const retryBox = await page.locator("#retry-row").boundingBox();
+  expect(alertBox).not.toBeNull();
+  expect(retryBox).not.toBeNull();
+  if (alertBox === null || retryBox === null) return;
+  expect(retryBox.y).toBeGreaterThanOrEqual(alertBox.y + alertBox.height);
+  await page.unroute("**/query");
+  await page.locator("#retry-load").click();
+  await waitForSignedOutShell(page);
+});
+
+async function waitForSignedOutShell(page: Page): Promise<void> {
+  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible({
+    timeout: 15_000,
+  });
+}
+
+async function signUp(page: Page, username: string): Promise<void> {
+  await page.getByRole("tab", { name: "Sign up" }).click();
+  const form = page.getByRole("form", { name: "Sign up" });
+  await form.getByLabel("Invite code").fill(invite);
+  await form.getByLabel("Username").fill(username);
+  await form.getByLabel("Password", { exact: true }).fill(password);
+  await form.getByLabel("Time zone").fill(zone);
+  await form.getByRole("button", { name: "Sign up" }).click();
+  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible();
+}
+
+async function createPlan(page: Page, name: string): Promise<void> {
+  const form = page.getByRole("form", { name: "Create plan" });
+  await form.getByLabel("Name").fill(name);
+  await form.getByRole("button", { name: "Create plan" }).click();
+  await closeFocusForPlanning(page);
+}
+
+async function closeFocusForPlanning(page: Page): Promise<void> {
+  const toggle = page.locator("#focus-toggle");
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-pressed")) === "true")
+    await page.locator("#focus-toggle").dispatchEvent("click");
+  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+}
+
+async function openFocus(page: Page): Promise<void> {
+  const toggle = page.locator("#focus-toggle");
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-pressed")) !== "true")
+    await page.locator("#focus-toggle").dispatchEvent("click");
+  await expect(page.locator("#plan-mode")).toHaveText("Focus");
+}

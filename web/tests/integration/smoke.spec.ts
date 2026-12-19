@@ -11,6 +11,7 @@ import {
   readHarnessMail,
   resetHarness,
   signUp,
+  waitForBacklogSettled,
   waitForSignedOutShell,
 } from "../helpers/harness.ts";
 
@@ -61,10 +62,14 @@ test("signs up, verifies email, logs in, loads a plan, and edits a goal", async 
   });
   await createPlan(page, "Home");
   await addGoal(page, "Alpha", "First");
-  await expect(page.locator("#plan-detail")).toHaveAttribute(
-    "data-backlog-version",
-    "1",
-  );
+  await waitForBacklogSettled(page);
+  await expect
+    .poll(async () => {
+      const listed = await queryGoals(page);
+      const row = listed.find((goal) => goal.title === "Alpha");
+      return row === undefined ? null : row.description;
+    })
+    .toBe("First");
   await openFocus(page);
   await expect(page.locator("#goal-list")).toHaveAttribute(
     "data-goal-count",
