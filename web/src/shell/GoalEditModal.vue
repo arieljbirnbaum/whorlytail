@@ -20,7 +20,7 @@ import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import type { ViewActions } from "../ui/contract.ts";
-import { cyclePlaceLabel, goalStateLabel } from "../ui/labels.ts";
+import { cyclePlaceLabel, goalStateLabel, goalTitleLabel } from "../ui/labels.ts";
 import type { GoalEditTarget } from "../ui/model.ts";
 
 const props = defineProps<{
@@ -363,9 +363,8 @@ function ensurePersistedGoal(): string | null {
 
 function goalLabel(id: string): string {
   const found = props.goals.get(id);
-  if (found === undefined || found.title.trim().length === 0)
-    return shortId(id);
-  return found.title;
+  if (found === undefined) return "Untitled goal";
+  return goalTitleLabel(found.title);
 }
 
 function descriptionDocument(text: string): JSONContent {
@@ -385,12 +384,6 @@ function isGoalState(value: string): value is GoalState {
     if (state === value) return true;
   }
   return false;
-}
-
-function shortId(id: string): string {
-  const slash = id.lastIndexOf("/");
-  const tail = slash >= 0 ? id.slice(slash + 1) : id;
-  return tail.slice(0, 8);
 }
 
 function wallDueFromLocal(
@@ -486,7 +479,7 @@ function toDatetimeLocalValue(ms: number, timeZone: string): string {
               :key="goal.id"
               :value="goal.id"
             >
-              {{ goal.title || shortId(goal.id) }}
+              {{ goalTitleLabel(goal.title) }}
             </option>
           </select>
         </label>
@@ -514,7 +507,7 @@ function toDatetimeLocalValue(ms: number, timeZone: string): string {
                 :key="goal.id"
                 :value="goal.id"
               >
-                {{ goal.title || shortId(goal.id) }}
+                {{ goalTitleLabel(goal.title) }}
               </option>
             </select>
           </label>
@@ -547,7 +540,7 @@ function toDatetimeLocalValue(ms: number, timeZone: string): string {
                 :key="goal.id"
                 :value="goal.id"
               >
-                {{ goal.title || shortId(goal.id) }}
+                {{ goalTitleLabel(goal.title) }}
               </option>
             </select>
           </label>

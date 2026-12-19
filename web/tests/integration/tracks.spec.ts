@@ -19,6 +19,12 @@ test("Plan Tracks panel adds a track and keeps edit after structure exists", asy
   page,
 }) => {
   await signUp(page, "ada");
+  await expect(
+    page.getByText(
+      "Open a plan to view your calendar, or create one to start.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByText("calendar scene")).toHaveCount(0);
   await createPlan(page, "Home");
   await expect(page.locator("#plan-mode")).toHaveText("Plan");
   await expect(page.locator("#show-tracks")).toBeVisible();
@@ -44,6 +50,7 @@ test("Plan Tracks panel adds a track and keeps edit after structure exists", asy
     .toBeGreaterThan(before);
   await expect(page.locator("#board-empty")).toBeHidden();
   await expect(panel.locator(".tracks-row")).toHaveCount(1);
+  await expect(panel.locator(".tracks-row-label")).not.toHaveText(/Track \d/);
   await expect(panel.locator(".cycle-row")).toHaveCount(1);
   await expect(panel.getByRole("button", { name: "Add cycle" })).toBeVisible();
   await expect(

@@ -1,10 +1,10 @@
 import type { IntentBus } from "../intent/bus.ts";
+import { goalTitleLabel } from "../ui/labels.ts";
 import {
   type BoardPaintInput,
   charsForWidth,
   type PixiContainer,
   type PixiModule,
-  shortId,
   truncate,
 } from "./board-paint-helpers.ts";
 import {
@@ -167,9 +167,7 @@ export function paintTrayLayer(input: {
     if (rect.y + rect.height < 0 || rect.y > trayHeight) continue;
     const record = paint.goals.get(rect.goal);
     const title =
-      record === undefined || record.title.trim().length === 0
-        ? shortId(rect.goal)
-        : record.title;
+      record === undefined ? "Untitled goal" : goalTitleLabel(record.title);
     const isFocus = paint.searchFocusGoal === rect.goal;
     const isMatch = matches.has(rect.goal);
     const isSelected = paint.selectedGoal === rect.goal;

@@ -6,6 +6,7 @@ import {
   isGoalState,
 } from "../domain/goals.ts";
 import { goalOutcomeOf, type ReviewPlanNotes } from "../domain/review.ts";
+import { goalTitleLabel } from "../ui/labels.ts";
 
 defineProps<{
   goal: GoalRecord;
@@ -70,7 +71,7 @@ function onOutcomeInput(event: Event): void {
         </select>
       </label>
       <p class="review-row-title">
-        {{ goal.title.length === 0 ? "Untitled goal" : goal.title }}
+        {{ goalTitleLabel(goal.title) }}
       </p>
       <button
         v-if="prominentPunt"

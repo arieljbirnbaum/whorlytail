@@ -3,6 +3,7 @@ import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
+import { goalTitleLabel } from "../ui/labels.ts";
 
 export type BoardPaintInput = {
   readonly goals: ReadonlyMap<string, GoalRecord>;
@@ -74,9 +75,7 @@ export function occupantsInCycle(input: {
     if (placement.cycle !== input.cycle) continue;
     const record = input.goals.get(placement.goal);
     const title =
-      record === undefined || record.title.trim().length === 0
-        ? "Untitled goal"
-        : record.title;
+      record === undefined ? "Untitled goal" : goalTitleLabel(record.title);
     rows.push({ id: placement.goal, title });
   }
   rows.sort((left, right) => left.title.localeCompare(right.title));
@@ -89,12 +88,6 @@ export function fitLine(value: string, width: number): string {
 
 export function charsForWidth(width: number): number {
   return Math.max(10, Math.floor((width - 16) / 7));
-}
-
-export function shortId(id: string): string {
-  const slash = id.lastIndexOf("/");
-  const tail = slash >= 0 ? id.slice(slash + 1) : id;
-  return tail.slice(0, 8);
 }
 
 export function truncate(value: string, max: number): string {

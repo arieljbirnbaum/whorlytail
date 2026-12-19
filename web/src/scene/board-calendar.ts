@@ -1,5 +1,5 @@
 import type { IntentBus } from "../intent/bus.ts";
-import { cycleSpanLabel, trackLabel } from "../ui/labels.ts";
+import { cycleSpanLabel } from "../ui/labels.ts";
 import {
   type BoardPaintInput,
   COLUMN_GAP,
@@ -57,17 +57,6 @@ export function paintCalendarLayer(input: {
   let camera = input.camera;
   const tracks = paint.tracks;
   if (tracks.length === 0) {
-    const label = new pixi.Text({
-      text: "Calendar scene",
-      style: {
-        fontFamily: "Nunito, sans-serif",
-        fontSize: 16,
-        fill: quiet,
-      },
-    });
-    label.x = 16;
-    label.y = calendarTop + calendarHeight / 2 - 10;
-    world.addChild(label);
     return camera;
   }
 
@@ -132,6 +121,7 @@ export function paintCalendarLayer(input: {
       pxPerMs: column.scale.pxPerMs,
       viewportTop,
       viewportBottom,
+      timeZone: paint.timeZone,
     });
     for (const tick of labels) {
       const y = instantToY({
@@ -307,58 +297,11 @@ export function paintCalendarLayer(input: {
       }
       world.addChild(group);
     }
-
-    const headerX = Math.max(column.x + 8, 8);
-    const header = new pixi.Graphics()
-      .roundRect(
-        headerX,
-        viewportTop + 6,
-        Math.max(72, Math.min(colInner - 16, 148)),
-        22,
-        6,
-      )
-      .fill({ color: surface, alpha: 0.96 })
-      .stroke({ width: 1, color: tint, alpha: 0.4 });
-    world.addChild(header);
-    const headerText = new pixi.Text({
-      text: trackLabel(index),
-      style: {
-        fontFamily: "Nunito, sans-serif",
-        fontSize: 12,
-        fontWeight: "700",
-        fill: ink,
-      },
-    });
-    headerText.x = headerX + 8;
-    headerText.y = viewportTop + 9;
-    world.addChild(headerText);
   }
 
   const align = new pixi.Graphics()
     .rect(PAD_X, alignY - 1, Math.max(4, width - PAD_X * 2), 2)
     .fill({ color: quiet, alpha: 0.45 });
   world.addChild(align);
-  const viewedX = Math.max(18, width - 86);
-  const viewedY = Math.min(
-    Math.max(alignY - 22, viewportTop + 8),
-    viewportBottom - 22,
-  );
-  const viewedPill = new pixi.Graphics()
-    .roundRect(viewedX - 8, viewedY - 3, 64, 18, 9)
-    .fill({ color: surface, alpha: 0.96 })
-    .stroke({ width: 1, color: quiet, alpha: 0.35 });
-  world.addChild(viewedPill);
-  const alignHint = new pixi.Text({
-    text: "Viewed",
-    style: {
-      fontFamily: "Nunito, sans-serif",
-      fontSize: 11,
-      fontWeight: "700",
-      fill: ink,
-    },
-  });
-  alignHint.x = viewedX;
-  alignHint.y = viewedY;
-  world.addChild(alignHint);
   return camera;
 }

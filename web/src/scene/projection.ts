@@ -1,5 +1,6 @@
 import { resolveInstantMs } from "../domain/datetime.ts";
 import type { WireCycleRow, WireTrackRow } from "../domain/tracks.ts";
+import { formatRhythmLabel } from "../ui/labels.ts";
 
 const MS_PER_HOUR = 60 * 60 * 1000;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
@@ -221,6 +222,7 @@ export function rhythmLabels(input: {
   readonly pxPerMs: number;
   readonly viewportTop: number;
   readonly viewportBottom: number;
+  readonly timeZone: string;
 }): readonly TimeLabel[] {
   const rhythmMs = Math.max(MS_PER_HOUR, input.rhythmMs);
   const topMs =
@@ -239,24 +241,14 @@ export function rhythmLabels(input: {
     if (instantMs < topMs - rhythmMs) continue;
     labels.push({
       instantMs,
-      text: formatRhythmLabel(instantMs, rhythmMs),
+      text: formatRhythmLabel({
+        instantMs,
+        rhythmMs,
+        timeZone: input.timeZone,
+      }),
     });
   }
   return labels;
-}
-
-export function formatRhythmLabel(instantMs: number, rhythmMs: number): string {
-  const date = new Date(instantMs);
-  if (rhythmMs >= MS_PER_WEEK) {
-    return `W${isoWeekNumber(date)}`;
-  }
-  if (rhythmMs >= MS_PER_DAY) {
-    return `${date.getUTCMonth() + 1}/${date.getUTCDate()}`;
-  }
-  if (rhythmMs >= MS_PER_HOUR) {
-    return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}`;
-  }
-  return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}`;
 }
 
 function fallbackRhythmMs(trackIndex: number): number {
@@ -276,20 +268,4 @@ function medianPositive(values: readonly number[]): number {
   }
   if (evenLow === undefined || evenHigh === undefined) return MS_PER_DAY;
   return (evenLow + evenHigh) / 2;
-}
-
-function isoWeekNumber(date: Date): number {
-  const target = new Date(
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
-  );
-  const day = target.getUTCDay() || 7;
-  target.setUTCDate(target.getUTCDate() + 4 - day);
-  const yearStart = new Date(Date.UTC(target.getUTCFullYear(), 0, 1));
-  return Math.ceil(
-    ((target.getTime() - yearStart.getTime()) / MS_PER_DAY + 1) / 7,
-  );
-}
-
-function pad2(value: number): string {
-  return value < 10 ? `0${value}` : String(value);
 }

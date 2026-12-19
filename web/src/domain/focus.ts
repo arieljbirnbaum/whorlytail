@@ -283,12 +283,6 @@ export function nextCycleForPunt(input: {
   return future === undefined ? null : future.cycle;
 }
 
-export function shortId(value: string): string {
-  const slash = value.lastIndexOf("/");
-  const raw = slash >= 0 ? value.slice(slash + 1) : value;
-  return raw.slice(0, 8);
-}
-
 function elapsedFraction(cycle: CurrentCycleRef, nowMs: number): number {
   const span = cycle.endMs - cycle.startMs;
   if (span <= 0) return 1;

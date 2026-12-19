@@ -9,6 +9,7 @@ import {
   jumpCameraToNow,
   layoutTrackColumns,
   RHYTHM_HEIGHT_PX,
+  rhythmLabels,
   scalesForTracks,
   scrollDeltaFromPixels,
   TRACK_MIN_WIDTH_PX,
@@ -195,6 +196,24 @@ test("viewport may show a subset of tracks", () => {
     trackOriginX: origin,
   });
   assert.ok(scrolled.some((column) => column.visible));
+});
+
+test("rhythm ticks format in the plan timezone", () => {
+  const viewed = Date.parse("2026-12-14T23:00:00.000Z");
+  const labels = rhythmLabels({
+    rhythmMs: WEEK,
+    viewedInstantMs: viewed,
+    alignY: 200,
+    pxPerMs: 96 / WEEK,
+    viewportTop: 20,
+    viewportBottom: 380,
+    timeZone: "Europe/Berlin",
+  });
+  assert.ok(labels.length > 0);
+  for (const label of labels) {
+    assert.equal(/^W\d+$/.test(label.text), false);
+    assert.equal(/\d{1,2} [A-Z][a-z]{2}/.test(label.text), true);
+  }
 });
 
 test("centered track is the column nearest viewport center", () => {

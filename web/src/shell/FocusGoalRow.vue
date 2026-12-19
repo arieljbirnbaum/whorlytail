@@ -13,7 +13,7 @@ import {
   goalStates,
   isGoalState,
 } from "../domain/goals.ts";
-import { goalStateLabel } from "../ui/labels.ts";
+import { goalStateLabel, goalTitleLabel } from "../ui/labels.ts";
 
 const props = defineProps<{
   placement: DoPlacement;
@@ -160,7 +160,7 @@ function onOpenDepth(event: Event): void {
         :aria-pressed="selected ? 'true' : 'false'"
         @click.stop="emit('openDepth')"
       >
-        {{ record.title.length === 0 ? "Untitled goal" : record.title }}
+        {{ goalTitleLabel(record.title) }}
       </button>
       <button
         v-if="prominentPunt"
@@ -191,7 +191,7 @@ function onOpenDepth(event: Event): void {
             :style="menuStyle"
           >
             <button type="button" role="menuitem" @click="onOpenDepth">
-              Open depth
+              Open details
             </button>
             <button
               v-if="!prominentPunt"
@@ -234,7 +234,7 @@ function onOpenDepth(event: Event): void {
           <span class="focus-neighbor-kind">{{
             neighborKindLabel(neighbor.kind)
           }}</span>
-          {{ neighbor.title }}
+          {{ goalTitleLabel(neighbor.title) }}
         </button>
       </li>
       <li v-if="overflowNeighbors > 0" class="focus-neighbor-overflow">

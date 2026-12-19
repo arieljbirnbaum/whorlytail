@@ -47,7 +47,7 @@ function comparePlans(left: PlanRecord, right: PlanRecord): number {
   <section class="plan-setup" aria-label="Choose a plan">
     <h2>Plans</h2>
     <p class="plan-setup-copy">
-      Open a plan to enter the calendar scene, or create one to start.
+      Open a plan to view your calendar, or create one to start.
     </p>
     <p v-show="showEmpty" class="empty">No plans yet.</p>
     <ul id="plan-list-setup" class="plan-list">

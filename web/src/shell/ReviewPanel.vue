@@ -12,7 +12,6 @@ import {
 } from "../domain/review.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
-import { trackIndexOf, trackLabel } from "../ui/labels.ts";
 import ReviewGoalRow from "./ReviewGoalRow.vue";
 
 const SETTLE_MS = 420;
@@ -72,12 +71,6 @@ const intervalLabel = computed((): string => {
   if (row === null) return "";
   if (row.startMs === null || row.endMs === null) return "";
   return `${formatInstant(row.startMs)} → ${formatInstant(row.endMs)}`;
-});
-
-const trackName = computed((): string => {
-  const row = meta.value;
-  if (row === null) return "";
-  return trackLabel(trackIndexOf(props.tracks, row.track));
 });
 
 watch(
@@ -188,7 +181,6 @@ function playClack(): void {
       <div class="review-heading-block">
         <h3 id="review-heading">{{ heading }}</h3>
         <p v-if="intervalLabel.length > 0" class="review-meta">
-          <span v-if="trackName.length > 0">{{ trackName }} · </span>
           {{ intervalLabel }}
         </p>
       </div>

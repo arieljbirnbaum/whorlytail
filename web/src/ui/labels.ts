@@ -22,6 +22,14 @@ const MONTHS: readonly string[] = [
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const WEEK_MS = 7 * DAY_MS;
+
+export const UNTITLED_GOAL = "Untitled goal";
+
+export function goalTitleLabel(title: string): string {
+  return title.trim().length === 0 ? UNTITLED_GOAL : title;
+}
 
 export function goalStateLabel(state: GoalState): string {
   if (state === "needsAction") return "Needs action";
@@ -30,8 +38,30 @@ export function goalStateLabel(state: GoalState): string {
   return "Cancelled";
 }
 
-export function trackLabel(index: number): string {
-  return `Track ${String(index + 1)}`;
+export function trackHeading(input: {
+  readonly track: WireTrackRow;
+  readonly timeZone: string;
+}): string {
+  if (input.track.cycles.length === 0) return "No cycles yet";
+  const ranked: { readonly startMs: number; readonly span: string }[] = [];
+  for (const cycle of input.track.cycles) {
+    const startMs = resolveInstantMs(cycle.interval.startTime);
+    const endMs = resolveInstantMs(cycle.interval.endTime);
+    ranked.push({
+      startMs: startMs ?? 0,
+      span: cycleSpanLabel({
+        startMs,
+        endMs,
+        timeZone: input.timeZone,
+      }),
+    });
+  }
+  ranked.sort((left, right) => left.startMs - right.startMs);
+  const first = ranked[0];
+  const last = ranked[ranked.length - 1];
+  if (first === undefined || last === undefined) return "No cycles yet";
+  if (first.span === last.span) return first.span;
+  return `${first.span} – ${last.span}`;
 }
 
 /** Client-side cycle name from its interval. Schemas do not store a title. */
@@ -50,7 +80,7 @@ export function cycleSpanLabel(input: {
   if (duration >= 5 * DAY_MS && duration <= 9 * DAY_MS) {
     return `Week of ${dayMonth(start)}`;
   }
-  if (duration > 0 && duration <= 36 * 60 * 60 * 1000) {
+  if (duration > 0 && duration <= 36 * HOUR_MS) {
     return dayMonth(start);
   }
   const startText = dayMonth(start);
@@ -64,30 +94,53 @@ export function cyclePlaceLabel(input: {
   readonly cycle: string;
   readonly timeZone: string;
 }): string {
-  for (const [index, track] of input.tracks.entries()) {
+  for (const track of input.tracks) {
     for (const cycle of track.cycles) {
       if (cycle.cycle !== input.cycle) continue;
-      const span = cycleSpanLabel({
+      return cycleSpanLabel({
         startMs: resolveInstantMs(cycle.interval.startTime),
         endMs: resolveInstantMs(cycle.interval.endTime),
         timeZone: input.timeZone,
       });
-      return `${trackLabel(index)} · ${span}`;
     }
   }
   return "Cycle";
 }
 
-export function trackIndexOf(
-  tracks: readonly WireTrackRow[],
-  trackId: string,
-): number {
-  const index = tracks.findIndex((row) => row.track === trackId);
-  return Math.max(index, 0);
+export function formatRhythmLabel(input: {
+  readonly instantMs: number;
+  readonly rhythmMs: number;
+  readonly timeZone: string;
+}): string {
+  const parts = localPartsInZone(input.instantMs, input.timeZone);
+  if (parts === null) return "";
+  if (input.rhythmMs >= WEEK_MS) return dayMonth(parts);
+  if (input.rhythmMs >= DAY_MS) {
+    const weekday = weekdayShort(input.instantMs, input.timeZone);
+    if (weekday === null) return dayMonth(parts);
+    return `${weekday} ${dayMonth(parts)}`;
+  }
+  return `${pad2(parts.hour)}:${pad2(parts.minute)}`;
+}
+
+function weekdayShort(instantMs: number, timeZone: string): string | null {
+  try {
+    const weekday = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      weekday: "short",
+    }).format(new Date(instantMs));
+    return weekday.length === 0 ? null : weekday;
+  } catch {
+    return null;
+  }
 }
 
 function dayMonth(parts: LocalParts): string {
   const month = MONTHS[parts.month - 1];
   if (month === undefined) return String(parts.day);
   return `${String(parts.day)} ${month}`;
+}
+
+function pad2(value: number): string {
+  return value < 10 ? `0${value}` : String(value);
 }

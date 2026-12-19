@@ -3,7 +3,7 @@ import { computed, reactive, watch } from "vue";
 import { resolveInstantMs } from "../domain/datetime.ts";
 import type { CycleInterval, WireTrackRow } from "../domain/tracks.ts";
 import type { ViewActions } from "../ui/contract.ts";
-import { cycleSpanLabel, trackLabel } from "../ui/labels.ts";
+import { cycleSpanLabel, trackHeading } from "../ui/labels.ts";
 
 const props = defineProps<{
   plan: string;
@@ -27,7 +27,7 @@ const moveTargets = reactive<Record<string, string>>({});
 const trackOptions = computed(() =>
   props.tracks.map((row, index) => ({
     id: row.track,
-    label: trackLabel(index),
+    label: trackHeading({ track: row, timeZone: props.timeZone }),
     index,
     empty: row.cycles.length === 0,
   })),
