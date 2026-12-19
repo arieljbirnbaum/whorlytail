@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  captureNewGoalFromFab,
   closeFocusForPlanning,
   createPlan,
   deleteDatabase,
@@ -30,6 +31,7 @@ test("captures a goal from the title with Enter and keeps the card on screen", a
   await page.setViewportSize({ width: 1440, height: 900 });
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
+  await captureNewGoalFromFab(page, "Seed goal", "");
   await page.locator("#add-goal-fab").click();
   const card = page.locator("#goal-edit-modal");
   await expect(card).toBeVisible();
@@ -178,6 +180,7 @@ test("discards an uncaptured draft when Delete is clicked", async ({
 }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
+  await captureNewGoalFromFab(page, "Seed goal", "");
   await closeFocusForPlanning(page);
   await page.locator("#add-goal-fab").click();
   const card = page.locator("#goal-edit-modal");
@@ -188,7 +191,7 @@ test("discards an uncaptured draft when Delete is clicked", async ({
   await expect(page.getByText("Uncaptured draft")).toHaveCount(0);
   await expect(page.locator("#goal-list")).toHaveAttribute(
     "data-goal-count",
-    "0",
+    "1",
   );
 });
 
@@ -210,7 +213,15 @@ test("deletes a goal and restores it with undo", async ({ page }) => {
 async function addNamedGoal(page: Page, title: string): Promise<void> {
   await closeFocusForPlanning(page);
   await page.locator("#add-goal-fab").click();
+  const firstGoal = page.locator("#first-goal-prompt");
   const card = page.locator("#goal-edit-modal");
+  await expect(firstGoal.or(card)).toBeVisible();
+  if (await firstGoal.isVisible()) {
+    await firstGoal.getByLabel("Goal title").fill(title);
+    await firstGoal.getByRole("button", { name: "Add goal" }).click();
+    await expect(firstGoal).toBeHidden();
+    return;
+  }
   await expect(card).toBeVisible();
   await card.getByLabel("Goal title").fill(title);
   await card.getByLabel("Goal title").press("Enter");
