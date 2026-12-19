@@ -2,8 +2,8 @@ import type { IntentBus } from "../intent/bus.ts";
 import { cycleSpanLabel, formatNowLabel } from "../ui/labels.ts";
 import {
   type BoardPaintInput,
-  CALENDAR_PAD_X,
   COLUMN_GAP,
+  calendarPadLeft,
   fitLine,
   occupantsInCycle,
   PAD_X,
@@ -15,8 +15,10 @@ import {
 import {
   type CalendarCamera,
   cycleBoundsMs,
+  cycleLabelFrame,
   instantToY,
   layoutCalendarTracks,
+  MIN_CYCLE_LABEL_WIDTH_PX,
   nowPolyline,
   rhythmLabels,
   TRACK_COMPRESSED_MIN_WIDTH_PX,
@@ -76,11 +78,12 @@ export function paintCalendarLayer(input: {
     didDrag,
     ground,
   } = input;
+  const padLeft = calendarPadLeft(width);
   const layout = layoutCalendarTracks({
     tracks: paint.tracks,
     camera: input.camera,
     viewportWidth: width,
-    padLeft: CALENDAR_PAD_X,
+    padLeft,
     padRight: PAD_X,
     minColumnWidth: TRACK_MIN_WIDTH_PX,
     compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
@@ -91,10 +94,18 @@ export function paintCalendarLayer(input: {
   if (tracks.length === 0) {
     return { camera, cycleHits: [] };
   }
+  const layer = new pixi.Container();
+  const mask = new pixi.Graphics()
+    .rect(0, calendarTop, width, calendarHeight)
+    .fill({ color: 0xffffff });
+  layer.addChild(mask);
+  layer.mask = mask;
+  world.addChild(layer);
   const alignY = calendarTop + calendarHeight / 2;
   const viewedInstantMs = camera.viewedInstantMs;
   const viewportTop = calendarTop + PAD_Y;
   const viewportBottom = calendarTop + calendarHeight - PAD_Y;
+  const calendarBottom = calendarTop + calendarHeight;
   const textRects: SceneRect[] = [];
   const cycleHits: SceneRect[] = [];
 
@@ -113,7 +124,7 @@ export function paintCalendarLayer(input: {
       )
       .fill({ color: surface, alpha: 0.9 })
       .stroke({ width: 2, color: tint, alpha: 0.28 });
-    world.addChild(well);
+    layer.addChild(well);
     const tintWash = new pixi.Graphics()
       .roundRect(
         column.x,
@@ -123,7 +134,7 @@ export function paintCalendarLayer(input: {
         6,
       )
       .fill({ color: tint, alpha: 0.08 });
-    world.addChild(tintWash);
+    layer.addChild(tintWash);
 
     const labels = rhythmLabels({
       rhythmMs: column.scale.rhythmMs,
@@ -145,7 +156,7 @@ export function paintCalendarLayer(input: {
       const rule = new pixi.Graphics()
         .rect(column.x + 4, y, colInner - 8, 1)
         .fill({ color: quiet, alpha: 0.18 });
-      world.addChild(rule);
+      layer.addChild(rule);
       const tickLabel = new pixi.Text({
         text: tick.text,
         style: {
@@ -154,11 +165,11 @@ export function paintCalendarLayer(input: {
           fill: quiet,
         },
       });
-      const tickX = Math.max(column.x + 8, CALENDAR_PAD_X + 4);
+      const tickX = Math.max(column.x + 8, padLeft + 4);
       if (tickX + 8 < column.x + colInner) {
         tickLabel.x = tickX;
         tickLabel.y = y + 2;
-        world.addChild(tickLabel);
+        layer.addChild(tickLabel);
       } else {
         tickLabel.destroy();
       }
@@ -207,15 +218,17 @@ export function paintCalendarLayer(input: {
       const heading = span;
       const cellLeft = column.x + 10;
       const cellRight = column.x + colInner - 10;
-      const hitLeft = Math.max(cellLeft, CALENDAR_PAD_X);
+      const hitLeft = Math.max(cellLeft, padLeft);
       const hitRight = Math.min(cellRight, width - PAD_X);
+      const hitTop = Math.max(top, calendarTop);
+      const hitBottom = Math.min(top + h, calendarBottom);
       const hiddenByGutter = hitRight <= hitLeft;
-      if (!hiddenByGutter) {
+      if (!hiddenByGutter && hitBottom > hitTop) {
         cycleHits.push({
           x: hitLeft,
-          y: top,
+          y: hitTop,
           width: hitRight - hitLeft,
-          height: h,
+          height: hitBottom - hitTop,
         });
       }
       const group = new pixi.Container();
@@ -241,8 +254,14 @@ export function paintCalendarLayer(input: {
         onSceneActivate();
         onCycleActivate(cycleId, ended);
       });
-      const labelX = Math.max(column.x + 18, CALENDAR_PAD_X + 8);
-      const innerTextWidth = Math.max(48, colInner - 40);
+      const frame = cycleLabelFrame({
+        columnX: column.x,
+        colInner,
+        padLeft,
+      });
+      const labelX = frame.labelX;
+      const innerTextWidth = frame.innerTextWidth;
+      const showLabels = innerTextWidth >= MIN_CYCLE_LABEL_WIDTH_PX;
       let labelY = Math.max(top + 10, Math.min(viewportTop + 36, top + h - 18));
       labelY = shiftBelowNow({
         y: labelY,
@@ -250,73 +269,77 @@ export function paintCalendarLayer(input: {
         nowY,
         bottomLimit: top + h - 8,
       });
-      const cellLabel = new pixi.Text({
-        text: fitLine(heading, innerTextWidth),
-        style: {
-          fontFamily: "Nunito, sans-serif",
-          fontSize: 13,
-          fontWeight: "700",
-          fill: ink,
-        },
-      });
-      cellLabel.x = labelX;
-      cellLabel.y = labelY;
-      textRects.push({
-        x: labelX,
-        y: labelY,
-        width: innerTextWidth,
-        height: 16,
-      });
-      group.addChild(cellLabel);
+      if (showLabels) {
+        const cellLabel = new pixi.Text({
+          text: fitLine(heading, innerTextWidth),
+          style: {
+            fontFamily: "Nunito, sans-serif",
+            fontSize: 13,
+            fontWeight: "700",
+            fill: ink,
+          },
+        });
+        cellLabel.x = labelX;
+        cellLabel.y = labelY;
+        textRects.push({
+          x: labelX,
+          y: labelY,
+          width: innerTextWidth,
+          height: 16,
+        });
+        group.addChild(cellLabel);
+      }
       const lineHeight = 18;
       let lineY = labelY + 22;
       const bottomLimit = top + h - 8;
       let shown = 0;
-      for (const occupant of occupants) {
-        lineY = shiftBelowNow({
-          y: lineY,
-          height: lineHeight,
-          nowY,
-          bottomLimit,
-        });
-        if (lineY + lineHeight > bottomLimit) break;
-        const chip = new pixi.Graphics()
-          .roundRect(labelX - 4, lineY - 1, innerTextWidth, lineHeight - 2, 4)
-          .fill({ color: marigold, alpha: 0.2 });
-        chip.eventMode = hiddenByGutter ? "none" : "static";
-        chip.cursor = "pointer";
-        const goalId = occupant.id;
-        chip.on("pointertap", (event) => {
-          event.stopPropagation();
-          if (didDrag()) return;
-          onSceneActivate();
-          bus.publish({ kind: "selectGoal", goal: goalId });
-          bus.publish({ kind: "openGoalEdit", goal: goalId });
-        });
-        textRects.push({
-          x: labelX - 4,
-          y: lineY - 1,
-          width: innerTextWidth,
-          height: lineHeight - 2,
-        });
-        group.addChild(chip);
-        const line = new pixi.Text({
-          text: fitLine(occupant.title, innerTextWidth - 8),
-          style: {
-            fontFamily: "Nunito, sans-serif",
-            fontSize: 12,
-            fontStyle: occupant.untitled ? "italic" : "normal",
-            fontWeight: occupant.untitled ? "500" : "normal",
-            fill: occupant.untitled ? quiet : ink,
-          },
-        });
-        line.x = labelX;
-        line.y = lineY;
-        group.addChild(line);
-        lineY += lineHeight;
-        shown += 1;
+      if (showLabels) {
+        for (const occupant of occupants) {
+          lineY = shiftBelowNow({
+            y: lineY,
+            height: lineHeight,
+            nowY,
+            bottomLimit,
+          });
+          if (lineY + lineHeight > bottomLimit) break;
+          const chip = new pixi.Graphics()
+            .roundRect(labelX - 4, lineY - 1, innerTextWidth, lineHeight - 2, 4)
+            .fill({ color: marigold, alpha: 0.2 });
+          chip.eventMode = hiddenByGutter ? "none" : "static";
+          chip.cursor = "pointer";
+          const goalId = occupant.id;
+          chip.on("pointertap", (event) => {
+            event.stopPropagation();
+            if (didDrag()) return;
+            onSceneActivate();
+            bus.publish({ kind: "selectGoal", goal: goalId });
+            bus.publish({ kind: "openGoalEdit", goal: goalId });
+          });
+          textRects.push({
+            x: labelX - 4,
+            y: lineY - 1,
+            width: innerTextWidth,
+            height: lineHeight - 2,
+          });
+          group.addChild(chip);
+          const line = new pixi.Text({
+            text: fitLine(occupant.title, innerTextWidth - 8),
+            style: {
+              fontFamily: "Nunito, sans-serif",
+              fontSize: 12,
+              fontStyle: occupant.untitled ? "italic" : "normal",
+              fontWeight: occupant.untitled ? "500" : "normal",
+              fill: occupant.untitled ? quiet : ink,
+            },
+          });
+          line.x = labelX;
+          line.y = lineY;
+          group.addChild(line);
+          lineY += lineHeight;
+          shown += 1;
+        }
       }
-      if (occupants.length > shown && lineY + 14 <= bottomLimit) {
+      if (showLabels && occupants.length > shown && lineY + 14 <= bottomLimit) {
         const more = new pixi.Text({
           text: `+${String(occupants.length - shown)} more`,
           style: {
@@ -328,7 +351,11 @@ export function paintCalendarLayer(input: {
         more.x = labelX;
         more.y = lineY;
         group.addChild(more);
-      } else if (occupants.length === 0 && labelY + 34 <= top + h) {
+      } else if (
+        showLabels &&
+        occupants.length === 0 &&
+        labelY + 34 <= top + h
+      ) {
         const empty = new pixi.Text({
           text: "No goals yet",
           style: {
@@ -341,16 +368,17 @@ export function paintCalendarLayer(input: {
         empty.y = labelY + 18;
         group.addChild(empty);
       }
-      world.addChild(group);
+      layer.addChild(group);
     }
   }
 
   paintAlignHairline({
     pixi,
-    world,
+    world: layer,
     width,
     alignY,
     quiet,
+    padLeft,
   });
 
   const polyline = nowPolyline({
@@ -361,10 +389,12 @@ export function paintCalendarLayer(input: {
     viewportTop,
     viewportBottom,
     columnGap: COLUMN_GAP,
+    viewportWidth: width,
+    padRight: PAD_X,
   });
   paintNowPolyline({
     pixi,
-    world,
+    world: layer,
     polyline,
     marigold,
     surface,
@@ -376,6 +406,7 @@ export function paintCalendarLayer(input: {
     calendarTop,
     calendarHeight,
     ground,
+    padLeft,
   });
   return { camera, cycleHits };
 }
@@ -386,9 +417,10 @@ function paintAlignHairline(input: {
   readonly width: number;
   readonly alignY: number;
   readonly quiet: number;
+  readonly padLeft: number;
 }): void {
   const hairline = new input.pixi.Graphics();
-  const left = CALENDAR_PAD_X;
+  const left = input.padLeft;
   const right = Math.max(left + 4, input.width - PAD_X);
   const dash = 5;
   const gap = 6;
@@ -414,6 +446,7 @@ function paintNowPolyline(input: {
   readonly calendarTop: number;
   readonly calendarHeight: number;
   readonly ground: number;
+  readonly padLeft: number;
 }): void {
   const first = input.polyline.points[0];
   if (first !== undefined) {
@@ -433,7 +466,7 @@ function paintNowPolyline(input: {
   }
 
   const cover = new input.pixi.Graphics()
-    .rect(0, input.calendarTop, CALENDAR_PAD_X, input.calendarHeight)
+    .rect(0, input.calendarTop, input.padLeft, input.calendarHeight)
     .fill({ color: input.ground });
   cover.eventMode = "static";
   input.world.addChild(cover);

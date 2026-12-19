@@ -850,6 +850,25 @@ export function clampNowY(input: {
   return input.nowY;
 }
 
+/** Remaining cycle-card text width below which labels and chips are skipped. */
+export const MIN_CYCLE_LABEL_WIDTH_PX = 24;
+
+export function cycleLabelFrame(input: {
+  readonly columnX: number;
+  readonly colInner: number;
+  readonly padLeft: number;
+}): {
+  readonly labelX: number;
+  readonly innerTextWidth: number;
+} {
+  const labelX = Math.max(input.columnX + 18, input.padLeft + 8);
+  const innerTextWidth = Math.max(
+    0,
+    input.columnX + input.colInner - 18 - labelX,
+  );
+  return { labelX, innerTextWidth };
+}
+
 export function nowPolyline(input: {
   readonly columns: readonly TrackColumnLayout[];
   readonly nowMs: number;
@@ -858,11 +877,14 @@ export function nowPolyline(input: {
   readonly viewportTop: number;
   readonly viewportBottom: number;
   readonly columnGap: number;
+  readonly viewportWidth: number;
+  readonly padRight: number;
 }): NowPolyline {
   const visible = input.columns.filter((column) => column.visible);
   if (visible.length === 0) {
     return { points: [], edgeTick: null, labelAt: null };
   }
+  const contentRight = input.viewportWidth - input.padRight;
   const points: ScenePoint[] = [];
   let lastOffscreen: {
     readonly column: TrackColumnLayout;
@@ -883,7 +905,7 @@ export function nowPolyline(input: {
       viewportBottom: input.viewportBottom,
     });
     const left = column.x;
-    const right = column.x + inner;
+    const right = Math.min(column.x + inner, contentRight);
     points.push({ x: left, y: drawnY });
     points.push({ x: right, y: drawnY });
     if (nowY < input.viewportTop || nowY > input.viewportBottom) {
@@ -917,7 +939,10 @@ export function nowPolyline(input: {
     return { points, edgeTick: null, labelAt };
   }
   const inner = Math.max(24, lastOffscreen.column.width - input.columnGap);
-  const tickX = lastOffscreen.column.x + inner - 10;
+  const tickX = Math.min(
+    lastOffscreen.column.x + inner - 10,
+    input.viewportWidth - input.padRight - 14,
+  );
   const direction = lastOffscreen.nowY < input.viewportTop ? "up" : "down";
   return {
     points,

@@ -7,6 +7,7 @@ import {
   centeredTrackIndex,
   clampTrackOriginX,
   columnWidths,
+  cycleLabelFrame,
   DEFAULT_SCALE_ZOOM,
   DEFAULT_TIME_ZOOM,
   instantToY,
@@ -14,6 +15,7 @@ import {
   jumpCameraToNow,
   layoutCalendarTracks,
   layoutTrackColumns,
+  MIN_CYCLE_LABEL_WIDTH_PX,
   nowPolyline,
   originToCenterFocus,
   panScaleFocus,
@@ -493,6 +495,8 @@ test("now polyline steps in gutters and ends in an edge tick when off-screen", (
     viewportTop: 20,
     viewportBottom: 380,
     columnGap: 6,
+    viewportWidth: 600,
+    padRight: 12,
   });
   assert.equal(aligned.edgeTick, null);
   assert.ok(aligned.points.length >= 4);
@@ -512,6 +516,8 @@ test("now polyline steps in gutters and ends in an edge tick when off-screen", (
     viewportTop: 20,
     viewportBottom: 380,
     columnGap: 6,
+    viewportWidth: 600,
+    padRight: 12,
   });
   assert.ok(scrolled.edgeTick !== null);
   if (scrolled.edgeTick === null) assert.fail("expected an edge tick");
@@ -535,11 +541,77 @@ test("now polyline steps in gutters and ends in an edge tick when off-screen", (
     viewportTop: 20,
     viewportBottom: 380,
     columnGap: 6,
+    viewportWidth: 600,
+    padRight: 12,
   });
   assert.ok(later.edgeTick !== null);
   if (later.edgeTick === null) assert.fail("expected a down edge tick");
   assert.equal(later.edgeTick.direction, "down");
   assert.equal(later.edgeTick.y, 380);
+});
+
+test("off-screen Now edge tick stays inside the viewport right edge", () => {
+  const columns = [
+    {
+      track: "t/week",
+      x: 420,
+      width: 260,
+      visible: true,
+      scale: {
+        track: "t/week",
+        rhythmMs: WEEK,
+        pxPerMs: RHYTHM_HEIGHT_PX / WEEK,
+      },
+    },
+  ];
+  const polyline = nowPolyline({
+    columns,
+    nowMs: 0,
+    viewedInstantMs: WEEK * 8,
+    alignY: 200,
+    viewportTop: 20,
+    viewportBottom: 380,
+    columnGap: 6,
+    viewportWidth: 600,
+    padRight: 12,
+  });
+  assert.ok(polyline.edgeTick !== null);
+  if (polyline.edgeTick === null) assert.fail("expected a clamped edge tick");
+  const unclampedTickX = 420 + Math.max(24, 260 - 6) - 10;
+  assert.ok(unclampedTickX > 600 - 12 - 14);
+  assert.equal(polyline.edgeTick.x, 600 - 12 - 14);
+  const last = polyline.points[polyline.points.length - 1];
+  if (last === undefined) assert.fail("expected a polyline endpoint");
+  assert.equal(last.x, 600 - 12);
+});
+
+test("cycle labels shrink to the remaining card width and skip narrow remnants", () => {
+  const open = cycleLabelFrame({
+    columnX: 120,
+    colInner: 160,
+    padLeft: 92,
+  });
+  assert.equal(open.labelX, 138);
+  assert.equal(open.innerTextWidth, 124);
+  assert.ok(open.innerTextWidth >= MIN_CYCLE_LABEL_WIDTH_PX);
+
+  const guttered = cycleLabelFrame({
+    columnX: 20,
+    colInner: 160,
+    padLeft: 92,
+  });
+  assert.equal(guttered.labelX, 100);
+  assert.equal(guttered.innerTextWidth, 62);
+  assert.ok(guttered.innerTextWidth >= MIN_CYCLE_LABEL_WIDTH_PX);
+
+  const remnant = cycleLabelFrame({
+    columnX: -40,
+    colInner: 160,
+    padLeft: 92,
+  });
+  assert.equal(remnant.labelX, 100);
+  assert.equal(remnant.innerTextWidth, 2);
+  assert.ok(remnant.innerTextWidth < MIN_CYCLE_LABEL_WIDTH_PX);
 });
 
 test("column widths keep a Now gutter and a narrow right pad", () => {
