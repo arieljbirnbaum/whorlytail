@@ -17,11 +17,12 @@ import {
   planTintForPlan,
 } from "./board-paint-helpers.ts";
 import type { CalendarHitLayout } from "./calendar-hits.ts";
-import type {
-  PlanDueAnchor,
-  PlanSignals,
-  PlanTensionEdge,
-  PlanUbTarget,
+import {
+  type PlanDueAnchor,
+  type PlanSignals,
+  type PlanTensionEdge,
+  type PlanUbTarget,
+  ubTrackerPinX,
 } from "./plan-signals.ts";
 import {
   type CalendarCamera,
@@ -33,6 +34,7 @@ import {
   type layoutCalendarTracks,
   MIN_CYCLE_LABEL_WIDTH_PX,
   MOBILE_SCALE_CHROME_HEIGHT_PX,
+  type NowEdgeTick,
   nowPolyline,
   rhythmLabels,
 } from "./projection.ts";
@@ -544,6 +546,9 @@ export function paintCalendarLayer(input: {
     onUbActivate,
     didDrag,
     signals: input.signals,
+    nowTick: polyline.edgeTick,
+    calendarTop,
+    calendarHeight,
   });
   return {
     camera,
@@ -810,6 +815,9 @@ function paintPlanSignals(input: {
   readonly onUbActivate: (target: PlanUbTarget) => void;
   readonly didDrag: () => boolean;
   readonly signals: PlanSignals;
+  readonly nowTick: NowEdgeTick | null;
+  readonly calendarTop: number;
+  readonly calendarHeight: number;
 }): void {
   const columnByTrack = new Map(
     input.columns.map((column) => [column.track, column]),
@@ -854,6 +862,13 @@ function paintPlanSignals(input: {
   }
 
   const tensions: readonly PlanTensionEdge[] = input.signals.tensions;
+  const tensionLayer = new input.pixi.Container();
+  const tensionClip = new input.pixi.Graphics()
+    .rect(0, input.calendarTop, input.width, input.calendarHeight)
+    .fill({ color: 0xffffff });
+  tensionLayer.addChild(tensionClip);
+  tensionLayer.mask = tensionClip;
+  input.world.addChild(tensionLayer);
   for (const tension of tensions) {
     const blocker = input.cycleScreens.get(tension.blockerCycle);
     const blocked = input.cycleScreens.get(tension.blockedCycle);
@@ -887,7 +902,7 @@ function paintPlanSignals(input: {
       .moveTo(fromX, fromY)
       .quadraticCurveTo(controlX, controlY, toX, toY)
       .stroke({ width: 2.25, color: input.urgency, alpha: 0.9 });
-    input.world.addChild(curve);
+    tensionLayer.addChild(curve);
   }
 
   const targets: readonly PlanUbTarget[] = input.signals.unfinished;
@@ -922,7 +937,11 @@ function paintPlanSignals(input: {
       column === undefined
         ? input.width - 22
         : column.x + Math.max(24, column.width - COLUMN_GAP) - 16;
-    const pinX = direction === "here" ? basePinX - stack * 22 : basePinX;
+    const pinX = ubTrackerPinX({
+      direction,
+      basePinX: direction === "here" ? basePinX - stack * 22 : basePinX,
+      nowTick: input.nowTick,
+    });
     const stackedY =
       direction === "here"
         ? pinY

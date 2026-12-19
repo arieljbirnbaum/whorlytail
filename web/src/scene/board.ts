@@ -78,10 +78,13 @@ import {
   clampTrayScrollY,
   layoutTrayGraph,
   stackComponents,
+  TRAY_HANDLE_INSET,
+  TRAY_HANDLE_THICKNESS,
   TRAY_PAD,
   type TrayGraphLayout,
   trayComponentIdAt,
   trayContentHeight,
+  trayHandleContentInset,
 } from "./tray-layout.ts";
 
 export type { BoardPaintInput } from "./board-paint-helpers.ts";
@@ -155,6 +158,7 @@ export class PlanBoard {
     readonly pointerId: number;
     readonly startY: number;
     readonly startHeight: number;
+    readonly startUserHeight: number | null;
     dragged: boolean;
   } | null = null;
   private lastPaint: BoardPaintInput | null = null;
@@ -373,6 +377,7 @@ export class PlanBoard {
           pointerId: event.pointerId,
           startY: point.y,
           startHeight: tray.height,
+          startUserHeight: this.trayUserHeight,
           dragged: false,
         };
         return;
@@ -526,6 +531,7 @@ export class PlanBoard {
       const nextHeight = handleDrag.startHeight + delta;
       if (nextHeight < TRAY_MIN_HEIGHT - 12) {
         this.trayCollapsed = true;
+        this.trayUserHeight = handleDrag.startUserHeight;
       } else {
         this.trayCollapsed = false;
         this.trayUserHeight = nextHeight;
@@ -627,7 +633,11 @@ export class PlanBoard {
       this.trayHandleDrag.pointerId === event.pointerId
     ) {
       const dragged = this.trayHandleDrag.dragged;
+      const startUserHeight = this.trayHandleDrag.startUserHeight;
       this.trayHandleDrag = null;
+      if (dragged && this.trayCollapsed) {
+        this.trayUserHeight = startUserHeight;
+      }
       const tap = event.type === "pointerup" && !dragged;
       if (tap && this.trayCollapsed) {
         this.trayCollapsed = false;
@@ -815,14 +825,18 @@ export class PlanBoard {
     if (rect === undefined) return;
     const trayBottom = tray.top + tray.height;
     let nextScroll = this.trayScrollY;
-    if (rect.y < tray.top + TRAY_PAD) {
-      const delta = tray.top + TRAY_PAD - rect.y;
+    const topInset =
+      this.trayDock === "bottom" ? trayHandleContentInset() : TRAY_PAD;
+    const bottomInset =
+      this.trayDock === "bottom" ? TRAY_PAD : trayHandleContentInset();
+    if (rect.y < tray.top + topInset) {
+      const delta = tray.top + topInset - rect.y;
       nextScroll =
         this.trayDock === "bottom"
           ? this.trayScrollY - delta
           : this.trayScrollY + delta;
-    } else if (rect.y + rect.height > trayBottom - TRAY_PAD) {
-      const delta = rect.y + rect.height - (trayBottom - TRAY_PAD);
+    } else if (rect.y + rect.height > trayBottom - bottomInset) {
+      const delta = rect.y + rect.height - (trayBottom - bottomInset);
       nextScroll =
         this.trayDock === "bottom"
           ? this.trayScrollY + delta
@@ -2070,9 +2084,9 @@ export class PlanBoard {
     const height = Math.max(1, this.host.clientHeight);
     const width = Math.max(1, this.host.clientWidth);
     const tray = this.currentTray(height, this.interactionLayout());
-    canvas.style.cursor = this.handleContains(point, tray, width)
-      ? "ns-resize"
-      : "";
+    if (this.handleContains(point, tray, width)) {
+      canvas.style.cursor = "ns-resize";
+    }
   }
 
   private handleContains(
@@ -2081,7 +2095,9 @@ export class PlanBoard {
     width: number,
   ): boolean {
     const handleY =
-      this.trayDock === "bottom" ? tray.top + 6 : tray.top + tray.height - 14;
+      this.trayDock === "bottom"
+        ? tray.top + TRAY_HANDLE_INSET
+        : tray.top + tray.height - TRAY_HANDLE_INSET - TRAY_HANDLE_THICKNESS;
     return (
       point.x >= width / 2 - 40 &&
       point.x <= width / 2 + 40 &&

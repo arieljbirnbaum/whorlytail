@@ -103,6 +103,9 @@ test("Plan surfaces due strain, unfinished business, and tray components", async
     "data-tray-dock",
     "bottom",
   );
+  const restoredHeight = await trayHeightPx(page);
+  expect(Math.abs(restoredHeight - trayHeight)).toBeLessThan(2);
+  expect(restoredHeight).toBeGreaterThan(120);
 
   await page.setViewportSize({ width: 420, height: 820 });
   await closeFocusForPlanning(page);

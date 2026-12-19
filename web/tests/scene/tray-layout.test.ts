@@ -9,7 +9,11 @@ import {
   matchingGoalIds,
   stackComponents,
   stackHeight,
+  TRAY_HANDLE_CLEARANCE,
+  TRAY_HANDLE_INSET,
+  TRAY_HANDLE_THICKNESS,
   trayComponentIdAt,
+  trayHandleContentInset,
 } from "../../src/scene/tray-layout.ts";
 
 function goal(id: string, title: string): GoalRecord {
@@ -152,7 +156,12 @@ test("bottom dock stacks from the calendar-facing top rim", () => {
     trayWidth: 800,
   });
   assert.equal(rects.length, 1);
-  assert.equal(rects[0]?.y, 412);
+  const chip = rects[0];
+  assert.equal(chip === undefined, false);
+  if (chip === undefined) return;
+  const handleBottom = 400 + TRAY_HANDLE_INSET + TRAY_HANDLE_THICKNESS;
+  assert.equal(chip.y, 400 + trayHandleContentInset());
+  assert.equal(chip.y >= handleBottom + TRAY_HANDLE_CLEARANCE, true);
 });
 
 test("top dock hugs the calendar-facing bottom rim", () => {
@@ -179,7 +188,10 @@ test("top dock hugs the calendar-facing bottom rim", () => {
     trayWidth: 800,
   });
   assert.equal(rects.length, 1);
-  assert.equal(rects[0]?.y, trayTop + trayHeight - 12 - height);
+  assert.equal(
+    rects[0]?.y,
+    trayTop + trayHeight - trayHandleContentInset() - height,
+  );
 });
 
 test("singleton tray goals share a row when the tray is wide", () => {

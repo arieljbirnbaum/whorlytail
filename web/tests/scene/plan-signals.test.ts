@@ -3,11 +3,15 @@ import { test } from "node:test";
 import type { GoalRecord } from "../../src/domain/goals.ts";
 import type { WireTrackRow } from "../../src/domain/tracks.ts";
 import {
+  NOW_TICK_HALF,
   PLAN_TINT_VARS,
   planDueAnchors,
   planTensionEdges,
   planTintSlot,
   planUnfinishedBusiness,
+  UB_BADGE_HALF,
+  UB_NOW_LANE_GAP,
+  ubTrackerPinX,
 } from "../../src/scene/plan-signals.ts";
 
 function goal(
@@ -150,6 +154,49 @@ test("unfinished business includes reviewable cycles and overdue goals", () => {
     targets.some((row) => row.kind === "goal" && row.goal === "g/done"),
     false,
   );
+});
+
+test("directional UB trackers stay left of a matching Now edge tick", () => {
+  const nowTick: { readonly x: number; readonly direction: "up" | "down" } = {
+    x: 240,
+    direction: "up",
+  };
+  const pinX = ubTrackerPinX({
+    direction: "up",
+    basePinX: 236,
+    nowTick,
+  });
+  const ubRight = pinX + UB_BADGE_HALF;
+  const nowLeft = nowTick.x - NOW_TICK_HALF;
+  assert.equal(ubRight + UB_NOW_LANE_GAP <= nowLeft, true);
+
+  const downTick: { readonly x: number; readonly direction: "up" | "down" } = {
+    x: 240,
+    direction: "down",
+  };
+  const downPin = ubTrackerPinX({
+    direction: "down",
+    basePinX: 236,
+    nowTick: downTick,
+  });
+  assert.equal(
+    downPin + UB_BADGE_HALF + UB_NOW_LANE_GAP <= downTick.x - NOW_TICK_HALF,
+    true,
+  );
+
+  const otherEdge = ubTrackerPinX({
+    direction: "up",
+    basePinX: 236,
+    nowTick: downTick,
+  });
+  assert.equal(otherEdge, 236);
+
+  const here = ubTrackerPinX({
+    direction: "here",
+    basePinX: 236,
+    nowTick,
+  });
+  assert.equal(here, 236);
 });
 
 test("plan tint slots follow plan identity", () => {

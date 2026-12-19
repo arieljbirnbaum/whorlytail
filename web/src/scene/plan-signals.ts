@@ -222,6 +222,29 @@ export function computePlanSignals(input: {
   };
 }
 
+export const UB_BADGE_HALF = 11;
+export const NOW_TICK_HALF = 12;
+export const UB_NOW_LANE_GAP = 6;
+
+export function ubTrackerPinX(input: {
+  readonly direction: "up" | "down" | "here";
+  readonly basePinX: number;
+  readonly nowTick: {
+    readonly x: number;
+    readonly direction: "up" | "down";
+  } | null;
+}): number {
+  if (input.direction === "here" || input.nowTick === null) {
+    return input.basePinX;
+  }
+  if (input.nowTick.direction !== input.direction) {
+    return input.basePinX;
+  }
+  const laneLeft =
+    input.nowTick.x - NOW_TICK_HALF - UB_NOW_LANE_GAP - UB_BADGE_HALF;
+  return Math.min(input.basePinX, laneLeft);
+}
+
 export function planTintSlot(planId: string): number {
   let hash = 2166136261;
   for (let index = 0; index < planId.length; index += 1) {

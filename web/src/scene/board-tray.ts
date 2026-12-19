@@ -12,10 +12,13 @@ import {
   componentScrollCues,
   matchingGoalIds,
   stackComponents,
+  TRAY_HANDLE_INSET,
+  TRAY_HANDLE_THICKNESS,
   TRAY_PAD,
   type TrayGraphLayout,
   type TrayNodeRect,
   trayContentHeight,
+  trayHandleContentInset,
 } from "./tray-layout.ts";
 
 type Container = PixiContainer;
@@ -87,9 +90,11 @@ export function paintTrayLayer(input: {
   world.addChild(rim);
 
   const handleY =
-    trayDock === "bottom" ? trayTop + 6 : trayTop + trayHeight - 14;
+    trayDock === "bottom"
+      ? trayTop + TRAY_HANDLE_INSET
+      : trayTop + trayHeight - TRAY_HANDLE_INSET - TRAY_HANDLE_THICKNESS;
   const handle = new pixi.Graphics()
-    .roundRect(width / 2 - 28, handleY, 56, 8, 4)
+    .roundRect(width / 2 - 28, handleY, 56, TRAY_HANDLE_THICKNESS, 4)
     .fill({ color: quiet, alpha: 0.55 });
   handle.eventMode = "none";
   world.addChild(handle);
@@ -116,7 +121,10 @@ export function paintTrayLayer(input: {
       },
     });
     empty.x = TRAY_PAD;
-    empty.y = trayDock === "bottom" ? trayTop + 28 : trayTop + trayHeight - 36;
+    empty.y =
+      trayDock === "bottom"
+        ? trayTop + trayHandleContentInset() + 8
+        : trayTop + trayHeight - trayHandleContentInset() - 16;
     world.addChild(empty);
     return { trayScrollY, lastTrayLayout, goalHits: [] };
   }
