@@ -169,6 +169,79 @@ export function trayContentHeight(input: {
   return stackHeight(input) + TRAY_PAD * 2;
 }
 
+export type TrayBlock =
+  | {
+      readonly kind: "flow";
+      readonly top: number;
+      readonly height: number;
+      readonly items: readonly {
+        readonly index: number;
+        readonly component: TrayComponentLayout;
+      }[];
+    }
+  | {
+      readonly kind: "graph";
+      readonly top: number;
+      readonly height: number;
+      readonly index: number;
+      readonly component: TrayComponentLayout;
+    };
+
+export function planTrayBlocks(input: {
+  readonly components: readonly TrayComponentLayout[];
+  readonly trayWidth: number;
+}): readonly TrayBlock[] {
+  return blockMetrics(input.components, input.trayWidth).blocks;
+}
+
+export function trayComponentIndexAt(input: {
+  readonly components: readonly TrayComponentLayout[];
+  readonly dock: "top" | "bottom";
+  readonly trayTop: number;
+  readonly trayHeight: number;
+  readonly scrollY: number;
+  readonly scrollXByComponent: ReadonlyMap<number, number>;
+  readonly trayWidth: number;
+  readonly x: number;
+  readonly y: number;
+}): number | null {
+  if (input.components.length === 0) return null;
+  const metrics = blockMetrics(input.components, input.trayWidth);
+  const contentTop =
+    input.dock === "bottom"
+      ? input.trayTop + TRAY_PAD - input.scrollY
+      : input.trayTop +
+        input.trayHeight -
+        TRAY_PAD -
+        metrics.height +
+        input.scrollY;
+  const chip = trayChipWidth(input.trayWidth);
+  const columns = flowColumnCount(input.trayWidth);
+  for (const block of metrics.blocks) {
+    const originY = contentTop + block.top;
+    const bandBottom = originY + block.height;
+    if (input.y < originY || input.y > bandBottom) continue;
+    if (block.kind === "graph") return block.index;
+    for (const [offset, item] of block.items.entries()) {
+      const column = offset % columns;
+      const row = Math.floor(offset / columns);
+      const scrollX = input.scrollXByComponent.get(item.index) ?? 0;
+      const chipX = TRAY_PAD + column * (chip + TRAY_ROW_GAP) - scrollX;
+      const chipY = originY + row * (TRAY_NODE_HEIGHT + TRAY_ROW_GAP);
+      if (
+        input.x >= chipX &&
+        input.x <= chipX + chip &&
+        input.y >= chipY &&
+        input.y <= chipY + TRAY_NODE_HEIGHT
+      ) {
+        return item.index;
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
 type FlowItem = {
   readonly index: number;
   readonly component: TrayComponentLayout;

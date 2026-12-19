@@ -27,6 +27,7 @@ import {
   isMobileCalendarViewport,
   layoutCalendarTracks,
   MIN_CYCLE_LABEL_WIDTH_PX,
+  MOBILE_SCALE_CHROME_HEIGHT_PX,
   nowPolyline,
   rhythmLabels,
   TRACK_COMPRESSED_MIN_WIDTH_PX,
@@ -44,6 +45,7 @@ export type SceneRect = {
 export type CalendarPaintResult = {
   readonly camera: CalendarCamera;
   readonly cycleHits: readonly SceneRect[];
+  readonly columns: ReturnType<typeof layoutCalendarTracks>["columns"];
 };
 
 export function paintCalendarLayer(input: {
@@ -106,7 +108,7 @@ export function paintCalendarLayer(input: {
   const tracks = layout.tracks;
   const columns = layout.columns;
   if (tracks.length === 0) {
-    return { camera, cycleHits: [] };
+    return { camera, cycleHits: [], columns };
   }
   const layer = new pixi.Container();
   const mask = new pixi.Graphics()
@@ -117,7 +119,12 @@ export function paintCalendarLayer(input: {
   world.addChild(layer);
   const alignY = calendarTop + calendarHeight / 2;
   const viewedInstantMs = camera.viewedInstantMs;
-  const viewportTop = calendarTop + PAD_Y;
+  const mobileChrome =
+    isMobileCalendarViewport(width) && tracks.length > 1
+      ? MOBILE_SCALE_CHROME_HEIGHT_PX
+      : 0;
+  const topInset = PAD_Y + mobileChrome;
+  const viewportTop = calendarTop + topInset;
   const viewportBottom = calendarTop + calendarHeight - PAD_Y;
   const calendarBottom = calendarTop + calendarHeight;
   const textRects: SceneRect[] = [];
@@ -133,7 +140,7 @@ export function paintCalendarLayer(input: {
         column.x,
         viewportTop,
         colInner,
-        Math.max(8, calendarHeight - PAD_Y * 2),
+        Math.max(8, calendarHeight - topInset - PAD_Y),
         6,
       )
       .fill({ color: surface, alpha: 0.9 })
@@ -144,7 +151,7 @@ export function paintCalendarLayer(input: {
         column.x,
         viewportTop,
         colInner,
-        Math.max(8, calendarHeight - PAD_Y * 2),
+        Math.max(8, calendarHeight - topInset - PAD_Y),
         6,
       )
       .fill({ color: tint, alpha: 0.08 });
@@ -395,21 +402,6 @@ export function paintCalendarLayer(input: {
     padLeft,
   });
 
-  if (isMobileCalendarViewport(width) && tracks.length > 1) {
-    paintMobileScaleChrome({
-      pixi,
-      world: layer,
-      columns,
-      width,
-      calendarTop,
-      padLeft,
-      quiet,
-      ink,
-      viewedInstantMs,
-      timeZone: paint.timeZone,
-    });
-  }
-
   const polyline = nowPolyline({
     columns,
     nowMs: paint.nowMs,
@@ -437,7 +429,22 @@ export function paintCalendarLayer(input: {
     ground,
     padLeft,
   });
-  return { camera, cycleHits };
+  if (mobileChrome > 0) {
+    paintMobileScaleChrome({
+      pixi,
+      world: layer,
+      columns,
+      width,
+      calendarTop,
+      padLeft,
+      quiet,
+      ink,
+      surface,
+      viewedInstantMs,
+      timeZone: paint.timeZone,
+    });
+  }
+  return { camera, cycleHits, columns };
 }
 
 function paintMobileScaleChrome(input: {
@@ -449,15 +456,28 @@ function paintMobileScaleChrome(input: {
   readonly padLeft: number;
   readonly quiet: number;
   readonly ink: number;
+  readonly surface: number;
   readonly viewedInstantMs: number;
   readonly timeZone: string;
 }): void {
   const focusIndex = centeredTrackIndex({
     columns: input.columns,
     viewportWidth: input.width,
+    padLeft: input.padLeft,
+    padRight: PAD_X,
   });
   const focused = input.columns[focusIndex];
   if (focused === undefined) return;
+
+  const backing = new input.pixi.Graphics()
+    .rect(
+      input.padLeft,
+      input.calendarTop,
+      Math.max(1, input.width - input.padLeft - PAD_X),
+      MOBILE_SCALE_CHROME_HEIGHT_PX,
+    )
+    .fill({ color: input.surface, alpha: 0.92 });
+  input.world.addChild(backing);
 
   const left = input.columns[focusIndex - 1];
   if (left?.visible) {
@@ -473,8 +493,8 @@ function paintMobileScaleChrome(input: {
         fill: input.quiet,
       },
     });
-    peek.x = 6;
-    peek.y = input.calendarTop + 8;
+    peek.x = input.padLeft + 4;
+    peek.y = input.calendarTop + 6;
     peek.alpha = 0.72;
     input.world.addChild(peek);
   }
@@ -494,7 +514,7 @@ function paintMobileScaleChrome(input: {
       },
     });
     peek.x = Math.max(input.padLeft, input.width - PAD_X - peek.width - 4);
-    peek.y = input.calendarTop + 8;
+    peek.y = input.calendarTop + 6;
     peek.alpha = 0.72;
     input.world.addChild(peek);
   }
@@ -515,7 +535,7 @@ function paintMobileScaleChrome(input: {
   const clusterX = focused.x + focused.width / 2 - clusterWidth / 2;
   for (const [index] of input.columns.entries()) {
     const dot = new input.pixi.Graphics()
-      .circle(clusterX + index * 10 + 3, input.calendarTop + 14, 3)
+      .circle(clusterX + index * 10 + 3, input.calendarTop + 12, 3)
       .fill({
         color: index === focusIndex ? input.ink : input.quiet,
         alpha: index === focusIndex ? 0.85 : 0.35,
@@ -523,7 +543,7 @@ function paintMobileScaleChrome(input: {
     pager.addChild(dot);
   }
   name.x = clusterX + dotsWidth + 8;
-  name.y = input.calendarTop + 6;
+  name.y = input.calendarTop + 4;
   pager.addChild(name);
   input.world.addChild(pager);
 }

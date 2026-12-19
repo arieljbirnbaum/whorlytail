@@ -4,6 +4,7 @@ import { localPartsInZone } from "../../src/domain/datetime.ts";
 import type { WireTrackRow } from "../../src/domain/tracks.ts";
 import {
   applyScrollDelta,
+  calendarFocusCenterX,
   calendarMinColumnWidth,
   centeredTrackIndex,
   clampTrackOriginX,
@@ -20,9 +21,9 @@ import {
   MOBILE_TRACK_PEEK_PX,
   nowPolyline,
   originToCenterFocus,
-  originToCenterFocusInInner,
   panScaleFocus,
   RHYTHM_HEIGHT_PX,
+  recenterScaleFocus,
   resetScaleFraming,
   rhythmHeightPx,
   rhythmLabels,
@@ -407,7 +408,15 @@ test("centered track is the column nearest viewport center", () => {
     scaleZoom: DEFAULT_SCALE_ZOOM,
     scaleFocus: 1,
   });
-  assert.equal(centeredTrackIndex({ columns, viewportWidth: 600 }), 1);
+  assert.equal(
+    centeredTrackIndex({
+      columns,
+      viewportWidth: 600,
+      padLeft: 0,
+      padRight: 0,
+    }),
+    1,
+  );
 });
 
 test("calendar tracks run coarser to finer left to right", () => {
@@ -722,6 +731,8 @@ test("origin centers the focused column", () => {
   });
   const origin = originToCenterFocus({
     viewportWidth: 600,
+    padLeft: 92,
+    padRight: 12,
     columns,
     scaleFocus: 1,
   });
@@ -739,7 +750,12 @@ test("origin centers the focused column", () => {
   const focused = shifted[1];
   if (focused === undefined) assert.fail("expected a focused column");
   const mid = focused.x + focused.width / 2;
-  assert.ok(Math.abs(mid - 300) < 0.001);
+  const focusCenter = calendarFocusCenterX({
+    viewportWidth: 600,
+    padLeft: 92,
+    padRight: 12,
+  });
+  assert.ok(Math.abs(mid - focusCenter) < 0.001);
 });
 
 test("reset scale framing restores the default zooms", () => {
@@ -832,22 +848,20 @@ test("a 390-wide Plan keeps one focused track with neighbour peeks", () => {
     minColumnWidth,
     compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
   });
-  const origin = originToCenterFocusInInner({
+  const recentered = recenterScaleFocus({
+    camera: {
+      viewedInstantMs: 0,
+      trackOriginX: 0,
+      timeZoom: DEFAULT_TIME_ZOOM,
+      scaleZoom: DEFAULT_SCALE_ZOOM,
+      scaleFocus: 1,
+    },
+    tracks,
     viewportWidth: 390,
     padLeft,
     padRight,
-    columns: layoutTrackColumns({
-      scales: framed.scales,
-      viewportWidth: 390,
-      padLeft,
-      padRight,
-      minColumnWidth,
-      compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
-      trackOriginX: 0,
-      scaleZoom: DEFAULT_SCALE_ZOOM,
-      scaleFocus: 1,
-    }),
-    scaleFocus: 1,
+    minColumnWidth,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
   });
   const columns = layoutTrackColumns({
     scales: framed.scales,
@@ -856,7 +870,7 @@ test("a 390-wide Plan keeps one focused track with neighbour peeks", () => {
     padRight,
     minColumnWidth,
     compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
-    trackOriginX: origin,
+    trackOriginX: recentered.trackOriginX,
     scaleZoom: DEFAULT_SCALE_ZOOM,
     scaleFocus: 1,
   });
@@ -867,7 +881,21 @@ test("a 390-wide Plan keeps one focused track with neighbour peeks", () => {
     assert.fail("expected three laid out tracks");
   }
   assert.ok(focused.width >= 240);
-  assert.equal(centeredTrackIndex({ columns, viewportWidth: 390 }), 1);
+  const focusCenter = calendarFocusCenterX({
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+  });
+  assert.ok(Math.abs(focused.x + focused.width / 2 - focusCenter) < 0.001);
+  assert.equal(
+    centeredTrackIndex({
+      columns,
+      viewportWidth: 390,
+      padLeft,
+      padRight,
+    }),
+    1,
+  );
   assert.ok(left.visible);
   assert.ok(right.visible);
   assert.ok(left.x + left.width > 0);

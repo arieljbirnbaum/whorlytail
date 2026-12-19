@@ -9,6 +9,7 @@ import {
   matchingGoalIds,
   stackComponents,
   stackHeight,
+  trayComponentIndexAt,
 } from "../../src/scene/tray-layout.ts";
 
 function goal(id: string, title: string): GoalRecord {
@@ -234,6 +235,72 @@ test("each goal tree keeps its own horizontal scroll and edge cues", () => {
   });
   assert.equal(parked.canScrollLeft, false);
   assert.equal(parked.canScrollRight, true);
+});
+
+test("a point in a later goal tree hits that tree, and empty tray space hits none", () => {
+  const goals = new Map([
+    ["g/parent", goal("g/parent", "Alpha parent")],
+    ["g/child", goal("g/child", "Alpha child")],
+    ["g/other", goal("g/other", "Bravo parent")],
+    ["g/leaf", goal("g/leaf", "Bravo child")],
+  ]);
+  const layout = layoutTrayGraph({
+    goals,
+    parents: [
+      { child: "g/child", parent: "g/parent" },
+      { child: "g/leaf", parent: "g/other" },
+    ],
+    blocks: [],
+    schedule: [],
+  });
+  assert.equal(layout.components.length, 2);
+  const trayTop = 500;
+  const trayHeight = 160;
+  const trayWidth = 390;
+  const firstBandY = trayTop + 12 + 8;
+  const secondBandY = trayTop + 12 + 34 + 18 + 8;
+  assert.equal(
+    trayComponentIndexAt({
+      components: layout.components,
+      dock: "bottom",
+      trayTop,
+      trayHeight,
+      scrollY: 0,
+      scrollXByComponent: new Map(),
+      trayWidth,
+      x: 40,
+      y: firstBandY,
+    }),
+    0,
+  );
+  assert.equal(
+    trayComponentIndexAt({
+      components: layout.components,
+      dock: "bottom",
+      trayTop,
+      trayHeight,
+      scrollY: 0,
+      scrollXByComponent: new Map(),
+      trayWidth,
+      x: 200,
+      y: secondBandY,
+    }),
+    1,
+  );
+  assert.equal(
+    trayComponentIndexAt({
+      components: layout.components,
+      dock: "bottom",
+      trayTop,
+      trayHeight,
+      scrollY: 0,
+      scrollXByComponent: new Map(),
+      trayWidth,
+      x: 200,
+      y: trayTop + 4,
+    }),
+    null,
+  );
 });
 
 test("tray scroll clamps to content", () => {

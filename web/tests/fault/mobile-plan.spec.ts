@@ -1,9 +1,11 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  addGoal,
   closeFocusForPlanning,
   createPlan,
   deleteDatabase,
   openFocus,
+  openGoalEdit,
   resetHarness,
   signUp,
   waitForSignedOutShell,
@@ -88,6 +90,106 @@ test("mobile Plan keeps a single-row header, readable tracks, and a 44px Focus t
   await expect(page.locator("#add-goal-fab")).toBeVisible();
 });
 
+test("mobile Plan touch pan locks to one axis and pinch zooms time", async ({
+  page,
+}) => {
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Alpha");
+  await addThreeTracks(page);
+
+  const board = page.locator("#plan-board");
+  const canvas = page.locator(".plan-board-canvas");
+  await expect(canvas).toBeVisible();
+  const canvasBox = await canvas.boundingBox();
+  expect(canvasBox).not.toBeNull();
+  if (canvasBox === null) return;
+
+  const startX = canvasBox.x + canvasBox.width * 0.7;
+  const startY = canvasBox.y + canvasBox.height * 0.36;
+  const beforeFocus = await board.getAttribute("data-scale-focus");
+  const beforeInstant = await board.getAttribute("data-viewed-instant");
+  await touchDrag({
+    page,
+    pointerId: 1,
+    fromX: startX,
+    fromY: startY,
+    toX: startX - 150,
+    toY: startY + 6,
+  });
+  await expect
+    .poll(async () => board.getAttribute("data-scale-focus"))
+    .not.toBe(beforeFocus);
+  await expect(board).toHaveAttribute(
+    "data-viewed-instant",
+    beforeInstant ?? "",
+  );
+
+  const afterHorizontalInstant = await board.getAttribute(
+    "data-viewed-instant",
+  );
+  await touchDrag({
+    page,
+    pointerId: 2,
+    fromX: startX,
+    fromY: startY,
+    toX: startX + 4,
+    toY: startY + 90,
+  });
+  await expect
+    .poll(async () => board.getAttribute("data-viewed-instant"))
+    .not.toBe(afterHorizontalInstant);
+
+  const beforeZoom = Number(await board.getAttribute("data-time-zoom"));
+  await pinchOut({
+    page,
+    leftX: canvasBox.x + canvasBox.width * 0.38,
+    rightX: canvasBox.x + canvasBox.width * 0.62,
+    y: startY,
+  });
+  await expect
+    .poll(async () => Number(await board.getAttribute("data-time-zoom")))
+    .toBeGreaterThan(beforeZoom);
+});
+
+test("mobile Backlog touch scroll stays on the tree under the finger", async ({
+  page,
+}) => {
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Alpha");
+  await addGoal(page, "Alpha parent", "");
+  await addGoal(page, "Alpha child", "");
+  await addGoal(page, "Bravo parent", "");
+  await addGoal(page, "Bravo child", "");
+  await setParent(page, "Alpha child", "Alpha parent");
+  await setParent(page, "Bravo child", "Bravo parent");
+
+  const board = page.locator("#plan-board");
+  const canvas = page.locator(".plan-board-canvas");
+  await expect(canvas).toBeVisible();
+  const canvasBox = await canvas.boundingBox();
+  expect(canvasBox).not.toBeNull();
+  if (canvasBox === null) return;
+
+  const trayHeight = Math.min(
+    220,
+    Math.max(120, Math.floor(canvasBox.height * 0.3)),
+  );
+  const secondTreeY =
+    canvasBox.y + canvasBox.height - trayHeight + 12 + 34 + 18 + 16;
+  const startX = canvasBox.x + canvasBox.width * 0.7;
+  await touchDrag({
+    page,
+    pointerId: 1,
+    fromX: startX,
+    fromY: secondTreeY,
+    toX: startX - 120,
+    toY: secondTreeY,
+  });
+
+  await expect.poll(async () => trayScrollFor(board, 1)).toBeGreaterThan(0);
+  expect(await trayScrollFor(board, 0)).toBe(0);
+});
+
 async function addThreeTracks(page: Page): Promise<void> {
   await page.locator("#add-track").click();
   await expect(page.locator("#board-empty")).toBeHidden();
@@ -101,4 +203,128 @@ async function addThreeTracks(page: Page): Promise<void> {
   await expect(panel.locator(".tracks-row")).toHaveCount(3);
   await panel.getByRole("button", { name: "Close" }).click();
   await expect(panel).toBeHidden();
+}
+
+async function setParent(
+  page: Page,
+  childTitle: string,
+  parentTitle: string,
+): Promise<void> {
+  await openGoalEdit(page, childTitle);
+  const card = page.locator("#goal-edit-modal");
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: "Parent goal" }).click();
+  await page
+    .getByRole("listbox", { name: "Choose parent" })
+    .getByRole("option", { name: parentTitle })
+    .click();
+  await card.getByRole("button", { name: "Close" }).click();
+  await expect(card).toBeHidden();
+}
+
+async function touchDrag(input: {
+  readonly page: Page;
+  readonly pointerId: number;
+  readonly fromX: number;
+  readonly fromY: number;
+  readonly toX: number;
+  readonly toY: number;
+}): Promise<void> {
+  await dispatchTouch(
+    input.page,
+    "pointerdown",
+    input.pointerId,
+    input.fromX,
+    input.fromY,
+  );
+  const steps = 8;
+  for (let step = 1; step <= steps; step += 1) {
+    const x = input.fromX + ((input.toX - input.fromX) * step) / steps;
+    const y = input.fromY + ((input.toY - input.fromY) * step) / steps;
+    await dispatchTouch(input.page, "pointermove", input.pointerId, x, y);
+  }
+  await dispatchTouch(
+    input.page,
+    "pointerup",
+    input.pointerId,
+    input.toX,
+    input.toY,
+  );
+}
+
+async function pinchOut(input: {
+  readonly page: Page;
+  readonly leftX: number;
+  readonly rightX: number;
+  readonly y: number;
+}): Promise<void> {
+  await dispatchTouch(input.page, "pointerdown", 11, input.leftX, input.y);
+  await dispatchTouch(input.page, "pointerdown", 12, input.rightX, input.y);
+  const steps = 6;
+  for (let step = 1; step <= steps; step += 1) {
+    const spread = (36 * step) / steps;
+    await dispatchTouch(
+      input.page,
+      "pointermove",
+      11,
+      input.leftX - spread,
+      input.y,
+    );
+    await dispatchTouch(
+      input.page,
+      "pointermove",
+      12,
+      input.rightX + spread,
+      input.y,
+    );
+  }
+  await dispatchTouch(input.page, "pointerup", 11, input.leftX - 36, input.y);
+  await dispatchTouch(input.page, "pointerup", 12, input.rightX + 36, input.y);
+}
+
+async function dispatchTouch(
+  page: Page,
+  type: "pointerdown" | "pointermove" | "pointerup",
+  pointerId: number,
+  clientX: number,
+  clientY: number,
+): Promise<void> {
+  await page.evaluate(
+    (sample) => {
+      const canvas = document.querySelector(".plan-board-canvas");
+      if (!(canvas instanceof HTMLElement)) {
+        throw new Error("missing plan canvas");
+      }
+      const target = sample.type === "pointerdown" ? canvas : window;
+      target.dispatchEvent(
+        new PointerEvent(sample.type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: sample.pointerId,
+          pointerType: "touch",
+          isPrimary: sample.pointerId === 1 || sample.pointerId === 11,
+          clientX: sample.clientX,
+          clientY: sample.clientY,
+          buttons: sample.type === "pointerup" ? 0 : 1,
+        }),
+      );
+    },
+    { type, pointerId, clientX, clientY },
+  );
+}
+
+async function trayScrollFor(
+  board: ReturnType<Page["locator"]>,
+  componentIndex: number,
+): Promise<number> {
+  const raw = await board.getAttribute("data-tray-component-scroll");
+  if (raw === null || raw.length === 0) return 0;
+  for (const part of raw.split(",")) {
+    const split = part.split(":");
+    const indexText = split[0];
+    const valueText = split[1];
+    if (indexText === undefined || valueText === undefined) continue;
+    if (Number(indexText) === componentIndex) return Number(valueText);
+  }
+  return 0;
 }

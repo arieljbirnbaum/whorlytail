@@ -10,6 +10,7 @@ import {
 } from "../domain/datetime.ts";
 import type { WireCycleRow, WireTrackRow } from "../domain/tracks.ts";
 import { formatRhythmLabel } from "../ui/labels.ts";
+import { CALENDAR_NARROW_VIEWPORT_PX } from "./board-paint-helpers.ts";
 
 const MS_PER_WEEK = 7 * MS_PER_DAY;
 
@@ -22,11 +23,11 @@ export const TRACK_MIN_WIDTH_PX = 148;
 /** Floor width for a compressed peripheral track when the scale axis is zoomed. */
 export const TRACK_COMPRESSED_MIN_WIDTH_PX = 72;
 
-/** Portrait Plan keeps one focused track with neighbour peeks at this width. */
-export const MOBILE_CALENDAR_VIEWPORT_PX = 640;
-
 /** Visible sliver of the coarser/finer neighbour on each side of the focused track. */
 export const MOBILE_TRACK_PEEK_PX = 28;
+
+/** Reserved strip above calendar wells for mobile scale peeks and the pager. */
+export const MOBILE_SCALE_CHROME_HEIGHT_PX = 22;
 
 export const TIME_ZOOM_MIN = 0.4;
 export const TIME_ZOOM_MAX = 4;
@@ -348,7 +349,23 @@ export function calendarInnerWidth(input: {
 }
 
 export function isMobileCalendarViewport(viewportWidth: number): boolean {
-  return viewportWidth <= MOBILE_CALENDAR_VIEWPORT_PX;
+  return viewportWidth <= CALENDAR_NARROW_VIEWPORT_PX;
+}
+
+export function calendarFocusCenterX(input: {
+  readonly viewportWidth: number;
+  readonly padLeft: number;
+  readonly padRight: number;
+}): number {
+  if (!isMobileCalendarViewport(input.viewportWidth)) {
+    return input.viewportWidth / 2;
+  }
+  const inner = calendarInnerWidth({
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+  });
+  return input.padLeft + inner / 2;
 }
 
 export function calendarMinColumnWidth(input: {
@@ -509,29 +526,6 @@ export function clampTrackOriginX(input: {
 
 export function originToCenterFocus(input: {
   readonly viewportWidth: number;
-  readonly columns: readonly TrackColumnLayout[];
-  readonly scaleFocus: number;
-}): number {
-  if (input.columns.length === 0) return 0;
-  const focus = clampScaleFocus({
-    scaleFocus: input.scaleFocus,
-    trackCount: input.columns.length,
-  });
-  const leftIndex = Math.floor(focus);
-  const rightIndex = Math.min(input.columns.length - 1, Math.ceil(focus));
-  const left = input.columns[leftIndex];
-  const right = input.columns[rightIndex];
-  if (left === undefined || right === undefined) return 0;
-  const mix = focus - leftIndex;
-  const leftMid = left.x + left.width / 2;
-  const rightMid = right.x + right.width / 2;
-  const focusMid = leftMid + mix * (rightMid - leftMid);
-  const viewportCenter = input.viewportWidth / 2;
-  return focusMid - viewportCenter;
-}
-
-export function originToCenterFocusInInner(input: {
-  readonly viewportWidth: number;
   readonly padLeft: number;
   readonly padRight: number;
   readonly columns: readonly TrackColumnLayout[];
@@ -551,13 +545,12 @@ export function originToCenterFocusInInner(input: {
   const leftMid = left.x + left.width / 2;
   const rightMid = right.x + right.width / 2;
   const focusMid = leftMid + mix * (rightMid - leftMid);
-  const inner = calendarInnerWidth({
+  const focusCenter = calendarFocusCenterX({
     viewportWidth: input.viewportWidth,
     padLeft: input.padLeft,
     padRight: input.padRight,
   });
-  const innerCenter = input.padLeft + inner / 2;
-  return focusMid - innerCenter;
+  return focusMid - focusCenter;
 }
 
 export type CalendarTrackLayout = {
@@ -693,6 +686,8 @@ export function panCalendarHorizontally(input: {
   });
   const origin = originToCenterFocus({
     viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
     columns: unshifted,
     scaleFocus: camera.scaleFocus,
   });
@@ -736,6 +731,8 @@ export function snapCameraToNearestTrack(input: {
   const index = centeredTrackIndex({
     columns: layout.columns,
     viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
   });
   return recenterScaleFocus({
     camera: {
@@ -785,6 +782,8 @@ export function recenterScaleFocus(input: {
   });
   const origin = originToCenterFocus({
     viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
     columns: unshifted,
     scaleFocus: layout.camera.scaleFocus,
   });
@@ -807,13 +806,19 @@ export function recenterScaleFocus(input: {
   };
 }
 
-/** Track nearest the viewport's horizontal center (centered scale for scroll). */
+/** Track nearest the calendar focus center (centered scale for scroll). */
 export function centeredTrackIndex(input: {
   readonly columns: readonly TrackColumnLayout[];
   readonly viewportWidth: number;
+  readonly padLeft: number;
+  readonly padRight: number;
 }): number {
   if (input.columns.length === 0) return 0;
-  const centerX = input.viewportWidth / 2;
+  const centerX = calendarFocusCenterX({
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+  });
   let bestIndex = 0;
   let bestDistance = Number.POSITIVE_INFINITY;
   for (const [index, column] of input.columns.entries()) {
