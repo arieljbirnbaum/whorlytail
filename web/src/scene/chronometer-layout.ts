@@ -17,6 +17,7 @@ export type ChronometerCycleLayout = {
   readonly height: number;
   readonly phase: ChronometerCyclePhase;
   readonly label: string;
+  readonly elapsedFraction: number;
 };
 
 export type ChronometerTrackLayout = {
@@ -47,8 +48,6 @@ export type ChronometerStripLayout = {
 
 export const CHRONOMETER_HEADER_PX = 52;
 export const CHRONOMETER_FOOTER_PX = 8;
-const HEADER_PX = CHRONOMETER_HEADER_PX;
-const FOOTER_PX = CHRONOMETER_FOOTER_PX;
 const PAD_X = 8;
 const VERTICAL_PAD_X = 32;
 const GUTTER_PX = 6;
@@ -127,8 +126,11 @@ function layoutVertical(input: {
   const inner = Math.max(1, input.width - VERTICAL_PAD_X - PAD_X);
   const gutters = GUTTER_PX * Math.max(0, count - 1);
   const trackWidth = Math.max(18, (inner - gutters) / Math.max(1, count));
-  const bodyTop = HEADER_PX;
-  const bodyHeight = Math.max(24, input.height - HEADER_PX - FOOTER_PX);
+  const bodyTop = CHRONOMETER_HEADER_PX;
+  const bodyHeight = Math.max(
+    24,
+    input.height - CHRONOMETER_HEADER_PX - CHRONOMETER_FOOTER_PX,
+  );
   const current = findCurrentCycles(input.tracks, input.nowMs);
   const currentByTrack = new Map(current.map((item) => [item.track, item]));
   const tracks: ChronometerTrackLayout[] = [];
@@ -168,7 +170,6 @@ function layoutVertical(input: {
       heading: chronometerTrackLabel({
         startMs: headingCycle === null ? null : headingCycle.startMs,
         endMs: headingCycle === null ? null : headingCycle.endMs,
-        rhythmMs,
         timeZone: input.timeZone,
       }),
       remaining:
@@ -270,7 +271,13 @@ function layoutHorizontal(input: {
                 top: y,
                 height: rowHeight,
                 phase: "present",
-                label: String(elapsed),
+                label: chronometerMobileTrackLabel({
+                  startMs: currentCycle.startMs,
+                  endMs: currentCycle.endMs,
+                  rhythmMs,
+                  timeZone: input.timeZone,
+                }),
+                elapsedFraction: elapsed,
               },
             ],
     });
@@ -378,9 +385,13 @@ function cyclesInWindow(input: {
       label: chronometerTrackLabel({
         startMs: bounds.startMs,
         endMs: bounds.endMs,
-        rhythmMs: bounds.endMs - bounds.startMs,
         timeZone: input.timeZone,
       }),
+      elapsedFraction: elapsedFraction(
+        bounds.startMs,
+        bounds.endMs,
+        input.nowMs,
+      ),
     });
   }
   return found;
@@ -446,7 +457,7 @@ function sourceTrackIndex(
   return Math.max(found, 0);
 }
 
-function elapsedFraction(
+export function elapsedFraction(
   startMs: number,
   endMs: number,
   nowMs: number,

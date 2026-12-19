@@ -56,7 +56,6 @@ export function paintChronometerLayer(input: {
       world,
       layout,
       width,
-      paint,
       ink,
       marigold,
       quiet,
@@ -256,14 +255,12 @@ function paintHorizontal(input: {
   readonly world: Container;
   readonly layout: ChronometerStripLayout;
   readonly width: number;
-  readonly paint: BoardPaintInput;
   readonly ink: number;
   readonly marigold: number;
   readonly quiet: number;
   readonly surface: number;
 }): void {
-  const { pixi, world, layout, width, paint, ink, marigold, quiet, surface } =
-    input;
+  const { pixi, world, layout, width, ink, marigold, quiet, surface } = input;
   const caption = new pixi.Text({
     text: "Coarser → finer",
     style: {
@@ -303,13 +300,12 @@ function paintHorizontal(input: {
     world.addChild(frame);
 
     if (cycle !== undefined) {
-      const elapsed = elapsedOf(cycle.startMs, cycle.endMs, paint.nowMs);
-      const fillWidth = Math.max(2, metrics.barWidth * elapsed);
+      const fillWidth = Math.max(2, metrics.barWidth * cycle.elapsedFraction);
       const fill = new pixi.Graphics()
         .roundRect(metrics.barLeft, barTop, fillWidth, barHeight, 4)
         .fill({ color: marigold, alpha: 0.8 });
       world.addChild(fill);
-      const nowX = metrics.barLeft + metrics.barWidth * elapsed;
+      const nowX = metrics.barLeft + metrics.barWidth * cycle.elapsedFraction;
       const nowMark = new pixi.Graphics()
         .rect(nowX - 1, barTop, 2, barHeight)
         .fill({ color: marigold });
@@ -331,13 +327,4 @@ function paintHorizontal(input: {
       world.addChild(remaining);
     }
   }
-}
-
-function elapsedOf(startMs: number, endMs: number, nowMs: number): number {
-  const span = endMs - startMs;
-  if (span <= 0) return 1;
-  const elapsed = nowMs - startMs;
-  if (elapsed <= 0) return 0;
-  if (elapsed >= span) return 1;
-  return elapsed / span;
 }

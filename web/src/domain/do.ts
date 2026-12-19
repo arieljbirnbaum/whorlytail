@@ -685,7 +685,7 @@ function splitByBudget(input: {
           ? null
           : {
               count: hidden.length,
-              label: signpostLabel(input.band, hidden.length),
+              label: doSignpostLabel(input.band, hidden.length),
             },
     };
   }
@@ -714,7 +714,7 @@ function splitByBudget(input: {
         ? null
         : {
             count: overflow.length,
-            label: signpostLabel(input.band, overflow.length),
+            label: doSignpostLabel(input.band, overflow.length),
           },
   };
 }
@@ -736,7 +736,7 @@ function prioritizeForBudget(
   return [...full, ...stressed, ...rest];
 }
 
-function signpostLabel(band: DoBandId, count: number): string {
+export function doSignpostLabel(band: DoBandId, count: number): string {
   if (band.kind === "now") return nowSignpostLabel(count);
   if (band.kind === "past") return pastSignpostLabel(count);
   return `${String(count)} more later`;

@@ -213,7 +213,6 @@ export function dueTetherLabel(input: {
 export function chronometerTrackLabel(input: {
   readonly startMs: number | null;
   readonly endMs: number | null;
-  readonly rhythmMs: number;
   readonly timeZone: string;
 }): string {
   const startMs = input.startMs;
@@ -251,7 +250,11 @@ export function chronometerMobileTrackLabel(input: {
   readonly rhythmMs: number;
   readonly timeZone: string;
 }): string {
-  const compact = chronometerTrackLabel(input);
+  const compact = chronometerTrackLabel({
+    startMs: input.startMs,
+    endMs: input.endMs,
+    timeZone: input.timeZone,
+  });
   const startMs = input.startMs;
   if (startMs === null) return compact;
   const start = localPartsInZone(startMs, input.timeZone);

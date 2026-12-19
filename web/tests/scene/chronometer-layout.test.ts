@@ -173,6 +173,11 @@ test("mobile chronometer stays a horizontal strip", () => {
   assert.equal(layout.tracks.length, 3);
   assert.equal(layout.tracks[0]?.remaining !== null, true);
   assert.equal(layout.polyline.length, 0);
+  const weekCycle = layout.tracks[2]?.cycles[0];
+  assert.ok(weekCycle !== undefined);
+  if (weekCycle === undefined) return;
+  assert.ok(weekCycle.elapsedFraction > 0.5);
+  assert.ok(weekCycle.elapsedFraction < 0.8);
 });
 
 test("remaining time ticks with now", () => {

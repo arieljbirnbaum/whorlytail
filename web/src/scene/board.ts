@@ -42,6 +42,7 @@ type Container = PixiContainer;
 
 const KEY_SCROLL_PX = 48;
 const PAGE_SCROLL_FRACTION = 0.85;
+const CLOCK_TICK_MS = 30_000;
 
 /**
  * Pixi calendar / chronometer leaf with backlog tray graph.
@@ -187,12 +188,15 @@ export class PlanBoard {
     this.app = app;
     this.host.append(app.canvas);
     app.canvas.classList.add("plan-board-canvas");
-    app.canvas.setAttribute("aria-label", "Plan calendar");
+    app.canvas.setAttribute(
+      "aria-label",
+      this.focusOpen ? "Focus chronometer" : "Plan calendar",
+    );
     app.canvas.setAttribute("tabindex", "0");
     this.clockTimer = setInterval(() => {
-      if (this.lastPaint === null) return;
-      this.paint(this.lastPaint);
-    }, 1000);
+      this.tickClock();
+    }, CLOCK_TICK_MS);
+    document.addEventListener("visibilitychange", this.onVisibility);
     app.stage.addChild(this.world);
     app.canvas.addEventListener("wheel", this.onWheel, { passive: false });
     app.canvas.addEventListener("keydown", this.onKeyDown);
@@ -315,14 +319,10 @@ export class PlanBoard {
   }
 
   paint(input: BoardPaintInput): void {
-    const livePaint: BoardPaintInput = {
-      ...input,
-      nowMs: Date.now(),
-    };
-    this.lastPaint = livePaint;
+    this.lastPaint = input;
     if (!this.cameraSeeded) {
       this.camera = {
-        viewedInstantMs: livePaint.nowMs,
+        viewedInstantMs: input.nowMs,
         trackOriginX: 0,
       };
       this.cameraSeeded = true;
@@ -354,7 +354,7 @@ export class PlanBoard {
       paintChronometerLayer({
         pixi,
         world,
-        paint: livePaint,
+        paint: input,
         width,
         height,
         ink,
@@ -375,7 +375,7 @@ export class PlanBoard {
       bus: this.bus,
       pixi,
       world,
-      paint: livePaint,
+      paint: input,
       width,
       calendarTop,
       calendarHeight,
@@ -393,7 +393,7 @@ export class PlanBoard {
       bus: this.bus,
       pixi,
       world,
-      paint: livePaint,
+      paint: input,
       width,
       trayTop: tray.top,
       trayHeight: tray.height,
@@ -544,6 +544,19 @@ export class PlanBoard {
     app.renderer.resize(width, height);
   }
 
+  private readonly onVisibility = (): void => {
+    this.tickClock();
+  };
+
+  private tickClock(): void {
+    const paint = this.lastPaint;
+    if (paint === null || document.hidden) return;
+    this.paint({
+      ...paint,
+      nowMs: Date.now(),
+    });
+  }
+
   destroy(): void {
     if (this.relayoutFrame !== 0) {
       cancelAnimationFrame(this.relayoutFrame);
@@ -559,6 +572,7 @@ export class PlanBoard {
       clearInterval(this.clockTimer);
       this.clockTimer = null;
     }
+    document.removeEventListener("visibilitychange", this.onVisibility);
     this.hostObserver?.disconnect();
     this.hostObserver = null;
     this.columnListener = null;

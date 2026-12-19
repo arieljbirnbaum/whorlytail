@@ -57,7 +57,6 @@ test("chronometer headings read as quarter, month, and week span", () => {
     chronometerTrackLabel({
       startMs: Date.parse("2026-10-01T00:00:00.000Z"),
       endMs: Date.parse("2027-01-01T00:00:00.000Z"),
-      rhythmMs: 92 * dayMs,
       timeZone: "UTC",
     }),
     "Q4",
@@ -66,7 +65,6 @@ test("chronometer headings read as quarter, month, and week span", () => {
     chronometerTrackLabel({
       startMs: Date.parse("2026-12-01T00:00:00.000Z"),
       endMs: Date.parse("2027-01-01T00:00:00.000Z"),
-      rhythmMs: 31 * dayMs,
       timeZone: "UTC",
     }),
     "Dec",
@@ -75,7 +73,6 @@ test("chronometer headings read as quarter, month, and week span", () => {
     chronometerTrackLabel({
       startMs: Date.parse("2026-12-15T00:00:00.000Z"),
       endMs: Date.parse("2026-12-22T00:00:00.000Z"),
-      rhythmMs: weekMs,
       timeZone: "UTC",
     }),
     "15–21 Dec",
