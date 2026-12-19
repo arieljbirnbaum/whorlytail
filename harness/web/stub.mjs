@@ -414,6 +414,12 @@ function createPlan(username, fields, finish) {
       timeZone: null,
       version: 0,
       goals: new Map(),
+      blocks: new Map(),
+      parents: new Map(),
+      trackOrder: [],
+      cycles: new Map(),
+      schedule: new Map(),
+      dues: new Map(),
       receipts: new Map(),
     });
     account.revision += 1;
@@ -550,17 +556,10 @@ async function query(username, kind, finish) {
     );
     return;
   }
-  if (
-    kind.name === "plan" &&
-    (kind.fields.query === "blocks" ||
-      kind.fields.query === "parents" ||
-      kind.fields.query === "tracks" ||
-      kind.fields.query === "schedule" ||
-      kind.fields.query === "dues")
-  ) {
+  if (kind.name === "plan" && kind.fields.query === "blocks") {
     const located = locatePlan(username, kind.fields.plan);
     if (located.kind === "malformed") {
-      finish(400, { error: { malformedRequest: kind.fields.query } });
+      finish(400, { error: { malformedRequest: "blocks" } });
       return;
     }
     if (located.kind === "missing") {
@@ -572,7 +571,114 @@ async function query(username, kind, finish) {
       finish(400, { error: { malformedRequest: "version" } });
       return;
     }
-    finish(200, readBody(requested.version, located.plan.version, []));
+    finish(
+      200,
+      readBody(
+        requested.version,
+        located.plan.version,
+        encodeBlockList(located.plan.blocks),
+      ),
+    );
+    return;
+  }
+  if (kind.name === "plan" && kind.fields.query === "parents") {
+    const located = locatePlan(username, kind.fields.plan);
+    if (located.kind === "malformed") {
+      finish(400, { error: { malformedRequest: "parents" } });
+      return;
+    }
+    if (located.kind === "missing") {
+      finish(404, { error: { planNotFound: kind.fields.plan } });
+      return;
+    }
+    const requested = requestedVersion(kind.fields);
+    if (!requested.ok) {
+      finish(400, { error: { malformedRequest: "version" } });
+      return;
+    }
+    finish(
+      200,
+      readBody(
+        requested.version,
+        located.plan.version,
+        encodeParentList(located.plan.parents),
+      ),
+    );
+    return;
+  }
+  if (kind.name === "plan" && kind.fields.query === "tracks") {
+    const located = locatePlan(username, kind.fields.plan);
+    if (located.kind === "malformed") {
+      finish(400, { error: { malformedRequest: "tracks" } });
+      return;
+    }
+    if (located.kind === "missing") {
+      finish(404, { error: { planNotFound: kind.fields.plan } });
+      return;
+    }
+    const requested = requestedVersion(kind.fields);
+    if (!requested.ok) {
+      finish(400, { error: { malformedRequest: "version" } });
+      return;
+    }
+    finish(
+      200,
+      readBody(
+        requested.version,
+        located.plan.version,
+        encodeTrackList(located.plan),
+      ),
+    );
+    return;
+  }
+  if (kind.name === "plan" && kind.fields.query === "schedule") {
+    const located = locatePlan(username, kind.fields.plan);
+    if (located.kind === "malformed") {
+      finish(400, { error: { malformedRequest: "schedule" } });
+      return;
+    }
+    if (located.kind === "missing") {
+      finish(404, { error: { planNotFound: kind.fields.plan } });
+      return;
+    }
+    const requested = requestedVersion(kind.fields);
+    if (!requested.ok) {
+      finish(400, { error: { malformedRequest: "version" } });
+      return;
+    }
+    finish(
+      200,
+      readBody(
+        requested.version,
+        located.plan.version,
+        encodeScheduleList(located.plan.schedule),
+      ),
+    );
+    return;
+  }
+  if (kind.name === "plan" && kind.fields.query === "dues") {
+    const located = locatePlan(username, kind.fields.plan);
+    if (located.kind === "malformed") {
+      finish(400, { error: { malformedRequest: "dues" } });
+      return;
+    }
+    if (located.kind === "missing") {
+      finish(404, { error: { planNotFound: kind.fields.plan } });
+      return;
+    }
+    const requested = requestedVersion(kind.fields);
+    if (!requested.ok) {
+      finish(400, { error: { malformedRequest: "version" } });
+      return;
+    }
+    finish(
+      200,
+      readBody(
+        requested.version,
+        located.plan.version,
+        encodeDueList(located.plan.dues),
+      ),
+    );
     return;
   }
   if (kind.name === "plan" && kind.fields.query === "snapshot") {
@@ -633,6 +739,33 @@ function mutate(body) {
 }
 
 function applyGoalCommand(planUri, plan, fields) {
+  if (fields.command === "bulk") {
+    return applyBulkCommand(planUri, plan, fields);
+  }
+  if (
+    fields.command === "addDependencyEdge" ||
+    fields.command === "removeDependencyEdge"
+  ) {
+    return applyDependencyCommand(planUri, plan, fields);
+  }
+  if (fields.command === "setParent" || fields.command === "unsetParent") {
+    return applyParentCommand(planUri, plan, fields);
+  }
+  if (
+    fields.command === "addTrack" ||
+    fields.command === "removeTrack" ||
+    fields.command === "moveTrack" ||
+    fields.command === "addCycle" ||
+    fields.command === "removeCycle" ||
+    fields.command === "setCycleInterval" ||
+    fields.command === "moveCycle" ||
+    fields.command === "setSchedule" ||
+    fields.command === "unsetSchedule" ||
+    fields.command === "setDue" ||
+    fields.command === "unsetDue"
+  ) {
+    return applyPlanStructureCommand(planUri, plan, fields);
+  }
   const goal = fields.goal;
   if (
     typeof planUri !== "string" ||
@@ -644,7 +777,8 @@ function applyGoalCommand(planUri, plan, fields) {
   if (fields.command === "setGoal") {
     if (
       typeof fields.title !== "string" ||
-      typeof fields.description !== "string"
+      typeof fields.description !== "string" ||
+      typeof goal !== "string"
     ) {
       return { kind: "malformed", message: "setGoal" };
     }
@@ -657,11 +791,18 @@ function applyGoalCommand(planUri, plan, fields) {
     return { kind: "applied" };
   }
   if (fields.command === "removeGoal") {
+    if (typeof goal !== "string")
+      return { kind: "malformed", message: "removeGoal" };
     plan.goals.delete(goal);
+    deleteEdgesTouching(plan, goal);
+    deleteParentsTouching(plan, goal);
+    plan.schedule.delete(goal);
+    plan.dues.delete(goal);
     return { kind: "applied" };
   }
   if (fields.command === "setState") {
-    if (!isState(fields.state)) return { kind: "malformed", message: "setState" };
+    if (typeof goal !== "string" || !isState(fields.state))
+      return { kind: "malformed", message: "setState" };
     const existing = plan.goals.get(goal);
     if (existing === undefined)
       return { kind: "refused", rejected: { goalNotFound: goal } };
