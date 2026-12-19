@@ -49,22 +49,13 @@ test("mobile Focus keeps a readable chronometer strip", async ({ page }) => {
   await expect(page.locator("#focus-panel")).toBeVisible();
 });
 
-test("Focus bands keep Unfinished Business above Now", async ({ page }) => {
+test("empty Unfinished Business stays hidden above Now", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
   await addGoal(page, "Ready", "");
   await addGoal(page, "Done", "");
   await openFocus(page);
-  const headings = page.locator("#goal-list .do-band-title");
-  await expect(headings.first()).toBeVisible();
-  const names = await headings.allTextContents();
-  const unfinished = names.findIndex((name) =>
-    name.toLowerCase().includes("unfinished"),
-  );
-  const now = names.findIndex((name) => name.toLowerCase().startsWith("now"));
-  if (unfinished >= 0 && now >= 0) {
-    expect(unfinished).toBeLessThan(now);
-  }
+  await expect(page.getByRole("heading", { name: /^Now/ })).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Unfinished Business" }),
   ).toHaveCount(0);

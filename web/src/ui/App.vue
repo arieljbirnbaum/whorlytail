@@ -537,7 +537,12 @@ function fieldValue(form: HTMLFormElement, name: string): string {
 </script>
 
 <template>
-  <div class="shell" :data-mode="mode" :data-focus="focusOpen ? 'open' : 'closed'">
+  <div
+    class="shell"
+    :data-mode="mode"
+    :data-focus="focusOpen ? 'open' : 'closed'"
+    :style="{ '--focus-chrono-tracks': String(Math.max(tracks.length, 1)) }"
+  >
     <header ref="barRoot" class="bar" :data-menu="overflowOpen ? 'open' : 'closed'">
       <div class="bar-start">
         <p class="brand">Whorlytail</p>

@@ -47,6 +47,7 @@ const VIEWPORT_RESIZE_DEBOUNCE_MS = 200;
 const ROW_HEIGHT_PX = 72;
 const SHORT_PAST_COUNT = 5;
 const NEIGHBOR_BACK_CAP = 32;
+const CLOCK_TICK_MS = 30_000;
 
 const props = defineProps<{
   plan: string | null;
@@ -184,8 +185,10 @@ watch(
     if (!open) {
       depthOpen.value = false;
       menuGoal.value = null;
+      stopClock();
       return;
     }
+    startClock();
     void scrollToAnchor();
   },
 );
@@ -211,19 +214,34 @@ onMounted(() => {
       void scrollToAnchor();
     },
   });
-  if (props.open) void scrollToAnchor();
-  clockTimer = setInterval(() => {
-    nowMs.value = Date.now();
-  }, 1000);
+  if (props.open) {
+    startClock();
+    void scrollToAnchor();
+  }
 });
 
 onUnmounted(() => {
   window.removeEventListener("resize", scheduleViewportSync);
   window.visualViewport?.removeEventListener("resize", scheduleViewportSync);
   if (viewportResizeTimer !== undefined) clearTimeout(viewportResizeTimer);
-  if (clockTimer !== undefined) clearInterval(clockTimer);
+  stopClock();
   stopJump?.();
 });
+
+function stopClock(): void {
+  if (clockTimer !== undefined) {
+    clearInterval(clockTimer);
+    clockTimer = undefined;
+  }
+}
+
+function startClock(): void {
+  stopClock();
+  nowMs.value = Date.now();
+  clockTimer = setInterval(() => {
+    nowMs.value = Date.now();
+  }, CLOCK_TICK_MS);
+}
 
 function readLayoutViewportHeight(): number {
   if (CSS.supports("height", "100lvh")) {
@@ -500,7 +518,6 @@ const overdueRows = computed((): readonly {
           :blocked-of="blockedOf"
           :markers-of="markersOf"
           :neighbors-of="neighborsOf"
-          :due-tether-of="dueTetherOf"
           :prominent-punt="false"
           @select="selectGoal"
           @open-depth="openDepth"
@@ -526,7 +543,6 @@ const overdueRows = computed((): readonly {
           :blocked-of="blockedOf"
           :markers-of="markersOf"
           :neighbors-of="neighborsOf"
-          :due-tether-of="dueTetherOf"
           :prominent-punt="false"
           @select="selectGoal"
           @open-depth="openDepth"

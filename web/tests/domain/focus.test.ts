@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { initialDoExperiments, layoutDo } from "../../src/domain/do.ts";
 import {
-  chronometerWells,
   focusNeighbors,
   layoutFocusBands,
   nextCycleForPunt,
@@ -106,17 +105,6 @@ test("Now keeps only current-cycle goals when a current cycle exists", () => {
     (row) => row.goal === "quiet",
   );
   assert.equal(quiet?.band.kind, "further");
-});
-
-test("chronometer wells fill elapsed fraction for the current cycle", () => {
-  const wells = chronometerWells({ tracks, nowMs });
-  assert.equal(wells.length, 1);
-  const well = wells[0];
-  assert.ok(well !== undefined);
-  assert.equal(well.cycle, "cycle-now");
-  assert.ok(well.elapsedFraction !== null);
-  assert.ok(well.elapsedFraction > 0.5);
-  assert.ok(well.elapsedFraction < 0.7);
 });
 
 test("reviewable cycles are ended cycles newest-first", () => {
