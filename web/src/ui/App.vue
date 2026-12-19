@@ -7,7 +7,7 @@ import CycleCard from "../shell/CycleCard.vue";
 import DoExperimentsPanel from "../shell/DoExperimentsPanel.vue";
 import FirstGoalPrompt from "../shell/FirstGoalPrompt.vue";
 import FocusPanel from "../shell/FocusPanel.vue";
-import GoalEditModal from "../shell/GoalEditModal.vue";
+import GoalEditCard from "../shell/GoalEditCard.vue";
 import type { BoardColumnRect } from "../shell/PlanBoardLeaf.vue";
 import PlanBoardLeaf from "../shell/PlanBoardLeaf.vue";
 import PlanSetup from "../shell/PlanSetup.vue";
@@ -874,7 +874,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               @create="onCreateFirstGoal"
             />
 
-            <GoalEditModal
+            <GoalEditCard
               v-if="goalEdit !== null && planId !== null && zone !== null"
               :target="goalEdit"
               :plan="planId"
@@ -888,6 +888,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               :actions="actions"
               @close="onCloseGoalEdit"
               @created="onGoalCreated"
+              @open-goal="onCycleGoal"
             />
 
             <FocusPanel
