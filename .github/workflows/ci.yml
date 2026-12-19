@@ -75,20 +75,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # ubuntu-latest ships GHC 9.14.2; setup still installs 9.14.1. On x64
-      # that install lands in /usr/local/.ghcup, and setup also reads
-      # ~/.ghcup/bin. Cache only the pinned toolchain so 9.14.2 stays out
-      # of the archive. The key matches the differential job.
+      # ubuntu-latest sets GHCUP_INSTALL_BASE_PREFIX=/usr/local, so setup
+      # would install GHC 9.14.1 into root-owned /usr/local/.ghcup beside
+      # the runner's GHC 9.14.2 and cabal 3.18.2.0. Restore cannot chmod
+      # those directories. ~/.ghcup on that image is also a skel symlink
+      # into the same tree. Replace it with a user-owned prefix and cache
+      # only that, matching server-arm64. The key matches differential.
+      - name: Use a user-writable GHCup prefix
+        run: |
+          set -euo pipefail
+          rm -rf "$HOME/.ghcup"
+          mkdir -p "$HOME/.ghcup"
+          echo "GHCUP_INSTALL_BASE_PREFIX=$HOME" >> "$GITHUB_ENV"
+
       - name: Cache GHCup
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.ghcup
-            /usr/local/.ghcup/bin
-            /usr/local/.ghcup/db
-            /usr/local/.ghcup/share
-            /usr/local/.ghcup/ghc/${{ env.GHC_VERSION }}
-            /usr/local/.ghcup/cabal
+          path: ~/.ghcup
           key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-${{ env.GHC_VERSION }}-cabal-${{ env.CABAL_VERSION }}-pinned
 
       - id: setup
@@ -268,7 +271,8 @@ jobs:
     needs:
       - changes
       - spec
-    if: needs.changes.outputs.code == 'true' && needs.spec.result == 'success'
+      - core
+    if: needs.changes.outputs.code == 'true' && needs.spec.result == 'success' && needs.core.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -284,18 +288,21 @@ jobs:
       # Artifacts drop the executable bit.
       - run: chmod +x reference/whorlytail-ref
 
-      # Restore only: core owns this cache entry. Same key as core so a
-      # warm x64 GHCup tree skips the GHC install.
+      # Same user-writable prefix as core. Restore only: core owns this
+      # cache entry and finishes, including the save, before this job
+      # starts. Same key as core so a warm x64 GHCup tree skips the GHC
+      # install.
+      - name: Use a user-writable GHCup prefix
+        run: |
+          set -euo pipefail
+          rm -rf "$HOME/.ghcup"
+          mkdir -p "$HOME/.ghcup"
+          echo "GHCUP_INSTALL_BASE_PREFIX=$HOME" >> "$GITHUB_ENV"
+
       - name: Restore GHCup
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.ghcup
-            /usr/local/.ghcup/bin
-            /usr/local/.ghcup/db
-            /usr/local/.ghcup/share
-            /usr/local/.ghcup/ghc/${{ env.GHC_VERSION }}
-            /usr/local/.ghcup/cabal
+          path: ~/.ghcup
           key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-${{ env.GHC_VERSION }}-cabal-${{ env.CABAL_VERSION }}-pinned
 
       - id: setup
