@@ -1,4 +1,3 @@
-import type { DependencyEdge } from "../domain/dependencies.ts";
 import type { Failure, Rejection } from "../protocol/index.ts";
 
 export function messageFor(failure: Failure): string {
@@ -26,15 +25,15 @@ export function refusalMessage(rejection: Rejection): string {
   if (rejection.kind === "goalNotFound")
     return "That goal is no longer in the plan. The change was dropped.";
   if (rejection.kind === "unknownGoal")
-    return `That dependency names a goal that is not in the plan: ${rejection.goal}. The change was dropped.`;
+    return "That dependency names a goal that is not in the plan. The change was dropped.";
   if (rejection.kind === "dependencyCycle")
-    return cycleMessage(rejection.edges);
+    return "That dependency would form a cycle. The change was dropped.";
   if (rejection.kind === "trackNotFound")
     return "That track is no longer in the plan. The change was dropped.";
   if (rejection.kind === "cycleNotFound")
     return "That cycle is no longer in the plan. The change was dropped.";
   if (rejection.kind === "cycleAlreadyExists")
-    return "That cycle id is already in the plan. The change was dropped.";
+    return "That cycle is already in the plan. The change was dropped.";
   if (rejection.kind === "trackNotEmpty")
     return "Move or remove the cycles on that track first. The change was dropped.";
   if (rejection.kind === "trackIndexInvalid")
@@ -46,7 +45,7 @@ export function refusalMessage(rejection: Rejection): string {
   if (rejection.kind === "cycleOverlap")
     return "That cycle would overlap another cycle on the track. The change was dropped.";
   if (rejection.kind === "commandFailed")
-    return `A bulk step failed (${String(rejection.index)}): ${refusalMessage(rejection.detail)}`;
+    return refusalMessage(rejection.detail);
   if (rejection.code === "invalidCredentials")
     return "That username and password did not match.";
   if (rejection.code === "inviteInvalid")
@@ -61,8 +60,7 @@ export function refusalMessage(rejection: Rejection): string {
     return "Use at least 8 characters.";
   if (rejection.code === "passwordTooLong")
     return "Use at most 255 characters.";
-  if (rejection.code === "planIdTaken")
-    return "That plan id is already in use.";
+  if (rejection.code === "planIdTaken") return "That plan is already in use.";
   if (rejection.code === "currentPasswordWrong")
     return "The current password does not match.";
   if (rejection.code === "emailMalformed")
@@ -76,13 +74,6 @@ export function refusalMessage(rejection: Rejection): string {
   if (rejection.code === "resetTokenInvalid")
     return "That password reset link is not valid.";
   return "The server refused that change. The local edit was dropped.";
-}
-
-function cycleMessage(edges: readonly DependencyEdge[]): string {
-  const steps = edges
-    .map((item) => `${item.blocked} requires ${item.blocker}`)
-    .join("; ");
-  return `That dependency would form a cycle: ${steps}. The change was dropped.`;
 }
 
 function waitMessage(lead: string, seconds: number | null): string {

@@ -146,8 +146,6 @@ test("shows a cycle refusal and keeps the accepted edge", async ({ page }) => {
   await addGoal(page, "Bravo", "Second");
   const alpha = await articleWithTitle(page, "Alpha");
   const bravo = await articleWithTitle(page, "Bravo");
-  const alphaId = await goalId(alpha);
-  const bravoId = await goalId(bravo);
   await expect(requirementsList(alpha)).toBeHidden();
   await alpha.getByLabel("Required goal").selectOption({ label: "Bravo" });
   await alpha.getByRole("button", { name: "Add requirement" }).click();
@@ -159,7 +157,7 @@ test("shows a cycle refusal and keeps the accepted edge", async ({ page }) => {
   await bravo.getByLabel("Required goal").selectOption({ label: "Alpha" });
   await bravo.getByRole("button", { name: "Add requirement" }).click();
   await expect(page.getByRole("alert")).toHaveText(
-    cycleMessage(alphaId, bravoId),
+    "That dependency would form a cycle. The change was dropped.",
   );
   await expect(requirementsList(alpha)).toBeVisible();
   await expect(requirementsList(bravo)).toBeHidden();
@@ -352,10 +350,6 @@ function requirementsList(article: Locator): Locator {
 
 function requirementItems(article: Locator): Locator {
   return requirementsList(article).getByRole("listitem");
-}
-
-function cycleMessage(dependent: string, requisite: string): string {
-  return `That dependency would form a cycle: ${dependent} requires ${requisite}; ${requisite} requires ${dependent}. The change was dropped.`;
 }
 
 async function titles(page: Page): Promise<string[]> {

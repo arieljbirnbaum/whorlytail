@@ -65,7 +65,7 @@ export type DoBandId =
   | { readonly kind: "past" }
   | { readonly kind: "now" }
   | { readonly kind: "next" }
-  | { readonly kind: "further"; readonly depth: number };
+  | { readonly kind: "further" };
 
 export type DoRowKind =
   | "ordinary"
@@ -127,7 +127,6 @@ export type DoLayoutInput = {
 };
 
 export function bandKey(band: DoBandId): string {
-  if (band.kind === "further") return `further:${String(band.depth)}`;
   return band.kind;
 }
 
@@ -341,7 +340,7 @@ function placeGoal(input: {
   return {
     goal: input.record.id,
     state: input.record.state,
-    band: { kind: "further", depth },
+    band: { kind: "further" },
     depth,
     inCurrentCycle,
     overdue: false,
@@ -500,6 +499,8 @@ function orderBand(
 ): readonly DoPlacement[] {
   const copy = [...rows];
   copy.sort((left, right) => {
+    if (bandKind === "further" && left.depth !== right.depth)
+      return left.depth - right.depth;
     if (order === "manual") return left.goal.localeCompare(right.goal);
     if (order === "fewestSteps") {
       if (left.depth !== right.depth) return left.depth - right.depth;
@@ -556,12 +557,7 @@ function groupByBand(rows: readonly DoPlacement[]): Map<string, DoPlacement[]> {
 }
 
 function compareBands(left: DoBandId, right: DoBandId): number {
-  const leftRank = bandRank(left);
-  const rightRank = bandRank(right);
-  if (leftRank !== rightRank) return leftRank - rightRank;
-  if (left.kind === "further" && right.kind === "further")
-    return left.depth - right.depth;
-  return 0;
+  return bandRank(left) - bandRank(right);
 }
 
 function bandRank(band: DoBandId): number {
@@ -637,10 +633,6 @@ function bandBudgets(input: {
 function distanceWeight(key: string): number {
   if (key === "now") return 4;
   if (key === "next" || key === "past") return 2;
-  if (key.startsWith("further:")) {
-    const depth = Number(key.slice("further:".length));
-    return Math.max(1, 3 - depth);
-  }
   return 1;
 }
 
@@ -747,7 +739,7 @@ function prioritizeForBudget(
 function signpostLabel(band: DoBandId, count: number): string {
   if (band.kind === "now") return nowSignpostLabel(count);
   if (band.kind === "past") return pastSignpostLabel(count);
-  return `${String(count)} further downstream`;
+  return `${String(count)} more later`;
 }
 
 function nowSignpostLabel(count: number): string {

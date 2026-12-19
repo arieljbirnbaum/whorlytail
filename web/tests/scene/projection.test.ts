@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { localPartsInZone } from "../../src/domain/datetime.ts";
 import type { WireTrackRow } from "../../src/domain/tracks.ts";
 import {
   applyScrollDelta,
@@ -9,13 +10,15 @@ import {
   jumpCameraToNow,
   layoutTrackColumns,
   RHYTHM_HEIGHT_PX,
+  rhythmLabels,
   scalesForTracks,
   scrollDeltaFromPixels,
   TRACK_MIN_WIDTH_PX,
   trackRhythmMs,
 } from "../../src/scene/projection.ts";
 
-const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 const WEEK = 7 * DAY;
 
 function fixedInterval(
@@ -195,6 +198,121 @@ test("viewport may show a subset of tracks", () => {
     trackOriginX: origin,
   });
   assert.ok(scrolled.some((column) => column.visible));
+});
+
+test("rhythm ticks format in the plan timezone", () => {
+  const viewed = Date.parse("2026-12-14T23:00:00.000Z");
+  const labels = rhythmLabels({
+    rhythmMs: WEEK,
+    viewedInstantMs: viewed,
+    alignY: 200,
+    pxPerMs: 96 / WEEK,
+    viewportTop: 20,
+    viewportBottom: 380,
+    timeZone: "Europe/Berlin",
+  });
+  assert.ok(labels.length > 0);
+  for (const label of labels) {
+    assert.equal(/^W\d+$/.test(label.text), false);
+    assert.equal(/\d{1,2} [A-Z][a-z]{2}/.test(label.text), true);
+  }
+});
+
+test("day ticks land on local midnight in the plan timezone", () => {
+  const viewed = Date.parse("2026-12-15T18:00:00.000Z");
+  for (const timeZone of ["America/New_York", "Europe/Berlin"]) {
+    const labels = rhythmLabels({
+      rhythmMs: DAY,
+      viewedInstantMs: viewed,
+      alignY: 200,
+      pxPerMs: 96 / DAY,
+      viewportTop: 20,
+      viewportBottom: 380,
+      timeZone,
+    });
+    assert.ok(labels.length > 0);
+    for (const label of labels) {
+      const parts = localPartsInZone(label.instantMs, timeZone);
+      if (parts === null) assert.fail(`expected local parts in ${timeZone}`);
+      assert.equal(parts.hour, 0);
+      assert.equal(parts.minute, 0);
+    }
+  }
+});
+
+test("week ticks land on local Monday midnight", () => {
+  const viewed = Date.parse("2026-12-16T15:00:00.000Z");
+  const timeZone = "America/New_York";
+  const labels = rhythmLabels({
+    rhythmMs: WEEK,
+    viewedInstantMs: viewed,
+    alignY: 200,
+    pxPerMs: 96 / WEEK,
+    viewportTop: 20,
+    viewportBottom: 380,
+    timeZone,
+  });
+  assert.ok(labels.length > 0);
+  for (const label of labels) {
+    const parts = localPartsInZone(label.instantMs, timeZone);
+    if (parts === null) assert.fail("expected local parts");
+    assert.equal(parts.hour, 0);
+    assert.equal(parts.minute, 0);
+    const weekday = new Date(
+      Date.UTC(parts.year, parts.month - 1, parts.day),
+    ).getUTCDay();
+    assert.equal(weekday, 1);
+  }
+});
+
+test("hourly ticks keep stepping across DST gaps and folds", () => {
+  const cases = [
+    {
+      timeZone: "America/New_York",
+      springMs: Date.parse("2026-03-08T07:00:00.000Z"),
+      fallMs: Date.parse("2026-11-01T06:00:00.000Z"),
+    },
+    {
+      timeZone: "Europe/Berlin",
+      springMs: Date.parse("2026-03-29T01:00:00.000Z"),
+      fallMs: Date.parse("2026-10-25T01:00:00.000Z"),
+    },
+  ] as const;
+  for (const zone of cases) {
+    for (const rhythmMs of [HOUR, 3 * HOUR]) {
+      for (const viewed of [zone.springMs, zone.fallMs]) {
+        const labels = rhythmLabels({
+          rhythmMs,
+          viewedInstantMs: viewed,
+          alignY: 400,
+          pxPerMs: 96 / rhythmMs,
+          viewportTop: 20,
+          viewportBottom: 20 + 96 * 14,
+          timeZone: zone.timeZone,
+        });
+        assert.ok(
+          labels.length >= 8,
+          `${zone.timeZone} ${String(rhythmMs / HOUR)}h around ${new Date(viewed).toISOString()} stopped at ${String(labels.length)} labels`,
+        );
+        assert.ok(
+          labels.some((label) => label.instantMs < viewed),
+          `${zone.timeZone} missing ticks before the DST instant`,
+        );
+        assert.ok(
+          labels.some((label) => label.instantMs > viewed),
+          `${zone.timeZone} missing ticks after the DST instant`,
+        );
+        for (let index = 1; index < labels.length; index += 1) {
+          const previous = labels[index - 1];
+          const current = labels[index];
+          if (previous === undefined || current === undefined) {
+            assert.fail("expected consecutive rhythm labels");
+          }
+          assert.equal(current.instantMs - previous.instantMs, rhythmMs);
+        }
+      }
+    }
+  }
 });
 
 test("centered track is the column nearest viewport center", () => {

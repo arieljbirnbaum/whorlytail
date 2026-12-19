@@ -20,7 +20,12 @@ import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import type { ViewActions } from "../ui/contract.ts";
-import { cyclePlaceLabel, goalStateLabel } from "../ui/labels.ts";
+import {
+  cyclePlaceLabel,
+  goalStateLabel,
+  goalTitleIsUntitled,
+  goalTitleLabel,
+} from "../ui/labels.ts";
 import type { GoalEditTarget } from "../ui/model.ts";
 
 const props = defineProps<{
@@ -363,9 +368,14 @@ function ensurePersistedGoal(): string | null {
 
 function goalLabel(id: string): string {
   const found = props.goals.get(id);
-  if (found === undefined || found.title.trim().length === 0)
-    return shortId(id);
-  return found.title;
+  if (found === undefined) return goalTitleLabel("");
+  return goalTitleLabel(found.title);
+}
+
+function goalLabelUntitled(id: string): boolean {
+  const found = props.goals.get(id);
+  if (found === undefined) return true;
+  return goalTitleIsUntitled(found.title);
 }
 
 function descriptionDocument(text: string): JSONContent {
@@ -385,12 +395,6 @@ function isGoalState(value: string): value is GoalState {
     if (state === value) return true;
   }
   return false;
-}
-
-function shortId(id: string): string {
-  const slash = id.lastIndexOf("/");
-  const tail = slash >= 0 ? id.slice(slash + 1) : id;
-  return tail.slice(0, 8);
 }
 
 function wallDueFromLocal(
@@ -485,8 +489,16 @@ function toDatetimeLocalValue(ms: number, timeZone: string): string {
               v-for="goal in otherGoals"
               :key="goal.id"
               :value="goal.id"
+              :class="{
+                'goal-title-untitled': goalTitleIsUntitled(goal.title),
+              }"
             >
-              {{ goal.title || shortId(goal.id) }}
+              <span
+                :class="{
+                  'goal-title-untitled': goalTitleIsUntitled(goal.title),
+                }"
+                >{{ goalTitleLabel(goal.title) }}</span
+              >
             </option>
           </select>
         </label>
@@ -495,7 +507,10 @@ function toDatetimeLocalValue(ms: number, timeZone: string): string {
           <legend>Blocked by</legend>
           <ul>
             <li v-for="blocker in blockedBy" :key="blocker">
-              <span>{{ goalLabel(blocker) }}</span>
+              <span
+                :class="{ 'goal-title-untitled': goalLabelUntitled(blocker) }"
+                >{{ goalLabel(blocker) }}</span
+              >
               <button
                 type="button"
                 class="ghost"
@@ -513,8 +528,16 @@ function toDatetimeLocalValue(ms: number, timeZone: string): string {
                 v-for="goal in otherGoals"
                 :key="goal.id"
                 :value="goal.id"
+                :class="{
+                  'goal-title-untitled': goalTitleIsUntitled(goal.title),
+                }"
               >
-                {{ goal.title || shortId(goal.id) }}
+                <span
+                  :class="{
+                    'goal-title-untitled': goalTitleIsUntitled(goal.title),
+                  }"
+                  >{{ goalTitleLabel(goal.title) }}</span
+                >
               </option>
             </select>
           </label>
@@ -524,7 +547,10 @@ function toDatetimeLocalValue(ms: number, timeZone: string): string {
           <legend>Blocks</legend>
           <ul>
             <li v-for="blocked in blocksGoals" :key="blocked">
-              <span>{{ goalLabel(blocked) }}</span>
+              <span
+                :class="{ 'goal-title-untitled': goalLabelUntitled(blocked) }"
+                >{{ goalLabel(blocked) }}</span
+              >
               <button
                 type="button"
                 class="ghost"
@@ -546,8 +572,16 @@ function toDatetimeLocalValue(ms: number, timeZone: string): string {
                 v-for="goal in otherGoals"
                 :key="goal.id"
                 :value="goal.id"
+                :class="{
+                  'goal-title-untitled': goalTitleIsUntitled(goal.title),
+                }"
               >
-                {{ goal.title || shortId(goal.id) }}
+                <span
+                  :class="{
+                    'goal-title-untitled': goalTitleIsUntitled(goal.title),
+                  }"
+                  >{{ goalTitleLabel(goal.title) }}</span
+                >
               </option>
             </select>
           </label>

@@ -117,9 +117,61 @@ test("places actionable, blocked, and finished goals into bands", () => {
   assert.equal(byGoal.get("ready")?.prominence, "full");
   assert.equal(byGoal.get("active")?.band.kind, "now");
   assert.equal(byGoal.get("blocked")?.band.kind, "next");
-  const deepBand = byGoal.get("deep")?.band;
-  assert.equal(deepBand?.kind, "further");
-  assert.equal(deepBand?.kind === "further" ? deepBand.depth : null, 2);
+  const deep = byGoal.get("deep");
+  assert.equal(deep?.band.kind, "further");
+  assert.equal(deep?.depth, 2);
+});
+
+test("Later keeps nearer blocked goals ahead of deeper ones when the band overflows", () => {
+  const overflow = input({
+    goals: goalMap([
+      goal("ready", "needsAction"),
+      goal("next", "needsAction"),
+      goal("later-a", "needsAction"),
+      goal("later-b", "needsAction"),
+      goal("later-c", "needsAction"),
+      goal("later-deep", "needsAction"),
+    ]),
+    blocks: [
+      edge("ready", "next"),
+      edge("next", "later-a"),
+      edge("next", "later-b"),
+      edge("next", "later-c"),
+      edge("later-a", "later-deep"),
+    ],
+    experiments: {
+      ...initialDoExperiments(),
+      detailBudget: "oneGoalThenSignpost",
+    },
+    viewportHeightPx: 320,
+    rowHeightPx: 80,
+  });
+  const layout = layoutDo(overflow);
+  const furtherBands = layout.bands.filter(
+    (band) => band.band.kind === "further",
+  );
+  assert.equal(furtherBands.length, 1);
+  const later = furtherBands[0];
+  assert.ok(later);
+  assert.deepEqual(
+    later.shown.map((row) => row.goal),
+    ["later-a"],
+  );
+  assert.deepEqual(
+    later.hidden.map((row) => row.goal),
+    ["later-b", "later-c", "later-deep"],
+  );
+  assert.equal(later.signpost?.label, "3 more later");
+  const opened = layoutDo({
+    ...overflow,
+    expandedBandKeys: new Set(["further"]),
+  });
+  const openLater = opened.bands.find((band) => band.band.kind === "further");
+  assert.deepEqual(
+    openLater?.shown.map((row) => row.goal),
+    ["later-a", "later-b", "later-c", "later-deep"],
+  );
+  assert.equal(openLater?.signpost, null);
 });
 
 test("keeps an in-progress goal in Now when it still has unfinished requirements", () => {

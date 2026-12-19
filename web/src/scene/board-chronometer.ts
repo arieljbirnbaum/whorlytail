@@ -69,20 +69,5 @@ export function paintChronometerLayer(input: {
       .rect(pad + 1, nowY - 1, Math.max(4, innerWidth - 2), 2)
       .fill({ color: marigold });
     world.addChild(mark);
-
-    if (innerWidth >= 24) {
-      const indexLabel = new pixi.Text({
-        text: String(index + 1),
-        style: {
-          fontFamily: "Nunito, sans-serif",
-          fontSize: 11,
-          fontWeight: "700",
-          fill: quiet,
-        },
-      });
-      indexLabel.x = pad + 4;
-      indexLabel.y = y + 3;
-      world.addChild(indexLabel);
-    }
   }
 }

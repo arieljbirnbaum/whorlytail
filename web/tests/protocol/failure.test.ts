@@ -42,7 +42,7 @@ test("a replay after 412 keeps the idempotency key and uses the server version",
   );
 });
 
-test("a dependency cycle is shown with its witness, and an unknown endpoint is explained", () => {
+test("a dependency cycle and an unknown endpoint are explained without raw IDs", () => {
   const edges = [edge("goal-b", "goal-a"), edge("goal-a", "goal-b")];
   const cycle = classifyFailure(
     422,
@@ -54,10 +54,13 @@ test("a dependency cycle is shown with its witness, and an unknown endpoint is e
     rejection: { kind: "dependencyCycle", edges },
     version: 4,
   });
-  assert.equal(messageFor(cycle), cycleMessage(edges));
+  assert.equal(
+    messageFor(cycle),
+    "That dependency would form a cycle. The change was dropped.",
+  );
   assert.equal(
     messageFor(cycleFailure([edge("goal-a", "goal-a")])),
-    cycleMessage([edge("goal-a", "goal-a")]),
+    "That dependency would form a cycle. The change was dropped.",
   );
 
   const unknown = classifyFailure(
@@ -72,7 +75,7 @@ test("a dependency cycle is shown with its witness, and an unknown endpoint is e
   });
   assert.equal(
     messageFor(unknown),
-    "That dependency names a goal that is not in the plan: goal-x. The change was dropped.",
+    "That dependency names a goal that is not in the plan. The change was dropped.",
   );
 });
 
@@ -295,11 +298,4 @@ function cycleFailure(edges: readonly DependencyEdge[]): Failure {
     rejection: { kind: "dependencyCycle", edges },
     version: 4,
   };
-}
-
-function cycleMessage(edges: readonly DependencyEdge[]): string {
-  const steps = edges
-    .map((item) => `${item.blocked} requires ${item.blocker}`)
-    .join("; ");
-  return `That dependency would form a cycle: ${steps}. The change was dropped.`;
 }

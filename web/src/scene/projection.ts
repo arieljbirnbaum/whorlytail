@@ -1,8 +1,16 @@
-import { resolveInstantMs } from "../domain/datetime.ts";
+import {
+  addLocalDaysMs,
+  floorLocalHoursMs,
+  MS_PER_DAY,
+  MS_PER_HOUR,
+  resolveInstantMs,
+  rhythmKind,
+  startOfLocalDayMs,
+  startOfLocalIsoWeekMs,
+} from "../domain/datetime.ts";
 import type { WireCycleRow, WireTrackRow } from "../domain/tracks.ts";
+import { formatRhythmLabel } from "../ui/labels.ts";
 
-const MS_PER_HOUR = 60 * 60 * 1000;
-const MS_PER_DAY = 24 * MS_PER_HOUR;
 const MS_PER_WEEK = 7 * MS_PER_DAY;
 
 /** Target pixel height of one rhythm unit (a typical cycle on that track). */
@@ -209,11 +217,6 @@ export function cycleBoundsMs(cycle: WireCycleRow): CycleBounds | null {
   return { cycle: cycle.cycle, startMs, endMs };
 }
 
-/**
- * Label ticks along a track at its rhythm, covering the visible time window.
- * Instant 0 of each tick is an integer multiple of rhythm relative to epoch —
- * enough for a stable rhythm read without inventing wall-clock calendars.
- */
 export function rhythmLabels(input: {
   readonly rhythmMs: number;
   readonly viewedInstantMs: number;
@@ -221,6 +224,7 @@ export function rhythmLabels(input: {
   readonly pxPerMs: number;
   readonly viewportTop: number;
   readonly viewportBottom: number;
+  readonly timeZone: string;
 }): readonly TimeLabel[] {
   const rhythmMs = Math.max(MS_PER_HOUR, input.rhythmMs);
   const topMs =
@@ -228,35 +232,129 @@ export function rhythmLabels(input: {
   const bottomMs =
     input.viewedInstantMs +
     (input.viewportBottom - input.alignY) / input.pxPerMs;
-  const first = Math.floor(topMs / rhythmMs) * rhythmMs;
+  const first = firstRhythmTickMs({
+    topMs,
+    rhythmMs,
+    timeZone: input.timeZone,
+  });
   const labels: TimeLabel[] = [];
   const maxLabels = 64;
-  for (
-    let instantMs = first, count = 0;
-    instantMs <= bottomMs + rhythmMs && count < maxLabels;
-    instantMs += rhythmMs, count += 1
-  ) {
-    if (instantMs < topMs - rhythmMs) continue;
-    labels.push({
+  let instantMs = first;
+  for (let count = 0; count < maxLabels; count += 1) {
+    if (instantMs > bottomMs + rhythmMs) break;
+    if (instantMs >= topMs - rhythmMs) {
+      labels.push({
+        instantMs,
+        text: formatRhythmLabel({
+          instantMs,
+          rhythmMs,
+          timeZone: input.timeZone,
+        }),
+      });
+    }
+    const next = nextRhythmTickMs({
       instantMs,
-      text: formatRhythmLabel(instantMs, rhythmMs),
+      rhythmMs,
+      timeZone: input.timeZone,
     });
+    if (next === null || next <= instantMs) break;
+    instantMs = next;
   }
   return labels;
 }
 
-export function formatRhythmLabel(instantMs: number, rhythmMs: number): string {
-  const date = new Date(instantMs);
-  if (rhythmMs >= MS_PER_WEEK) {
-    return `W${isoWeekNumber(date)}`;
+function firstRhythmTickMs(input: {
+  readonly topMs: number;
+  readonly rhythmMs: number;
+  readonly timeZone: string;
+}): number {
+  const aligned = floorRhythmTickMs({
+    instantMs: input.topMs,
+    rhythmMs: input.rhythmMs,
+    timeZone: input.timeZone,
+  });
+  const previous = previousRhythmTickMs({
+    instantMs: aligned,
+    rhythmMs: input.rhythmMs,
+    timeZone: input.timeZone,
+  });
+  if (previous !== null && previous >= input.topMs - input.rhythmMs) {
+    return previous;
   }
-  if (rhythmMs >= MS_PER_DAY) {
-    return `${date.getUTCMonth() + 1}/${date.getUTCDate()}`;
+  return aligned;
+}
+
+function floorRhythmTickMs(input: {
+  readonly instantMs: number;
+  readonly rhythmMs: number;
+  readonly timeZone: string;
+}): number {
+  const kind = rhythmKind(input.rhythmMs);
+  if (kind === "week") {
+    const weekStart = startOfLocalIsoWeekMs(input.instantMs, input.timeZone);
+    if (weekStart !== null) return weekStart;
+  } else if (kind === "day") {
+    const dayStart = startOfLocalDayMs(input.instantMs, input.timeZone);
+    if (dayStart !== null) return dayStart;
+  } else {
+    const hourStart = floorLocalHoursMs({
+      instantMs: input.instantMs,
+      stepHours: hourStep(input.rhythmMs),
+      timeZone: input.timeZone,
+    });
+    if (hourStart !== null) return hourStart;
   }
-  if (rhythmMs >= MS_PER_HOUR) {
-    return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}`;
+  return Math.floor(input.instantMs / input.rhythmMs) * input.rhythmMs;
+}
+
+function nextRhythmTickMs(input: {
+  readonly instantMs: number;
+  readonly rhythmMs: number;
+  readonly timeZone: string;
+}): number | null {
+  const kind = rhythmKind(input.rhythmMs);
+  if (kind === "week") {
+    return addLocalDaysMs({
+      instantMs: input.instantMs,
+      days: 7 * Math.max(1, Math.round(input.rhythmMs / MS_PER_WEEK)),
+      timeZone: input.timeZone,
+    });
   }
-  return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}`;
+  if (kind === "day") {
+    return addLocalDaysMs({
+      instantMs: input.instantMs,
+      days: Math.max(1, Math.round(input.rhythmMs / MS_PER_DAY)),
+      timeZone: input.timeZone,
+    });
+  }
+  return input.instantMs + hourStep(input.rhythmMs) * MS_PER_HOUR;
+}
+
+function previousRhythmTickMs(input: {
+  readonly instantMs: number;
+  readonly rhythmMs: number;
+  readonly timeZone: string;
+}): number | null {
+  const kind = rhythmKind(input.rhythmMs);
+  if (kind === "week") {
+    return addLocalDaysMs({
+      instantMs: input.instantMs,
+      days: -7 * Math.max(1, Math.round(input.rhythmMs / MS_PER_WEEK)),
+      timeZone: input.timeZone,
+    });
+  }
+  if (kind === "day") {
+    return addLocalDaysMs({
+      instantMs: input.instantMs,
+      days: -Math.max(1, Math.round(input.rhythmMs / MS_PER_DAY)),
+      timeZone: input.timeZone,
+    });
+  }
+  return input.instantMs - hourStep(input.rhythmMs) * MS_PER_HOUR;
+}
+
+function hourStep(rhythmMs: number): number {
+  return Math.max(1, Math.round(rhythmMs / MS_PER_HOUR));
 }
 
 function fallbackRhythmMs(trackIndex: number): number {
@@ -276,20 +374,4 @@ function medianPositive(values: readonly number[]): number {
   }
   if (evenLow === undefined || evenHigh === undefined) return MS_PER_DAY;
   return (evenLow + evenHigh) / 2;
-}
-
-function isoWeekNumber(date: Date): number {
-  const target = new Date(
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()),
-  );
-  const day = target.getUTCDay() || 7;
-  target.setUTCDate(target.getUTCDate() + 4 - day);
-  const yearStart = new Date(Date.UTC(target.getUTCFullYear(), 0, 1));
-  return Math.ceil(
-    ((target.getTime() - yearStart.getTime()) / MS_PER_DAY + 1) / 7,
-  );
-}
-
-function pad2(value: number): string {
-  return value < 10 ? `0${value}` : String(value);
 }

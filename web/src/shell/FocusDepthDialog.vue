@@ -167,10 +167,10 @@ function descriptionDocument(text: string): JSONContent {
       id="editor-dock"
       role="dialog"
       aria-modal="true"
-      aria-label="Goal depth"
+      aria-label="Goal details"
     >
       <header class="focus-depth-header">
-        <h2>Depth</h2>
+        <h2>Details</h2>
         <button type="button" class="ghost" @click="onClose">Close</button>
       </header>
       <p v-if="selected === null" class="editor-dock-empty">Goal missing.</p>
@@ -179,7 +179,7 @@ function descriptionDocument(text: string): JSONContent {
           >Title
           <input
             class="editor-dock-title"
-            aria-label="Depth title"
+            aria-label="Goal title"
             v-model="title"
             @blur="onTitleBlur"
         /></label>

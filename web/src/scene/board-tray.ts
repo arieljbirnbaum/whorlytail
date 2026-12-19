@@ -1,10 +1,10 @@
 import type { IntentBus } from "../intent/bus.ts";
+import { goalTitleIsUntitled, goalTitleLabel } from "../ui/labels.ts";
 import {
   type BoardPaintInput,
   charsForWidth,
   type PixiContainer,
   type PixiModule,
-  shortId,
   truncate,
 } from "./board-paint-helpers.ts";
 import {
@@ -166,10 +166,9 @@ export function paintTrayLayer(input: {
   for (const rect of rects) {
     if (rect.y + rect.height < 0 || rect.y > trayHeight) continue;
     const record = paint.goals.get(rect.goal);
+    const untitled = record === undefined || goalTitleIsUntitled(record.title);
     const title =
-      record === undefined || record.title.trim().length === 0
-        ? shortId(rect.goal)
-        : record.title;
+      record === undefined ? goalTitleLabel("") : goalTitleLabel(record.title);
     const isFocus = paint.searchFocusGoal === rect.goal;
     const isMatch = matches.has(rect.goal);
     const isSelected = paint.selectedGoal === rect.goal;
@@ -199,7 +198,9 @@ export function paintTrayLayer(input: {
       style: {
         fontFamily: "Nunito, sans-serif",
         fontSize: 13,
-        fill: ink,
+        fontStyle: untitled ? "italic" : "normal",
+        fontWeight: untitled ? "500" : "normal",
+        fill: untitled ? quiet : ink,
       },
     });
     label.x = rect.x + 10;

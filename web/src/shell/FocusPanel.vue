@@ -229,7 +229,7 @@ function bandHeading(band: DoBandId, currentCycleCount: number): string {
       : `Now · ${String(currentCycleCount)} current cycle${currentCycleCount === 1 ? "" : "s"}`;
   }
   if (band.kind === "next") return "Next";
-  return `Further · depth ${String(band.depth)}`;
+  return "Later";
 }
 
 function recordOf(goalId: string): GoalRecord | undefined {
