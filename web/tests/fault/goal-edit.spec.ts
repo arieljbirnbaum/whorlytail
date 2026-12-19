@@ -25,6 +25,64 @@ test.beforeEach(async ({ page, request }) => {
   await waitForSignedOutShell(page);
 });
 
+test("goal card covers the header so Schedule and Close stay hittable", async ({
+  page,
+}) => {
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Home");
+  await captureNewGoalFromFab(page, "Seed goal", "");
+  await openGoalEdit(page, "Seed goal");
+  const card = page.locator("#goal-edit-modal");
+  await expect(card).toBeVisible();
+  const headerCovered = await page.evaluate(() => {
+    const focus = document.querySelector("#focus-toggle");
+    if (!(focus instanceof HTMLElement)) return false;
+    const box = focus.getBoundingClientRect();
+    const top = document.elementFromPoint(
+      box.left + box.width / 2,
+      box.top + box.height / 2,
+    );
+    if (!(top instanceof Element)) return false;
+    return top.closest("#goal-edit-modal") !== null;
+  });
+  expect(headerCovered).toBe(true);
+  await expect(page.locator("#focus-toggle")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(card).toBeVisible();
+  const scheduleHit = await page.evaluate(() => {
+    const chip = document.querySelector("#goal-edit-schedule");
+    if (!(chip instanceof HTMLElement)) return false;
+    const box = chip.getBoundingClientRect();
+    const top = document.elementFromPoint(
+      box.left + box.width / 2,
+      box.top + box.height / 2,
+    );
+    return top instanceof Node && chip.contains(top);
+  });
+  expect(scheduleHit).toBe(true);
+  await card.getByRole("button", { name: "Schedule cycle" }).click();
+  await expect(
+    page.getByRole("listbox", { name: "Schedule cycle" }),
+  ).toBeVisible();
+  await card.getByRole("button", { name: "Schedule cycle" }).click();
+  const closeHit = await page.evaluate(() => {
+    const close = document.querySelector("#goal-edit-close");
+    if (!(close instanceof HTMLElement)) return false;
+    const box = close.getBoundingClientRect();
+    const top = document.elementFromPoint(
+      box.left + box.width / 2,
+      box.top + box.height / 2,
+    );
+    return top instanceof Node && close.contains(top);
+  });
+  expect(closeHit).toBe(true);
+  await card.getByRole("button", { name: "Close" }).click();
+  await expect(card).toBeHidden();
+  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+});
+
 test("captures a goal from the title with Enter and keeps the card on screen", async ({
   page,
 }) => {

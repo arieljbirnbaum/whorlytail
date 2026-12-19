@@ -832,6 +832,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               ref="boardLeaf"
               :bus="bus"
               :focus-open="focusOpen"
+              :overlay-open="goalEdit !== null || firstGoalOpen"
               :paint="boardPaint"
               @columns="onBoardColumns"
             >

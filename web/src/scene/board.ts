@@ -106,6 +106,7 @@ export class PlanBoard {
   private app: Application | null = null;
   private world: Container | null = null;
   private focusOpen = false;
+  private overlayOpen = false;
   private trayDock: "top" | "bottom" = "bottom";
   private trayScrollY = 0;
   private readonly componentScrollX = new Map<number, number>();
@@ -156,7 +157,7 @@ export class PlanBoard {
   };
 
   private readonly onWheel = (event: WheelEvent): void => {
-    if (this.focusOpen) return;
+    if (this.focusOpen || this.overlayOpen) return;
     event.preventDefault();
     this.cancelGlide();
     const paint = this.lastPaint;
@@ -227,7 +228,7 @@ export class PlanBoard {
   };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (this.focusOpen) return;
+    if (this.focusOpen || this.overlayOpen) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target;
     if (target instanceof HTMLElement) {
@@ -287,7 +288,7 @@ export class PlanBoard {
   };
 
   private readonly onPointerDown = (event: PointerEvent): void => {
-    if (this.focusOpen) return;
+    if (this.focusOpen || this.overlayOpen) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     const paint = this.lastPaint;
     if (paint === null) return;
@@ -340,7 +341,7 @@ export class PlanBoard {
   };
 
   private readonly onPointerMove = (event: PointerEvent): void => {
-    if (this.focusOpen) return;
+    if (this.focusOpen || this.overlayOpen) return;
     const paint = this.lastPaint;
     if (paint === null) return;
     const point = this.canvasPoint(event);
@@ -436,7 +437,7 @@ export class PlanBoard {
   };
 
   private readonly onDoubleClick = (event: MouseEvent): void => {
-    if (this.focusOpen) return;
+    if (this.focusOpen || this.overlayOpen) return;
     this.cancelGlide();
     const paint = this.lastPaint;
     if (paint === null) return;
@@ -552,6 +553,23 @@ export class PlanBoard {
     });
     this.hostObserver.observe(this.host);
     this.resize();
+    this.syncTicker();
+  }
+
+  setOverlayOpen(open: boolean): void {
+    this.overlayOpen = open;
+    if (open) {
+      this.drag = null;
+      this.trayDrag = null;
+      this.pinch = null;
+      this.pointers.clear();
+      this.cancelGlide();
+    }
+    const canvas = this.app?.canvas;
+    if (canvas !== undefined) {
+      canvas.style.pointerEvents = open ? "none" : "auto";
+    }
+    this.syncTicker();
   }
 
   setFocusOpen(open: boolean): void {
@@ -1306,6 +1324,16 @@ export class PlanBoard {
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
     app.renderer.resize(width, height);
+  }
+
+  private syncTicker(): void {
+    const app = this.app;
+    if (app === null) return;
+    if (this.overlayOpen) {
+      app.ticker.stop();
+      return;
+    }
+    app.ticker.start();
   }
 
   private readonly onVisibility = (): void => {
