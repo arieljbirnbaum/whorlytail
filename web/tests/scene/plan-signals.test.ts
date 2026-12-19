@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { GoalRecord } from "../../src/domain/goals.ts";
 import type { WireTrackRow } from "../../src/domain/tracks.ts";
 import {
+  PLAN_TINT_VARS,
   planDueAnchors,
   planTensionEdges,
   planTintSlot,
@@ -72,6 +73,10 @@ test("due anchors stay quiet until overdue or scheduled past due", () => {
 });
 
 test("tension edges flag a blocked goal scheduled before its blocker", () => {
+  const goals = new Map([
+    ["g/blocker", goal("g/blocker", "Blocker", "needsAction")],
+    ["g/blocked", goal("g/blocked", "Blocked", "needsAction")],
+  ]);
   const found = planTensionEdges({
     blocks: [{ blocker: "g/blocker", blocked: "g/blocked" }],
     schedule: [
@@ -79,6 +84,7 @@ test("tension edges flag a blocked goal scheduled before its blocker", () => {
       { goal: "g/blocked", cycle: "c/early" },
     ],
     tracks,
+    goals,
   });
   assert.equal(found.length, 1);
   assert.deepEqual(found[0]?.edge, {
@@ -93,8 +99,23 @@ test("tension edges flag a blocked goal scheduled before its blocker", () => {
       { goal: "g/blocked", cycle: "c/late" },
     ],
     tracks,
+    goals,
   });
   assert.equal(ordered.length, 0);
+
+  const finished = planTensionEdges({
+    blocks: [{ blocker: "g/blocker", blocked: "g/blocked" }],
+    schedule: [
+      { goal: "g/blocker", cycle: "c/late" },
+      { goal: "g/blocked", cycle: "c/early" },
+    ],
+    tracks,
+    goals: new Map([
+      ["g/blocker", goal("g/blocker", "Blocker", "completed")],
+      ["g/blocked", goal("g/blocked", "Blocked", "needsAction")],
+    ]),
+  });
+  assert.equal(finished.length, 0);
 });
 
 test("unfinished business includes reviewable cycles and overdue goals", () => {
@@ -135,7 +156,7 @@ test("plan tint slots follow plan identity", () => {
   const first = planTintSlot("plan/alpha");
   const again = planTintSlot("plan/alpha");
   assert.equal(first, again);
-  assert.equal(first >= 0 && first < 4, true);
+  assert.equal(first >= 0 && first < PLAN_TINT_VARS.length, true);
   const slots = new Set(
     ["plan/a", "plan/b", "plan/c", "plan/d", "plan/e", "plan/f"].map((id) =>
       planTintSlot(id),

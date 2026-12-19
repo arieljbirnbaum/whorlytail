@@ -28,6 +28,7 @@ test.beforeEach(async ({ page, request }) => {
 test("Plan surfaces due strain, unfinished business, and tray components", async ({
   page,
 }) => {
+  test.setTimeout(120_000);
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
   await page.locator("#add-track").click();
@@ -36,9 +37,18 @@ test("Plan surfaces due strain, unfinished business, and tray components", async
   await addGoal(page, "Overdue goal", "");
   await addGoal(page, "Tray parent", "");
   await addGoal(page, "Tray child", "");
-  await scheduleGoal(page, "Overdue goal");
+  await addGoal(page, "Second parent", "");
+  await addGoal(page, "Second child", "");
+  await addGoal(page, "Blocker goal", "");
+  await addGoal(page, "Blocked goal", "");
+  await scheduleGoal(page, "Overdue goal", "later");
   await setDueLocal(page, "Overdue goal", naturalDate(-4));
   await setParent(page, "Tray child", "Tray parent");
+  await setParent(page, "Second child", "Second parent");
+  await shiftCurrentCycleToPastAndAddCurrent(page);
+  await scheduleGoal(page, "Blocker goal", "later");
+  await scheduleGoal(page, "Blocked goal", "earlier");
+  await setBlockedBy(page, "Blocked goal", "Blocker goal");
   await closeFocusForPlanning(page);
 
   const board = page.locator("#plan-board");
@@ -54,27 +64,129 @@ test("Plan surfaces due strain, unfinished business, and tray components", async
     .poll(async () => Number(await board.getAttribute("data-ub-trackers")))
     .toBeGreaterThan(0);
   await expect
+    .poll(async () => board.getAttribute("data-tension-edges"))
+    .toBe("1");
+  await expect
     .poll(async () => {
       const raw = await board.getAttribute("data-tray-components");
       return raw === null
         ? 0
         : raw.split(",").filter((id) => id.length > 0).length;
     })
-    .toBeGreaterThan(0);
+    .toBeGreaterThan(1);
 
   const canvas = board.locator("canvas.plan-board-canvas");
   const box = await canvas.boundingBox();
   expect(box).not.toBeNull();
   if (box === null) return;
-  await canvas.click({
-    position: { x: box.width / 2, y: box.height - 8 },
+  await expect(board).toHaveAttribute("data-tray-collapsed", "false");
+  const trayHeight = await trayHeightPx(page);
+  expect(trayHeight).toBeGreaterThan(28);
+  const handleY = box.height - trayHeight + 6;
+  await page.mouse.move(box.x + box.width / 2, box.y + handleY);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height - 2, {
+    steps: 10,
   });
+  await page.mouse.up();
+  await expect(board).toHaveAttribute("data-tray-collapsed", "true");
+
+  const collapsedHeight = await trayHeightPx(page);
+  await canvas.click({
+    position: {
+      x: box.width / 2,
+      y: box.height - collapsedHeight + 6,
+    },
+  });
+  await expect(board).toHaveAttribute("data-tray-collapsed", "false");
+  await expect(page.locator(".scene-frame")).toHaveAttribute(
+    "data-tray-dock",
+    "bottom",
+  );
+
+  await page.setViewportSize({ width: 420, height: 820 });
+  await closeFocusForPlanning(page);
+  const resized = await canvas.boundingBox();
+  expect(resized).not.toBeNull();
+  if (resized === null) return;
+  const openHeight = await trayHeightPx(page);
+  await canvas.hover({
+    position: { x: 48, y: resized.height - openHeight + 36 },
+  });
+  await page.keyboard.down("Shift");
+  await page.mouse.wheel(0, 80);
+  await page.keyboard.up("Shift");
   await expect
-    .poll(async () => board.getAttribute("data-tray-collapsed"))
-    .toBe("false");
+    .poll(async () => {
+      const raw = await board.getAttribute("data-component-scroll");
+      if (raw === null || raw.length === 0) return false;
+      const scrolls = raw.split(",").map((part) => {
+        const splitAt = part.lastIndexOf(":");
+        return splitAt < 0 ? 0 : Number(part.slice(splitAt + 1));
+      });
+      const moved = scrolls.filter((value) => value > 0).length;
+      const still = scrolls.filter((value) => value === 0).length;
+      return moved === 1 && still >= 1;
+    })
+    .toBe(true);
 });
 
-async function scheduleGoal(page: Page, title: string): Promise<void> {
+async function trayHeightPx(page: Page): Promise<number> {
+  const raw = await page
+    .locator(".scene-frame")
+    .evaluate((node) =>
+      getComputedStyle(node).getPropertyValue("--wt-tray-height"),
+    );
+  const height = Number.parseFloat(raw);
+  return Number.isFinite(height) ? height : 0;
+}
+
+async function waitForCycleApplied(page: Page, before: string): Promise<void> {
+  await expect
+    .poll(async () =>
+      page.locator("#plan-detail").getAttribute("data-backlog-version"),
+    )
+    .not.toBe(before);
+}
+
+async function shiftCurrentCycleToPastAndAddCurrent(page: Page): Promise<void> {
+  await closeFocusForPlanning(page);
+  await page.locator("#show-tracks").click();
+  const panel = page.locator("#tracks-panel");
+  await expect(panel).toBeVisible();
+  const row = panel.locator(".cycle-row").first();
+  await row
+    .locator('input[type="datetime-local"]')
+    .nth(0)
+    .fill(localDateTime(-10));
+  await row
+    .locator('input[type="datetime-local"]')
+    .nth(1)
+    .fill(localDateTime(-3));
+  const beforeShift = await page
+    .locator("#plan-detail")
+    .getAttribute("data-backlog-version");
+  expect(beforeShift).not.toBeNull();
+  if (beforeShift === null) return;
+  await row.getByRole("button", { name: "Apply interval" }).click();
+  await waitForCycleApplied(page, beforeShift);
+  const beforeAdd = await page
+    .locator("#plan-detail")
+    .getAttribute("data-backlog-version");
+  expect(beforeAdd).not.toBeNull();
+  if (beforeAdd === null) return;
+  await panel.getByRole("button", { name: "Add cycle" }).click();
+  await waitForCycleApplied(page, beforeAdd);
+  await expect(panel.locator(".cycle-row")).toHaveCount(2);
+  await page.locator("#tracks-close").click();
+  await expect(panel).toBeHidden();
+}
+
+async function scheduleGoal(
+  page: Page,
+  title: string,
+  cycle: "earlier" | "later",
+): Promise<void> {
   await closeFocusForPlanning(page);
   await openGoalEdit(page, title);
   const card = page.locator("#goal-edit-modal");
@@ -82,12 +194,52 @@ async function scheduleGoal(page: Page, title: string): Promise<void> {
   const cycles = page
     .getByRole("listbox", { name: "Schedule cycle" })
     .getByRole("option");
-  await cycles.nth(1).click();
+  await expect(cycles.nth(1)).toBeVisible();
+  const labels = (await cycles.allTextContents()).map((label) => label.trim());
+  const dated = labels
+    .map((label, index) => ({ label, index, start: cycleLabelStart(label) }))
+    .filter((row) => row.start !== null);
+  expect(dated.length).toBeGreaterThan(0);
+  dated.sort((left, right) => {
+    const leftStart = left.start;
+    const rightStart = right.start;
+    if (leftStart === null || rightStart === null) return 0;
+    return leftStart - rightStart;
+  });
+  const picked = cycle === "earlier" ? dated[0] : dated[dated.length - 1];
+  expect(picked).toBeDefined();
+  if (picked === undefined) return;
+  await cycles.nth(picked.index).click();
   await expect(
     card.getByRole("button", { name: "Schedule cycle" }),
   ).not.toContainText("On tray");
   await card.getByRole("button", { name: "Close" }).click();
   await expect(card).toBeHidden();
+}
+
+function cycleLabelStart(label: string): number | null {
+  const match = /^(\d{1,2}) ([A-Z][a-z]{2})/.exec(label);
+  if (match === null) return null;
+  const dayText = match[1];
+  const monthText = match[2];
+  if (dayText === undefined || monthText === undefined) return null;
+  const months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+  const month = months.indexOf(monthText);
+  if (month < 0) return null;
+  return month * 32 + Number(dayText);
 }
 
 async function setDueLocal(
@@ -123,6 +275,33 @@ async function setParent(
     .click();
   await card.getByRole("button", { name: "Close" }).click();
   await expect(card).toBeHidden();
+}
+
+async function setBlockedBy(
+  page: Page,
+  blockedTitle: string,
+  blockerTitle: string,
+): Promise<void> {
+  await closeFocusForPlanning(page);
+  await openGoalEdit(page, blockedTitle);
+  const card = page.locator("#goal-edit-modal");
+  await card.getByRole("button", { name: "Add blocker" }).click();
+  await page
+    .getByRole("listbox", { name: "Add blocker" })
+    .getByRole("option", { name: blockerTitle })
+    .click();
+  await card.getByRole("button", { name: "Close" }).click();
+  await expect(card).toBeHidden();
+}
+
+function localDateTime(dayOffset: number): string {
+  const instant = new Date(Date.now() + dayOffset * 24 * 60 * 60 * 1000);
+  const year = String(instant.getFullYear());
+  const month = String(instant.getMonth() + 1).padStart(2, "0");
+  const day = String(instant.getDate()).padStart(2, "0");
+  const hour = String(instant.getHours()).padStart(2, "0");
+  const minute = String(instant.getMinutes()).padStart(2, "0");
+  return `${year}-${month}-${day}T${hour}:${minute}`;
 }
 
 function naturalDate(dayOffset: number): string {

@@ -10,11 +10,11 @@ import {
 import {
   clampTrayScrollY,
   componentScrollCues,
-  layoutTrayGraph,
   matchingGoalIds,
   stackComponents,
   TRAY_PAD,
   type TrayGraphLayout,
+  type TrayNodeRect,
   trayContentHeight,
 } from "./tray-layout.ts";
 
@@ -37,6 +37,7 @@ export function paintTrayLayer(input: {
   readonly quiet: number;
   readonly surface: number;
   readonly didDrag: () => boolean;
+  readonly layout: TrayGraphLayout;
 }): {
   readonly trayScrollY: number;
   readonly lastTrayLayout: TrayGraphLayout;
@@ -61,15 +62,10 @@ export function paintTrayLayer(input: {
     quiet,
     surface,
     didDrag,
+    bus,
   } = input;
 
-  const layout = layoutTrayGraph({
-    goals: paint.goals,
-    parents: paint.parents,
-    blocks: paint.blocks,
-    schedule: paint.schedule,
-  });
-  const lastTrayLayout = layout;
+  const layout = input.layout;
   const trayScrollY = clampTrayScrollY({
     scrollY: input.trayScrollY,
     contentHeight: trayContentHeight({
@@ -96,7 +92,6 @@ export function paintTrayLayer(input: {
     .roundRect(width / 2 - 28, handleY, 56, 8, 4)
     .fill({ color: quiet, alpha: 0.55 });
   handle.eventMode = "none";
-  handle.cursor = "ns-resize";
   world.addChild(handle);
 
   if (input.collapsed) {
@@ -145,6 +140,10 @@ export function paintTrayLayer(input: {
     scrollXByComponent: input.componentScrollX,
     trayWidth: width,
   });
+  const rectByGoal = new Map(rects.map((rect) => [rect.goal, rect]));
+  const parentByChild = new Map(
+    paint.parents.map((link) => [link.child, link.parent]),
+  );
 
   for (const component of layout.components) {
     if (component.levelCount < 2) continue;
@@ -154,13 +153,11 @@ export function paintTrayLayer(input: {
         (node) => node.level === level + 1,
       );
       for (const child of rightNodes) {
-        const parentId = paint.parents.find(
-          (link) => link.child === child.goal,
-        )?.parent;
+        const parentId = parentByChild.get(child.goal);
         if (parentId === undefined) continue;
         if (!leftNodes.some((node) => node.goal === parentId)) continue;
-        const from = rects.find((rect) => rect.goal === parentId);
-        const to = rects.find((rect) => rect.goal === child.goal);
+        const from = rectByGoal.get(parentId);
+        const to = rectByGoal.get(child.goal);
         if (from === undefined || to === undefined) continue;
         const stem = new pixi.Graphics()
           .moveTo(from.x + from.width, from.y + from.height / 2)
@@ -178,33 +175,16 @@ export function paintTrayLayer(input: {
         (link.parent === edge.blocked && link.child === edge.blocker),
     );
     if (impliedByParent) continue;
-    const from = rects.find((rect) => rect.goal === edge.blocker);
-    const to = rects.find((rect) => rect.goal === edge.blocked);
+    const from = rectByGoal.get(edge.blocker);
+    const to = rectByGoal.get(edge.blocked);
     if (from === undefined || to === undefined) continue;
-    const startX = from.x + from.width / 2;
-    const endX = to.x + to.width / 2;
-    const blockerAbove = from.y + from.height <= to.y;
-    const startY = blockerAbove ? from.y + from.height : from.y;
-    const endY = blockerAbove ? to.y : to.y + to.height;
-    const arrow = new pixi.Graphics()
-      .moveTo(startX, startY)
-      .lineTo(endX, endY)
-      .stroke({ width: 2, color: ink, alpha: 0.8 });
-    clip.addChild(arrow);
-    const head = new pixi.Graphics();
-    if (blockerAbove) {
-      head
-        .moveTo(endX, endY)
-        .lineTo(endX - 6, endY - 10)
-        .lineTo(endX + 6, endY - 10);
-    } else {
-      head
-        .moveTo(endX, endY)
-        .lineTo(endX - 6, endY + 10)
-        .lineTo(endX + 6, endY + 10);
-    }
-    head.closePath().fill({ color: ink, alpha: 0.8 });
-    clip.addChild(head);
+    paintBlocksArrow({
+      pixi,
+      clip,
+      from,
+      to,
+      ink,
+    });
   }
 
   for (const rect of rects) {
@@ -304,6 +284,67 @@ export function paintTrayLayer(input: {
       height: rect.height,
     }));
   return { trayScrollY, lastTrayLayout, goalHits };
+}
+
+function paintBlocksArrow(input: {
+  readonly pixi: PixiModule;
+  readonly clip: Container;
+  readonly from: TrayNodeRect;
+  readonly to: TrayNodeRect;
+  readonly ink: number;
+}): void {
+  const fromMidX = input.from.x + input.from.width / 2;
+  const fromMidY = input.from.y + input.from.height / 2;
+  const toMidX = input.to.x + input.to.width / 2;
+  const toMidY = input.to.y + input.to.height / 2;
+  const shareRow =
+    input.from.y < input.to.y + input.to.height &&
+    input.to.y < input.from.y + input.from.height;
+  let startX = fromMidX;
+  let startY = fromMidY;
+  let endX = toMidX;
+  let endY = toMidY;
+  if (shareRow) {
+    if (fromMidX <= toMidX) {
+      startX = input.from.x + input.from.width;
+      endX = input.to.x;
+    } else {
+      startX = input.from.x;
+      endX = input.to.x + input.to.width;
+    }
+    startY = fromMidY;
+    endY = toMidY;
+  } else if (fromMidY <= toMidY) {
+    startY = input.from.y + input.from.height;
+    endY = input.to.y;
+  } else {
+    startY = input.from.y;
+    endY = input.to.y + input.to.height;
+  }
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const length = Math.hypot(dx, dy);
+  if (length < 1) return;
+  const unitX = dx / length;
+  const unitY = dy / length;
+  const headLength = 10;
+  const headWidth = 6;
+  const baseX = endX - unitX * headLength;
+  const baseY = endY - unitY * headLength;
+  const sideX = -unitY * headWidth;
+  const sideY = unitX * headWidth;
+  const arrow = new input.pixi.Graphics()
+    .moveTo(startX, startY)
+    .lineTo(baseX, baseY)
+    .stroke({ width: 2, color: input.ink, alpha: 0.8 });
+  input.clip.addChild(arrow);
+  const head = new input.pixi.Graphics()
+    .moveTo(endX, endY)
+    .lineTo(baseX + sideX, baseY + sideY)
+    .lineTo(baseX - sideX, baseY - sideY)
+    .closePath()
+    .fill({ color: input.ink, alpha: 0.8 });
+  input.clip.addChild(head);
 }
 
 function paintTrayScrollCue(input: {

@@ -17,11 +17,11 @@ import {
   planTintForPlan,
 } from "./board-paint-helpers.ts";
 import type { CalendarHitLayout } from "./calendar-hits.ts";
-import {
-  type PlanUbTarget,
-  planDueAnchors,
-  planTensionEdges,
-  planUnfinishedBusiness,
+import type {
+  PlanDueAnchor,
+  PlanSignals,
+  PlanTensionEdge,
+  PlanUbTarget,
 } from "./plan-signals.ts";
 import {
   type CalendarCamera,
@@ -97,6 +97,7 @@ export function paintCalendarLayer(input: {
   readonly onSceneActivate: () => void;
   readonly didDrag: () => boolean;
   readonly ground: number;
+  readonly signals: PlanSignals;
 }): CalendarPaintResult {
   const {
     bus,
@@ -268,7 +269,6 @@ export function paintCalendarLayer(input: {
       });
       const top = Math.min(y0, y1);
       const h = Math.max(14, Math.abs(y1 - y0));
-      if (top + h < viewportTop || top > viewportBottom) continue;
       const ended = bounds.endMs <= paint.nowMs;
       const current =
         bounds.startMs <= paint.nowMs && paint.nowMs < bounds.endMs;
@@ -292,14 +292,6 @@ export function paintCalendarLayer(input: {
       const hitTop = Math.max(top, calendarTop);
       const hitBottom = Math.min(top + h, calendarBottom);
       const hiddenByGutter = hitRight <= hitLeft || peekColumn;
-      if (!hiddenByGutter && hitBottom > hitTop) {
-        cycleHits.push({
-          x: hitLeft,
-          y: hitTop,
-          width: hitRight - hitLeft,
-          height: hitBottom - hitTop,
-        });
-      }
       cycleScreens.set(cycleId, {
         cycle: cycleId,
         track: track.track,
@@ -311,6 +303,15 @@ export function paintCalendarLayer(input: {
         colInner,
         pxPerMs: column.scale.pxPerMs,
       });
+      if (top + h < viewportTop || top > viewportBottom) continue;
+      if (!hiddenByGutter && hitBottom > hitTop) {
+        cycleHits.push({
+          x: hitLeft,
+          y: hitTop,
+          width: hitRight - hitLeft,
+          height: hitBottom - hitTop,
+        });
+      }
       const group = new pixi.Container();
       group.eventMode = hiddenByGutter ? "none" : "static";
       group.cursor = "pointer";
@@ -537,12 +538,12 @@ export function paintCalendarLayer(input: {
     viewportTop,
     viewportBottom,
     width,
-    padLeft,
     quiet,
     surface,
     urgency,
     onUbActivate,
     didDrag,
+    signals: input.signals,
   });
   return {
     camera,
@@ -803,22 +804,19 @@ function paintPlanSignals(input: {
   readonly viewportTop: number;
   readonly viewportBottom: number;
   readonly width: number;
-  readonly padLeft: number;
   readonly quiet: number;
   readonly surface: number;
   readonly urgency: number;
   readonly onUbActivate: (target: PlanUbTarget) => void;
   readonly didDrag: () => boolean;
+  readonly signals: PlanSignals;
 }): void {
-  const dues = planDueAnchors({
-    dues: input.paint.dues,
-    schedule: input.paint.schedule,
-    tracks: input.paint.tracks,
-    goals: input.paint.goals,
-    nowMs: input.paint.nowMs,
-  });
+  const columnByTrack = new Map(
+    input.columns.map((column) => [column.track, column]),
+  );
+  const dues: readonly PlanDueAnchor[] = input.signals.dues;
   for (const anchor of dues) {
-    const column = input.columns.find((item) => item.track === anchor.track);
+    const column = columnByTrack.get(anchor.track);
     const cycle = input.cycleScreens.get(anchor.cycle);
     if (column === undefined || cycle === undefined) continue;
     const dueY = instantToY({
@@ -855,21 +853,24 @@ function paintPlanSignals(input: {
     input.world.addChild(link);
   }
 
-  const tensions = planTensionEdges({
-    blocks: input.paint.blocks,
-    schedule: input.paint.schedule,
-    tracks: input.paint.tracks,
-  });
+  const tensions: readonly PlanTensionEdge[] = input.signals.tensions;
   for (const tension of tensions) {
     const blocker = input.cycleScreens.get(tension.blockerCycle);
     const blocked = input.cycleScreens.get(tension.blockedCycle);
     if (blocker === undefined || blocked === undefined) continue;
     const sameTrack = blocked.track === blocker.track;
+    const blockedToTheLeft = blocked.x <= blocker.x;
     const fromX = sameTrack
       ? blocked.x + blocked.width
-      : Math.min(blocked.x + blocked.width, blocker.x + blocker.width);
+      : blockedToTheLeft
+        ? blocked.x + blocked.width
+        : blocked.x;
     const fromY = blocked.y + blocked.height / 2;
-    const toX = sameTrack ? blocker.x + blocker.width : blocker.x;
+    const toX = sameTrack
+      ? blocker.x + blocker.width
+      : blockedToTheLeft
+        ? blocker.x
+        : blocker.x + blocker.width;
     const toY = blocker.y + blocker.height / 2;
     const midX = (fromX + toX) / 2;
     const midY = (fromY + toY) / 2;
@@ -889,21 +890,11 @@ function paintPlanSignals(input: {
     input.world.addChild(curve);
   }
 
-  const targets = planUnfinishedBusiness({
-    reviewableCycles: input.paint.reviewableCycles,
-    tracks: input.paint.tracks,
-    schedule: input.paint.schedule,
-    dues: input.paint.dues,
-    goals: input.paint.goals,
-    nowMs: input.paint.nowMs,
-  });
+  const targets: readonly PlanUbTarget[] = input.signals.unfinished;
   const stacked = new Map<string, number>();
   for (const target of targets) {
     const trackId = target.track;
-    const column =
-      trackId === null
-        ? undefined
-        : input.columns.find((item) => item.track === trackId);
+    const column = trackId === null ? undefined : columnByTrack.get(trackId);
     const pxPerMs =
       column === undefined
         ? (input.columns[0]?.scale.pxPerMs ?? 0)
@@ -924,15 +915,20 @@ function paintPlanSignals(input: {
       direction = "down";
       pinY = input.viewportBottom - 16;
     }
-    const stackKey = trackId === null ? "tray" : `${trackId}:${direction}`;
+    const stackKey = `${trackId ?? "tray"}:${direction}`;
     const stack = stacked.get(stackKey) ?? 0;
     stacked.set(stackKey, stack + 1);
-    const pinX =
+    const basePinX =
       column === undefined
         ? input.width - 22
         : column.x + Math.max(24, column.width - COLUMN_GAP) - 16;
+    const pinX = direction === "here" ? basePinX - stack * 22 : basePinX;
     const stackedY =
-      direction === "down" ? pinY - stack * 22 : pinY + stack * 22;
+      direction === "here"
+        ? pinY
+        : direction === "down"
+          ? pinY - stack * 22
+          : pinY + stack * 22;
     const mark = new input.pixi.Container();
     mark.eventMode = "static";
     mark.cursor = "pointer";

@@ -59,6 +59,32 @@ test("comprises ancestry lays out left to right", () => {
   assert.equal(child?.level, 1);
 });
 
+test("diamond blocks keep the longest blocked depth", () => {
+  const goals = new Map([
+    ["g/a", goal("g/a", "Apex")],
+    ["g/b", goal("g/b", "Branch")],
+    ["g/d", goal("g/d", "Join")],
+  ]);
+  const layout = layoutTrayGraph({
+    goals,
+    parents: [],
+    blocks: [
+      { blocker: "g/a", blocked: "g/b" },
+      { blocker: "g/a", blocked: "g/d" },
+      { blocker: "g/b", blocked: "g/d" },
+    ],
+    schedule: [],
+  });
+  const component = layout.components[0];
+  if (component === undefined) throw new Error("missing component");
+  const apex = component.nodes.find((node) => node.goal === "g/a");
+  const branch = component.nodes.find((node) => node.goal === "g/b");
+  const join = component.nodes.find((node) => node.goal === "g/d");
+  assert.equal(apex?.row, 0);
+  assert.equal(branch?.row, 1);
+  assert.equal(join?.row, 2);
+});
+
 test("blockers sit above the goals they block", () => {
   const goals = new Map([
     ["g/blocked", goal("g/blocked", "Blocked")],

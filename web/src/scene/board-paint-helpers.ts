@@ -4,7 +4,7 @@ import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import { goalTitleIsUntitled, goalTitleLabel } from "../ui/labels.ts";
-import { planTintSlot } from "./plan-signals.ts";
+import { PLAN_TINT_VARS, planTintSlot } from "./plan-signals.ts";
 import { CALENDAR_NARROW_VIEWPORT_PX } from "./projection.ts";
 
 export type BoardPaintInput = {
@@ -90,13 +90,7 @@ export function cssHex(name: string): number {
 }
 
 export function planTintForPlan(planId: string): number {
-  const names: readonly string[] = [
-    "--wt-plan-tint-0",
-    "--wt-plan-tint-1",
-    "--wt-plan-tint-2",
-    "--wt-plan-tint-3",
-  ];
-  const name = names[planTintSlot(planId)];
+  const name = PLAN_TINT_VARS[planTintSlot(planId)];
   if (name === undefined) return cssHex("--wt-plan-tint-0");
   return cssHex(name);
 }

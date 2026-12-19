@@ -75,10 +75,19 @@ export function planTensionEdges(input: {
   readonly blocks: readonly DependencyEdge[];
   readonly schedule: readonly SchedulePlacement[];
   readonly tracks: readonly WireTrackRow[];
+  readonly goals: ReadonlyMap<string, GoalRecord>;
 }): readonly PlanTensionEdge[] {
   const scheduleByGoal = scheduleMap(input.schedule);
   const found: PlanTensionEdge[] = [];
   for (const edge of input.blocks) {
+    const blockerGoal = input.goals.get(edge.blocker);
+    const blockedGoal = input.goals.get(edge.blocked);
+    if (
+      (blockerGoal !== undefined && isFinished(blockerGoal.state)) ||
+      (blockedGoal !== undefined && isFinished(blockedGoal.state))
+    ) {
+      continue;
+    }
     const blockerCycle = scheduleByGoal.get(edge.blocker);
     const blockedCycle = scheduleByGoal.get(edge.blocked);
     if (blockerCycle === undefined || blockedCycle === undefined) continue;
@@ -166,13 +175,60 @@ export function planUnfinishedBusiness(input: {
   return targets;
 }
 
+export const PLAN_TINT_VARS: readonly string[] = [
+  "--wt-plan-tint-0",
+  "--wt-plan-tint-1",
+  "--wt-plan-tint-2",
+  "--wt-plan-tint-3",
+];
+
+export type PlanSignals = {
+  readonly dues: readonly PlanDueAnchor[];
+  readonly tensions: readonly PlanTensionEdge[];
+  readonly unfinished: readonly PlanUbTarget[];
+};
+
+export function computePlanSignals(input: {
+  readonly dues: readonly DueRow[];
+  readonly schedule: readonly SchedulePlacement[];
+  readonly tracks: readonly WireTrackRow[];
+  readonly goals: ReadonlyMap<string, GoalRecord>;
+  readonly blocks: readonly DependencyEdge[];
+  readonly reviewableCycles: ReadonlySet<string>;
+  readonly nowMs: number;
+}): PlanSignals {
+  return {
+    dues: planDueAnchors({
+      dues: input.dues,
+      schedule: input.schedule,
+      tracks: input.tracks,
+      goals: input.goals,
+      nowMs: input.nowMs,
+    }),
+    tensions: planTensionEdges({
+      blocks: input.blocks,
+      schedule: input.schedule,
+      tracks: input.tracks,
+      goals: input.goals,
+    }),
+    unfinished: planUnfinishedBusiness({
+      reviewableCycles: input.reviewableCycles,
+      tracks: input.tracks,
+      schedule: input.schedule,
+      dues: input.dues,
+      goals: input.goals,
+      nowMs: input.nowMs,
+    }),
+  };
+}
+
 export function planTintSlot(planId: string): number {
   let hash = 2166136261;
   for (let index = 0; index < planId.length; index += 1) {
     hash ^= planId.charCodeAt(index);
     hash = Math.imul(hash, 16777619);
   }
-  return (hash >>> 0) % 4;
+  return (hash >>> 0) % PLAN_TINT_VARS.length;
 }
 
 function scheduleMap(

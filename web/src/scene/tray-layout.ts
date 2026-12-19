@@ -125,14 +125,13 @@ export function stackComponents(input: {
   readonly trayWidth: number;
 }): readonly TrayNodeRect[] {
   const metrics = blockMetrics(input.components, input.trayWidth);
-  const contentTop =
-    input.dock === "bottom"
-      ? input.trayTop + TRAY_PAD - input.scrollY
-      : input.trayTop +
-        input.trayHeight -
-        TRAY_PAD -
-        metrics.height +
-        input.scrollY;
+  const contentTop = trayContentTop({
+    dock: input.dock,
+    trayTop: input.trayTop,
+    trayHeight: input.trayHeight,
+    scrollY: input.scrollY,
+    contentHeight: metrics.height,
+  });
 
   const rects: TrayNodeRect[] = [];
   const chip = trayChipWidth(input.trayWidth);
@@ -181,14 +180,13 @@ export function stackComponentBands(input: {
   readonly trayWidth: number;
 }): readonly TrayComponentBand[] {
   const metrics = blockMetrics(input.components, input.trayWidth);
-  const contentTop =
-    input.dock === "bottom"
-      ? input.trayTop + TRAY_PAD - input.scrollY
-      : input.trayTop +
-        input.trayHeight -
-        TRAY_PAD -
-        metrics.height +
-        input.scrollY;
+  const contentTop = trayContentTop({
+    dock: input.dock,
+    trayTop: input.trayTop,
+    trayHeight: input.trayHeight,
+    scrollY: input.scrollY,
+    contentHeight: metrics.height,
+  });
   const bands: TrayComponentBand[] = [];
   for (const block of metrics.blocks) {
     const top = contentTop + block.top;
@@ -440,6 +438,12 @@ function layoutComponent(input: {
     else bucket.push(id);
   }
 
+  const rankByGoal = blockedDepths({
+    memberIds: input.memberIds,
+    memberSet,
+    blocks: input.blocks,
+  });
+
   const nodes: TrayNodeLayout[] = [];
   let maxRow = 0;
   for (let level = 0; level <= maxLevel; level += 1) {
@@ -450,18 +454,8 @@ function layoutComponent(input: {
       const rightParent = input.parentOf.get(right) ?? "";
       if (leftParent !== rightParent)
         return leftParent.localeCompare(rightParent);
-      const leftRank = blockedDepth({
-        goal: left,
-        memberSet,
-        blocks: input.blocks,
-        seen: new Set(),
-      });
-      const rightRank = blockedDepth({
-        goal: right,
-        memberSet,
-        blocks: input.blocks,
-        seen: new Set(),
-      });
+      const leftRank = rankByGoal.get(left) ?? 0;
+      const rightRank = rankByGoal.get(right) ?? 0;
       if (leftRank !== rightRank) return leftRank - rightRank;
       return compareGoalTitles(left, right, input.goals);
     });
@@ -481,35 +475,56 @@ function layoutComponent(input: {
 }
 
 export function trayComponentId(goals: readonly string[]): string {
-  const sorted = [...goals].sort((left, right) => left.localeCompare(right));
-  const first = sorted[0];
-  return first === undefined ? "" : first;
+  let smallest: string | null = null;
+  for (const id of goals) {
+    if (smallest === null || id < smallest) smallest = id;
+  }
+  return smallest === null ? "" : smallest;
 }
 
-function blockedDepth(input: {
-  readonly goal: string;
+function trayContentTop(input: {
+  readonly dock: "top" | "bottom";
+  readonly trayTop: number;
+  readonly trayHeight: number;
+  readonly scrollY: number;
+  readonly contentHeight: number;
+}): number {
+  if (input.dock === "bottom") {
+    return input.trayTop + TRAY_PAD - input.scrollY;
+  }
+  return (
+    input.trayTop +
+    input.trayHeight -
+    TRAY_PAD -
+    input.contentHeight +
+    input.scrollY
+  );
+}
+
+function blockedDepths(input: {
+  readonly memberIds: readonly string[];
   readonly memberSet: ReadonlySet<string>;
   readonly blocks: readonly DependencyEdge[];
-  readonly seen: Set<string>;
-}): number {
-  if (input.seen.has(input.goal)) return 0;
-  input.seen.add(input.goal);
-  let deepest = 0;
-  for (const edge of input.blocks) {
-    if (edge.blocked !== input.goal) continue;
-    if (!input.memberSet.has(edge.blocker)) continue;
-    deepest = Math.max(
-      deepest,
-      1 +
-        blockedDepth({
-          goal: edge.blocker,
-          memberSet: input.memberSet,
-          blocks: input.blocks,
-          seen: input.seen,
-        }),
-    );
-  }
-  return deepest;
+}): Map<string, number> {
+  const depths = new Map<string, number>();
+  const inProgress = new Set<string>();
+  const visit = (goal: string): number => {
+    const cached = depths.get(goal);
+    if (cached !== undefined) return cached;
+    if (inProgress.has(goal)) return 0;
+    inProgress.add(goal);
+    let deepest = 0;
+    for (const edge of input.blocks) {
+      if (edge.blocked !== goal) continue;
+      if (!input.memberSet.has(edge.blocker)) continue;
+      deepest = Math.max(deepest, 1 + visit(edge.blocker));
+    }
+    inProgress.delete(goal);
+    depths.set(goal, deepest);
+    return deepest;
+  };
+  for (const id of input.memberIds) visit(id);
+  return depths;
 }
 
 function ancestryDepth(input: {
