@@ -9,6 +9,8 @@ import {
 import type { GoalState } from "../domain/goals.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 
+const MS_PER_MINUTE = 60 * 1000;
+
 const MONTHS: readonly string[] = [
   "Jan",
   "Feb",
@@ -167,6 +169,103 @@ function shortInstantFormatter(timeZone: string): Intl.DateTimeFormat {
   });
   shortInstantFormatters.set(timeZone, created);
   return created;
+}
+
+export function remainingTimeLabel(input: {
+  readonly endMs: number;
+  readonly nowMs: number;
+}): string {
+  const remaining = Math.max(0, input.endMs - input.nowMs);
+  const days = Math.floor(remaining / MS_PER_DAY);
+  const hours = Math.floor((remaining % MS_PER_DAY) / MS_PER_HOUR);
+  if (days > 0 && hours > 0) return `${String(days)}d ${String(hours)}h`;
+  if (days > 0) return `${String(days)}d`;
+  if (hours > 0) return `${String(hours)}h`;
+  const minutes = Math.max(1, Math.ceil(remaining / MS_PER_MINUTE));
+  return `${String(minutes)}m`;
+}
+
+export function overdueSpanLabel(input: {
+  readonly dueMs: number;
+  readonly nowMs: number;
+}): string {
+  const overdue = Math.max(0, input.nowMs - input.dueMs);
+  const days = Math.floor(overdue / MS_PER_DAY);
+  const hours = Math.floor((overdue % MS_PER_DAY) / MS_PER_HOUR);
+  if (days > 0) return `${String(days)}d overdue`;
+  if (hours > 0) return `${String(hours)}h overdue`;
+  return "overdue";
+}
+
+export function dueTetherLabel(input: {
+  readonly dueMs: number;
+  readonly nowMs: number;
+  readonly timeZone: string;
+}): string {
+  const parts = localPartsInZone(input.dueMs, input.timeZone);
+  const due = parts === null ? "Due" : `Due ${dayMonth(parts)}`;
+  return `${due} · ${overdueSpanLabel({
+    dueMs: input.dueMs,
+    nowMs: input.nowMs,
+  })}`;
+}
+
+export function chronometerTrackLabel(input: {
+  readonly startMs: number | null;
+  readonly endMs: number | null;
+  readonly rhythmMs: number;
+  readonly timeZone: string;
+}): string {
+  const startMs = input.startMs;
+  const endMs = input.endMs;
+  if (startMs === null || endMs === null) return "—";
+  const start = localPartsInZone(startMs, input.timeZone);
+  if (start === null) return "Cycle";
+  const duration = endMs - startMs;
+  if (duration >= 80 * MS_PER_DAY) {
+    const quarter = Math.floor((start.month - 1) / 3) + 1;
+    return `Q${String(quarter)}`;
+  }
+  if (duration >= 25 * MS_PER_DAY) {
+    const month = MONTHS[start.month - 1];
+    return month === undefined ? String(start.month) : month;
+  }
+  if (duration >= 5 * MS_PER_DAY && duration <= 9 * MS_PER_DAY) {
+    const lastDay = localPartsInZone(endMs - 1, input.timeZone);
+    if (lastDay === null) return dayMonth(start);
+    if (start.month === lastDay.month) {
+      return `${String(start.day)}–${String(lastDay.day)} ${monthShort(start)}`;
+    }
+    return `${dayMonth(start)} – ${dayMonth(lastDay)}`;
+  }
+  return cycleSpanLabel({
+    startMs,
+    endMs,
+    timeZone: input.timeZone,
+  });
+}
+
+export function chronometerMobileTrackLabel(input: {
+  readonly startMs: number | null;
+  readonly endMs: number | null;
+  readonly rhythmMs: number;
+  readonly timeZone: string;
+}): string {
+  const compact = chronometerTrackLabel(input);
+  const startMs = input.startMs;
+  if (startMs === null) return compact;
+  const start = localPartsInZone(startMs, input.timeZone);
+  if (start === null) return compact;
+  const duration =
+    input.endMs === null ? input.rhythmMs : input.endMs - startMs;
+  if (duration >= 25 * MS_PER_DAY) return `${compact} ${String(start.year)}`;
+  return compact;
+}
+
+function monthShort(parts: LocalParts): string {
+  const month = MONTHS[parts.month - 1];
+  if (month === undefined) return String(parts.month);
+  return month;
 }
 
 function dayMonth(parts: LocalParts): string {

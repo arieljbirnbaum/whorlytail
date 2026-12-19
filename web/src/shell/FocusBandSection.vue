@@ -14,6 +14,7 @@ const props = defineProps<{
   blockedOf: (goalId: string) => boolean;
   markersOf: (placement: DoPlacement) => readonly FocusMarker[];
   neighborsOf: (goalId: string) => readonly FocusNeighbor[];
+  dueTetherOf: (placement: DoPlacement) => string | null;
   prominentPunt: boolean;
 }>();
 
@@ -54,6 +55,7 @@ const rows = computed((): readonly {
         :blocked="blockedOf(row.placement.goal)"
         :markers="markersOf(row.placement)"
         :neighbors="neighborsOf(row.placement.goal)"
+        :due-tether="dueTetherOf(row.placement)"
         :prominent-punt="prominentPunt"
         :menu-open="menuGoal === row.placement.goal"
         @select="emit('select', row.placement.goal)"

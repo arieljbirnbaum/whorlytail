@@ -146,6 +146,67 @@ export function layoutWithoutOverdue(layout: DoLayout): DoLayout {
   };
 }
 
+export function layoutFocusBands(layout: DoLayout): DoLayout {
+  const withoutOverdue = layoutWithoutOverdue(layout);
+  if (withoutOverdue.currentCycles.length === 0) return withoutOverdue;
+  const displaced: DoPlacement[] = [];
+  const bands = withoutOverdue.bands.map((band) => {
+    if (band.band.kind !== "now") return band;
+    const keptShown = band.shown.filter((row) => row.inCurrentCycle);
+    const keptHidden = band.hidden.filter((row) => row.inCurrentCycle);
+    for (const row of [...band.shown, ...band.hidden]) {
+      if (!row.inCurrentCycle) {
+        displaced.push({
+          ...row,
+          band: { kind: "further" },
+        });
+      }
+    }
+    return {
+      band: band.band,
+      shown: keptShown,
+      hidden: keptHidden,
+      signpost:
+        keptHidden.length === 0
+          ? null
+          : {
+              count: keptHidden.length,
+              label: `${String(keptHidden.length)} more you could start`,
+            },
+    };
+  });
+  if (displaced.length === 0) {
+    return { currentCycles: withoutOverdue.currentCycles, bands };
+  }
+  const laterIndex = bands.findIndex((band) => band.band.kind === "further");
+  if (laterIndex < 0) {
+    return {
+      currentCycles: withoutOverdue.currentCycles,
+      bands: [
+        ...bands,
+        {
+          band: { kind: "further" },
+          shown: displaced,
+          hidden: [],
+          signpost: null,
+        },
+      ],
+    };
+  }
+  const later = bands[laterIndex];
+  if (later === undefined) {
+    return { currentCycles: withoutOverdue.currentCycles, bands };
+  }
+  const nextBands = [...bands];
+  nextBands[laterIndex] = {
+    band: later.band,
+    shown: [...later.shown, ...displaced],
+    hidden: later.hidden,
+    signpost: later.signpost,
+  };
+  return { currentCycles: withoutOverdue.currentCycles, bands: nextBands };
+}
+
 export function focusMarkers(input: {
   readonly placement: DoPlacement;
   readonly blocked: boolean;
