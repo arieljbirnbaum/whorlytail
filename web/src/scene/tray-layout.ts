@@ -274,6 +274,30 @@ export function clampComponentScrollX(input: {
   return input.scrollX;
 }
 
+export function componentScrollCues(input: {
+  readonly scrollX: number;
+  readonly component: TrayComponentLayout;
+  readonly trayWidth: number;
+}): {
+  readonly canScrollLeft: boolean;
+  readonly canScrollRight: boolean;
+} {
+  const maxScroll = clampComponentScrollX({
+    scrollX: Number.POSITIVE_INFINITY,
+    component: input.component,
+    trayWidth: input.trayWidth,
+  });
+  const scrollX = clampComponentScrollX({
+    scrollX: input.scrollX,
+    component: input.component,
+    trayWidth: input.trayWidth,
+  });
+  return {
+    canScrollLeft: scrollX > 0.5,
+    canScrollRight: scrollX < maxScroll - 0.5,
+  };
+}
+
 export function matchingGoalIds(input: {
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly schedule: readonly SchedulePlacement[];

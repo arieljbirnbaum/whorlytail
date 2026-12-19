@@ -112,7 +112,16 @@ export function charsForWidth(width: number): number {
 
 export function truncate(value: string, max: number): string {
   if (value.length <= max) return value;
-  return `${value.slice(0, max - 1)}…`;
+  const budget = Math.max(1, max - 1);
+  const slice = value.slice(0, budget);
+  const breakAt = Math.max(
+    slice.lastIndexOf(" "),
+    slice.lastIndexOf("–"),
+    slice.lastIndexOf("-"),
+  );
+  const cut =
+    breakAt >= Math.floor(budget * 0.5) ? slice.slice(0, breakAt) : slice;
+  return `${cut.trimEnd()}…`;
 }
 
 export type PixiModule = typeof import("pixi.js");

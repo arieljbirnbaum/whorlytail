@@ -4,6 +4,7 @@ import { localPartsInZone } from "../../src/domain/datetime.ts";
 import type { WireTrackRow } from "../../src/domain/tracks.ts";
 import {
   applyScrollDelta,
+  calendarMinColumnWidth,
   centeredTrackIndex,
   clampTrackOriginX,
   columnWidths,
@@ -16,8 +17,10 @@ import {
   layoutCalendarTracks,
   layoutTrackColumns,
   MIN_CYCLE_LABEL_WIDTH_PX,
+  MOBILE_TRACK_PEEK_PX,
   nowPolyline,
   originToCenterFocus,
+  originToCenterFocusInInner,
   panScaleFocus,
   RHYTHM_HEIGHT_PX,
   resetScaleFraming,
@@ -786,6 +789,95 @@ test("track index at x hits columns and clamps outside the strip", () => {
   assert.equal(trackIndexAtX({ columns, x: second.x + 4 }), 1);
   assert.equal(trackIndexAtX({ columns, x: first.x - 20 }), 0);
   assert.equal(trackIndexAtX({ columns, x: 10_000 }), columns.length - 1);
+});
+
+test("a 390-wide Plan keeps one focused track with neighbour peeks", () => {
+  const tracks: WireTrackRow[] = [
+    {
+      track: "t/week",
+      cycles: [{ cycle: "c/w", interval: fixedInterval(0, WEEK) }],
+    },
+    {
+      track: "t/day",
+      cycles: [{ cycle: "c/d", interval: fixedInterval(0, DAY) }],
+    },
+    {
+      track: "t/hour",
+      cycles: [{ cycle: "c/h", interval: fixedInterval(0, HOUR * 6) }],
+    },
+  ];
+  const padLeft = 68;
+  const padRight = 12;
+  const minColumnWidth = calendarMinColumnWidth({
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    trackCount: tracks.length,
+  });
+  const inner = 390 - padLeft - padRight;
+  assert.equal(minColumnWidth, inner - MOBILE_TRACK_PEEK_PX * 2);
+  assert.ok(minColumnWidth >= 240);
+  const framed = layoutCalendarTracks({
+    tracks,
+    camera: {
+      viewedInstantMs: 0,
+      trackOriginX: 0,
+      timeZoom: DEFAULT_TIME_ZOOM,
+      scaleZoom: DEFAULT_SCALE_ZOOM,
+      scaleFocus: 1,
+    },
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    minColumnWidth,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+  });
+  const origin = originToCenterFocusInInner({
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    columns: layoutTrackColumns({
+      scales: framed.scales,
+      viewportWidth: 390,
+      padLeft,
+      padRight,
+      minColumnWidth,
+      compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+      trackOriginX: 0,
+      scaleZoom: DEFAULT_SCALE_ZOOM,
+      scaleFocus: 1,
+    }),
+    scaleFocus: 1,
+  });
+  const columns = layoutTrackColumns({
+    scales: framed.scales,
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    minColumnWidth,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+    trackOriginX: origin,
+    scaleZoom: DEFAULT_SCALE_ZOOM,
+    scaleFocus: 1,
+  });
+  const focused = columns[1];
+  const left = columns[0];
+  const right = columns[2];
+  if (focused === undefined || left === undefined || right === undefined) {
+    assert.fail("expected three laid out tracks");
+  }
+  assert.ok(focused.width >= 240);
+  assert.equal(centeredTrackIndex({ columns, viewportWidth: 390 }), 1);
+  assert.ok(left.visible);
+  assert.ok(right.visible);
+  assert.ok(left.x + left.width > 0);
+  assert.ok(right.x < 390);
+  const focusedLabel = cycleLabelFrame({
+    columnX: focused.x,
+    colInner: Math.max(24, focused.width - 6),
+    padLeft,
+  });
+  assert.ok(focusedLabel.innerTextWidth >= 160);
 });
 
 test("calendar layout orders tracks and clamps the origin", () => {

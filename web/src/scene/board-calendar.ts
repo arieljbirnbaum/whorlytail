@@ -1,5 +1,10 @@
 import type { IntentBus } from "../intent/bus.ts";
-import { cycleSpanLabel, formatNowLabel } from "../ui/labels.ts";
+import {
+  cycleSpanLabel,
+  formatNowLabel,
+  formatRhythmLabel,
+  formatTrackScaleLabel,
+} from "../ui/labels.ts";
 import {
   type BoardPaintInput,
   COLUMN_GAP,
@@ -14,15 +19,17 @@ import {
 } from "./board-paint-helpers.ts";
 import {
   type CalendarCamera,
+  calendarMinColumnWidth,
+  centeredTrackIndex,
   cycleBoundsMs,
   cycleLabelFrame,
   instantToY,
+  isMobileCalendarViewport,
   layoutCalendarTracks,
   MIN_CYCLE_LABEL_WIDTH_PX,
   nowPolyline,
   rhythmLabels,
   TRACK_COMPRESSED_MIN_WIDTH_PX,
-  TRACK_MIN_WIDTH_PX,
 } from "./projection.ts";
 
 type Container = PixiContainer;
@@ -79,13 +86,20 @@ export function paintCalendarLayer(input: {
     ground,
   } = input;
   const padLeft = calendarPadLeft(width);
+  const orderedCount = paint.tracks.length;
+  const minColumnWidth = calendarMinColumnWidth({
+    viewportWidth: width,
+    padLeft,
+    padRight: PAD_X,
+    trackCount: orderedCount,
+  });
   const layout = layoutCalendarTracks({
     tracks: paint.tracks,
     camera: input.camera,
     viewportWidth: width,
     padLeft,
     padRight: PAD_X,
-    minColumnWidth: TRACK_MIN_WIDTH_PX,
+    minColumnWidth,
     compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
   });
   const camera = layout.camera;
@@ -381,6 +395,21 @@ export function paintCalendarLayer(input: {
     padLeft,
   });
 
+  if (isMobileCalendarViewport(width) && tracks.length > 1) {
+    paintMobileScaleChrome({
+      pixi,
+      world: layer,
+      columns,
+      width,
+      calendarTop,
+      padLeft,
+      quiet,
+      ink,
+      viewedInstantMs,
+      timeZone: paint.timeZone,
+    });
+  }
+
   const polyline = nowPolyline({
     columns,
     nowMs: paint.nowMs,
@@ -409,6 +438,94 @@ export function paintCalendarLayer(input: {
     padLeft,
   });
   return { camera, cycleHits };
+}
+
+function paintMobileScaleChrome(input: {
+  readonly pixi: PixiModule;
+  readonly world: Container;
+  readonly columns: ReturnType<typeof layoutCalendarTracks>["columns"];
+  readonly width: number;
+  readonly calendarTop: number;
+  readonly padLeft: number;
+  readonly quiet: number;
+  readonly ink: number;
+  readonly viewedInstantMs: number;
+  readonly timeZone: string;
+}): void {
+  const focusIndex = centeredTrackIndex({
+    columns: input.columns,
+    viewportWidth: input.width,
+  });
+  const focused = input.columns[focusIndex];
+  if (focused === undefined) return;
+
+  const left = input.columns[focusIndex - 1];
+  if (left?.visible) {
+    const peek = new input.pixi.Text({
+      text: `← ${formatRhythmLabel({
+        instantMs: input.viewedInstantMs,
+        rhythmMs: left.scale.rhythmMs,
+        timeZone: input.timeZone,
+      })}`,
+      style: {
+        fontFamily: "Nunito, sans-serif",
+        fontSize: 10,
+        fill: input.quiet,
+      },
+    });
+    peek.x = 6;
+    peek.y = input.calendarTop + 8;
+    peek.alpha = 0.72;
+    input.world.addChild(peek);
+  }
+
+  const right = input.columns[focusIndex + 1];
+  if (right?.visible) {
+    const peek = new input.pixi.Text({
+      text: `${formatRhythmLabel({
+        instantMs: input.viewedInstantMs,
+        rhythmMs: right.scale.rhythmMs,
+        timeZone: input.timeZone,
+      })} →`,
+      style: {
+        fontFamily: "Nunito, sans-serif",
+        fontSize: 10,
+        fill: input.quiet,
+      },
+    });
+    peek.x = Math.max(input.padLeft, input.width - PAD_X - peek.width - 4);
+    peek.y = input.calendarTop + 8;
+    peek.alpha = 0.72;
+    input.world.addChild(peek);
+  }
+
+  const pager = new input.pixi.Container();
+  const scaleName = formatTrackScaleLabel(focused.scale.rhythmMs);
+  const name = new input.pixi.Text({
+    text: scaleName,
+    style: {
+      fontFamily: "Nunito, sans-serif",
+      fontSize: 11,
+      fontWeight: "700",
+      fill: input.ink,
+    },
+  });
+  const dotsWidth = input.columns.length * 10;
+  const clusterWidth = dotsWidth + 8 + name.width;
+  const clusterX = focused.x + focused.width / 2 - clusterWidth / 2;
+  for (const [index] of input.columns.entries()) {
+    const dot = new input.pixi.Graphics()
+      .circle(clusterX + index * 10 + 3, input.calendarTop + 14, 3)
+      .fill({
+        color: index === focusIndex ? input.ink : input.quiet,
+        alpha: index === focusIndex ? 0.85 : 0.35,
+      });
+    pager.addChild(dot);
+  }
+  name.x = clusterX + dotsWidth + 8;
+  name.y = input.calendarTop + 6;
+  pager.addChild(name);
+  input.world.addChild(pager);
 }
 
 function paintAlignHairline(input: {

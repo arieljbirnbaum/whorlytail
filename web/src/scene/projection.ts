@@ -22,6 +22,12 @@ export const TRACK_MIN_WIDTH_PX = 148;
 /** Floor width for a compressed peripheral track when the scale axis is zoomed. */
 export const TRACK_COMPRESSED_MIN_WIDTH_PX = 72;
 
+/** Portrait Plan keeps one focused track with neighbour peeks at this width. */
+export const MOBILE_CALENDAR_VIEWPORT_PX = 640;
+
+/** Visible sliver of the coarser/finer neighbour on each side of the focused track. */
+export const MOBILE_TRACK_PEEK_PX = 28;
+
 export const TIME_ZOOM_MIN = 0.4;
 export const TIME_ZOOM_MAX = 4;
 export const SCALE_ZOOM_MIN = 1;
@@ -341,6 +347,28 @@ export function calendarInnerWidth(input: {
   return Math.max(1, input.viewportWidth - input.padLeft - input.padRight);
 }
 
+export function isMobileCalendarViewport(viewportWidth: number): boolean {
+  return viewportWidth <= MOBILE_CALENDAR_VIEWPORT_PX;
+}
+
+export function calendarMinColumnWidth(input: {
+  readonly viewportWidth: number;
+  readonly padLeft: number;
+  readonly padRight: number;
+  readonly trackCount: number;
+}): number {
+  if (!isMobileCalendarViewport(input.viewportWidth) || input.trackCount <= 1) {
+    return TRACK_MIN_WIDTH_PX;
+  }
+  const inner = calendarInnerWidth({
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+  });
+  const focused = inner - MOBILE_TRACK_PEEK_PX * 2;
+  return Math.max(TRACK_MIN_WIDTH_PX, focused);
+}
+
 export function columnWidths(input: {
   readonly trackCount: number;
   readonly viewportWidth: number;
@@ -502,6 +530,36 @@ export function originToCenterFocus(input: {
   return focusMid - viewportCenter;
 }
 
+export function originToCenterFocusInInner(input: {
+  readonly viewportWidth: number;
+  readonly padLeft: number;
+  readonly padRight: number;
+  readonly columns: readonly TrackColumnLayout[];
+  readonly scaleFocus: number;
+}): number {
+  if (input.columns.length === 0) return 0;
+  const focus = clampScaleFocus({
+    scaleFocus: input.scaleFocus,
+    trackCount: input.columns.length,
+  });
+  const leftIndex = Math.floor(focus);
+  const rightIndex = Math.min(input.columns.length - 1, Math.ceil(focus));
+  const left = input.columns[leftIndex];
+  const right = input.columns[rightIndex];
+  if (left === undefined || right === undefined) return 0;
+  const mix = focus - leftIndex;
+  const leftMid = left.x + left.width / 2;
+  const rightMid = right.x + right.width / 2;
+  const focusMid = leftMid + mix * (rightMid - leftMid);
+  const inner = calendarInnerWidth({
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+  });
+  const innerCenter = input.padLeft + inner / 2;
+  return focusMid - innerCenter;
+}
+
 export type CalendarTrackLayout = {
   readonly tracks: readonly WireTrackRow[];
   readonly camera: CalendarCamera;
@@ -655,6 +713,45 @@ export function panCalendarHorizontally(input: {
     scaleZoom: camera.scaleZoom,
     scaleFocus: camera.scaleFocus,
   };
+}
+
+export function snapCameraToNearestTrack(input: {
+  readonly camera: CalendarCamera;
+  readonly tracks: readonly WireTrackRow[];
+  readonly viewportWidth: number;
+  readonly padLeft: number;
+  readonly padRight: number;
+  readonly minColumnWidth: number;
+  readonly compressedMinWidth: number;
+}): CalendarCamera {
+  const layout = layoutCalendarTracks({
+    tracks: input.tracks,
+    camera: input.camera,
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+    minColumnWidth: input.minColumnWidth,
+    compressedMinWidth: input.compressedMinWidth,
+  });
+  const index = centeredTrackIndex({
+    columns: layout.columns,
+    viewportWidth: input.viewportWidth,
+  });
+  return recenterScaleFocus({
+    camera: {
+      viewedInstantMs: layout.camera.viewedInstantMs,
+      trackOriginX: layout.camera.trackOriginX,
+      timeZoom: layout.camera.timeZoom,
+      scaleZoom: layout.camera.scaleZoom,
+      scaleFocus: index,
+    },
+    tracks: input.tracks,
+    viewportWidth: input.viewportWidth,
+    padLeft: input.padLeft,
+    padRight: input.padRight,
+    minColumnWidth: input.minColumnWidth,
+    compressedMinWidth: input.compressedMinWidth,
+  });
 }
 
 export function recenterScaleFocus(input: {

@@ -9,6 +9,7 @@ import {
 } from "./board-paint-helpers.ts";
 import {
   clampTrayScrollY,
+  componentScrollCues,
   layoutTrayGraph,
   matchingGoalIds,
   stackComponents,
@@ -34,6 +35,7 @@ export function paintTrayLayer(input: {
   readonly marigold: number;
   readonly quiet: number;
   readonly surface: number;
+  readonly didDrag: () => boolean;
 }): {
   readonly trayScrollY: number;
   readonly lastTrayLayout: TrayGraphLayout;
@@ -51,6 +53,7 @@ export function paintTrayLayer(input: {
     marigold,
     quiet,
     surface,
+    didDrag,
   } = input;
 
   const layout = layoutTrayGraph({
@@ -189,6 +192,7 @@ export function paintTrayLayer(input: {
     chip.cursor = "pointer";
     const goalId = rect.goal;
     chip.on("pointertap", () => {
+      if (didDrag()) return;
       bus.publish({ kind: "selectGoal", goal: goalId });
       bus.publish({ kind: "openGoalEdit", goal: goalId });
     });
@@ -207,5 +211,74 @@ export function paintTrayLayer(input: {
     label.y = rect.y + 8;
     clip.addChild(label);
   }
+
+  for (const [index, component] of layout.components.entries()) {
+    const cues = componentScrollCues({
+      scrollX: input.componentScrollX.get(index) ?? 0,
+      component,
+      trayWidth: width,
+    });
+    if (!cues.canScrollLeft && !cues.canScrollRight) continue;
+    const member = new Set(component.goals);
+    const band = rects.filter((rect) => member.has(rect.goal));
+    if (band.length === 0) continue;
+    let top = band[0]?.y ?? 0;
+    let bottom = top;
+    for (const rect of band) {
+      top = Math.min(top, rect.y);
+      bottom = Math.max(bottom, rect.y + rect.height);
+    }
+    if (bottom < 0 || top > trayHeight) continue;
+    const midY = (Math.max(0, top) + Math.min(trayHeight, bottom)) / 2;
+    if (cues.canScrollLeft) {
+      paintTrayScrollCue({
+        pixi,
+        world: clip,
+        x: 10,
+        y: midY,
+        direction: "left",
+        quiet,
+        surface,
+      });
+    }
+    if (cues.canScrollRight) {
+      paintTrayScrollCue({
+        pixi,
+        world: clip,
+        x: width - 10,
+        y: midY,
+        direction: "right",
+        quiet,
+        surface,
+      });
+    }
+  }
   return { trayScrollY, lastTrayLayout };
+}
+
+function paintTrayScrollCue(input: {
+  readonly pixi: PixiModule;
+  readonly world: Container;
+  readonly x: number;
+  readonly y: number;
+  readonly direction: "left" | "right";
+  readonly quiet: number;
+  readonly surface: number;
+}): void {
+  const fade = new input.pixi.Graphics()
+    .rect(input.direction === "left" ? 0 : input.x - 18, input.y - 18, 28, 36)
+    .fill({ color: input.surface, alpha: 0.72 });
+  input.world.addChild(fade);
+  const glyph = new input.pixi.Text({
+    text: input.direction === "left" ? "‹" : "›",
+    style: {
+      fontFamily: "Nunito, sans-serif",
+      fontSize: 18,
+      fontWeight: "700",
+      fill: input.quiet,
+    },
+  });
+  glyph.x = input.x - (input.direction === "left" ? 4 : 6);
+  glyph.y = input.y - 12;
+  input.world.addChild(glyph);
 }

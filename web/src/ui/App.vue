@@ -546,6 +546,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
     <header ref="barRoot" class="bar" :data-menu="overflowOpen ? 'open' : 'closed'">
       <div class="bar-start">
         <p class="brand">Whorlytail</p>
+        <p class="brand-mark" aria-hidden="true">W</p>
         <div
           class="bar-main"
           id="session-actions"

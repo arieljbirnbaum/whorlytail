@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GoalRecord } from "../../src/domain/goals.ts";
 import {
+  clampComponentScrollX,
   clampTrayScrollY,
+  componentScrollCues,
   layoutTrayGraph,
   matchingGoalIds,
   stackComponents,
@@ -181,6 +183,57 @@ test("search matches unscheduled titles", () => {
     }),
     [],
   );
+});
+
+test("each goal tree keeps its own horizontal scroll and edge cues", () => {
+  const goals = new Map([
+    ["g/parent", goal("g/parent", "Parent tree")],
+    ["g/child", goal("g/child", "Child tree")],
+    ["g/other", goal("g/other", "Other root")],
+    ["g/leaf", goal("g/leaf", "Other child")],
+  ]);
+  const layout = layoutTrayGraph({
+    goals,
+    parents: [
+      { child: "g/child", parent: "g/parent" },
+      { child: "g/leaf", parent: "g/other" },
+    ],
+    blocks: [],
+    schedule: [],
+  });
+  assert.equal(layout.components.length, 2);
+  const first = layout.components[0];
+  const second = layout.components[1];
+  if (first === undefined || second === undefined) {
+    assert.fail("expected two goal trees");
+  }
+  const trayWidth = 390;
+  const firstMax = clampComponentScrollX({
+    scrollX: 10_000,
+    component: first,
+    trayWidth,
+  });
+  const secondHeld = clampComponentScrollX({
+    scrollX: 0,
+    component: second,
+    trayWidth,
+  });
+  assert.ok(firstMax > 0);
+  assert.equal(secondHeld, 0);
+  const scrolled = componentScrollCues({
+    scrollX: firstMax,
+    component: first,
+    trayWidth,
+  });
+  assert.equal(scrolled.canScrollLeft, true);
+  assert.equal(scrolled.canScrollRight, false);
+  const parked = componentScrollCues({
+    scrollX: 0,
+    component: first,
+    trayWidth,
+  });
+  assert.equal(parked.canScrollLeft, false);
+  assert.equal(parked.canScrollRight, true);
 });
 
 test("tray scroll clamps to content", () => {

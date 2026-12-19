@@ -119,6 +119,13 @@ export function formatNowLabel(input: {
   return `Now · ${dayMonth(parts)}`;
 }
 
+export function formatTrackScaleLabel(rhythmMs: number): string {
+  const kind = rhythmKind(rhythmMs);
+  if (kind === "week") return "Weekly";
+  if (kind === "day") return "Daily";
+  return "Hourly";
+}
+
 export function formatRhythmLabel(input: {
   readonly instantMs: number;
   readonly rhythmMs: number;
