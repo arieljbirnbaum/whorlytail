@@ -1020,6 +1020,7 @@ label {
   display: grid;
   place-items: center;
   padding: 0.75rem;
+  overflow: auto;
   background: color-mix(in srgb, var(--wt-ink) 28%, transparent);
 }
 
@@ -1036,6 +1037,11 @@ label {
   border-radius: 0.85rem;
   box-shadow: 0 1rem 2.5rem color-mix(in srgb, var(--wt-ink) 22%, transparent);
   animation: wt-rise 160ms ease-out;
+}
+
+.goal-edit-panel.goal-card {
+  overflow: visible;
+  max-height: none;
 }
 
 .goal-card-top {
