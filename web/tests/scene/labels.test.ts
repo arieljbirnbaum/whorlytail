@@ -109,6 +109,31 @@ test("multi-cycle track headings use one overall date span", () => {
   );
 });
 
+test("tracks whose cycles cannot be dated say so", () => {
+  assert.equal(
+    trackHeading({
+      track: {
+        track: "track/undated",
+        cycles: [
+          {
+            cycle: "cycle/bad",
+            interval: {
+              startTime: {
+                wall: { local: "not-a-stamp", timeZone: "UTC" },
+              },
+              endTime: {
+                wall: { local: "also-bad", timeZone: "UTC" },
+              },
+            },
+          },
+        ],
+      },
+      timeZone: "UTC",
+    }),
+    "Undated cycles",
+  );
+});
+
 test("unresolvable cycles do not pull a track heading to 1970", () => {
   const start = Date.parse("2026-12-15T00:00:00.000Z");
   assert.equal(

@@ -47,6 +47,18 @@ export type LocalParts = {
   readonly second: number;
 };
 
+export const MS_PER_HOUR = 60 * 60 * 1000;
+export const MS_PER_DAY = 24 * MS_PER_HOUR;
+export const WEEKISH_MS = 6 * MS_PER_DAY;
+
+export type RhythmKind = "week" | "day" | "hour";
+
+export function rhythmKind(rhythmMs: number): RhythmKind {
+  if (rhythmMs >= WEEKISH_MS) return "week";
+  if (rhythmMs >= MS_PER_DAY) return "day";
+  return "hour";
+}
+
 export function resolveInstantMs(value: WireDateTime): number | null {
   if ("fixed" in value) {
     const ms = Date.parse(value.fixed.instant);
@@ -154,8 +166,8 @@ export function floorLocalHoursMs(input: {
 }): number | null {
   const parts = localPartsInZone(input.instantMs, input.timeZone);
   if (parts === null) return null;
-  const stepHours = Math.max(1, input.stepHours);
-  const hour = Math.floor(parts.hour / stepHours) * stepHours;
+  if (input.stepHours < 1) return null;
+  const hour = Math.floor(parts.hour / input.stepHours) * input.stepHours;
   return resolveLocalStamp(
     {
       year: parts.year,
@@ -178,37 +190,6 @@ export function addLocalDaysMs(input: {
   if (parts === null) return null;
   const shifted = shiftCivilDays(parts, input.days);
   return resolveLocalStamp(shifted, input.timeZone);
-}
-
-export function addLocalHoursMs(input: {
-  readonly instantMs: number;
-  readonly hours: number;
-  readonly timeZone: string;
-}): number | null {
-  const parts = localPartsInZone(input.instantMs, input.timeZone);
-  if (parts === null) return null;
-  let hour = parts.hour + input.hours;
-  let dayShift = 0;
-  while (hour >= 24) {
-    hour -= 24;
-    dayShift += 1;
-  }
-  while (hour < 0) {
-    hour += 24;
-    dayShift -= 1;
-  }
-  const shifted = shiftCivilDays(parts, dayShift);
-  return resolveLocalStamp(
-    {
-      year: shifted.year,
-      month: shifted.month,
-      day: shifted.day,
-      hour,
-      minute: parts.minute,
-      second: parts.second,
-    },
-    input.timeZone,
-  );
 }
 
 export function sameLocalDay(

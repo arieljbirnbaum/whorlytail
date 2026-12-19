@@ -1,7 +1,10 @@
 import {
   type LocalParts,
   localPartsInZone,
+  MS_PER_DAY,
+  MS_PER_HOUR,
   resolveInstantMs,
+  rhythmKind,
 } from "../domain/datetime.ts";
 import type { GoalState } from "../domain/goals.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
@@ -20,10 +23,6 @@ const MONTHS: readonly string[] = [
   "Nov",
   "Dec",
 ];
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const HOUR_MS = 60 * 60 * 1000;
-const WEEKISH_MS = 6 * DAY_MS;
 
 const weekdayFormatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -54,7 +53,7 @@ export function trackHeading(input: {
     if (minStartMs === null || startMs < minStartMs) minStartMs = startMs;
     if (maxEndMs === null || endMs > maxEndMs) maxEndMs = endMs;
   }
-  if (minStartMs === null || maxEndMs === null) return "Cycle";
+  if (minStartMs === null || maxEndMs === null) return "Undated cycles";
   return cycleSpanLabel({
     startMs: minStartMs,
     endMs: maxEndMs,
@@ -75,10 +74,10 @@ export function cycleSpanLabel(input: {
   const end = localPartsInZone(endMs, input.timeZone);
   if (start === null || end === null) return "Cycle";
   const duration = endMs - startMs;
-  if (duration >= 5 * DAY_MS && duration <= 9 * DAY_MS) {
+  if (duration >= 5 * MS_PER_DAY && duration <= 9 * MS_PER_DAY) {
     return `Week of ${dayMonth(start)}`;
   }
-  if (duration > 0 && duration <= 36 * HOUR_MS) {
+  if (duration > 0 && duration <= 36 * MS_PER_HOUR) {
     return dayMonth(start);
   }
   const startText = dayMonth(start);
@@ -112,8 +111,9 @@ export function formatRhythmLabel(input: {
 }): string {
   const parts = localPartsInZone(input.instantMs, input.timeZone);
   if (parts === null) return "";
-  if (input.rhythmMs >= WEEKISH_MS) return dayMonth(parts);
-  if (input.rhythmMs >= DAY_MS) {
+  const kind = rhythmKind(input.rhythmMs);
+  if (kind === "week") return dayMonth(parts);
+  if (kind === "day") {
     const weekday = weekdayShort(input.instantMs, input.timeZone);
     if (weekday === null) return dayMonth(parts);
     return `${weekday} ${dayMonth(parts)}`;

@@ -1,18 +1,17 @@
 import {
   addLocalDaysMs,
-  addLocalHoursMs,
   floorLocalHoursMs,
+  MS_PER_DAY,
+  MS_PER_HOUR,
   resolveInstantMs,
+  rhythmKind,
   startOfLocalDayMs,
   startOfLocalIsoWeekMs,
 } from "../domain/datetime.ts";
 import type { WireCycleRow, WireTrackRow } from "../domain/tracks.ts";
 import { formatRhythmLabel } from "../ui/labels.ts";
 
-const MS_PER_HOUR = 60 * 60 * 1000;
-const MS_PER_DAY = 24 * MS_PER_HOUR;
 const MS_PER_WEEK = 7 * MS_PER_DAY;
-const WEEKISH_MS = 6 * MS_PER_DAY;
 
 /** Target pixel height of one rhythm unit (a typical cycle on that track). */
 export const RHYTHM_HEIGHT_PX = 96;
@@ -290,10 +289,11 @@ function floorRhythmTickMs(input: {
   readonly rhythmMs: number;
   readonly timeZone: string;
 }): number {
-  if (input.rhythmMs >= WEEKISH_MS) {
+  const kind = rhythmKind(input.rhythmMs);
+  if (kind === "week") {
     const weekStart = startOfLocalIsoWeekMs(input.instantMs, input.timeZone);
     if (weekStart !== null) return weekStart;
-  } else if (input.rhythmMs >= MS_PER_DAY) {
+  } else if (kind === "day") {
     const dayStart = startOfLocalDayMs(input.instantMs, input.timeZone);
     if (dayStart !== null) return dayStart;
   } else {
@@ -312,25 +312,22 @@ function nextRhythmTickMs(input: {
   readonly rhythmMs: number;
   readonly timeZone: string;
 }): number | null {
-  if (input.rhythmMs >= WEEKISH_MS) {
+  const kind = rhythmKind(input.rhythmMs);
+  if (kind === "week") {
     return addLocalDaysMs({
       instantMs: input.instantMs,
       days: 7 * Math.max(1, Math.round(input.rhythmMs / MS_PER_WEEK)),
       timeZone: input.timeZone,
     });
   }
-  if (input.rhythmMs >= MS_PER_DAY) {
+  if (kind === "day") {
     return addLocalDaysMs({
       instantMs: input.instantMs,
       days: Math.max(1, Math.round(input.rhythmMs / MS_PER_DAY)),
       timeZone: input.timeZone,
     });
   }
-  return addLocalHoursMs({
-    instantMs: input.instantMs,
-    hours: hourStep(input.rhythmMs),
-    timeZone: input.timeZone,
-  });
+  return input.instantMs + hourStep(input.rhythmMs) * MS_PER_HOUR;
 }
 
 function previousRhythmTickMs(input: {
@@ -338,25 +335,22 @@ function previousRhythmTickMs(input: {
   readonly rhythmMs: number;
   readonly timeZone: string;
 }): number | null {
-  if (input.rhythmMs >= WEEKISH_MS) {
+  const kind = rhythmKind(input.rhythmMs);
+  if (kind === "week") {
     return addLocalDaysMs({
       instantMs: input.instantMs,
       days: -7 * Math.max(1, Math.round(input.rhythmMs / MS_PER_WEEK)),
       timeZone: input.timeZone,
     });
   }
-  if (input.rhythmMs >= MS_PER_DAY) {
+  if (kind === "day") {
     return addLocalDaysMs({
       instantMs: input.instantMs,
       days: -Math.max(1, Math.round(input.rhythmMs / MS_PER_DAY)),
       timeZone: input.timeZone,
     });
   }
-  return addLocalHoursMs({
-    instantMs: input.instantMs,
-    hours: -hourStep(input.rhythmMs),
-    timeZone: input.timeZone,
-  });
+  return input.instantMs - hourStep(input.rhythmMs) * MS_PER_HOUR;
 }
 
 function hourStep(rhythmMs: number): number {
