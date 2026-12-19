@@ -881,7 +881,8 @@ function coalescePending(
   pending: readonly BacklogCommand[],
   command: BacklogCommand,
 ): readonly BacklogCommand[] {
-  if (pending.length < 2) return [...pending, command];
+  const inFlightHead = 1;
+  if (pending.length <= inFlightHead) return [...pending, command];
   const tail = pending[pending.length - 1];
   if (tail === undefined) return [...pending, command];
   if (!sameOutcomeTarget(tail.mutation, command.mutation)) {

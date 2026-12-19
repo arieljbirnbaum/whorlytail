@@ -171,7 +171,7 @@ instance HasObjectCodec WireBacklogCommand where
         (,)
           <$> goalField .= fst
           <*> outcomeField .= snd
-      appendRemarkFields =
+      cycleRemarkFields =
         (,)
           <$> cycleField .= fst
           <*> remarkField .= snd
@@ -203,9 +203,9 @@ instance HasObjectCodec WireBacklogCommand where
         WireSetGoalOutcome goalId outcome ->
           ("setGoalOutcome", mapToEncoder (goalId, outcome) setGoalOutcomeFields)
         WireAppendCycleRemark cycleId remark ->
-          ("appendCycleRemark", mapToEncoder (cycleId, remark) appendRemarkFields)
+          ("appendCycleRemark", mapToEncoder (cycleId, remark) cycleRemarkFields)
         WireRemoveCycleRemark cycleId remark ->
-          ("removeCycleRemark", mapToEncoder (cycleId, remark) appendRemarkFields)
+          ("removeCycleRemark", mapToEncoder (cycleId, remark) cycleRemarkFields)
         WireFinishCycle cycleId -> ("finishCycle", mapToEncoder cycleId cycleField)
         WireUnfinishCycle cycleId -> ("unfinishCycle", mapToEncoder cycleId cycleField)
         WireBulk commands -> ("bulk", mapToEncoder commands commandsField)
@@ -243,12 +243,12 @@ instance HasObjectCodec WireBacklogCommand where
             ),
             ( "appendCycleRemark",
               ( "appendCycleRemark",
-                mapToDecoder (uncurry WireAppendCycleRemark) appendRemarkFields
+                mapToDecoder (uncurry WireAppendCycleRemark) cycleRemarkFields
               )
             ),
             ( "removeCycleRemark",
               ( "removeCycleRemark",
-                mapToDecoder (uncurry WireRemoveCycleRemark) appendRemarkFields
+                mapToDecoder (uncurry WireRemoveCycleRemark) cycleRemarkFields
               )
             ),
             ("finishCycle", ("finishCycle", mapToDecoder WireFinishCycle cycleField)),
