@@ -92,14 +92,14 @@ printf '%s\n' cabal2 >>core/README.md
 git add core/README.md
 git commit -q -m core-readme
 core_readme=$(git rev-parse HEAD)
-must_print "core README.md" "code=false" \
+must_print "core README.md" "code=true" \
   "$classify" pull_request "$mixed" "$core_readme"
 
 printf '%s\n' log2 >>core/CHANGELOG.md
 git add core/CHANGELOG.md
 git commit -q -m core-changelog
 core_changelog=$(git rev-parse HEAD)
-must_print "core CHANGELOG.md" "code=false" \
+must_print "core CHANGELOG.md" "code=true" \
   "$classify" pull_request "$core_readme" "$core_changelog"
 
 printf '%s\n' workflow2 >>.github/workflows/ci.yml

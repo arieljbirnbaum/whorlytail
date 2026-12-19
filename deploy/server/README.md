@@ -18,7 +18,7 @@ The SSH user must be able to `sudo` without a password (`sudo -n`). The host key
 
 ## What CI runs
 
-Pushing the default branch runs the full [CI](../../.github/workflows/ci.yml) suite: tests, lints, the Lean spec, the differential suite, browser runs, the Cabal store and GHCup caches, Lean packages, the npm install, and the arm64 server build with the `whorlytail-server-linux-arm64` upload. A newer master push cancels the previous run. It does not deploy. A pull request that only changes non-code paths (`docs/`, `*.md` at any depth, `LICENSE`, `.cursor/`, `.vscode/`) skips those heavy jobs; pushes to master still build and upload the arm64 artifact.
+Pushing the default branch runs the full [CI](../../.github/workflows/ci.yml) suite: tests, lints, the Lean spec, the differential suite, browser runs, the Cabal store and GHCup caches, Lean packages, the npm install, and the arm64 server build with the `whorlytail-server-linux-arm64` upload. A newer master push cancels the previous run. It does not deploy. A pull request that only changes non-code paths (`docs/`, `*.md` at any depth except `core/README.md` and `core/CHANGELOG.md`, `LICENSE`, `.cursor/`, `.vscode/`) skips those heavy jobs; those two core files are Cabal `extra-doc-files` and still count as code. Pushes to master still build and upload the arm64 artifact.
 
 A red run of that push is a failed check or an infrastructure failure: GHCup, Hackage, the Lean cache, npm, the runner, or a `lean-fmt` rebuild when its cache misses. If `core`, `spec`, or `npm ci` fails, that job's cache save is lost. If `server-arm64` fails, it leaves no artifact, so deploy installs nothing until that job is rerun.
 

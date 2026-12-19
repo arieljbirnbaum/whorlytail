@@ -54,6 +54,11 @@ path_is_non_code() {
     docs/*|.cursor/*|.vscode/*|LICENSE)
       return 0
       ;;
+    # Cabal extra-doc-files for the core package. A rename or delete
+    # must still run core CI.
+    core/README.md|core/CHANGELOG.md)
+      return 1
+      ;;
     *.md)
       return 0
       ;;
