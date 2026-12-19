@@ -185,6 +185,7 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
 });
 
 async function signUp(page: Page, username: string): Promise<void> {
+  await page.getByRole("tab", { name: "Sign up" }).click();
   const form = page.getByRole("form", { name: "Sign up" });
   await form.getByLabel("Invite code").fill(invite);
   await form.getByLabel("Username").fill(username);
@@ -237,15 +238,22 @@ async function addGoal(
     .getAttribute("data-backlog-version");
   const before = raw === null ? 0 : Number(raw);
   await page.locator("#add-goal-fab").click();
-  const modal = page.locator("#goal-edit-modal");
-  await expect(modal).toBeVisible();
-  await modal.getByLabel("Goal title").fill(title);
-  if (description.length > 0) {
-    await modal.getByRole("textbox", { name: "Goal description" }).click();
-    await page.keyboard.type(description);
+  const firstGoal = page.locator("#first-goal-prompt");
+  if (await firstGoal.isVisible()) {
+    await firstGoal.getByLabel("Goal title").fill(title);
+    await firstGoal.getByRole("button", { name: "Add goal" }).click();
+    await expect(firstGoal).toBeHidden();
+  } else {
+    const modal = page.locator("#goal-edit-modal");
+    await expect(modal).toBeVisible();
+    await modal.getByLabel("Goal title").fill(title);
+    if (description.length > 0) {
+      await modal.getByRole("textbox", { name: "Goal description" }).click();
+      await page.keyboard.type(description);
+    }
+    await modal.getByRole("button", { name: "Close" }).click();
+    await expect(modal).toBeHidden();
   }
-  await modal.getByRole("button", { name: "Close" }).click();
-  await expect(modal).toBeHidden();
   await expect
     .poll(async () => {
       const next = await page

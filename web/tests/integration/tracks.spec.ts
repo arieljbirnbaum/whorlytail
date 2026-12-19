@@ -88,6 +88,7 @@ test("Tracks panel can add a second track and remove an empty track", async ({
 });
 
 async function signUp(page: Page, username: string): Promise<void> {
+  await page.getByRole("tab", { name: "Sign up" }).click();
   const form = page.getByRole("form", { name: "Sign up" });
   await form.getByLabel("Invite code").fill(invite);
   await form.getByLabel("Username").fill(username);

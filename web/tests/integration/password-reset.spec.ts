@@ -84,6 +84,7 @@ test("verifies email and resets password from the auth screen", async ({
 });
 
 async function signUp(page: Page, username: string): Promise<void> {
+  await page.getByRole("tab", { name: "Sign up" }).click();
   await page
     .getByRole("form", { name: "Sign up" })
     .getByLabel("Invite code")

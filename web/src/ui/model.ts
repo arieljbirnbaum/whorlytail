@@ -1,4 +1,8 @@
 import { type ComputedRef, computed, type Ref, ref } from "vue";
+import {
+  boardHasNoCycles,
+  emptyTracksBesidePopulated,
+} from "../domain/board-empty.ts";
 import type { DependencyEdge } from "../domain/dependencies.ts";
 import { type DoExperiments, initialDoExperiments } from "../domain/do.ts";
 import { reviewableCycles } from "../domain/focus.ts";
@@ -41,7 +45,9 @@ export type GoalEditTarget =
   | { readonly kind: "edit"; readonly goal: string };
 
 export type UiModel = {
-  readonly mode: Ref<"auth" | "workspace">;
+  readonly mode: Ref<"boot" | "auth" | "workspace">;
+  readonly retryVisible: Ref<boolean>;
+  readonly firstGoalOpen: Ref<boolean>;
   readonly noticeText: Ref<string>;
   readonly noticeTone: Ref<NoticeTone>;
   readonly who: Ref<string | null>;
@@ -77,6 +83,8 @@ export type UiModel = {
   readonly showBoardEmpty: ComputedRef<boolean>;
   readonly showAddTrack: ComputedRef<boolean>;
   readonly showAddCycle: ComputedRef<boolean>;
+  readonly showEmptyTrackHints: ComputedRef<boolean>;
+  readonly emptyTracks: ComputedRef<readonly WireTrackRow[]>;
   readonly boardEmptyCopy: ComputedRef<string>;
   readonly reviewHeading: ComputedRef<string>;
   readonly finishedCycles: ComputedRef<ReadonlySet<string>>;
@@ -97,6 +105,7 @@ export type UiModel = {
   finishCycle(cycle: string): void;
   openGoalEdit(goal: string | null): void;
   closeGoalEdit(): void;
+  closeFirstGoal(): void;
   setTrayDock(dock: "top" | "bottom"): void;
   setSearchQuery(query: string): void;
   stepSearch(delta: number): void;
@@ -107,7 +116,9 @@ export type UiModel = {
 };
 
 export function createUiModel(): UiModel {
-  const mode = ref<"auth" | "workspace">("auth");
+  const mode = ref<"boot" | "auth" | "workspace">("boot");
+  const retryVisible = ref(false);
+  const firstGoalOpen = ref(false);
   const noticeText = ref("");
   const noticeTone = ref<NoticeTone>("clear");
   const who = ref<string | null>(null);
@@ -220,8 +231,7 @@ export function createUiModel(): UiModel {
 
   const showBoardEmpty = computed((): boolean => {
     if (!planReady.value || focusOpen.value) return false;
-    if (tracks.value.length === 0) return true;
-    return emptyTrackTarget.value !== null;
+    return boardHasNoCycles(tracks.value);
   });
 
   const showAddTrack = computed(
@@ -230,6 +240,17 @@ export function createUiModel(): UiModel {
 
   const showAddCycle = computed(
     () => showBoardEmpty.value && emptyTrackTarget.value !== null,
+  );
+
+  const emptyTracks = computed((): readonly WireTrackRow[] =>
+    tracks.value.filter((row) => row.cycles.length === 0),
+  );
+
+  const showEmptyTrackHints = computed(
+    () =>
+      planReady.value &&
+      !focusOpen.value &&
+      emptyTracksBesidePopulated(tracks.value),
   );
 
   const boardEmptyCopy = computed((): string => {
@@ -267,6 +288,7 @@ export function createUiModel(): UiModel {
       reviewNotes.value = emptyReviewPlanNotes();
       selectedGoal.value = null;
       goalEdit.value = null;
+      firstGoalOpen.value = false;
       searchQuery.value = "";
       searchFocusIndex.value = 0;
       goals.value = new Map();
@@ -278,6 +300,7 @@ export function createUiModel(): UiModel {
       timeZone.value = null;
       return;
     }
+    firstGoalOpen.value = false;
     focusOpen.value = loadFocusOpen(next.plan, browserFocusStorage());
     reviewNotes.value = loadReviewPlanNotes(next.plan, browserReviewStorage());
   }
@@ -288,7 +311,10 @@ export function createUiModel(): UiModel {
     if (openId !== undefined) {
       saveFocusOpen(openId, open, browserFocusStorage());
     }
-    if (open) goalEdit.value = null;
+    if (open) {
+      goalEdit.value = null;
+      firstGoalOpen.value = false;
+    }
   }
 
   function toggleFocus(): void {
@@ -426,16 +452,27 @@ export function createUiModel(): UiModel {
 
   function openGoalEdit(goal: string | null): void {
     if (goal === null) {
+      if (goals.value.size === 0) {
+        firstGoalOpen.value = true;
+        goalEdit.value = null;
+        selectedGoal.value = null;
+        return;
+      }
       goalEdit.value = { kind: "create" };
       selectedGoal.value = null;
       return;
     }
+    firstGoalOpen.value = false;
     goalEdit.value = { kind: "edit", goal };
     selectedGoal.value = goal;
   }
 
   function closeGoalEdit(): void {
     goalEdit.value = null;
+  }
+
+  function closeFirstGoal(): void {
+    firstGoalOpen.value = false;
   }
 
   function setTrayDock(dock: "top" | "bottom"): void {
@@ -485,6 +522,8 @@ export function createUiModel(): UiModel {
 
   return {
     mode,
+    retryVisible,
+    firstGoalOpen,
     noticeText,
     noticeTone,
     who,
@@ -520,6 +559,8 @@ export function createUiModel(): UiModel {
     showBoardEmpty,
     showAddTrack,
     showAddCycle,
+    showEmptyTrackHints,
+    emptyTracks,
     boardEmptyCopy,
     reviewHeading,
     finishedCycles,
@@ -540,6 +581,7 @@ export function createUiModel(): UiModel {
     finishCycle,
     openGoalEdit,
     closeGoalEdit,
+    closeFirstGoal,
     setTrayDock,
     setSearchQuery,
     stepSearch,

@@ -114,6 +114,9 @@ export function wrapViewActionsForUndo(input: {
       stack.clear();
       actions.openPlan(plan);
     },
+    retryLoad: () => {
+      actions.retryLoad();
+    },
     addGoal: (plan, title, description) => {
       const goal = actions.addGoal(plan, title, description);
       if (goal.length === 0) return goal;

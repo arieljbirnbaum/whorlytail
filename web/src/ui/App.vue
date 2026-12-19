@@ -5,6 +5,7 @@ import type { GoalState } from "../domain/goals.ts";
 import AuthPanel from "../shell/AuthPanel.vue";
 import CycleCard from "../shell/CycleCard.vue";
 import DoExperimentsPanel from "../shell/DoExperimentsPanel.vue";
+import FirstGoalPrompt from "../shell/FirstGoalPrompt.vue";
 import FocusPanel from "../shell/FocusPanel.vue";
 import GoalEditModal from "../shell/GoalEditModal.vue";
 import PlanBoardLeaf from "../shell/PlanBoardLeaf.vue";
@@ -31,6 +32,8 @@ const bus = injectedBus;
 const actionsRef = injectedActions;
 
 const mode = model.mode;
+const retryVisible = model.retryVisible;
+const firstGoalOpen = model.firstGoalOpen;
 const noticeText = model.noticeText;
 const noticeTone = model.noticeTone;
 const who = model.who;
@@ -66,6 +69,8 @@ const boardEmptyCopy = model.boardEmptyCopy;
 const showBoardEmpty = model.showBoardEmpty;
 const showAddTrack = model.showAddTrack;
 const showAddCycle = model.showAddCycle;
+const showEmptyTrackHints = model.showEmptyTrackHints;
+const emptyTracks = model.emptyTracks;
 const reviewHeading = model.reviewHeading;
 const emptyTrackTarget = model.emptyTrackTarget;
 const searchMatches = model.searchMatches;
@@ -111,6 +116,9 @@ const backlogVersionAttr = computed(() =>
   backlogVersion.value === null ? undefined : String(backlogVersion.value),
 );
 const zone = computed(() => timeZone.value);
+const emptyTrackHintsStyle = computed(() => ({
+  gridTemplateColumns: `repeat(${String(Math.max(tracks.value.length, 1))}, minmax(0, 1fr))`,
+}));
 const cycleCard = computed(() => {
   const cycle = inspectedCycle.value;
   const plan = planId.value;
@@ -282,6 +290,10 @@ function onHistoryKey(event: KeyboardEvent): void {
       inspectedCycle.value = null;
       return;
     }
+    if (firstGoalOpen.value) {
+      model.closeFirstGoal();
+      return;
+    }
   }
   if (mode.value !== "workspace") return;
   const meta = event.metaKey || event.ctrlKey;
@@ -357,6 +369,23 @@ function onAddGoalFab(): void {
   bus.publish({ kind: "openGoalEdit", goal: null });
 }
 
+function onCloseFirstGoal(): void {
+  model.closeFirstGoal();
+}
+
+function onCreateFirstGoal(title: string): void {
+  const open = planId.value;
+  const current = actions.value;
+  if (open === null || current === null) return;
+  const goal = current.addGoal(open, title, "");
+  model.selectedGoal.value = goal;
+  model.closeFirstGoal();
+}
+
+function onRetryLoad(): void {
+  actions.value?.retryLoad();
+}
+
 function onToggleSearch(): void {
   searchOpen.value = !searchOpen.value;
   if (!searchOpen.value) model.setSearchQuery("");
@@ -390,11 +419,22 @@ function onAddTrack(): void {
 }
 
 function onAddCycle(): void {
-  const open = planId.value;
   const track = emptyTrackTarget.value;
+  if (track === null) return;
+  onAddCycleOnTrack(track);
+}
+
+function onAddCycleOnTrack(track: string): void {
+  const open = planId.value;
   const zoneValue = zone.value;
-  if (open === null || track === null || zoneValue === null) return;
+  if (open === null || zoneValue === null) return;
   actions.value?.addCycle(open, track, zoneValue);
+}
+
+function emptyTrackHintStyle(track: string): { gridColumn: string } {
+  const index = tracks.value.findIndex((row) => row.track === track);
+  const column = index < 0 ? 1 : index + 1;
+  return { gridColumn: String(column) };
 }
 
 function onCloseReview(): void {
@@ -576,8 +616,17 @@ function fieldValue(form: HTMLFormElement, name: string): string {
     </header>
 
     <p class="notice" id="notice" :role="noticeRole">{{ noticeText }}</p>
+    <p class="retry-row" id="retry-row" :hidden="!retryVisible">
+      <button type="button" id="retry-load" class="primary-act" @click="onRetryLoad">
+        Retry
+      </button>
+    </p>
 
     <main class="stage">
+      <div class="boot" id="session-boot" :hidden="mode !== 'boot'">
+        <p class="boot-copy">Loading Whorlytail…</p>
+      </div>
+
       <div class="auth" id="auth" :hidden="mode !== 'auth'">
         <h1 class="auth-brand">Whorlytail</h1>
         <AuthPanel
@@ -763,6 +812,32 @@ function fieldValue(form: HTMLFormElement, name: string): string {
                   Add cycle
                 </button>
               </div>
+              <div
+                class="empty-track-hints"
+                id="empty-track-hints"
+                :hidden="!showEmptyTrackHints"
+                :style="emptyTrackHintsStyle"
+              >
+                <article
+                  v-for="row in emptyTracks"
+                  :key="row.track"
+                  class="empty-track-hint"
+                  :data-track="row.track"
+                  :style="emptyTrackHintStyle(row.track)"
+                >
+                  <p class="empty-track-copy">No cycles here yet</p>
+                  <p class="empty-track-quiet">
+                    Click or drag to add a weekly cycle
+                  </p>
+                  <button
+                    type="button"
+                    class="add-cycle-local"
+                    @click="onAddCycleOnTrack(row.track)"
+                  >
+                    + Add cycle
+                  </button>
+                </article>
+              </div>
             </PlanBoardLeaf>
 
             <TrayChrome
@@ -777,6 +852,12 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               @update:search-query="onSearchQuery"
               @search-prev="onSearchPrev"
               @search-next="onSearchNext"
+            />
+
+            <FirstGoalPrompt
+              v-if="firstGoalOpen && planId !== null"
+              @close="onCloseFirstGoal"
+              @create="onCreateFirstGoal"
             />
 
             <GoalEditModal

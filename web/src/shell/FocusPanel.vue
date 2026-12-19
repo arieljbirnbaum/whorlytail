@@ -128,16 +128,39 @@ const futureBands = computed(
 
 const emptyGuide = computed((): string => {
   if (props.tracks.length === 0) {
-    return "No tracks yet — close Focus and add a track on the calendar.";
+    return "Start by adding a track and your first cycle on Plan — Focus will light up automatically.";
   }
   if (props.tracks.every((track) => track.cycles.length === 0)) {
-    return "No cycles yet — close Focus and add a cycle on the calendar.";
+    return "Add a cycle on Plan so Focus can show what is scheduled.";
   }
   if (props.goals.size === 0) {
-    return "No goals yet — close Focus and add one from the tray.";
+    return "Add your first goal on Plan — Focus will show it here.";
   }
   return "Nothing to act on right now.";
 });
+
+const emptyFocusTitle = computed((): string => {
+  if (props.goals.size === 0 || props.tracks.length === 0) {
+    return "Nothing scheduled for today yet";
+  }
+  if (props.tracks.every((track) => track.cycles.length === 0)) {
+    return "Nothing scheduled for today yet";
+  }
+  return "Nothing to act on right now.";
+});
+
+const emptyFocusCta = computed((): string => {
+  if (props.tracks.length === 0) return "Add your first track on Plan";
+  if (props.tracks.every((track) => track.cycles.length === 0)) {
+    return "Add a cycle on Plan";
+  }
+  if (props.goals.size === 0) return "Add your first goal on Plan";
+  return "Go to Plan";
+});
+
+function onEmptyFocusCta(): void {
+  props.bus.publish({ kind: "setFocus", open: false });
+}
 
 watch(
   () => props.open,
@@ -367,13 +390,22 @@ const overdueRows = computed((): readonly {
     aria-label="Focus"
   >
     <div class="do" id="goal-list" :data-goal-count="goals.size">
-      <p
+      <div
         v-if="layout === null && ubCycles.length === 0"
-        class="empty"
+        class="focus-empty"
         id="goal-empty"
       >
-        {{ emptyGuide }}
-      </p>
+        <h2 class="focus-empty-title">{{ emptyFocusTitle }}</h2>
+        <p class="empty">{{ emptyGuide }}</p>
+        <button
+          type="button"
+          id="focus-empty-cta"
+          class="primary-act"
+          @click="onEmptyFocusCta"
+        >
+          {{ emptyFocusCta }}
+        </button>
+      </div>
 
       <template v-else>
         <section v-if="showUb" class="do-band" data-band="ub">

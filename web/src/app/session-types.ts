@@ -13,6 +13,7 @@ export type SessionSink = {
   readonly ended: (failure: Failure) => void;
   /** Server refused a pending backlog command — drop optimistic undo entries. */
   readonly backlogRefused: () => void;
+  readonly loadFailed: () => void;
 };
 
 export type LoadedBacklog = {
