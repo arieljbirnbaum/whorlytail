@@ -102,7 +102,6 @@ const searchOpen = ref(false);
 const barRoot = useTemplateRef<HTMLElement>("barRoot");
 let stopInspect: (() => void) | null = null;
 let stopEndpoints: (() => void) | null = null;
-let stopCloseEndpoints: (() => void) | null = null;
 let stopSchedule: (() => void) | null = null;
 let stopUnschedule: (() => void) | null = null;
 let stopCreateCycle: (() => void) | null = null;
@@ -383,12 +382,6 @@ onMounted(() => {
       endpointCycle.value = intent.cycle;
     },
   });
-  stopCloseEndpoints = bus.subscribe({
-    kind: "closeCycleEndpoints",
-    listener: () => {
-      endpointCycle.value = null;
-    },
-  });
   stopSchedule = bus.subscribe({
     kind: "scheduleGoal",
     listener: (intent) => {
@@ -426,8 +419,6 @@ onBeforeUnmount(() => {
   stopInspect = null;
   stopEndpoints?.();
   stopEndpoints = null;
-  stopCloseEndpoints?.();
-  stopCloseEndpoints = null;
   stopSchedule?.();
   stopSchedule = null;
   stopUnschedule?.();
@@ -499,15 +490,40 @@ function applyPlaceCycle(
   )
     return;
   const current = findCycleTrack(tracks.value, cycle);
-  if (current !== null && current !== track) {
-    actions.value?.moveCycle(open, cycle, track);
-  }
   const existing = findCyclePlacement(tracks.value, cycle);
-  if (
+  const intervalChanged =
     existing === null ||
     existing.interval.startMs !== span.startMs ||
-    existing.interval.endMs !== span.endMs
-  ) {
+    existing.interval.endMs !== span.endMs;
+  if (current !== null && current !== track) {
+    const origin = findTrackRow(tracks.value, current);
+    const originFitsNew =
+      origin !== null &&
+      !trackOverlapsInterval({
+        track: origin,
+        interval: span,
+        ignoreCycle: cycle,
+      });
+    const destFitsOld =
+      existing !== null &&
+      !trackOverlapsInterval({
+        track: row,
+        interval: existing.interval,
+        ignoreCycle: cycle,
+      });
+    if (intervalChanged && !originFitsNew) {
+      if (!destFitsOld) return;
+      actions.value?.moveCycle(open, cycle, track);
+      actions.value?.setCycleInterval(open, cycle, interval);
+      return;
+    }
+    if (intervalChanged) {
+      actions.value?.setCycleInterval(open, cycle, interval);
+    }
+    actions.value?.moveCycle(open, cycle, track);
+    return;
+  }
+  if (intervalChanged) {
     actions.value?.setCycleInterval(open, cycle, interval);
   }
 }

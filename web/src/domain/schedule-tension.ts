@@ -27,7 +27,7 @@ export function scheduleTension(input: {
   }
   const dueRow = input.dues.find((row) => row.goal === input.goal);
   const dueMs = dueRow === undefined ? null : resolveInstantMs(dueRow.due);
-  const pastDue = dueMs !== null && dueMs < target.interval.endMs;
+  const pastDue = dueMs !== null && dueMs < target.interval.startMs;
   const blockedBeforeBlocker = dependencyOrderConflict({
     goal: input.goal,
     cycleStartMs: target.interval.startMs,

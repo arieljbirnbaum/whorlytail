@@ -16,9 +16,9 @@ import {
   type PixiModule,
   planTintAt,
 } from "./board-paint-helpers.ts";
+import type { CalendarHitLayout } from "./calendar-hits.ts";
 import {
   type CalendarCamera,
-  calendarMinColumnWidth,
   centeredTrackIndex,
   cycleBoundsMs,
   cycleLabelFrame,
@@ -29,7 +29,6 @@ import {
   MOBILE_SCALE_CHROME_HEIGHT_PX,
   nowPolyline,
   rhythmLabels,
-  TRACK_COMPRESSED_MIN_WIDTH_PX,
 } from "./projection.ts";
 
 type Container = PixiContainer;
@@ -72,7 +71,7 @@ export type TrackSwitchHit = {
 };
 
 export function paintCalendarLayer(input: {
-  readonly camera: CalendarCamera;
+  readonly layout: CalendarHitLayout;
   readonly bus: IntentBus;
   readonly pixi: PixiModule;
   readonly world: Container;
@@ -113,22 +112,7 @@ export function paintCalendarLayer(input: {
     ground,
   } = input;
   const padLeft = calendarPadLeft(width);
-  const orderedCount = paint.tracks.length;
-  const minColumnWidth = calendarMinColumnWidth({
-    viewportWidth: width,
-    padLeft,
-    padRight: PAD_X,
-    trackCount: orderedCount,
-  });
-  const layout = layoutCalendarTracks({
-    tracks: paint.tracks,
-    camera: input.camera,
-    viewportWidth: width,
-    padLeft,
-    padRight: PAD_X,
-    minColumnWidth,
-    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
-  });
+  const layout = input.layout;
   const camera = layout.camera;
   const tracks = layout.tracks;
   const columns = layout.columns;
@@ -153,7 +137,7 @@ export function paintCalendarLayer(input: {
   layer.addChild(mask);
   layer.mask = mask;
   world.addChild(layer);
-  const alignY = calendarTop + calendarHeight / 2;
+  const alignY = layout.alignY;
   const viewedInstantMs = camera.viewedInstantMs;
   const mobileChrome =
     isMobileCalendarViewport(width) && tracks.length > 1

@@ -32,8 +32,7 @@ export type Intent =
       readonly track: string;
       readonly interval: CycleInterval;
     }
-  | { readonly kind: "openCycleEndpoints"; readonly cycle: string }
-  | { readonly kind: "closeCycleEndpoints" };
+  | { readonly kind: "openCycleEndpoints"; readonly cycle: string };
 
 type ToggleFocusListener = (
   intent: Extract<Intent, { kind: "toggleFocus" }>,
@@ -79,9 +78,6 @@ type PlaceCycleListener = (
 type OpenCycleEndpointsListener = (
   intent: Extract<Intent, { kind: "openCycleEndpoints" }>,
 ) => void;
-type CloseCycleEndpointsListener = (
-  intent: Extract<Intent, { kind: "closeCycleEndpoints" }>,
-) => void;
 
 export type IntentSubscription =
   | { readonly kind: "toggleFocus"; readonly listener: ToggleFocusListener }
@@ -108,10 +104,6 @@ export type IntentSubscription =
   | {
       readonly kind: "openCycleEndpoints";
       readonly listener: OpenCycleEndpointsListener;
-    }
-  | {
-      readonly kind: "closeCycleEndpoints";
-      readonly listener: CloseCycleEndpointsListener;
     };
 
 export class IntentBus {
@@ -131,7 +123,6 @@ export class IntentBus {
   private readonly createCycle = new Set<CreateCycleListener>();
   private readonly placeCycle = new Set<PlaceCycleListener>();
   private readonly openCycleEndpoints = new Set<OpenCycleEndpointsListener>();
-  private readonly closeCycleEndpoints = new Set<CloseCycleEndpointsListener>();
 
   publish(intent: Intent): void {
     match(intent)
@@ -182,9 +173,6 @@ export class IntentBus {
       })
       .with({ kind: "openCycleEndpoints" }, (narrowed) => {
         for (const listener of this.openCycleEndpoints) listener(narrowed);
-      })
-      .with({ kind: "closeCycleEndpoints" }, (narrowed) => {
-        for (const listener of this.closeCycleEndpoints) listener(narrowed);
       })
       .exhaustive();
   }
@@ -238,9 +226,6 @@ export class IntentBus {
       )
       .with({ kind: "openCycleEndpoints" }, ({ listener }) =>
         addListener(this.openCycleEndpoints, listener),
-      )
-      .with({ kind: "closeCycleEndpoints" }, ({ listener }) =>
-        addListener(this.closeCycleEndpoints, listener),
       )
       .exhaustive();
   }

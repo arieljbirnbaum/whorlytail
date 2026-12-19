@@ -172,9 +172,16 @@ export function snapInstantMs(input: {
   if (parts === null) return null;
   const minute = Math.round(parts.minute / 15) * 15;
   if (minute === 60) {
+    const hourFloor = resolveInstantMs({
+      wall: {
+        local: `${pad4(parts.year)}-${pad2(parts.month)}-${pad2(parts.day)}T${pad2(parts.hour)}:00:00`,
+        timeZone: input.timeZone,
+      },
+    });
+    if (hourFloor === null) return null;
     return addLocalMinutesMs({
-      instantMs: input.instantMs,
-      minutes: 60 - parts.minute,
+      instantMs: hourFloor,
+      minutes: 60,
       timeZone: input.timeZone,
     });
   }
@@ -289,26 +296,34 @@ export function resizeCycleInterval(input: {
   });
   if (snapped === null) return null;
   const minSpan = minDurationMs(input.rhythmMs);
+  const gap = openGapContaining({
+    track: input.track,
+    instantMs: input.interval.startMs,
+    ignoreCycle: input.cycle,
+  });
+  if (gap === null) return null;
   let startMs = input.interval.startMs;
   let endMs = input.interval.endMs;
   if (input.edge === "start") {
     startMs = Math.min(snapped, endMs - minSpan);
+    if (Number.isFinite(gap.startMs)) {
+      startMs = Math.max(startMs, gap.startMs);
+    }
+    startMs = Math.min(startMs, endMs - minSpan);
   } else {
     endMs = Math.max(snapped, startMs + minSpan);
+    if (Number.isFinite(gap.endMs)) {
+      endMs = Math.min(endMs, gap.endMs);
+    }
+    endMs = Math.max(endMs, startMs + minSpan);
   }
-  const fitted = fitIntervalInGap({
-    track: input.track,
+  if (!(startMs < endMs) || endMs - startMs < minSpan) return null;
+  const wantedStart = input.edge === "start" ? snapped : input.interval.startMs;
+  const wantedEnd = input.edge === "end" ? snapped : input.interval.endMs;
+  return {
     interval: { startMs, endMs },
-    ignoreCycle: input.cycle,
-    minDurationMs: minSpan,
-  });
-  if (fitted === null) return null;
-  const constrained =
-    fitted.startMs !== startMs ||
-    fitted.endMs !== endMs ||
-    (input.edge === "start" && snapped !== startMs) ||
-    (input.edge === "end" && snapped !== endMs);
-  return { interval: fitted, constrained };
+    constrained: startMs !== wantedStart || endMs !== wantedEnd,
+  };
 }
 
 export function moveCycleInterval(input: {
@@ -319,7 +334,6 @@ export function moveCycleInterval(input: {
   readonly track: WireTrackRow;
   readonly cycle: string;
 }): { readonly interval: MsInterval; readonly constrained: boolean } | null {
-  const duration = input.interval.endMs - input.interval.startMs;
   const rawStart = input.interval.startMs + input.deltaMs;
   const snappedStart = snapInstantMs({
     instantMs: rawStart,
@@ -327,15 +341,21 @@ export function moveCycleInterval(input: {
     timeZone: input.timeZone,
   });
   if (snappedStart === null) return null;
+  const shiftedEnd = localEndAfterStart({
+    interval: input.interval,
+    newStartMs: snappedStart,
+    timeZone: input.timeZone,
+  });
+  if (shiftedEnd === null) return null;
   const attempted = {
     startMs: snappedStart,
-    endMs: snappedStart + duration,
+    endMs: shiftedEnd,
   };
   const fitted = fitIntervalInGap({
     track: input.track,
     interval: attempted,
     ignoreCycle: input.cycle,
-    minDurationMs: duration,
+    minDurationMs: minDurationMs(input.rhythmMs),
   });
   if (fitted === null) return null;
   return {
@@ -406,6 +426,29 @@ export function minDurationMs(rhythmMs: number): number {
   if (kind === "week") return MS_PER_DAY;
   if (kind === "day") return MS_PER_HOUR;
   return 15 * MS_PER_MINUTE;
+}
+
+function localEndAfterStart(input: {
+  readonly interval: MsInterval;
+  readonly newStartMs: number;
+  readonly timeZone: string;
+}): number | null {
+  const oldStart = localPartsInZone(input.interval.startMs, input.timeZone);
+  const oldEnd = localPartsInZone(input.interval.endMs, input.timeZone);
+  const nextStart = localPartsInZone(input.newStartMs, input.timeZone);
+  if (oldStart === null || oldEnd === null || nextStart === null) return null;
+  const startDay = Date.UTC(oldStart.year, oldStart.month - 1, oldStart.day);
+  const endDay = Date.UTC(oldEnd.year, oldEnd.month - 1, oldEnd.day);
+  const dayDelta = Math.round((endDay - startDay) / MS_PER_DAY);
+  const shifted = new Date(
+    Date.UTC(nextStart.year, nextStart.month - 1, nextStart.day + dayDelta),
+  );
+  return resolveInstantMs({
+    wall: {
+      local: `${pad4(shifted.getUTCFullYear())}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}T${pad2(oldEnd.hour)}:${pad2(oldEnd.minute)}:${pad2(oldEnd.second)}`,
+      timeZone: input.timeZone,
+    },
+  });
 }
 
 function pad2(value: number): string {

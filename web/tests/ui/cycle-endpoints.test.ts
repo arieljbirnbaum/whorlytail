@@ -51,3 +51,8 @@ test("human endpoint text round-trips through the plan timezone", () => {
   });
   assert.notEqual(interval, null);
 });
+
+test("invalid calendar dates such as 31 Feb 2026 are rejected", () => {
+  assert.equal(parseCycleEndpoint("31 Feb 2026 · 09:00", zone), null);
+  assert.equal(parseCycleEndpoint("29 Feb 2026 · 09:00", zone), null);
+});

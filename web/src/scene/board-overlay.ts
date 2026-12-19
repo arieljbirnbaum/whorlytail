@@ -50,6 +50,14 @@ export function paintCalendarOverlay(input: {
   readonly ink: number;
   readonly width: number;
 }): void {
+  const layer = new input.pixi.Container();
+  const mask = new input.pixi.Graphics()
+    .rect(0, input.layout.calendarTop, input.width, input.layout.calendarHeight)
+    .fill({ color: 0xffffff });
+  layer.addChild(mask);
+  layer.mask = mask;
+  input.world.addChild(layer);
+
   const highlight = input.overlay.highlightCycle;
   if (highlight !== null) {
     const hit = input.layout.cycleHits.find((row) => row.cycle === highlight);
@@ -59,7 +67,7 @@ export function paintCalendarOverlay(input: {
         .roundRect(hit.x, hit.y, hit.width, hit.height, 6)
         .fill({ color, alpha: input.overlay.tension ? 0.16 : 0.18 })
         .stroke({ width: 2.5, color, alpha: 0.92 });
-      input.world.addChild(wash);
+      layer.addChild(wash);
       if (input.overlay.insertionTitle !== null) {
         const preview = new input.pixi.Text({
           text: input.overlay.insertionTitle,
@@ -71,7 +79,7 @@ export function paintCalendarOverlay(input: {
         });
         preview.x = hit.x + 12;
         preview.y = hit.y + hit.height - 22;
-        input.world.addChild(preview);
+        layer.addChild(preview);
       }
     }
   }
@@ -106,7 +114,7 @@ export function paintCalendarOverlay(input: {
           color,
           alpha: 0.9,
         });
-      input.world.addChild(ghost);
+      layer.addChild(ghost);
     }
   }
 
@@ -133,8 +141,8 @@ export function paintCalendarOverlay(input: {
       .stroke({ width: 1, color: input.marigold, alpha: 0.7 });
     label.x = boxX + pad;
     label.y = boxY + 3;
-    input.world.addChild(backing);
-    input.world.addChild(label);
+    layer.addChild(backing);
+    layer.addChild(label);
   }
 
   const ghost = input.overlay.ghost;

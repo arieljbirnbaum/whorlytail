@@ -7,13 +7,11 @@ import {
 } from "./board-paint-helpers.ts";
 import {
   type CalendarCamera,
-  calendarMinColumnWidth,
+  type CalendarTrackLayout,
   cycleBoundsMs,
   instantToY,
   isMobileCalendarViewport,
-  layoutCalendarTracks,
   MOBILE_SCALE_CHROME_HEIGHT_PX,
-  TRACK_COMPRESSED_MIN_WIDTH_PX,
   type TrackColumnLayout,
   yToInstant,
 } from "./projection.ts";
@@ -31,6 +29,10 @@ export type CycleHit = {
   readonly endMs: number;
   readonly ended: boolean;
   readonly labelY: number;
+  readonly startY: number;
+  readonly endY: number;
+  readonly startVisible: boolean;
+  readonly endVisible: boolean;
 };
 
 export type TrackSpanHit = {
@@ -53,29 +55,14 @@ export type CalendarHitLayout = {
 };
 
 export function layoutCalendarHits(input: {
-  readonly tracks: readonly WireTrackRow[];
-  readonly camera: CalendarCamera;
+  readonly layout: CalendarTrackLayout;
   readonly width: number;
   readonly calendarTop: number;
   readonly calendarHeight: number;
   readonly nowMs: number;
 }): CalendarHitLayout {
   const padLeft = calendarPadLeft(input.width);
-  const minColumnWidth = calendarMinColumnWidth({
-    viewportWidth: input.width,
-    padLeft,
-    padRight: PAD_X,
-    trackCount: input.tracks.length,
-  });
-  const layout = layoutCalendarTracks({
-    tracks: input.tracks,
-    camera: input.camera,
-    viewportWidth: input.width,
-    padLeft,
-    padRight: PAD_X,
-    minColumnWidth,
-    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
-  });
+  const layout = input.layout;
   const alignY = input.calendarTop + input.calendarHeight / 2;
   const mobileChrome =
     isMobileCalendarViewport(input.width) && layout.tracks.length > 1
@@ -128,6 +115,10 @@ export function layoutCalendarHits(input: {
         endMs: bounds.endMs,
         ended: bounds.endMs <= input.nowMs,
         labelY,
+        startY: y0,
+        endY: y1,
+        startVisible: y0 >= input.calendarTop && y0 <= calendarBottom,
+        endVisible: y1 >= input.calendarTop && y1 <= calendarBottom,
       });
     }
   }
@@ -165,8 +156,22 @@ export function cycleHitAt(
 }
 
 export function cycleEdgeAt(hit: CycleHit, y: number): "start" | "end" | null {
-  if (y <= hit.y + CYCLE_EDGE_HIT_PX) return "start";
-  if (y >= hit.y + hit.height - CYCLE_EDGE_HIT_PX) return "end";
+  if (
+    hit.startVisible &&
+    y >= hit.y &&
+    y <= hit.y + hit.height &&
+    Math.abs(y - hit.startY) <= CYCLE_EDGE_HIT_PX
+  ) {
+    return "start";
+  }
+  if (
+    hit.endVisible &&
+    y >= hit.y &&
+    y <= hit.y + hit.height &&
+    Math.abs(y - hit.endY) <= CYCLE_EDGE_HIT_PX
+  ) {
+    return "end";
+  }
   return null;
 }
 
@@ -198,15 +203,4 @@ export function trackSpanAt(input: {
     };
   }
   return null;
-}
-
-export function occupantHitAt(input: {
-  readonly hit: CycleHit;
-  readonly x: number;
-  readonly y: number;
-  readonly occupantCount: number;
-}): boolean {
-  if (input.occupantCount === 0) return false;
-  const firstLine = input.hit.labelY + 22;
-  return input.y >= firstLine && input.y <= input.hit.y + input.hit.height - 8;
 }

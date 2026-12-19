@@ -2,7 +2,6 @@
 import { computed, reactive, watch } from "vue";
 import {
   cycleIntervalMs,
-  findTrackRow,
   trackOverlapsInterval,
 } from "../domain/cycle-geometry.ts";
 import { resolveInstantMs } from "../domain/datetime.ts";
@@ -31,6 +30,7 @@ type IntervalDraft = {
 };
 
 const intervalDrafts = reactive<Record<string, IntervalDraft>>({});
+const intervalErrors = reactive<Record<string, string>>({});
 const moveTargets = reactive<Record<string, string>>({});
 
 const trackOptions = computed(() =>
@@ -103,23 +103,30 @@ function onApplyInterval(cycle: string): void {
     endText: draft.end,
     timeZone: props.timeZone,
   });
-  if (interval === null) return;
+  if (interval === null) {
+    intervalErrors[cycle] = "Use dates like 15 Dec 2026 · 09:00.";
+    return;
+  }
   const trackRow = props.tracks.find((row) =>
     row.cycles.some((item) => item.cycle === cycle),
   );
   if (trackRow === undefined) return;
-  const trackId = trackRow.track;
-  const track = findTrackRow(props.tracks, trackId);
   const span = cycleIntervalMs(interval);
-  if (track === null || span === null) return;
+  if (span === null) {
+    intervalErrors[cycle] = "Use dates like 15 Dec 2026 · 09:00.";
+    return;
+  }
   if (
     trackOverlapsInterval({
-      track,
+      track: trackRow,
       interval: span,
       ignoreCycle: cycle,
     })
-  )
+  ) {
+    intervalErrors[cycle] = "Those dates overlap another cycle on this track.";
     return;
+  }
+  intervalErrors[cycle] = "";
   props.actions?.setCycleInterval(props.plan, cycle, interval);
 }
 
@@ -272,6 +279,13 @@ function onMoveTargetChange(cycle: string, event: Event): void {
                 Apply interval
               </button>
             </div>
+            <p
+              v-if="(intervalErrors[cycle.cycle] ?? '').length > 0"
+              class="cycle-endpoint-error"
+              role="alert"
+            >
+              {{ intervalErrors[cycle.cycle] }}
+            </p>
             <div class="cycle-move">
               <template v-if="!singleTrack">
                 <label

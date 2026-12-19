@@ -79,6 +79,14 @@ export function parseCycleEndpoint(
     return null;
   }
   if (hour > 23 || minute > 59 || day < 1 || day > 31) return null;
+  const civil = new Date(Date.UTC(year, month - 1, day));
+  if (
+    civil.getUTCFullYear() !== year ||
+    civil.getUTCMonth() !== month - 1 ||
+    civil.getUTCDate() !== day
+  ) {
+    return null;
+  }
   return resolveInstantMs({
     wall: {
       local: `${pad4(year)}-${pad2(month)}-${pad2(day)}T${pad2(hour)}:${pad2(minute)}:00`,

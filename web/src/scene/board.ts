@@ -1,30 +1,20 @@
-import {
-  defaultCycleAt,
-  findCyclePlacement,
-  findTrackRow,
-  intervalFromMs,
-  type MsInterval,
-  moveCycleInterval,
-  rangeFromDrag,
-  resizeCycleInterval,
-} from "../domain/cycle-geometry.ts";
-import {
-  scheduleHasTension,
-  scheduleTension,
-} from "../domain/schedule-tension.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import type { IntentBus } from "../intent/bus.ts";
-import {
-  formatCycleEndEndpoint,
-  formatCycleEndpoint,
-} from "../ui/cycle-endpoints.ts";
-import { goalTitleLabel } from "../ui/labels.ts";
-import {
-  type CalendarPaintResult,
-  type OccupantHit,
-  paintCalendarLayer,
-} from "./board-calendar.ts";
+import { type OccupantHit, paintCalendarLayer } from "./board-calendar.ts";
 import { paintChronometerLayer } from "./board-chronometer.ts";
+import {
+  type BoardGesture,
+  beginCalendarGesture,
+  createCycleIntent,
+  createPreview,
+  cyclePreview,
+  defaultCycleCommit,
+  dropGoalIntent,
+  instantOnTrack,
+  overlayForGesture,
+  type PointerSample,
+  placeCycleIntent,
+} from "./board-gestures.ts";
 import {
   type CalendarOverlay,
   EMPTY_CALENDAR_OVERLAY,
@@ -42,7 +32,6 @@ import {
 import { paintTrayLayer } from "./board-tray.ts";
 import {
   type CalendarHitLayout,
-  cycleEdgeAt,
   cycleHitAt,
   layoutCalendarHits,
   trackSpanAt,
@@ -96,11 +85,7 @@ const GLIDE_MS = 280;
 const WHEEL_ZOOM_SENSITIVITY = 0.0018;
 const FOLLOWUP_POINTER_MS = 400;
 const EMPTY_CLICK_CREATE_MS = 280;
-
-type PointerSample = {
-  readonly x: number;
-  readonly y: number;
-};
+const CONSTRAINED_PREVIEW_MS = 1200;
 
 type DragAxis = "free" | "undecided" | "x" | "y";
 
@@ -132,49 +117,6 @@ type TrayGoalHit = {
   readonly width: number;
   readonly height: number;
 };
-
-type BoardGesture =
-  | {
-      readonly kind: "goal";
-      readonly pointerId: number;
-      readonly goal: string;
-      readonly startX: number;
-      readonly startY: number;
-      x: number;
-      y: number;
-      dragging: boolean;
-    }
-  | {
-      readonly kind: "resize";
-      readonly pointerId: number;
-      readonly cycle: string;
-      readonly track: string;
-      readonly edge: "start" | "end";
-      readonly startX: number;
-      readonly startY: number;
-      dragging: boolean;
-    }
-  | {
-      readonly kind: "moveCycle";
-      readonly pointerId: number;
-      readonly cycle: string;
-      readonly originTrack: string;
-      readonly originStartMs: number;
-      readonly grabMs: number;
-      readonly startX: number;
-      readonly startY: number;
-      dragging: boolean;
-    }
-  | {
-      readonly kind: "create";
-      readonly pointerId: number;
-      readonly track: string;
-      readonly originMs: number;
-      currentMs: number;
-      readonly startX: number;
-      readonly startY: number;
-      dragging: boolean;
-    };
 
 type PinchSession = {
   readonly pointerA: number;
@@ -231,7 +173,6 @@ export class PlanBoard {
     | "followupPointer"
     | "followupClick" = "idle";
   private swallowFollowupTimer = 0;
-  private cycleHits: CalendarPaintResult["cycleHits"] = [];
   private occupantHits: readonly OccupantHit[] = [];
   private trayGoalHits: readonly TrayGoalHit[] = [];
   private calendarHits: CalendarHitLayout | null = null;
@@ -241,6 +182,7 @@ export class PlanBoard {
     readonly track: string;
     readonly instantMs: number;
   } | null = null;
+  private constrainedPreviewTimer = 0;
 
   private readonly onResize = (): void => {
     this.resize();
@@ -398,6 +340,7 @@ export class PlanBoard {
     const axis: DragAxis = event.pointerType === "touch" ? "undecided" : "free";
     this.cancelGlide();
     this.clearPendingCreate();
+    this.clearConstrainedPreview();
     this.didDrag = false;
     this.ignoreSceneTap = false;
     if (point.y >= tray.top && point.y <= tray.top + tray.height) {
@@ -595,15 +538,12 @@ export class PlanBoard {
     if (event.offsetY >= tray.top && event.offsetY <= tray.top + tray.height) {
       return;
     }
-    for (const hit of this.cycleHits) {
-      if (
-        event.offsetX >= hit.x &&
-        event.offsetX <= hit.x + hit.width &&
-        event.offsetY >= hit.y &&
-        event.offsetY <= hit.y + hit.height
-      ) {
-        return;
-      }
+    const layout = this.calendarHits;
+    if (
+      layout !== null &&
+      cycleHitAt(layout.cycleHits, event.offsetX, event.offsetY) !== null
+    ) {
+      return;
     }
     event.preventDefault();
     this.clearPendingCreate();
@@ -872,9 +812,26 @@ export class PlanBoard {
     const tray = trayBand(this.trayDock, height);
     const calendarTop = this.trayDock === "top" ? tray.height : 0;
     const calendarHeight = Math.max(1, height - tray.height);
+    const trackLayout = layoutCalendarTracks({
+      tracks: input.tracks,
+      camera: this.camera,
+      viewportWidth: width,
+      padLeft: calendarPadLeft(width),
+      padRight: PAD_X,
+      minColumnWidth: this.minColumnWidth(width, input.tracks.length),
+      compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+    });
+    this.camera = trackLayout.camera;
+    this.calendarHits = layoutCalendarHits({
+      layout: trackLayout,
+      width,
+      calendarTop,
+      calendarHeight,
+      nowMs: input.nowMs,
+    });
 
     const painted = paintCalendarLayer({
-      camera: this.camera,
+      layout: this.calendarHits,
       bus: this.bus,
       pixi,
       world,
@@ -912,14 +869,6 @@ export class PlanBoard {
     this.nowTick = painted.nowTick;
     this.trackSwitchHits = painted.trackSwitchHits;
     this.occupantHits = painted.occupantHits;
-    this.calendarHits = layoutCalendarHits({
-      tracks: input.tracks,
-      camera: this.camera,
-      width,
-      calendarTop,
-      calendarHeight,
-      nowMs: input.nowMs,
-    });
     paintCalendarOverlay({
       pixi,
       world,
@@ -977,6 +926,7 @@ export class PlanBoard {
   }
 
   private trackColumns(): readonly TrackColumnLayout[] {
+    if (this.calendarHits !== null) return this.calendarHits.columns;
     const paint = this.lastPaint;
     if (paint === null) return [];
     const width = Math.max(1, this.host.clientWidth);
@@ -1543,89 +1493,29 @@ export class PlanBoard {
     readonly paint: BoardPaintInput;
     readonly axis: DragAxis;
   }): void {
-    const height = Math.max(1, this.host.clientHeight);
-    const width = Math.max(1, this.host.clientWidth);
-    const tray = trayBand(this.trayDock, height);
-    const calendarTop = this.trayDock === "top" ? tray.height : 0;
-    const calendarHeight = Math.max(1, height - tray.height);
-    const layout = layoutCalendarHits({
-      tracks: input.paint.tracks,
-      camera: this.camera,
-      width,
-      calendarTop,
-      calendarHeight,
-      nowMs: input.paint.nowMs,
-    });
-    this.calendarHits = layout;
-    const occupant = this.occupantAt(input.point.x, input.point.y);
-    if (occupant !== null) {
-      this.gesture = {
-        kind: "goal",
+    const layout = this.calendarHits;
+    if (layout === null) {
+      this.gesture = null;
+      this.drag = {
         pointerId: input.event.pointerId,
-        goal: occupant.goal,
         startX: input.point.x,
         startY: input.point.y,
-        x: input.point.x,
-        y: input.point.y,
+        lastX: input.point.x,
+        lastY: input.point.y,
         dragging: false,
       };
-      this.drag = null;
       return;
     }
-    const cycle = cycleHitAt(layout.cycleHits, input.point.x, input.point.y);
-    if (cycle !== null) {
-      const edge = cycleEdgeAt(cycle, input.point.y);
-      if (edge !== null) {
-        this.gesture = {
-          kind: "resize",
-          pointerId: input.event.pointerId,
-          cycle: cycle.cycle,
-          track: cycle.track,
-          edge,
-          startX: input.point.x,
-          startY: input.point.y,
-          dragging: false,
-        };
-        this.drag = null;
-        return;
-      }
-      const placement = findCyclePlacement(input.paint.tracks, cycle.cycle);
-      const span = trackSpanAt({
-        layout,
-        x: input.point.x,
-        y: input.point.y,
-      });
-      this.gesture = {
-        kind: "moveCycle",
-        pointerId: input.event.pointerId,
-        cycle: cycle.cycle,
-        originTrack: cycle.track,
-        originStartMs:
-          placement === null ? cycle.startMs : placement.interval.startMs,
-        grabMs: span === null ? cycle.startMs : span.instantMs,
-        startX: input.point.x,
-        startY: input.point.y,
-        dragging: false,
-      };
-      this.drag = null;
-      return;
-    }
-    const span = trackSpanAt({
+    const next = beginCalendarGesture({
       layout,
-      x: input.point.x,
-      y: input.point.y,
+      paint: input.paint,
+      point: input.point,
+      pointerId: input.event.pointerId,
+      shiftKey: input.event.shiftKey,
+      occupant: this.occupantAt(input.point.x, input.point.y),
     });
-    if (span !== null && input.event.shiftKey) {
-      this.gesture = {
-        kind: "create",
-        pointerId: input.event.pointerId,
-        track: span.track,
-        originMs: span.instantMs,
-        currentMs: span.instantMs,
-        startX: input.point.x,
-        startY: input.point.y,
-        dragging: false,
-      };
+    if (next !== null) {
+      this.gesture = next;
       this.drag = null;
       return;
     }
@@ -1647,8 +1537,8 @@ export class PlanBoard {
     readonly paint: BoardPaintInput;
   }): void {
     const traveled = Math.hypot(
-      input.point.x - gestureStartX(input.gesture),
-      input.point.y - gestureStartY(input.gesture),
+      input.point.x - input.gesture.startX,
+      input.point.y - input.gesture.startY,
     );
     if (!input.gesture.dragging && traveled < DRAG_THRESHOLD_PX) return;
     input.gesture.dragging = true;
@@ -1661,19 +1551,24 @@ export class PlanBoard {
     if (input.gesture.kind === "create") {
       const layout = this.calendarHits;
       if (layout !== null) {
-        const span = trackSpanAt({
+        const instantMs = instantOnTrack({
           layout,
-          x: input.point.x,
+          track: input.gesture.track,
           y: input.point.y,
         });
-        if (span !== null) input.gesture.currentMs = span.instantMs;
+        if (instantMs !== null) input.gesture.currentMs = instantMs;
       }
     }
-    this.overlay = this.overlayForGesture(
-      input.gesture,
-      input.paint,
-      input.point,
-    );
+    const height = Math.max(1, this.host.clientHeight);
+    const tray = trayBand(this.trayDock, height);
+    this.overlay = overlayForGesture({
+      gesture: input.gesture,
+      paint: input.paint,
+      point: input.point,
+      layout: this.calendarHits,
+      trayTop: tray.top,
+      trayHeight: tray.height,
+    });
     this.paint(input.paint);
   }
 
@@ -1688,40 +1583,42 @@ export class PlanBoard {
       return;
     }
     if (gesture.kind === "goal") {
-      this.dropGoal(gesture.goal, point);
+      this.dropGoal(gesture.goal, point, paint);
       return;
     }
+    const layout = this.calendarHits;
+    if (layout === null) return;
     if (gesture.kind === "resize" || gesture.kind === "moveCycle") {
-      const preview = this.cyclePreview(gesture, paint, point);
-      if (preview === null || preview.constrained) return;
-      const interval = intervalFromMs(
-        preview.interval.startMs,
-        preview.interval.endMs,
-        paint.timeZone,
-      );
-      if (interval === null) return;
-      this.bus.publish({
-        kind: "placeCycle",
-        cycle: gesture.cycle,
-        track: preview.track,
-        interval,
+      const preview = cyclePreview({
+        gesture,
+        paint,
+        point,
+        layout,
       });
+      if (preview === null) return;
+      const intent = placeCycleIntent({
+        cycle: gesture.cycle,
+        preview,
+        timeZone: paint.timeZone,
+      });
+      if (intent === null) return;
+      this.bus.publish(intent);
       return;
     }
     if (gesture.kind === "create") {
-      const preview = this.createPreview(gesture, paint);
-      if (preview === null || preview.constrained) return;
-      const interval = intervalFromMs(
-        preview.interval.startMs,
-        preview.interval.endMs,
-        paint.timeZone,
-      );
-      if (interval === null) return;
-      this.bus.publish({
-        kind: "createCycle",
-        track: gesture.track,
-        interval,
+      const preview = createPreview({
+        gesture,
+        paint,
+        layout,
       });
+      if (preview === null) return;
+      const intent = createCycleIntent({
+        track: gesture.track,
+        preview,
+        timeZone: paint.timeZone,
+      });
+      if (intent === null) return;
+      this.bus.publish(intent);
     }
   }
 
@@ -1785,239 +1682,61 @@ export class PlanBoard {
   ): void {
     const layout = this.calendarHits;
     if (layout === null) return;
-    const column = layout.columns.find((row) => row.track === track);
-    const row = findTrackRow(layout.tracks, track);
-    if (column === undefined || row === null) return;
-    const intervalMs = defaultCycleAt({
+    const result = defaultCycleCommit({
+      track,
       instantMs,
-      rhythmMs: column.scale.rhythmMs,
-      timeZone: paint.timeZone,
-      track: row,
+      paint,
+      layout,
     });
-    if (intervalMs === null) {
-      this.overlay = {
-        ...EMPTY_CALENDAR_OVERLAY,
-        preview: {
-          track,
-          startMs: instantMs,
-          endMs: instantMs + column.scale.rhythmMs,
-          constrained: true,
-        },
-      };
+    if (result.kind === "skip") return;
+    if (result.kind === "constrained") {
+      this.overlay = result.overlay;
+      this.armConstrainedPreviewClear();
       return;
     }
-    const interval = intervalFromMs(
-      intervalMs.startMs,
-      intervalMs.endMs,
-      paint.timeZone,
-    );
-    if (interval === null) return;
     this.ignoreSceneTap = true;
-    this.bus.publish({ kind: "createCycle", track, interval });
+    this.bus.publish(result.intent);
   }
 
-  private dropGoal(goal: string, point: PointerSample): void {
+  private dropGoal(
+    goal: string,
+    point: PointerSample,
+    paint: BoardPaintInput,
+  ): void {
     const height = Math.max(1, this.host.clientHeight);
     const tray = trayBand(this.trayDock, height);
-    if (point.y >= tray.top && point.y <= tray.top + tray.height) {
-      this.bus.publish({ kind: "unscheduleGoal", goal });
-      return;
-    }
-    const layout = this.calendarHits;
-    if (layout === null) return;
-    const hit = cycleHitAt(layout.cycleHits, point.x, point.y);
-    if (hit === null) return;
-    this.bus.publish({ kind: "scheduleGoal", goal, cycle: hit.cycle });
-  }
-
-  private overlayForGesture(
-    gesture: BoardGesture,
-    paint: BoardPaintInput,
-    point: PointerSample,
-  ): CalendarOverlay {
-    if (gesture.kind === "goal") {
-      const height = Math.max(1, this.host.clientHeight);
-      const tray = trayBand(this.trayDock, height);
-      const overTray = point.y >= tray.top && point.y <= tray.top + tray.height;
-      const layout = this.calendarHits;
-      const hit =
-        layout === null ? null : cycleHitAt(layout.cycleHits, point.x, point.y);
-      const record = paint.goals.get(gesture.goal);
-      const title =
-        record === undefined
-          ? goalTitleLabel("")
-          : goalTitleLabel(record.title);
-      let tension = false;
-      if (hit !== null) {
-        tension = scheduleHasTension(
-          scheduleTension({
-            goal: gesture.goal,
-            cycle: hit.cycle,
-            tracks: paint.tracks,
-            schedule: paint.schedule,
-            dues: paint.dues,
-            blocks: paint.blocks,
-          }),
-        );
-      }
-      return {
-        highlightCycle: hit === null ? null : hit.cycle,
-        tension,
-        trayDrop: overTray,
-        preview: null,
-        tooltip: null,
-        ghost: { title, x: point.x, y: point.y },
-        insertionTitle: hit === null ? null : title,
-      };
-    }
-    if (gesture.kind === "resize" || gesture.kind === "moveCycle") {
-      const preview = this.cyclePreview(gesture, paint, point);
-      if (preview === null) return EMPTY_CALENDAR_OVERLAY;
-      const edgeMs =
-        gesture.kind === "resize" && gesture.edge === "start"
-          ? preview.interval.startMs
-          : preview.interval.endMs;
-      const tooltipText =
-        gesture.kind === "resize" && gesture.edge === "end"
-          ? formatCycleEndEndpoint(preview.interval.endMs, paint.timeZone)
-          : formatCycleEndpoint(edgeMs, paint.timeZone);
-      return {
-        highlightCycle: null,
-        tension: preview.constrained,
-        trayDrop: false,
-        preview: {
-          track: preview.track,
-          startMs: preview.interval.startMs,
-          endMs: preview.interval.endMs,
-          constrained: preview.constrained,
-        },
-        tooltip: { x: point.x, y: point.y, text: tooltipText },
-        ghost: null,
-        insertionTitle: null,
-      };
-    }
-    if (gesture.kind === "create") {
-      const preview = this.createPreview(gesture, paint);
-      if (preview === null) return EMPTY_CALENDAR_OVERLAY;
-      return {
-        highlightCycle: null,
-        tension: preview.constrained,
-        trayDrop: false,
-        preview: {
-          track: gesture.track,
-          startMs: preview.interval.startMs,
-          endMs: preview.interval.endMs,
-          constrained: preview.constrained,
-        },
-        tooltip: {
-          x: point.x,
-          y: point.y,
-          text: `${formatCycleEndpoint(preview.interval.startMs, paint.timeZone)} → ${formatCycleEndEndpoint(preview.interval.endMs, paint.timeZone)}`,
-        },
-        ghost: null,
-        insertionTitle: null,
-      };
-    }
-    return EMPTY_CALENDAR_OVERLAY;
-  }
-
-  private cyclePreview(
-    gesture: Extract<BoardGesture, { kind: "resize" | "moveCycle" }>,
-    paint: BoardPaintInput,
-    point: PointerSample,
-  ): {
-    readonly track: string;
-    readonly interval: MsInterval;
-    readonly constrained: boolean;
-  } | null {
-    const layout = this.calendarHits;
-    if (layout === null) return null;
-    const span = trackSpanAt({ layout, x: point.x, y: point.y });
-    const placement = findCyclePlacement(paint.tracks, gesture.cycle);
-    if (placement === null) return null;
-    if (gesture.kind === "resize") {
-      const column = layout.columns.find((row) => row.track === gesture.track);
-      const row = findTrackRow(layout.tracks, gesture.track);
-      if (column === undefined || row === null) return null;
-      const instantMs =
-        span !== null && span.track === gesture.track
-          ? span.instantMs
-          : placement.interval.startMs;
-      const resized = resizeCycleInterval({
-        interval: placement.interval,
-        edge: gesture.edge,
-        instantMs,
-        rhythmMs: column.scale.rhythmMs,
-        timeZone: paint.timeZone,
-        track: row,
-        cycle: gesture.cycle,
-      });
-      if (resized === null) {
-        return {
-          track: gesture.track,
-          interval: placement.interval,
-          constrained: true,
-        };
-      }
-      return {
-        track: gesture.track,
-        interval: resized.interval,
-        constrained: resized.constrained,
-      };
-    }
-    const targetTrack = span === null ? gesture.originTrack : span.track;
-    const column = layout.columns.find((row) => row.track === targetTrack);
-    const row = findTrackRow(layout.tracks, targetTrack);
-    if (column === undefined || row === null) return null;
-    const grabMs = span === null ? gesture.grabMs : span.instantMs;
-    const moved = moveCycleInterval({
-      interval: placement.interval,
-      deltaMs: grabMs - gesture.grabMs,
-      rhythmMs: column.scale.rhythmMs,
-      timeZone: paint.timeZone,
-      track: row,
-      cycle: gesture.cycle,
+    const intent = dropGoalIntent({
+      goal,
+      point,
+      paint,
+      layout: this.calendarHits,
+      trayTop: tray.top,
+      trayHeight: tray.height,
     });
-    if (moved === null) {
-      return {
-        track: targetTrack,
-        interval: placement.interval,
-        constrained: true,
-      };
-    }
-    return {
-      track: targetTrack,
-      interval: moved.interval,
-      constrained: moved.constrained,
-    };
+    if (intent === null) return;
+    this.bus.publish(intent);
   }
 
-  private createPreview(
-    gesture: Extract<BoardGesture, { kind: "create" }>,
-    paint: BoardPaintInput,
-  ): { readonly interval: MsInterval; readonly constrained: boolean } | null {
-    const layout = this.calendarHits;
-    if (layout === null) return null;
-    const column = layout.columns.find((row) => row.track === gesture.track);
-    const row = findTrackRow(layout.tracks, gesture.track);
-    if (column === undefined || row === null) return null;
-    const interval = rangeFromDrag({
-      originMs: gesture.originMs,
-      currentMs: gesture.currentMs,
-      rhythmMs: column.scale.rhythmMs,
-      timeZone: paint.timeZone,
-      track: row,
-    });
-    if (interval === null) {
-      return {
-        interval: {
-          startMs: Math.min(gesture.originMs, gesture.currentMs),
-          endMs: Math.max(gesture.originMs, gesture.currentMs),
-        },
-        constrained: true,
-      };
+  private armConstrainedPreviewClear(): void {
+    this.clearConstrainedPreviewTimer();
+    this.constrainedPreviewTimer = window.setTimeout(() => {
+      this.constrainedPreviewTimer = 0;
+      this.overlay = EMPTY_CALENDAR_OVERLAY;
+      if (this.lastPaint !== null) this.paint(this.lastPaint);
+    }, CONSTRAINED_PREVIEW_MS);
+  }
+
+  private clearConstrainedPreview(): void {
+    this.clearConstrainedPreviewTimer();
+    if (this.overlay.preview?.constrained === true) {
+      this.overlay = EMPTY_CALENDAR_OVERLAY;
     }
-    return { interval, constrained: false };
+  }
+
+  private clearConstrainedPreviewTimer(): void {
+    if (this.constrainedPreviewTimer === 0) return;
+    window.clearTimeout(this.constrainedPreviewTimer);
+    this.constrainedPreviewTimer = 0;
   }
 
   private trayGoalAt(x: number, y: number): TrayGoalHit | null {
@@ -2175,6 +1894,7 @@ export class PlanBoard {
   destroy(): void {
     this.cancelGlide();
     this.clearPendingCreate();
+    this.clearConstrainedPreviewTimer();
     this.clearFollowupPointerSwallow();
     if (this.relayoutFrame !== 0) {
       cancelAnimationFrame(this.relayoutFrame);
@@ -2214,12 +1934,4 @@ export class PlanBoard {
     this.pixi = null;
     this.world = null;
   }
-}
-
-function gestureStartX(gesture: BoardGesture): number {
-  return gesture.startX;
-}
-
-function gestureStartY(gesture: BoardGesture): number {
-  return gesture.startY;
 }

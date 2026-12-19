@@ -34,7 +34,7 @@ const tracks: readonly WireTrackRow[] = [
   },
 ];
 
-test("a due inside or before the cycle end is past-due tension", () => {
+test("a due before the cycle starts is past-due tension", () => {
   const tension = scheduleTension({
     goal: "goal/ship",
     cycle: "cycle/later",
@@ -45,6 +45,18 @@ test("a due inside or before the cycle end is past-due tension", () => {
   });
   assert.equal(tension.pastDue, true);
   assert.equal(scheduleHasTension(tension), true);
+});
+
+test("a due inside the cycle is not past-due tension", () => {
+  const tension = scheduleTension({
+    goal: "goal/ship",
+    cycle: "cycle/now",
+    tracks,
+    schedule: [],
+    dues: [{ goal: "goal/ship", due: wall("2026-12-16T12:00:00") }],
+    blocks: [],
+  });
+  assert.equal(tension.pastDue, false);
 });
 
 test("scheduling a blocked goal before its blocker is dependency tension", () => {
