@@ -6,18 +6,21 @@ module Whorlytail.Mail
     Mailer (..),
     MailIdentity (..),
     newLogMailer,
+    newCapturingLogMailer,
     newSmtpMailer,
     verificationMessage,
     passwordResetMessage,
   )
 where
 
+import Control.Concurrent.MVar (newMVar, withMVar)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Lazy qualified as LazyText
 import Network.Mail.Mime (Address (..), simpleMail')
 import Network.Mail.SMTP (sendMailWithLoginTLS')
 import Network.Socket (PortNumber)
+import System.IO (IOMode (AppendMode), hPutStr, withFile)
 import Whorlytail.Email (Email (..), emailText)
 
 data OutboundMessage = OutboundMessage
@@ -44,12 +47,38 @@ newLogMailer writeLine =
     { sendMail = \message -> writeLine (mailLogLine message)
     }
 
+-- Log mailer that also appends the full message to a capture file.
+-- The process does not retain messages in memory; the integration harness reads
+-- the file for verify/reset tokens. Production leaves the capture path unset.
+newCapturingLogMailer :: FilePath -> (Text -> IO ()) -> IO Mailer
+newCapturingLogMailer path writeLine = do
+  lock <- newMVar ()
+  let base = newLogMailer writeLine
+  pure
+    Mailer
+      { sendMail = \message ->
+          withMVar lock $ \() -> do
+            sendMail base message
+            appendCapture path message
+      }
+
 mailLogLine :: OutboundMessage -> Text
 mailLogLine message =
   "whorlytail-server: mail to "
     <> emailText (messageTo message)
     <> ": "
     <> messageSubject message
+
+appendCapture :: FilePath -> OutboundMessage -> IO ()
+appendCapture path message =
+  withFile path AppendMode $ \handle ->
+    hPutStr
+      handle
+      ( Text.unpack
+          ( Text.unlines (mailLogLine message : Text.lines (messageBody message))
+              <> "----\n"
+          )
+      )
 
 newSmtpMailer :: String -> PortNumber -> String -> String -> MailIdentity -> Mailer
 newSmtpMailer host port username password identity =

@@ -1,14 +1,20 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:https";
-import { extname, join, normalize, resolve, sep } from "node:path";
 import { faultBody } from "./stub-wire-samples.mjs";
+import {
+  readPortEnv,
+  requiredEnv,
+  sendJson,
+  sendText,
+  serveAppStatic,
+} from "./http-respond.mjs";
 
-const port = readPort("PORT");
-const allowedOrigin = required("ALLOWED_ORIGIN");
-const serverName = required("SERVER_NAME");
-const cert = readFileSync(required("CERT"));
-const key = readFileSync(required("KEY"));
+const port = readPortEnv("PORT");
+const allowedOrigin = requiredEnv("ALLOWED_ORIGIN");
+const serverName = requiredEnv("SERVER_NAME");
+const cert = readFileSync(requiredEnv("CERT"));
+const key = readFileSync(requiredEnv("KEY"));
 const staticDir = process.env.STATIC_DIR;
 const configOverride = readConfigOverride();
 const sessionMaxAge = 30 * 24 * 60 * 60;
@@ -24,7 +30,7 @@ const server = createServer({ cert, key }, (req, res) => {
   const run = () =>
     handle(req, res, arrivedMs).catch((error) => {
       console.error(error);
-      if (!res.headersSent) sendJson(res, 500, { error: { internal: {} } });
+      if (!res.headersSent) sendJson(res, 500, { error: { internal: {} } }, {});
     });
   if (!queued) {
     void run();
@@ -52,9 +58,6 @@ function freshState() {
     invites,
     accounts: new Map(),
     sessions: new Map(),
-    emailVerifications: new Map(),
-    passwordResets: new Map(),
-    mail: [],
     arm: null,
     writeDelayMs: 0,
     queryDelayMs: 0,
@@ -66,31 +69,22 @@ async function handle(req, res, arrivedMs) {
   const url = new URL(req.url ?? "/", "https://127.0.0.1");
   const path = url.pathname;
   if (req.method === "GET" && path === "/__test/health") {
-    sendJson(res, 200, { ok: true });
+    sendJson(res, 200, { ok: true }, {});
     return;
   }
   if (req.method === "GET" && path === "/__test/log") {
-    sendJson(res, 200, state.log);
+    sendJson(res, 200, state.log, {});
     return;
   }
   if (req.method === "POST" && path === "/__test/reset") {
     state = freshState();
     state.invites.add("test-invite");
-    sendJson(res, 200, { invite: "test-invite" });
+    sendJson(res, 200, { invite: "test-invite" }, {});
     return;
   }
   if (req.method === "POST" && path === "/__test/clear-log") {
     state.log = [];
-    sendJson(res, 200, { cleared: true });
-    return;
-  }
-  if (req.method === "GET" && path === "/__test/mail") {
-    sendJson(res, 200, state.mail);
-    return;
-  }
-  if (req.method === "POST" && path === "/__test/clear-mail") {
-    state.mail = [];
-    sendJson(res, 200, { cleared: true });
+    sendJson(res, 200, { cleared: true }, {});
     return;
   }
   if (req.method === "POST" && path === "/__test/arm") {
@@ -103,11 +97,11 @@ async function handle(req, res, arrivedMs) {
       fault !== "rateLimited" &&
       fault !== "serverBusy"
     ) {
-      sendJson(res, 400, { error: { malformedRequest: "fault" } });
+      sendJson(res, 400, { error: { malformedRequest: "fault" } }, {});
       return;
     }
     state.arm = fault;
-    sendJson(res, 200, { armed: fault });
+    sendJson(res, 200, { armed: fault }, {});
     return;
   }
   if (req.method === "POST" && path === "/__test/settings") {
@@ -119,37 +113,42 @@ async function handle(req, res, arrivedMs) {
       !Number.isInteger(body.queryDelayMs) ||
       body.queryDelayMs < 0
     ) {
-      sendJson(res, 400, { error: { malformedRequest: "settings" } });
+      sendJson(res, 400, { error: { malformedRequest: "settings" } }, {});
       return;
     }
     state.writeDelayMs = body.writeDelayMs;
     state.queryDelayMs = body.queryDelayMs;
-    sendJson(res, 200, {
-      writeDelayMs: state.writeDelayMs,
-      queryDelayMs: state.queryDelayMs,
-    });
+    sendJson(
+      res,
+      200,
+      {
+        writeDelayMs: state.writeDelayMs,
+        queryDelayMs: state.queryDelayMs,
+      },
+      {},
+    );
     return;
   }
   if (req.method === "POST" && path === "/__test/mutate") {
     const body = await jsonBody(req, res);
     if (body === null) return;
     const result = mutate(body);
-    sendJson(res, result.status, result.body);
+    sendJson(res, result.status, result.body, {});
     return;
   }
   if (path === "/app/config.json" && configOverride !== null) {
-    sendText(res, 200, "application/json; charset=utf-8", configOverride);
+    sendText(res, 200, "application/json; charset=utf-8", configOverride, {});
     return;
   }
   if (req.method === "GET" && (path === "/app" || path.startsWith("/app/"))) {
-    serveStatic(res, path);
+    serveAppStatic(res, path, staticDir, false);
     return;
   }
   if (req.method === "POST" && (path === "/rpc" || path === "/query")) {
     await api(req, res, path, arrivedMs);
     return;
   }
-  sendJson(res, 404, { error: { notFound: path } });
+  sendJson(res, 404, { error: { notFound: path } }, {});
 }
 
 async function api(req, res, path, arrivedMs) {
@@ -183,7 +182,7 @@ async function api(req, res, path, arrivedMs) {
       Number.isInteger(body.version)
         ? body.version
         : null;
-    sendJson(res, status, body, headers);
+    sendJson(res, status, body, headers === undefined ? {} : headers);
   };
   if (!jsonContentType(req.headers["content-type"])) {
     finish(415, {
@@ -277,18 +276,6 @@ function accountCommand(req, fields, finish) {
     logIn(fields, finish);
     return;
   }
-  if (fields.command === "requestPasswordReset") {
-    requestPasswordReset(fields, finish);
-    return;
-  }
-  if (fields.command === "completePasswordReset") {
-    completePasswordReset(fields, finish);
-    return;
-  }
-  if (fields.command === "verifyEmail") {
-    verifyEmail(fields, finish);
-    return;
-  }
   finish(400, { error: { malformedRequest: "unknown account command" } });
 }
 
@@ -335,7 +322,6 @@ function signUp(fields, finish) {
   state.accounts.set(username, {
     password,
     timeZone,
-    email: null,
     revision: 0,
     receipts: new Map(),
     plans: new Map(),
@@ -373,14 +359,6 @@ async function rpc(req, username, kind, finish) {
     finish(200, { accepted: null }, { "set-cookie": sessionCookie("", 0) });
     return;
   }
-  if (kind.name === "profile" && kind.fields.command === "changePassword") {
-    changePassword(username, kind.fields, finish);
-    return;
-  }
-  if (kind.name === "profile" && kind.fields.command === "requestEmailChange") {
-    requestEmailChange(username, kind.fields, finish);
-    return;
-  }
   if (kind.name === "plans" && kind.fields.command === "createPlan") {
     await delay(state.writeDelayMs);
     createPlan(username, kind.fields, finish);
@@ -392,173 +370,6 @@ async function rpc(req, username, kind, finish) {
     return;
   }
   finish(400, { error: { malformedRequest: "unknown request kind" } });
-}
-
-function changePassword(username, fields, finish) {
-  const account = state.accounts.get(username);
-  if (account === undefined) {
-    finish(401, { error: { unauthorized: {} } });
-    return;
-  }
-  if (
-    typeof fields.currentPassword !== "string" ||
-    typeof fields.newPassword !== "string"
-  ) {
-    finish(400, { error: { malformedRequest: "changePassword" } });
-    return;
-  }
-  const length = [...fields.newPassword].length;
-  if (length < 8) {
-    finish(422, { rejected: "passwordTooShort" });
-    return;
-  }
-  if (length > 255) {
-    finish(422, { rejected: "passwordTooLong" });
-    return;
-  }
-  if (account.password !== fields.currentPassword) {
-    finish(422, { rejected: "currentPasswordWrong" });
-    return;
-  }
-  account.password = fields.newPassword;
-  clearSessions(username);
-  finish(
-    200,
-    { accepted: null },
-    { "set-cookie": sessionCookie(startSession(username), sessionMaxAge) },
-  );
-}
-
-function requestEmailChange(username, fields, finish) {
-  const account = state.accounts.get(username);
-  if (account === undefined) {
-    finish(401, { error: { unauthorized: {} } });
-    return;
-  }
-  if (typeof fields.email !== "string") {
-    finish(400, { error: { malformedRequest: "requestEmailChange" } });
-    return;
-  }
-  const email = normalizeEmail(fields.email);
-  if (email === null) {
-    finish(422, { rejected: "emailMalformed" });
-    return;
-  }
-  for (const [otherName, other] of state.accounts) {
-    if (otherName !== username && other.email === email) {
-      finish(409, { rejected: "emailAddressTaken" });
-      return;
-    }
-  }
-  if (account.email === email) {
-    finish(200, { accepted: null });
-    return;
-  }
-  for (const [token, pending] of state.emailVerifications) {
-    if (pending.username === username) state.emailVerifications.delete(token);
-  }
-  const token = randomBytes(24).toString("base64url");
-  state.emailVerifications.set(token, { username, email });
-  state.mail.push({
-    kind: "verifyEmail",
-    to: email,
-    subject: "Confirm your Whorlytail email",
-    token,
-  });
-  finish(200, { accepted: null });
-}
-
-function verifyEmail(fields, finish) {
-  if (typeof fields.token !== "string") {
-    finish(400, { error: { malformedRequest: "verifyEmail" } });
-    return;
-  }
-  const pending = state.emailVerifications.get(fields.token);
-  if (pending === undefined) {
-    finish(422, { rejected: "emailTokenInvalid" });
-    return;
-  }
-  state.emailVerifications.delete(fields.token);
-  const account = state.accounts.get(pending.username);
-  if (account === undefined) {
-    finish(422, { rejected: "emailTokenInvalid" });
-    return;
-  }
-  for (const other of state.accounts.values()) {
-    if (other !== account && other.email === pending.email) {
-      finish(422, { rejected: "emailTokenInvalid" });
-      return;
-    }
-  }
-  account.email = pending.email;
-  finish(200, { accepted: null });
-}
-
-function requestPasswordReset(fields, finish) {
-  if (typeof fields.username !== "string") {
-    finish(400, { error: { malformedRequest: "requestPasswordReset" } });
-    return;
-  }
-  const account = state.accounts.get(fields.username);
-  if (account !== undefined && typeof account.email === "string") {
-    for (const [token, pending] of state.passwordResets) {
-      if (pending.username === fields.username)
-        state.passwordResets.delete(token);
-    }
-    const token = randomBytes(24).toString("base64url");
-    state.passwordResets.set(token, { username: fields.username });
-    state.mail.push({
-      kind: "passwordReset",
-      to: account.email,
-      subject: "Reset your Whorlytail password",
-      token,
-    });
-  }
-  finish(200, { accepted: null });
-}
-
-function completePasswordReset(fields, finish) {
-  if (typeof fields.token !== "string" || typeof fields.newPassword !== "string") {
-    finish(400, { error: { malformedRequest: "completePasswordReset" } });
-    return;
-  }
-  const length = [...fields.newPassword].length;
-  if (length < 8) {
-    finish(422, { rejected: "passwordTooShort" });
-    return;
-  }
-  if (length > 255) {
-    finish(422, { rejected: "passwordTooLong" });
-    return;
-  }
-  const pending = state.passwordResets.get(fields.token);
-  if (pending === undefined) {
-    finish(422, { rejected: "resetTokenInvalid" });
-    return;
-  }
-  state.passwordResets.delete(fields.token);
-  const account = state.accounts.get(pending.username);
-  if (account === undefined) {
-    finish(422, { rejected: "resetTokenInvalid" });
-    return;
-  }
-  account.password = fields.newPassword;
-  clearSessions(pending.username);
-  finish(200, { accepted: null });
-}
-
-function normalizeEmail(raw) {
-  const trimmed = raw.trim();
-  if (trimmed.length > 254) return null;
-  const at = trimmed.indexOf("@");
-  if (at <= 0 || at !== trimmed.lastIndexOf("@")) return null;
-  const local = trimmed.slice(0, at);
-  const domain = trimmed.slice(at + 1).toLowerCase();
-  if (local.length === 0 || domain.length === 0 || !domain.includes("."))
-    return null;
-  if (/[\s\x00-\x1f]/.test(trimmed) || /[^\x20-\x7e]/.test(trimmed))
-    return null;
-  return `${local}@${domain}`;
 }
 
 function createPlan(username, fields, finish) {
@@ -681,15 +492,14 @@ async function query(username, kind, finish) {
       finish(400, { error: { malformedRequest: "version" } });
       return;
     }
-    const result = {
-      username,
-      timeZone: account.timeZone,
-      email:
-        typeof account.email === "string"
-          ? { address: account.email, verified: true }
-          : null,
-    };
-    finish(200, readBody(requested.version, account.revision, result));
+    finish(
+      200,
+      readBody(requested.version, account.revision, {
+        username,
+        timeZone: account.timeZone,
+        email: null,
+      }),
+    );
     return;
   }
   if (kind.name === "plans" && kind.fields.query === "listPlans") {
@@ -915,13 +725,12 @@ function mutate(body) {
     return { status: 404, body: { missing: "account" } };
   const plan = account.plans.get(body.plan);
   if (plan === undefined) return { status: 404, body: { missing: "plan" } };
-  const fields = {
+  const applied = applyGoalCommand(body.plan, plan, {
     command: body.op,
     goal: body.goal,
     title: body.title,
     description: body.description,
-  };
-  const applied = applyGoalCommand(body.plan, plan, fields);
+  });
   if (applied.kind !== "applied")
     return { status: 400, body: { error: { malformedRequest: "mutate" } } };
   plan.version += 1;
@@ -1536,31 +1345,24 @@ function findPath(start, target, blocks) {
 
 function locatePlan(username, planUri) {
   if (typeof planUri !== "string") return { kind: "malformed" };
-  const parsed = parsePlanUri(planUri);
-  if (
-    parsed === null ||
-    parsed.user !== username ||
-    parsed.server !== serverName
-  )
-    return { kind: "malformed" };
   const account = state.accounts.get(username);
   if (account === undefined) return { kind: "missing" };
   const plan = account.plans.get(planUri);
   if (plan === undefined) return { kind: "missing" };
-  return { kind: "found", plan };
+  return { kind: "ok", plan };
 }
 
 function readBody(requested, current, result) {
   if (requested !== null && requested === current)
     return { unmodified: null, version: current };
-  return { version: current, result };
+  return { result, version: current };
 }
 
 function requestedVersion(fields) {
   if (!Object.hasOwn(fields, "version")) return { ok: true, version: null };
-  const version = versionOf(fields.version);
-  if (version === null) return { ok: false, version: null };
-  return { ok: true, version };
+  if (!Number.isInteger(fields.version) || fields.version < 0)
+    return { ok: false };
+  return { ok: true, version: fields.version };
 }
 
 function parsePlanUri(uri) {
@@ -1569,7 +1371,7 @@ function parsePlanUri(uri) {
       uri,
     );
   if (match === null) return null;
-  return { user: match[1], server: match[2] };
+  return { user: match[1], server: match[2], plan: match[3] };
 }
 
 function isState(value) {
@@ -1583,19 +1385,12 @@ function isState(value) {
 
 function checkedKey(value) {
   if (typeof value !== "string") return null;
-  const length = [...value].length;
-  if (length < 1 || length > 128) return null;
+  if (value.length === 0 || value.length > 128) return null;
   return value;
 }
 
 function versionOf(value) {
-  if (
-    typeof value !== "number" ||
-    !Number.isInteger(value) ||
-    value < 0 ||
-    value > Number.MAX_SAFE_INTEGER
-  )
-    return null;
+  if (!Number.isInteger(value) || value < 0) return null;
   return value;
 }
 
@@ -1633,12 +1428,6 @@ function startSession(username) {
   const token = randomBytes(32).toString("base64url");
   state.sessions.set(token, username);
   return token;
-}
-
-function clearSessions(username) {
-  for (const [token, owner] of state.sessions) {
-    if (owner === username) state.sessions.delete(token);
-  }
 }
 
 function readCookie(header) {
@@ -1696,7 +1485,7 @@ async function jsonBody(req, res) {
   for await (const chunk of req) {
     size += chunk.length;
     if (size > maxBody) {
-      sendJson(res, 413, { error: { payloadTooLarge: { maxBytes: maxBody } } });
+      sendJson(res, 413, { error: { payloadTooLarge: { maxBytes: maxBody } } }, {});
       return null;
     }
     chunks.push(chunk);
@@ -1708,12 +1497,12 @@ async function jsonBody(req, res) {
       typeof parsed !== "object" ||
       Array.isArray(parsed)
     ) {
-      sendJson(res, 400, { error: { malformedRequest: "expected an object" } });
+      sendJson(res, 400, { error: { malformedRequest: "expected an object" } }, {});
       return null;
     }
     return parsed;
   } catch {
-    sendJson(res, 400, { error: { malformedRequest: "malformed request" } });
+    sendJson(res, 400, { error: { malformedRequest: "malformed request" } }, {});
     return null;
   }
 }
@@ -1725,60 +1514,6 @@ function delay(ms) {
   });
 }
 
-function serveStatic(res, path) {
-  if (typeof staticDir !== "string" || staticDir.length === 0) {
-    sendJson(res, 404, { error: { notFound: path } });
-    return;
-  }
-  if (path === "/app") {
-    res.writeHead(302, { location: "/app/", "cache-control": "no-store" });
-    res.end();
-    return;
-  }
-  let rel = path.slice("/app/".length);
-  if (rel.length === 0) rel = "index.html";
-  const root = resolve(staticDir);
-  const full = resolve(join(root, normalize(rel)));
-  if (full !== root && !full.startsWith(root + sep)) {
-    sendJson(res, 404, { error: { notFound: path } });
-    return;
-  }
-  if (!existsSync(full)) {
-    sendJson(res, 404, { error: { notFound: path } });
-    return;
-  }
-  const types = {
-    ".html": "text/html; charset=utf-8",
-    ".js": "text/javascript; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".json": "application/json; charset=utf-8",
-    ".svg": "image/svg+xml",
-    ".ttf": "font/ttf",
-    ".ico": "image/x-icon",
-  };
-  const type = types[extname(full)] ?? "application/octet-stream";
-  sendText(res, 200, type, readFileSync(full));
-}
-
-function sendJson(res, status, body, headers) {
-  sendText(
-    res,
-    status,
-    "application/json; charset=utf-8",
-    JSON.stringify(body),
-    headers,
-  );
-}
-
-function sendText(res, status, type, body, headers) {
-  res.writeHead(status, {
-    "content-type": type,
-    "cache-control": "no-store",
-    ...(headers ?? {}),
-  });
-  res.end(body);
-}
-
 function readConfigOverride() {
   const inline = process.env.CONFIG_JSON;
   if (typeof inline === "string" && inline.length > 0) return inline;
@@ -1788,20 +1523,3 @@ function readConfigOverride() {
   return null;
 }
 
-function required(name) {
-  const value = process.env[name];
-  if (typeof value !== "string" || value.length === 0) {
-    console.error(`missing ${name}`);
-    process.exit(1);
-  }
-  return value;
-}
-
-function readPort(name) {
-  const value = Number(required(name));
-  if (!Number.isInteger(value) || value <= 0 || value > 65535) {
-    console.error(`${name} is not a port`);
-    process.exit(1);
-  }
-  return value;
-}

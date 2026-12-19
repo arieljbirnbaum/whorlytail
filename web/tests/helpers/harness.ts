@@ -1,0 +1,223 @@
+import { type APIRequestContext, expect, type Page } from "@playwright/test";
+import { z } from "zod";
+
+const resetBodySchema = z.object({
+  invite: z.string().min(1),
+});
+
+const mailMessageSchema = z.object({
+  kind: z.string(),
+  token: z.string(),
+});
+const mailSchema = z.array(mailMessageSchema);
+
+export async function resetHarness(
+  request: APIRequestContext,
+): Promise<string> {
+  const reset = await request.post("/__test/reset");
+  expect(reset.ok()).toBe(true);
+  return resetBodySchema.parse(await reset.json()).invite;
+}
+
+export async function readHarnessMail(
+  request: APIRequestContext,
+): Promise<ReadonlyArray<z.infer<typeof mailMessageSchema>>> {
+  const response = await request.get("/__test/mail");
+  expect(response.ok()).toBe(true);
+  return mailSchema.parse(await response.json());
+}
+
+export async function waitForSignedOutShell(page: Page): Promise<void> {
+  await expect(page.getByRole("heading", { name: "Whorlytail" })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible({
+    timeout: 15_000,
+  });
+  const bootNotice = page
+    .getByText("Loading…", { exact: true })
+    .or(page.getByText("Checking the session…", { exact: true }));
+  await expect(bootNotice).toHaveCount(0);
+}
+
+export async function deleteDatabase(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const databases = await indexedDB.databases();
+    for (const info of databases) {
+      const name = info.name;
+      if (name === undefined || !name.startsWith("whorlytail:")) continue;
+      await new Promise<void>((resolve, reject) => {
+        const deleting = indexedDB.deleteDatabase(name);
+        deleting.onsuccess = () => resolve();
+        deleting.onerror = () => {
+          const error = deleting.error;
+          reject(error === null ? new Error("delete failed") : error);
+        };
+        deleting.onblocked = () => reject(new Error("delete blocked"));
+      });
+    }
+  });
+}
+
+export async function signUp(
+  page: Page,
+  invite: string,
+  username: string,
+  password: string,
+  zone: string,
+): Promise<void> {
+  const form = page.getByRole("form", { name: "Sign up" });
+  await form.getByLabel("Invite code").fill(invite);
+  await form.getByLabel("Username").fill(username);
+  await form.getByLabel("Password").fill(password);
+  await form.getByLabel("Time zone").fill(zone);
+  await form.getByRole("button", { name: "Sign up" }).click();
+  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible({
+    timeout: 60_000,
+  });
+}
+
+export async function logIn(
+  page: Page,
+  username: string,
+  secret: string,
+): Promise<void> {
+  const form = page.getByRole("form", { name: "Log in" });
+  await form.getByLabel("Username").fill(username);
+  await form.getByLabel("Password").fill(secret);
+  await form.getByRole("button", { name: "Log in" }).click();
+}
+
+export async function closeFocusForPlanning(page: Page): Promise<void> {
+  const toggle = page.locator("#focus-toggle");
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-pressed")) === "true")
+    await page.locator("#focus-toggle").dispatchEvent("click");
+  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  await expect(page.locator("#add-goal-fab")).toBeVisible();
+}
+
+export async function openFocus(page: Page): Promise<void> {
+  const toggle = page.locator("#focus-toggle");
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute("aria-pressed")) !== "true")
+    await page.locator("#focus-toggle").dispatchEvent("click");
+  await expect(page.locator("#plan-mode")).toHaveText("Focus");
+}
+
+export async function createPlan(page: Page, name: string): Promise<void> {
+  const form = page.getByRole("form", { name: "Create plan" });
+  await form.getByLabel("Name").fill(name);
+  await form.getByRole("button", { name: "Create plan" }).click();
+  await closeFocusForPlanning(page);
+}
+
+export async function addGoal(
+  page: Page,
+  title: string,
+  description: string,
+): Promise<void> {
+  await closeFocusForPlanning(page);
+  const raw = await page
+    .locator("#plan-detail")
+    .getAttribute("data-backlog-version");
+  const before = raw === null ? 0 : Number(raw);
+  await page.locator("#add-goal-fab").click();
+  const modal = page.locator("#goal-edit-modal");
+  await expect(modal).toBeVisible();
+  await modal.getByLabel("Goal title").fill(title);
+  if (description.length > 0) {
+    await modal.getByRole("textbox", { name: "Goal description" }).click();
+    await page.keyboard.type(description);
+  }
+  await modal.getByRole("button", { name: "Close" }).click();
+  await expect(modal).toBeHidden();
+  await expect
+    .poll(async () => {
+      const next = await page
+        .locator("#plan-detail")
+        .getAttribute("data-backlog-version");
+      return next === null ? 0 : Number(next);
+    })
+    .toBeGreaterThan(before);
+}
+
+export async function openGoalEdit(page: Page, title: string): Promise<void> {
+  const opened = await page.evaluate((wantedTitle) => {
+    const root = document.querySelector("#app-root");
+    if (root === null) return false;
+    const app = Reflect.get(root, "__vue_app__");
+    if (app === null || typeof app !== "object") return false;
+    const context = Reflect.get(app, "_context");
+    if (context === null || typeof context !== "object") return false;
+    const provides = Reflect.get(context, "provides");
+    if (provides === null || typeof provides !== "object") return false;
+    for (const key of Reflect.ownKeys(provides)) {
+      const value: unknown = Reflect.get(provides, key);
+      if (value === null || typeof value !== "object") continue;
+      if (!("openGoalEdit" in value) || !("goals" in value)) continue;
+      const openGoalEditFn = Reflect.get(value, "openGoalEdit");
+      const goalsRef = Reflect.get(value, "goals");
+      if (typeof openGoalEditFn !== "function") continue;
+      if (goalsRef === null || typeof goalsRef !== "object") continue;
+      const goals = Reflect.get(goalsRef, "value");
+      if (!(goals instanceof Map)) continue;
+      for (const [goalId, record] of goals) {
+        if (typeof goalId !== "string") continue;
+        if (record === null || typeof record !== "object") continue;
+        const recordTitle = Reflect.get(record, "title");
+        if (recordTitle !== wantedTitle) continue;
+        openGoalEditFn(goalId);
+        return true;
+      }
+    }
+    return false;
+  }, title);
+  expect(opened).toBe(true);
+  await expect(page.locator("#goal-edit-modal")).toBeVisible();
+}
+
+type ListedGoal = {
+  readonly goal: string;
+  readonly title: string;
+  readonly description: string;
+};
+
+export async function queryGoals(page: Page): Promise<readonly ListedGoal[]> {
+  const plan = await page.locator("#plan-detail").getAttribute("data-plan");
+  if (plan === null) return [];
+  const body: unknown = await page.evaluate(async (planId) => {
+    const response = await fetch("/query", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ plan: { plan: planId, query: "goals" } }),
+    });
+    return response.json();
+  }, plan);
+  if (
+    body === null ||
+    typeof body !== "object" ||
+    !("result" in body) ||
+    !Array.isArray(body.result)
+  )
+    return [];
+  const rows: ListedGoal[] = [];
+  for (const entry of body.result) {
+    if (
+      entry === null ||
+      typeof entry !== "object" ||
+      !("goal" in entry) ||
+      !("title" in entry) ||
+      !("description" in entry) ||
+      typeof entry.goal !== "string" ||
+      typeof entry.title !== "string" ||
+      typeof entry.description !== "string"
+    )
+      continue;
+    rows.push({
+      goal: entry.goal,
+      title: entry.title,
+      description: entry.description,
+    });
+  }
+  return rows;
+}

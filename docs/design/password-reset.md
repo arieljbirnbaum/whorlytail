@@ -29,8 +29,10 @@ change or password reset invalidates earlier unused tokens of that kind for the 
 Outbound mail is sent from a `*.ailurid.app` address configured in `config.yaml`
 (`mail.fromAddress`, `mail.fromName`, `mail.appOrigin` for links). Delivery is either:
 
-- `kind: log` — write the message to stderr (and, in tests, an in-memory sink). For local
-  and CI servers that must not talk to a real MTA.
+- `kind: log` — write a header line (recipient and subject only) to stderr, with no
+  in-process retention of message bodies. Unit tests that need the body build their own
+  recording `Mailer`. The Playwright integration harness may set `WHORLYTAIL_MAIL_CAPTURE`
+  to a file path so the server also appends full messages there for `/__test/mail`.
 - `kind: smtp` — authenticated SMTPS. Non-secret host, port, and username live in the
   file; the password is only `WHORLYTAIL_SMTP_PASSWORD` in the process environment.
 
@@ -93,5 +95,5 @@ A pending change does not appear on the wire; only the verified address does.
 
 On the auth screen: request reset by username; complete reset when the page opens with
 `?reset=<token>` (or the user pastes the token). In the workspace settings/password HUD:
-request an email change and show the verified address when present. The stub records
-outbound mail under `/__test/mail` for Playwright.
+request an email change and show the verified address when present. The stub and the
+real-server integration front expose outbound mail under `/__test/mail` for Playwright.

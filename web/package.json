@@ -18,6 +18,7 @@
     "lint:standards": "eslint .",
     "test": "node --experimental-strip-types --test tests/domain/*.test.ts tests/model/*.test.ts tests/protocol/*.test.ts tests/app/*.test.ts tests/scene/*.test.ts tests/receipt.test.ts",
     "e2e": "PLAYWRIGHT_PORT=8443 playwright test",
+    "e2e:integration": "PLAYWRIGHT_PORT=8443 playwright test -c playwright.integration.config.ts",
     "check-wire": "node --experimental-strip-types ../wire/check-fixtures.mjs"
   },
   "devDependencies": {

@@ -1,25 +1,13 @@
-import {
-  type APIRequestContext,
-  expect,
-  type Page,
-  test,
-} from "@playwright/test";
-import { z } from "zod";
+import { expect, type Page, test } from "@playwright/test";
+import { readHarnessMail, resetHarness } from "../helpers/harness.ts";
 
-const invite = "test-invite";
+let invite = "";
 const password = "long-enough-password";
 const nextPassword = "another-long-password";
 const zone = "Europe/Berlin";
 
-const stubMailMessageSchema = z.object({
-  kind: z.string(),
-  token: z.string(),
-});
-const stubMailSchema = z.array(stubMailMessageSchema);
-
 test.beforeEach(async ({ page, request }) => {
-  const reset = await request.post("/__test/reset");
-  expect(reset.ok()).toBe(true);
+  invite = await resetHarness(request);
   await page.context().clearCookies();
   await page.goto("/app/");
   await waitForSignedOutShell(page);
@@ -39,7 +27,7 @@ test("verifies email and resets password from the auth screen", async ({
   await security.getByRole("button", { name: "Send confirmation" }).click();
   await expect(page.locator("#notice")).toContainText("confirmation link");
 
-  const messages = await readStubMail(request);
+  const messages = await readHarnessMail(request);
   const verify = messages.find((item) => item.kind === "verifyEmail");
   expect(verify).toBeDefined();
   if (verify === undefined) return;
@@ -58,7 +46,7 @@ test("verifies email and resets password from the auth screen", async ({
     .click();
   await expect(page.locator("#notice")).toContainText("verified email");
 
-  const resetMessages = await readStubMail(request);
+  const resetMessages = await readHarnessMail(request);
   const reset = resetMessages.find((item) => item.kind === "passwordReset");
   expect(reset).toBeDefined();
   if (reset === undefined) return;
@@ -90,16 +78,10 @@ test("verifies email and resets password from the auth screen", async ({
     .getByRole("form", { name: "Log in" })
     .getByRole("button", { name: "Log in" })
     .click();
-  await expect(page.getByText("Signed in as ada")).toBeVisible();
+  await expect(page.getByText("Signed in as ada")).toBeVisible({
+    timeout: 60_000,
+  });
 });
-
-async function readStubMail(
-  request: APIRequestContext,
-): Promise<ReadonlyArray<z.infer<typeof stubMailMessageSchema>>> {
-  const response = await request.get("/__test/mail");
-  expect(response.ok()).toBe(true);
-  return stubMailSchema.parse(await response.json());
-}
 
 async function signUp(page: Page, username: string): Promise<void> {
   await page
@@ -122,7 +104,9 @@ async function signUp(page: Page, username: string): Promise<void> {
     .getByRole("form", { name: "Sign up" })
     .getByRole("button", { name: "Sign up" })
     .click();
-  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible();
+  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible({
+    timeout: 60_000,
+  });
 }
 
 async function waitForSignedOutShell(page: Page): Promise<void> {

@@ -21,6 +21,7 @@ import Network.Wai.Handler.Warp
     setOnExceptionResponse,
     setPort,
   )
+import System.Environment (lookupEnv)
 import System.Exit (die)
 import System.IO (hFlush, hIsTerminalDevice, hPutStr, hPutStrLn, hSetEcho, stderr, stdin)
 import Whorlytail.Accounts.Db (AccountsDb, insertInvite, lookupCredentials, openAccountsDb)
@@ -51,7 +52,13 @@ import Whorlytail.Config
     mailIdentityOf,
   )
 import Whorlytail.Config qualified as Config
-import Whorlytail.Mail (MailIdentity, Mailer, newLogMailer, newSmtpMailer)
+import Whorlytail.Mail
+  ( MailIdentity,
+    Mailer,
+    newCapturingLogMailer,
+    newLogMailer,
+    newSmtpMailer,
+  )
 import Whorlytail.Tenant.Db (AccountDeletion (..), deleteAccount)
 import Whorlytail.Tenant.Erasure (TenantDataOutcome (..))
 
@@ -77,8 +84,8 @@ runServer config = do
   limits <- newRateLimits (Config.rateLimits fromFile)
   started <- getCurrentTime
   refusalLog <- newRefusalLog (TextIO.hPutStrLn stderr) refusalReportInterval started
-  let outbound = mailerFor (Config.mail config) identity
-      env =
+  outbound <- mailerFor (Config.mail config) identity
+  let env =
         Env
           { accountsDb = db,
             tenantsDir = Config.tenantsDir config,
@@ -103,19 +110,29 @@ runServer config = do
 refusalReportInterval :: NominalDiffTime
 refusalReportInterval = 60
 
-mailerFor :: LoadedMail -> MailIdentity -> Mailer
-mailerFor loaded identity = case loaded of
-  LoadedMailLog _ -> newLogMailer (TextIO.hPutStrLn stderr)
-  LoadedMailSmtp settings password ->
-    case Config.mailDelivery settings of
-      MailDeliveryLog -> newLogMailer (TextIO.hPutStrLn stderr)
-      MailDeliverySmtp smtp ->
-        newSmtpMailer
-          (Text.unpack (smtpHost smtp))
-          (smtpPort smtp)
-          (Text.unpack (smtpUsername smtp))
-          password
-          identity
+mailerFor :: LoadedMail -> MailIdentity -> IO Mailer
+mailerFor loaded identity = do
+  capture <- lookupEnv "WHORLYTAIL_MAIL_CAPTURE"
+  let writeLine = TextIO.hPutStrLn stderr
+  case loaded of
+    LoadedMailLog _ -> logMailer capture writeLine
+    LoadedMailSmtp settings password ->
+      case Config.mailDelivery settings of
+        MailDeliveryLog -> logMailer capture writeLine
+        MailDeliverySmtp smtp ->
+          pure
+            ( newSmtpMailer
+                (Text.unpack (smtpHost smtp))
+                (smtpPort smtp)
+                (Text.unpack (smtpUsername smtp))
+                password
+                identity
+            )
+
+logMailer :: Maybe FilePath -> (Text.Text -> IO ()) -> IO Mailer
+logMailer capture writeLine = case capture of
+  Nothing -> pure (newLogMailer writeLine)
+  Just path -> newCapturingLogMailer path writeLine
 
 openAccountsOrDie :: Config -> IO AccountsDb
 openAccountsOrDie config =
