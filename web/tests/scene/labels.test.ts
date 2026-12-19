@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  chronometerMobileTrackLabel,
+  chronometerTrackLabel,
   cyclePlaceLabel,
   cycleSpanLabel,
+  dueTetherLabel,
   formatRhythmLabel,
   formatShortInstant,
   goalStateLabel,
   goalTitleIsUntitled,
   goalTitleLabel,
+  remainingTimeLabel,
   trackHeading,
 } from "../../src/ui/labels.ts";
 
@@ -28,6 +32,71 @@ test("untitled goals use a human placeholder", () => {
   assert.equal(goalTitleIsUntitled(""), true);
   assert.equal(goalTitleIsUntitled("   "), true);
   assert.equal(goalTitleIsUntitled("Ship"), false);
+});
+
+test("remaining time uses compact day and hour units", () => {
+  const now = Date.parse("2026-12-18T12:00:00.000Z");
+  assert.equal(
+    remainingTimeLabel({
+      endMs: now + 13 * dayMs,
+      nowMs: now,
+    }),
+    "13d",
+  );
+  assert.equal(
+    remainingTimeLabel({
+      endMs: now + 2 * dayMs + 4 * 60 * 60 * 1000,
+      nowMs: now,
+    }),
+    "2d 4h",
+  );
+});
+
+test("chronometer headings read as quarter, month, and week span", () => {
+  assert.equal(
+    chronometerTrackLabel({
+      startMs: Date.parse("2026-10-01T00:00:00.000Z"),
+      endMs: Date.parse("2027-01-01T00:00:00.000Z"),
+      timeZone: "UTC",
+    }),
+    "Q4",
+  );
+  assert.equal(
+    chronometerTrackLabel({
+      startMs: Date.parse("2026-12-01T00:00:00.000Z"),
+      endMs: Date.parse("2027-01-01T00:00:00.000Z"),
+      timeZone: "UTC",
+    }),
+    "Dec",
+  );
+  assert.equal(
+    chronometerTrackLabel({
+      startMs: Date.parse("2026-12-15T00:00:00.000Z"),
+      endMs: Date.parse("2026-12-22T00:00:00.000Z"),
+      timeZone: "UTC",
+    }),
+    "15–21 Dec",
+  );
+  assert.equal(
+    chronometerMobileTrackLabel({
+      startMs: Date.parse("2026-12-01T00:00:00.000Z"),
+      endMs: Date.parse("2027-01-01T00:00:00.000Z"),
+      rhythmMs: 31 * dayMs,
+      timeZone: "UTC",
+    }),
+    "Dec 2026",
+  );
+});
+
+test("overdue goals tether to the original due day", () => {
+  assert.equal(
+    dueTetherLabel({
+      dueMs: Date.parse("2026-12-16T00:00:00.000Z"),
+      nowMs: Date.parse("2026-12-18T12:00:00.000Z"),
+      timeZone: "UTC",
+    }),
+    "Due 16 Dec · 2d overdue",
+  );
 });
 
 test("a week-long cycle reads as a week of the start day", () => {

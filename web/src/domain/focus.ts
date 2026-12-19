@@ -1,10 +1,10 @@
 import { resolveInstantMs } from "./datetime.ts";
 import { type DependencyEdge, goalIsBlocked } from "./dependencies.ts";
 import {
-  type CurrentCycleRef,
+  type DoBandView,
   type DoLayout,
   type DoPlacement,
-  findCurrentCycles,
+  doSignpostLabel,
 } from "./do.ts";
 import {
   type GoalRecord,
@@ -23,14 +23,6 @@ export type ReviewableCycle = {
   readonly unfinishedCount: number;
 };
 
-export type ChronometerWell = {
-  readonly track: string;
-  readonly cycle: string | null;
-  readonly startMs: number | null;
-  readonly endMs: number | null;
-  readonly elapsedFraction: number | null;
-};
-
 export type FocusNeighborKind = "blocks" | "blockedBy" | "parent" | "child";
 
 export type FocusNeighbor = {
@@ -41,7 +33,6 @@ export type FocusNeighbor = {
 
 export type FocusMarker =
   | "current-cycle"
-  | "out-of-cycle"
   | "overdue"
   | "blocked"
   | "close-out"
@@ -84,33 +75,6 @@ export function reviewableCycles(input: {
   return found;
 }
 
-export function chronometerWells(input: {
-  readonly tracks: readonly WireTrackRow[];
-  readonly nowMs: number;
-}): readonly ChronometerWell[] {
-  const current = findCurrentCycles(input.tracks, input.nowMs);
-  const byTrack = new Map(current.map((item) => [item.track, item]));
-  return input.tracks.map((track) => {
-    const cycle = byTrack.get(track.track);
-    if (cycle === undefined) {
-      return {
-        track: track.track,
-        cycle: null,
-        startMs: null,
-        endMs: null,
-        elapsedFraction: null,
-      };
-    }
-    return {
-      track: track.track,
-      cycle: cycle.cycle,
-      startMs: cycle.startMs,
-      endMs: cycle.endMs,
-      elapsedFraction: elapsedFraction(cycle, input.nowMs),
-    };
-  });
-}
-
 export function overduePlacements(layout: DoLayout): readonly DoPlacement[] {
   const found: DoPlacement[] = [];
   for (const band of layout.bands) {
@@ -137,12 +101,107 @@ export function layoutWithoutOverdue(layout: DoLayout): DoLayout {
   if (overdue.size === 0) return layout;
   return {
     currentCycles: layout.currentCycles,
-    bands: layout.bands.map((band) => ({
-      band: band.band,
-      shown: band.shown.filter((row) => !overdue.has(row.goal)),
-      hidden: band.hidden.filter((row) => !overdue.has(row.goal)),
-      signpost: band.signpost,
-    })),
+    bands: layout.bands.map((band) =>
+      bandWithoutGoals(band, (row) => !overdue.has(row.goal)),
+    ),
+  };
+}
+
+export function layoutFocusBands(layout: DoLayout): DoLayout {
+  const withoutOverdue = layoutWithoutOverdue(layout);
+  if (withoutOverdue.currentCycles.length === 0) return withoutOverdue;
+  const displaced: DoPlacement[] = [];
+  const bands = withoutOverdue.bands.map((band) => {
+    if (band.band.kind !== "now") return band;
+    for (const row of [...band.shown, ...band.hidden]) {
+      if (!row.inCurrentCycle) {
+        displaced.push({
+          ...row,
+          band: { kind: "further" },
+        });
+      }
+    }
+    return bandWithoutGoals(band, (row) => row.inCurrentCycle);
+  });
+  if (displaced.length === 0) {
+    return { currentCycles: withoutOverdue.currentCycles, bands };
+  }
+  const laterIndex = bands.findIndex((band) => band.band.kind === "further");
+  if (laterIndex < 0) {
+    return {
+      currentCycles: withoutOverdue.currentCycles,
+      bands: [
+        ...bands,
+        bandWithRows({
+          band: { kind: "further" },
+          rows: displaced,
+          budget: displaced.length,
+        }),
+      ],
+    };
+  }
+  const later = bands[laterIndex];
+  if (later === undefined) {
+    return { currentCycles: withoutOverdue.currentCycles, bands };
+  }
+  const laterBudget =
+    later.signpost === null
+      ? later.shown.length + displaced.length
+      : later.shown.length;
+  const nextBands = [...bands];
+  nextBands[laterIndex] = bandWithRows({
+    band: later.band,
+    rows: [...later.shown, ...later.hidden, ...displaced],
+    budget: laterBudget,
+  });
+  return { currentCycles: withoutOverdue.currentCycles, bands: nextBands };
+}
+
+function bandWithoutGoals(
+  band: DoBandView,
+  keep: (row: DoPlacement) => boolean,
+): DoBandView {
+  const shownKept = band.shown.filter(keep);
+  const hiddenKept = band.hidden.filter(keep);
+  const vacancies = Math.max(0, band.shown.length - shownKept.length);
+  const promoted = hiddenKept.slice(0, vacancies);
+  return bandView({
+    band: band.band,
+    shown: [...shownKept, ...promoted],
+    hidden: hiddenKept.slice(promoted.length),
+  });
+}
+
+function bandWithRows(input: {
+  readonly band: DoBandView["band"];
+  readonly rows: readonly DoPlacement[];
+  readonly budget: number;
+}): DoBandView {
+  const shown = input.rows.slice(0, Math.max(0, input.budget));
+  const hidden = input.rows.slice(shown.length);
+  return bandView({
+    band: input.band,
+    shown,
+    hidden,
+  });
+}
+
+function bandView(input: {
+  readonly band: DoBandView["band"];
+  readonly shown: readonly DoPlacement[];
+  readonly hidden: readonly DoPlacement[];
+}): DoBandView {
+  return {
+    band: input.band,
+    shown: input.shown,
+    hidden: input.hidden,
+    signpost:
+      input.hidden.length === 0
+        ? null
+        : {
+            count: input.hidden.length,
+            label: doSignpostLabel(input.band, input.hidden.length),
+          },
   };
 }
 
@@ -152,7 +211,6 @@ export function focusMarkers(input: {
 }): readonly FocusMarker[] {
   const markers: FocusMarker[] = [];
   if (input.placement.inCurrentCycle) markers.push("current-cycle");
-  else if (input.placement.band.kind === "now") markers.push("out-of-cycle");
   if (input.placement.overdue) markers.push("overdue");
   if (input.blocked) markers.push("blocked");
   if (input.placement.rowKind === "closeOut") markers.push("close-out");
@@ -163,7 +221,6 @@ export function focusMarkers(input: {
 
 export function markerLabel(marker: FocusMarker): string {
   if (marker === "current-cycle") return "Current cycle";
-  if (marker === "out-of-cycle") return "Outside current cycle";
   if (marker === "overdue") return "Overdue";
   if (marker === "blocked") return "Blocked";
   if (marker === "close-out") return "Close-out";
@@ -281,15 +338,6 @@ export function nextCycleForPunt(input: {
   }
   const future = ordered.find((row) => row.startMs > input.nowMs);
   return future === undefined ? null : future.cycle;
-}
-
-function elapsedFraction(cycle: CurrentCycleRef, nowMs: number): number {
-  const span = cycle.endMs - cycle.startMs;
-  if (span <= 0) return 1;
-  const elapsed = nowMs - cycle.startMs;
-  if (elapsed <= 0) return 0;
-  if (elapsed >= span) return 1;
-  return elapsed / span;
 }
 
 function neighborKindOrder(kind: FocusNeighborKind): number {

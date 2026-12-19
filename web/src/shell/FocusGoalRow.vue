@@ -27,6 +27,7 @@ const props = defineProps<{
   markers: readonly FocusMarker[];
   neighbors: readonly FocusNeighbor[];
   prominentPunt: boolean;
+  dueTether: string | null;
   menuOpen: boolean;
 }>();
 
@@ -210,6 +211,11 @@ function onOpenDepth(event: Event): void {
         </Teleport>
       </div>
     </div>
+    <p v-if="dueTether !== null" class="focus-due-tether">
+      <span class="focus-due-tether-label">{{ dueTether }}</span>
+      <span class="focus-due-tether-line" aria-hidden="true"></span>
+      <span class="focus-due-tether-flag">Overdue</span>
+    </p>
     <ul
       v-if="markers.length > 0"
       class="focus-row-markers"

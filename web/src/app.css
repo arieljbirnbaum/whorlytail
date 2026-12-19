@@ -769,7 +769,7 @@ label {
   position: absolute;
   inset: 0;
   display: grid;
-  overflow: hidden;
+  overflow: clip;
 }
 
 /* Plan: full-bleed scene; tray graph is Pixi over the calendar. */
@@ -782,7 +782,7 @@ label {
 .shell[data-focus="open"] .scene-frame {
   grid-template:
     "chrono bands" minmax(0, 1fr)
-    / 6.25rem minmax(0, 1fr);
+    / minmax(12.5rem, 15.5rem) minmax(0, 1fr);
 }
 
 .plan-board {
@@ -808,27 +808,7 @@ label {
   justify-self: stretch;
   border-right: 1px solid
     color-mix(in srgb, var(--wt-marigold) 48%, var(--wt-line));
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--wt-marigold) 36%, var(--wt-surface)) 0 1.75rem,
-    var(--wt-surface) 1.75rem
-  );
-}
-
-.shell[data-focus="open"] .plan-board::before {
-  content: "Now";
-  position: absolute;
-  z-index: 1;
-  top: 0.32rem;
-  left: 0;
-  right: 0;
-  text-align: center;
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--wt-ink);
-  pointer-events: none;
+  background: var(--wt-surface);
 }
 
 .plan-board-canvas {
@@ -1545,12 +1525,20 @@ label {
 
   .shell[data-focus="open"] .scene-frame {
     grid-template:
+      "chrono" max(
+        7.4rem,
+        calc(1.5rem + var(--focus-chrono-tracks, 3) * 1.5rem)
+      )
       "bands" minmax(0, 1fr)
       / minmax(0, 1fr);
   }
 
   .shell[data-focus="open"] .plan-board {
-    display: none;
+    display: block;
+    height: max(7.4rem, calc(1.5rem + var(--focus-chrono-tracks, 3) * 1.5rem));
+    border-right: 0;
+    border-bottom: 1px solid
+      color-mix(in srgb, var(--wt-marigold) 48%, var(--wt-line));
   }
 
   .shell[data-focus="open"] .focus-hud {
@@ -1639,6 +1627,28 @@ label {
 
 .focus-row[data-overdue="true"] {
   border-color: color-mix(in srgb, var(--wt-urgency) 45%, transparent);
+}
+
+.focus-due-tether {
+  display: grid;
+  grid-template-columns: auto minmax(1.5rem, 1fr) auto;
+  gap: 0.4rem;
+  align-items: center;
+  margin: 0;
+  color: var(--wt-urgency);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.focus-due-tether-line {
+  display: block;
+  height: 2px;
+  background: var(--wt-urgency);
+}
+
+.focus-due-tether-flag {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .focus-row-selected {

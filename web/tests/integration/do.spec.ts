@@ -174,8 +174,12 @@ test("marks current-cycle prominence after schedule seeding", async ({
   await expect(scheduled).toHaveAttribute("data-prominence", "full");
   await expect(unscheduled).toHaveAttribute("data-prominence", "quiet");
   await expect(page.locator('.do-band[data-band="now"]')).toContainText(
-    "current cycle",
+    "active cycles",
   );
+  await expect(page.locator('.do-band[data-band="now"]')).not.toContainText(
+    "Quiet",
+  );
+  await expect(unscheduled).toHaveAttribute("data-band", "further");
 });
 
 test("settings experiments stay behind the dev flag until opened", async ({
@@ -255,7 +259,16 @@ test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {
         return el.clientWidth;
       });
     })
-    .toBeLessThan(120);
+    .toBeGreaterThan(160);
+  await expect
+    .poll(async () => {
+      return board.evaluate((host) => {
+        const el = host.querySelector("canvas");
+        if (!(el instanceof HTMLCanvasElement)) return 0;
+        return el.clientWidth;
+      });
+    })
+    .toBeLessThan(280);
 });
 
 async function signUp(page: Page, username: string): Promise<void> {

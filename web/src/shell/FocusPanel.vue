@@ -21,7 +21,7 @@ import {
   focusMarkers,
   focusNeighbors,
   isGoalBlocked,
-  layoutWithoutOverdue,
+  layoutFocusBands,
   nextCycleForPunt,
   overduePlacements,
   type ReviewableCycle,
@@ -34,7 +34,7 @@ import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import type { IntentBus } from "../intent/bus.ts";
 import type { ViewActions } from "../ui/contract.ts";
-import { cyclePlaceLabel } from "../ui/labels.ts";
+import { cyclePlaceLabel, dueTetherLabel } from "../ui/labels.ts";
 import FocusBandSection from "./FocusBandSection.vue";
 import FocusCycleRemark from "./FocusCycleRemark.vue";
 import FocusCycleRow from "./FocusCycleRow.vue";
@@ -47,6 +47,7 @@ const VIEWPORT_RESIZE_DEBOUNCE_MS = 200;
 const ROW_HEIGHT_PX = 72;
 const SHORT_PAST_COUNT = 5;
 const NEIGHBOR_BACK_CAP = 32;
+const CLOCK_TICK_MS = 30_000;
 
 const props = defineProps<{
   plan: string | null;
@@ -78,6 +79,8 @@ const depthOpen = ref(false);
 const neighborBack = ref<string[]>([]);
 let viewportResizeTimer: ReturnType<typeof setTimeout> | undefined;
 let stopJump: (() => void) | null = null;
+let clockTimer: ReturnType<typeof setInterval> | undefined;
+const nowMs = ref(Date.now());
 
 const layout = computed(() => {
   if (props.timeZone === null || props.goals.size === 0) return null;
@@ -88,7 +91,7 @@ const layout = computed(() => {
     tracks: props.tracks,
     schedule: props.schedule,
     dues: props.dues,
-    nowMs: Date.now(),
+    nowMs: nowMs.value,
     timeZone: props.timeZone,
     viewportHeightPx: viewportHeightPx.value,
     rowHeightPx: ROW_HEIGHT_PX,
@@ -103,7 +106,7 @@ const ubCycles = computed((): readonly ReviewableCycle[] =>
     tracks: props.tracks,
     schedule: props.schedule,
     goals: props.goals,
-    nowMs: Date.now(),
+    nowMs: nowMs.value,
     finishedCycles: props.finishedCycles,
   }),
 );
@@ -129,7 +132,7 @@ const remarkCycles = computed((): readonly { readonly cycle: string }[] => {
 
 const bandLayout = computed(() => {
   if (layout.value === null) return null;
-  return layoutWithoutOverdue(layout.value);
+  return layoutFocusBands(layout.value);
 });
 
 const pastBands = computed(
@@ -182,8 +185,10 @@ watch(
     if (!open) {
       depthOpen.value = false;
       menuGoal.value = null;
+      stopClock();
       return;
     }
+    startClock();
     void scrollToAnchor();
   },
 );
@@ -209,15 +214,34 @@ onMounted(() => {
       void scrollToAnchor();
     },
   });
-  if (props.open) void scrollToAnchor();
+  if (props.open) {
+    startClock();
+    void scrollToAnchor();
+  }
 });
 
 onUnmounted(() => {
   window.removeEventListener("resize", scheduleViewportSync);
   window.visualViewport?.removeEventListener("resize", scheduleViewportSync);
   if (viewportResizeTimer !== undefined) clearTimeout(viewportResizeTimer);
+  stopClock();
   stopJump?.();
 });
+
+function stopClock(): void {
+  if (clockTimer !== undefined) {
+    clearInterval(clockTimer);
+    clockTimer = undefined;
+  }
+}
+
+function startClock(): void {
+  stopClock();
+  nowMs.value = Date.now();
+  clockTimer = setInterval(() => {
+    nowMs.value = Date.now();
+  }, CLOCK_TICK_MS);
+}
 
 function readLayoutViewportHeight(): number {
   if (CSS.supports("height", "100lvh")) {
@@ -252,18 +276,22 @@ async function scrollToAnchor(): Promise<void> {
   await nextTick();
   const host = panel.value;
   if (host === null) return;
+  const scroller = host.querySelector(".do");
+  if (!(scroller instanceof HTMLElement)) return;
   const targetId = showUb.value ? "do-ub-anchor" : "do-now-anchor";
   const target = host.querySelector(`#${targetId}`);
   if (!(target instanceof HTMLElement)) return;
-  target.scrollIntoView({ block: "start", behavior: "smooth" });
+  const top =
+    target.getBoundingClientRect().top -
+    scroller.getBoundingClientRect().top +
+    scroller.scrollTop;
+  scroller.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
 }
 
 function bandHeading(band: DoBandId, currentCycleCount: number): string {
   if (band.kind === "past") return "Past";
   if (band.kind === "now") {
-    return currentCycleCount === 0
-      ? "Now"
-      : `Now · ${String(currentCycleCount)} current cycle${currentCycleCount === 1 ? "" : "s"}`;
+    return currentCycleCount === 0 ? "Now" : "Now · active cycles only";
   }
   if (band.kind === "next") return "Next";
   return "Later";
@@ -327,7 +355,7 @@ function onPunt(goal: string): void {
   const fromCycle = scheduled === undefined ? null : scheduled.cycle;
   const cycle = nextCycleForPunt({
     tracks: props.tracks,
-    nowMs: Date.now(),
+    nowMs: nowMs.value,
     fromCycle,
   });
   props.actions.puntGoal(props.plan, {
@@ -390,6 +418,18 @@ function setMenuGoal(goal: string | null): void {
   menuGoal.value = goal;
 }
 
+function dueTetherOf(placement: DoPlacement): string | null {
+  const zone = props.timeZone;
+  if (!placement.overdue || placement.dueMs === null || zone === null) {
+    return null;
+  }
+  return dueTetherLabel({
+    dueMs: placement.dueMs,
+    nowMs: nowMs.value,
+    timeZone: zone,
+  });
+}
+
 const overdueRows = computed((): readonly {
   readonly placement: DoPlacement;
   readonly record: GoalRecord;
@@ -431,7 +471,7 @@ const overdueRows = computed((): readonly {
 
       <template v-else>
         <section v-if="showUb" class="do-band" data-band="ub">
-          <p class="do-anchor" id="do-ub-anchor">Unfinished Business</p>
+          <p class="do-anchor visually-hidden" id="do-ub-anchor"></p>
           <h3 class="do-band-title">Unfinished Business</h3>
           <div class="do-rows">
             <FocusCycleRow
@@ -451,6 +491,7 @@ const overdueRows = computed((): readonly {
               :markers="markersOf(row.placement)"
               :neighbors="neighborsOf(row.placement.goal)"
               :prominent-punt="true"
+              :due-tether="dueTetherOf(row.placement)"
               :menu-open="menuGoal === row.placement.goal"
               @select="selectGoal(row.placement.goal)"
               @open-depth="openDepth(row.placement.goal)"
