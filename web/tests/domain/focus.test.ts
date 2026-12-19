@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { initialDoExperiments, layoutDo } from "../../src/domain/do.ts";
 import {
   chronometerWells,
   focusNeighbors,
+  layoutFocusBands,
   nextCycleForPunt,
   reviewableCycles,
 } from "../../src/domain/focus.ts";
@@ -51,6 +53,60 @@ const tracks: readonly WireTrackRow[] = [
     ],
   },
 ];
+
+test("Now keeps only current-cycle goals when a current cycle exists", () => {
+  const layout = layoutDo({
+    goals: new Map<string, GoalRecord>([
+      [
+        "in-cycle",
+        {
+          id: "in-cycle",
+          title: "In cycle",
+          description: "",
+          state: "needsAction",
+        },
+      ],
+      [
+        "quiet",
+        {
+          id: "quiet",
+          title: "Quiet",
+          description: "",
+          state: "needsAction",
+        },
+      ],
+    ]),
+    blocks: [],
+    parents: [],
+    tracks,
+    schedule: [{ goal: "in-cycle", cycle: "cycle-now" }],
+    dues: [],
+    nowMs,
+    timeZone: "UTC",
+    viewportHeightPx: 800,
+    rowHeightPx: 72,
+    shortPastCount: 5,
+    experiments: initialDoExperiments(),
+    expandedBandKeys: new Set(),
+  });
+  const focused = layoutFocusBands(layout);
+  const now = focused.bands.find((band) => band.band.kind === "now");
+  const later = focused.bands.find((band) => band.band.kind === "further");
+  assert.deepEqual(
+    now?.shown.map((row) => row.goal),
+    ["in-cycle"],
+  );
+  assert.equal(
+    [...(now?.shown ?? []), ...(now?.hidden ?? [])].some(
+      (row) => row.goal === "quiet",
+    ),
+    false,
+  );
+  const quiet = [...(later?.shown ?? []), ...(later?.hidden ?? [])].find(
+    (row) => row.goal === "quiet",
+  );
+  assert.equal(quiet?.band.kind, "further");
+});
 
 test("chronometer wells fill elapsed fraction for the current cycle", () => {
   const wells = chronometerWells({ tracks, nowMs });

@@ -173,7 +173,7 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
     "Ran hot from Focus",
   );
 
-  await ub.getByRole("button", { name: "Open Review" }).click();
+  await ub.getByRole("button", { name: "Review cycle →" }).click();
 
   const review = page.locator("#review-panel");
   await expect(review).toBeVisible();
@@ -221,7 +221,7 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   await page
     .locator('.do-band[data-band="ub"]')
     .getByRole("button", {
-      name: "Open Review",
+      name: "Review cycle →",
     })
     .click();
   await expect(review).toBeVisible();
@@ -247,7 +247,7 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   await page
     .locator('.do-band[data-band="ub"]')
     .getByRole("button", {
-      name: "Open Review",
+      name: "Review cycle →",
     })
     .click();
   await expect(review).toBeVisible();

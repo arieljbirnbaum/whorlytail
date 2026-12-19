@@ -98,6 +98,7 @@ export class PlanBoard {
   private unsubJump: (() => void) | null = null;
   private unsubJumpCycle: (() => void) | null = null;
   private unsubDock: (() => void) | null = null;
+  private clockTimer: ReturnType<typeof setInterval> | null = null;
   private camera: CalendarCamera = defaultCalendarCamera({
     nowMs: 0,
     trackCount: 0,
@@ -391,6 +392,10 @@ export class PlanBoard {
     app.canvas.setAttribute("aria-label", "Plan calendar");
     app.canvas.setAttribute("tabindex", "0");
     app.canvas.style.touchAction = "none";
+    this.clockTimer = setInterval(() => {
+      if (this.lastPaint === null) return;
+      this.paint(this.lastPaint);
+    }, 1000);
     app.stage.addChild(this.world);
     app.canvas.addEventListener("wheel", this.onWheel, { passive: false });
     window.addEventListener("keydown", this.onKeyDown);
@@ -453,6 +458,13 @@ export class PlanBoard {
 
   setFocusOpen(open: boolean): void {
     this.focusOpen = open;
+    const canvas = this.app?.canvas;
+    if (canvas !== undefined) {
+      canvas.setAttribute(
+        "aria-label",
+        open ? "Focus chronometer" : "Plan calendar",
+      );
+    }
     this.scheduleRelayout();
   }
 
@@ -518,11 +530,15 @@ export class PlanBoard {
   }
 
   paint(input: BoardPaintInput): void {
-    this.lastPaint = input;
-    const calendarTracks = tracksForCalendar(input.tracks);
+    const livePaint: BoardPaintInput = {
+      ...input,
+      nowMs: Date.now(),
+    };
+    this.lastPaint = livePaint;
+    const calendarTracks = tracksForCalendar(livePaint.tracks);
     if (!this.cameraSeeded) {
       this.camera = defaultCalendarCamera({
-        nowMs: input.nowMs,
+        nowMs: livePaint.nowMs,
         trackCount: calendarTracks.length,
       });
       this.cameraSeeded = true;
@@ -568,11 +584,13 @@ export class PlanBoard {
       paintChronometerLayer({
         pixi,
         world,
-        paint: input,
+        paint: livePaint,
         width,
         height,
+        ink,
         marigold,
         quiet,
+        surface,
       });
       this.emitColumns();
       return;
@@ -587,7 +605,7 @@ export class PlanBoard {
       bus: this.bus,
       pixi,
       world,
-      paint: input,
+      paint: livePaint,
       width,
       calendarTop,
       calendarHeight,
@@ -622,7 +640,7 @@ export class PlanBoard {
       bus: this.bus,
       pixi,
       world,
-      paint: input,
+      paint: livePaint,
       width,
       trayTop: tray.top,
       trayHeight: tray.height,
@@ -1011,6 +1029,10 @@ export class PlanBoard {
     this.unsubJumpCycle = null;
     this.unsubDock?.();
     this.unsubDock = null;
+    if (this.clockTimer !== null) {
+      clearInterval(this.clockTimer);
+      this.clockTimer = null;
+    }
     this.hostObserver?.disconnect();
     this.hostObserver = null;
     this.columnListener = null;
