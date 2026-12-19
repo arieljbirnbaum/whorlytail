@@ -107,6 +107,67 @@ test("Now keeps only current-cycle goals when a current cycle exists", () => {
   assert.equal(quiet?.band.kind, "further");
 });
 
+test("Later omits unfinished goals that sit on an ended cycle", () => {
+  const layout = layoutDo({
+    goals: new Map<string, GoalRecord>([
+      [
+        "in-cycle",
+        {
+          id: "in-cycle",
+          title: "In cycle",
+          description: "",
+          state: "needsAction",
+        },
+      ],
+      [
+        "ended",
+        {
+          id: "ended",
+          title: "Ended leftover",
+          description: "",
+          state: "needsAction",
+        },
+      ],
+      [
+        "quiet",
+        {
+          id: "quiet",
+          title: "Quiet",
+          description: "",
+          state: "needsAction",
+        },
+      ],
+    ]),
+    blocks: [],
+    parents: [],
+    tracks,
+    schedule: [
+      { goal: "in-cycle", cycle: "cycle-now" },
+      { goal: "ended", cycle: "cycle-past" },
+    ],
+    dues: [],
+    nowMs,
+    timeZone: "UTC",
+    viewportHeightPx: 800,
+    rowHeightPx: 72,
+    shortPastCount: 5,
+    experiments: initialDoExperiments(),
+    expandedBandKeys: new Set(),
+  });
+  const focused = layoutFocusBands(layout);
+  const later = focused.bands.find((band) => band.band.kind === "further");
+  const laterGoals = [...(later?.shown ?? []), ...(later?.hidden ?? [])].map(
+    (row) => row.goal,
+  );
+  assert.equal(laterGoals.includes("ended"), false);
+  assert.equal(laterGoals.includes("quiet"), true);
+  const now = focused.bands.find((band) => band.band.kind === "now");
+  const nowGoals = [...(now?.shown ?? []), ...(now?.hidden ?? [])].map(
+    (row) => row.goal,
+  );
+  assert.equal(nowGoals.includes("ended"), false);
+});
+
 test("reviewable cycles are ended cycles newest-first", () => {
   const goals = new Map<string, GoalRecord>([
     [

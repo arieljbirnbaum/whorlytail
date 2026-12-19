@@ -7,6 +7,7 @@ import {
   onMounted,
   ref,
   shallowRef,
+  Teleport,
   useTemplateRef,
   watch,
 } from "vue";
@@ -58,6 +59,12 @@ import {
   UNTITLED_GOAL,
 } from "../ui/labels.ts";
 import type { GoalEditTarget } from "../ui/model.ts";
+import {
+  focusFirst,
+  rememberFocus,
+  restoreFocus,
+  trapTabKey,
+} from "../ui/overlay-a11y.ts";
 
 const DEFAULT_DUE_TIME: CivilTime = { hour: 9, minute: 0 };
 const PERSIST_DELAY_MS = 400;
@@ -96,6 +103,9 @@ const editor = shallowRef<Editor | null>(null);
 const title = ref("");
 const saved = ref(false);
 const popover = ref<CardPopover | null>(null);
+const popoverStyle = ref({ top: "4.6rem", left: "1.1rem", right: "1.1rem" });
+const previousFocus = rememberFocus();
+const cardPanel = useTemplateRef<HTMLElement>("cardPanel");
 const linkQuery = ref("");
 const dueDraft = ref("");
 const dueError = ref("");
@@ -331,11 +341,14 @@ onMounted(() => {
     calendarMonth.value = day.month;
   }
   void ensureEditor();
+  const panel = cardPanel.value;
+  if (panel !== null) focusFirst(panel);
 });
 
 onBeforeUnmount(() => {
   flushPersist();
   destroyEditor();
+  restoreFocus(previousFocus);
 });
 
 function ensureEditor(): Promise<void> {
@@ -672,13 +685,30 @@ function closePopovers(): void {
   popover.value = null;
 }
 
-function togglePopover(kind: CardPopover): void {
-  popover.value = popover.value === kind ? null : kind;
+function placePopover(trigger: EventTarget | null): void {
+  if (!(trigger instanceof HTMLElement)) return;
+  const panel = cardPanel.value;
+  if (panel === null) return;
+  const panelRect = panel.getBoundingClientRect();
+  const triggerRect = trigger.getBoundingClientRect();
+  const top = Math.max(8, triggerRect.bottom - panelRect.top + 6);
+  popoverStyle.value = {
+    top: `${String(top)}px`,
+    left: "1.1rem",
+    right: "1.1rem",
+  };
 }
 
-function toggleDue(): void {
+function togglePopover(kind: CardPopover, event: Event): void {
+  const opening = popover.value !== kind;
+  popover.value = opening ? kind : null;
+  if (opening) placePopover(event.currentTarget);
+}
+
+function toggleDue(event: Event): void {
   const opening = popover.value !== "due";
   popover.value = opening ? "due" : null;
+  if (opening) placePopover(event.currentTarget);
   if (!opening) return;
   dueError.value = "";
   nowMs.value = Date.now();
@@ -743,6 +773,8 @@ function stripLinkQuery(): void {
 }
 
 function onBackdropKey(event: KeyboardEvent): void {
+  const root = event.currentTarget;
+  if (root instanceof HTMLElement) trapTabKey(event, root);
   if (event.key !== "Escape") return;
   event.preventDefault();
   if (popover.value !== null) {
@@ -804,6 +836,7 @@ function linkBlocksDisabled(goal: string): boolean {
 </script>
 
 <template>
+  <Teleport to="body">
   <div
     class="goal-edit-backdrop"
     id="goal-edit-modal"
@@ -813,7 +846,7 @@ function linkBlocksDisabled(goal: string): boolean {
     @click="onBackdrop"
     @keydown="onBackdropKey"
   >
-    <section class="goal-edit-panel goal-card">
+    <section ref="cardPanel" class="goal-edit-panel goal-card">
       <header class="goal-card-top">
         <nav class="goal-card-crumbs" aria-label="Parent">
           <template v-for="crumb in crumbs" :key="crumb">
@@ -831,7 +864,7 @@ function linkBlocksDisabled(goal: string): boolean {
             type="button"
             class="goal-card-crumb goal-card-crumb-set"
             aria-label="Parent goal"
-            @click="togglePopover('parent')"
+            @click="togglePopover('parent', $event)"
           >
             {{ parentId === null ? "Add parent" : "Change" }}
           </button>
@@ -854,6 +887,7 @@ function linkBlocksDisabled(goal: string): boolean {
         class="goal-card-popover"
         role="listbox"
         aria-label="Choose parent"
+        :style="popoverStyle"
       >
         <button
           type="button"
@@ -884,7 +918,7 @@ function linkBlocksDisabled(goal: string): boolean {
           aria-label="Goal status"
           :data-state="state"
           :aria-expanded="popover === 'status'"
-          @click="togglePopover('status')"
+          @click="togglePopover('status', $event)"
         >
           <svg viewBox="0 0 20 20" aria-hidden="true">
             <circle
@@ -961,6 +995,7 @@ function linkBlocksDisabled(goal: string): boolean {
         class="goal-card-popover"
         role="listbox"
         aria-label="Goal status"
+        :style="popoverStyle"
       >
         <button
           v-for="item in goalStates"
@@ -986,6 +1021,7 @@ function linkBlocksDisabled(goal: string): boolean {
         v-if="popover === 'link'"
         class="goal-card-popover"
         aria-label="Link a goal"
+        :style="popoverStyle"
       >
         <p class="goal-card-popover-label">Link a goal</p>
         <div
@@ -1040,7 +1076,7 @@ function linkBlocksDisabled(goal: string): boolean {
             type="button"
             class="goal-card-add"
             aria-label="Add blocker"
-            @click="togglePopover('blockedBy')"
+            @click="togglePopover('blockedBy', $event)"
           >
             + Blocker
           </button>
@@ -1073,7 +1109,7 @@ function linkBlocksDisabled(goal: string): boolean {
             type="button"
             class="goal-card-add"
             aria-label="Add blocked goal"
-            @click="togglePopover('blocks')"
+            @click="togglePopover('blocks', $event)"
           >
             + Blocks
           </button>
@@ -1085,6 +1121,7 @@ function linkBlocksDisabled(goal: string): boolean {
         class="goal-card-popover"
         role="listbox"
         :aria-label="popover === 'blockedBy' ? 'Add blocker' : 'Add blocked goal'"
+        :style="popoverStyle"
       >
         <button
           v-for="goal in pickerCandidates"
@@ -1109,7 +1146,7 @@ function linkBlocksDisabled(goal: string): boolean {
           class="goal-card-chip"
           id="goal-edit-schedule"
           aria-label="Schedule cycle"
-          @click="togglePopover('schedule')"
+          @click="togglePopover('schedule', $event)"
         >
           <span class="goal-card-chip-label">Schedule</span>
           <span class="goal-card-chip-value">{{ scheduleLabel }}</span>
@@ -1119,7 +1156,7 @@ function linkBlocksDisabled(goal: string): boolean {
           class="goal-card-chip goal-card-due"
           id="goal-edit-due"
           aria-label="Due"
-          @click="toggleDue"
+          @click="toggleDue($event)"
         >
           <span class="goal-card-chip-label">Due</span>
           <span class="goal-card-chip-value">{{ dueValue }}</span>
@@ -1142,6 +1179,7 @@ function linkBlocksDisabled(goal: string): boolean {
         class="goal-card-popover goal-card-popover-foot"
         role="listbox"
         aria-label="Schedule cycle"
+        :style="popoverStyle"
       >
         <button
           type="button"
@@ -1163,7 +1201,7 @@ function linkBlocksDisabled(goal: string): boolean {
         </button>
       </div>
 
-      <div v-if="popover === 'due'" class="goal-due-popover">
+      <div v-if="popover === 'due'" class="goal-due-popover" :style="popoverStyle">
         <header class="goal-due-head">
           <input
             class="goal-due-natural"
@@ -1264,4 +1302,5 @@ function linkBlocksDisabled(goal: string): boolean {
       </div>
     </section>
   </div>
+  </Teleport>
 </template>

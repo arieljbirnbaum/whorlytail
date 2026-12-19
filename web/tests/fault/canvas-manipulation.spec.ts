@@ -52,6 +52,22 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
   await page.mouse.up();
   await expect.poll(async () => version(page)).toBeGreaterThan(beforeSchedule);
   await waitForBacklogSettled(page);
+  await expect(page.locator("#notice")).toContainText("Scheduled");
+  await page.locator("#notice-undo").click();
+  await waitForBacklogSettled(page);
+  await expect(page.locator("#plan-board")).toHaveAttribute(
+    "data-occupant-x",
+    "",
+  );
+  const beforeReschedule = await version(page);
+  await page.mouse.move(chipX, chipY);
+  await page.mouse.down();
+  await page.mouse.move(cycleX, cycleY, { steps: 12 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => version(page))
+    .toBeGreaterThan(beforeReschedule);
+  await waitForBacklogSettled(page);
 
   await page.mouse.click(cycleX, cycleY);
   await expect(page.locator("#cycle-card")).toBeVisible();

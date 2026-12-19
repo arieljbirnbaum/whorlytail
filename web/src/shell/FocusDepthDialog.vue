@@ -12,6 +12,12 @@ import {
 import type { GoalRecord } from "../domain/goals.ts";
 import { goalOutcomeOf, type ReviewPlanNotes } from "../domain/review.ts";
 import type { ViewActions } from "../ui/contract.ts";
+import {
+  focusFirst,
+  rememberFocus,
+  restoreFocus,
+  trapTabKey,
+} from "../ui/overlay-a11y.ts";
 
 const props = defineProps<{
   plan: string;
@@ -26,6 +32,8 @@ const emit = defineEmits<{
 }>();
 
 const bodyHost = useTemplateRef<HTMLElement>("bodyHost");
+const dialogRoot = useTemplateRef<HTMLElement>("dialogRoot");
+const previousFocus = rememberFocus();
 const title = ref("");
 let editor: Editor | null = null;
 let editorReady: Promise<void> | null = null;
@@ -43,6 +51,8 @@ const outcome = computed(() => goalOutcomeOf(props.notes, props.goalId));
 
 onMounted(() => {
   void syncFromRecord(true);
+  const root = dialogRoot.value;
+  if (root !== null) focusFirst(root);
 });
 
 watch(
@@ -70,6 +80,7 @@ watch(selected, (record) => {
 
 onBeforeUnmount(() => {
   destroyEditor();
+  restoreFocus(previousFocus);
 });
 
 async function syncFromRecord(forceEditor: boolean): Promise<void> {
@@ -151,6 +162,14 @@ function onClose(): void {
   emit("close");
 }
 
+function onDialogKey(event: KeyboardEvent): void {
+  const root = dialogRoot.value;
+  if (root !== null) trapTabKey(event, root);
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  onClose();
+}
+
 function descriptionDocument(text: string): JSONContent {
   const lines = text.length === 0 ? [""] : text.split("\n");
   return {
@@ -165,7 +184,15 @@ function descriptionDocument(text: string): JSONContent {
 </script>
 
 <template>
-  <div class="focus-depth-backdrop" id="focus-depth-dialog">
+  <div
+    ref="dialogRoot"
+    class="focus-depth-backdrop"
+    id="focus-depth-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Goal details"
+    @keydown="onDialogKey"
+  >
     <button
       type="button"
       class="focus-depth-dismiss"

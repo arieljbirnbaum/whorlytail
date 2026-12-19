@@ -79,6 +79,7 @@ export type DoPlacement = {
   readonly band: DoBandId;
   readonly depth: number;
   readonly inCurrentCycle: boolean;
+  readonly onEndedCycle: boolean;
   readonly overdue: boolean;
   readonly prominence: "full" | "quiet";
   readonly rowKind: DoRowKind;
@@ -253,6 +254,9 @@ function placeGoal(input: {
   const pastInstantMs = pastInstant(dueMs, cycle);
   const inCurrentCycle =
     cycleId !== undefined && input.currentCycleIds.has(cycleId);
+  const cycleEndMs =
+    cycle === undefined ? null : resolveInstantMs(cycle.interval.endTime);
+  const onEndedCycle = cycleEndMs !== null && cycleEndMs <= input.nowMs;
   const depth = input.depths.get(input.record.id) ?? 0;
   const blocked = goalIsBlocked(input.record.id, input.blocks, input.states);
   const closeOut = isCloseOutParent(
@@ -272,6 +276,7 @@ function placeGoal(input: {
       band: { kind: "past" },
       depth,
       inCurrentCycle,
+      onEndedCycle,
       overdue: false,
       prominence: "quiet",
       rowKind: "ordinary",
@@ -287,6 +292,7 @@ function placeGoal(input: {
       band: { kind: "now" },
       depth,
       inCurrentCycle,
+      onEndedCycle,
       overdue,
       prominence: inCurrentCycle ? "full" : "quiet",
       rowKind: "inProgressBlocked",
@@ -302,6 +308,7 @@ function placeGoal(input: {
         state: input.record.state,
         depth,
         inCurrentCycle,
+        onEndedCycle,
         overdue,
         dueMs,
         pastInstantMs,
@@ -314,6 +321,7 @@ function placeGoal(input: {
       band: { kind: "now" },
       depth,
       inCurrentCycle,
+      onEndedCycle,
       overdue,
       prominence: inCurrentCycle ? "full" : "quiet",
       rowKind: "ordinary",
@@ -329,6 +337,7 @@ function placeGoal(input: {
       band: { kind: "next" },
       depth: Math.max(depth, 1),
       inCurrentCycle,
+      onEndedCycle,
       overdue: false,
       prominence: inCurrentCycle ? "full" : "quiet",
       rowKind: "ordinary",
@@ -343,6 +352,7 @@ function placeGoal(input: {
     band: { kind: "further" },
     depth,
     inCurrentCycle,
+    onEndedCycle,
     overdue: false,
     prominence: inCurrentCycle ? "full" : "quiet",
     rowKind: "ordinary",
@@ -356,6 +366,7 @@ function placeCloseOut(input: {
   readonly state: GoalState;
   readonly depth: number;
   readonly inCurrentCycle: boolean;
+  readonly onEndedCycle: boolean;
   readonly overdue: boolean;
   readonly dueMs: number | null;
   readonly pastInstantMs: number | null;
@@ -366,6 +377,7 @@ function placeCloseOut(input: {
     state: input.state,
     depth: input.depth,
     inCurrentCycle: input.inCurrentCycle,
+    onEndedCycle: input.onEndedCycle,
     overdue: input.overdue,
     dueMs: input.dueMs,
     pastInstantMs: input.pastInstantMs,

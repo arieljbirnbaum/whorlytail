@@ -8,6 +8,8 @@ import {
   type ReviewPlanNotes,
 } from "../domain/review.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
+import type { CycleInterval, WireTrackRow } from "../domain/tracks.ts";
+import { findCycleTrack } from "../domain/tracks.ts";
 import type { UndoStack } from "../domain/undo.ts";
 import type { PuntGoalInput, ViewActions } from "./contract.ts";
 
@@ -20,6 +22,8 @@ export type UndoSnapshot = {
   readonly dueOf: (goal: string) => WireDateTime | null;
   readonly edgesTouching: (goal: string) => readonly DependencyEdge[];
   readonly notes: () => ReviewPlanNotes;
+  readonly tracks: () => readonly WireTrackRow[];
+  readonly schedule: () => readonly SchedulePlacement[];
 };
 
 export type UndoHint = (label: string) => void;
@@ -375,28 +379,141 @@ export function wrapViewActionsForUndo(input: {
       actions.unfinishCycle(plan, cycle);
     },
     addTrack: (plan) => {
-      actions.addTrack(plan);
+      const added = actions.addTrack(plan);
+      if (added.track.length === 0) return added;
+      const index = snapshot
+        .tracks()
+        .findIndex((row) => row.track === added.track);
+      const restoreIndex = index < 0 ? snapshot.tracks().length : index;
+      if (!applyingHistory) {
+        push({
+          label: "Add track",
+          undo: () => {
+            actions.removeCycle(plan, added.cycle);
+            actions.removeTrack(plan, added.track);
+          },
+          redo: () => {
+            actions.putTrack(plan, added.track, restoreIndex);
+            actions.putCycle(plan, added.track, added.cycle, added.interval);
+          },
+        });
+      }
+      return added;
+    },
+    putTrack: (plan, track, index) => {
+      actions.putTrack(plan, track, index);
     },
     removeTrack: (plan, track) => {
+      const rows = snapshot.tracks();
+      const index = rows.findIndex((row) => row.track === track);
       actions.removeTrack(plan, track);
+      if (index < 0 || applyingHistory) return;
+      push({
+        label: "Remove track",
+        undo: () => {
+          actions.putTrack(plan, track, index);
+        },
+        redo: () => {
+          actions.removeTrack(plan, track);
+        },
+      });
     },
     moveTrack: (plan, track, index) => {
+      const before = snapshot.tracks().findIndex((row) => row.track === track);
       actions.moveTrack(plan, track, index);
+      if (before < 0 || before === index || applyingHistory) return;
+      push({
+        label: "Move track",
+        undo: () => {
+          actions.moveTrack(plan, track, before);
+        },
+        redo: () => {
+          actions.moveTrack(plan, track, index);
+        },
+      });
     },
     addCycle: (plan, track, timeZone) => {
-      actions.addCycle(plan, track, timeZone);
+      const cycle = actions.addCycle(plan, track, timeZone);
+      if (cycle.length === 0 || applyingHistory) return cycle;
+      const interval = cycleIntervalOnTracks(snapshot.tracks(), cycle);
+      if (interval === null) return cycle;
+      push({
+        label: "Add cycle",
+        undo: () => {
+          actions.removeCycle(plan, cycle);
+        },
+        redo: () => {
+          actions.putCycle(plan, track, cycle, interval);
+        },
+      });
+      return cycle;
     },
     addCycleInterval: (plan, track, interval) => {
-      actions.addCycleInterval(plan, track, interval);
+      const cycle = actions.addCycleInterval(plan, track, interval);
+      if (cycle.length === 0 || applyingHistory) return cycle;
+      push({
+        label: "Add cycle",
+        undo: () => {
+          actions.removeCycle(plan, cycle);
+        },
+        redo: () => {
+          actions.putCycle(plan, track, cycle, interval);
+        },
+      });
+      return cycle;
+    },
+    putCycle: (plan, track, cycle, interval) => {
+      actions.putCycle(plan, track, cycle, interval);
     },
     removeCycle: (plan, cycle) => {
+      const track = findCycleTrack(snapshot.tracks(), cycle);
+      const interval = cycleIntervalOnTracks(snapshot.tracks(), cycle);
+      const occupants = snapshot
+        .schedule()
+        .filter((row) => row.cycle === cycle)
+        .map((row) => row.goal);
       actions.removeCycle(plan, cycle);
+      if (track === null || interval === null || applyingHistory) return;
+      push({
+        label: "Remove cycle",
+        undo: () => {
+          actions.putCycle(plan, track, cycle, interval);
+          for (const goal of occupants) {
+            actions.setSchedule(plan, goal, cycle);
+          }
+        },
+        redo: () => {
+          actions.removeCycle(plan, cycle);
+        },
+      });
     },
     setCycleInterval: (plan, cycle, interval) => {
+      const before = cycleIntervalOnTracks(snapshot.tracks(), cycle);
       actions.setCycleInterval(plan, cycle, interval);
+      if (before === null || applyingHistory) return;
+      push({
+        label: "Resize cycle",
+        undo: () => {
+          actions.setCycleInterval(plan, cycle, before);
+        },
+        redo: () => {
+          actions.setCycleInterval(plan, cycle, interval);
+        },
+      });
     },
     moveCycle: (plan, cycle, track) => {
+      const before = findCycleTrack(snapshot.tracks(), cycle);
       actions.moveCycle(plan, cycle, track);
+      if (before === null || before === track || applyingHistory) return;
+      push({
+        label: "Move cycle",
+        undo: () => {
+          actions.moveCycle(plan, cycle, before);
+        },
+        redo: () => {
+          actions.moveCycle(plan, cycle, track);
+        },
+      });
     },
     puntGoal: (plan, puntInput) => {
       const prior = snapshot.goal(puntInput.cancelGoal);
@@ -508,6 +625,7 @@ export function undoSnapshotFromMaps(input: {
   readonly schedule: readonly SchedulePlacement[];
   readonly dues: readonly DueRow[];
   readonly notes: ReviewPlanNotes;
+  readonly tracks: readonly WireTrackRow[];
 }): UndoSnapshot {
   return {
     goal: (id) => {
@@ -531,5 +649,19 @@ export function undoSnapshotFromMaps(input: {
         (edge) => edge.blocker === goal || edge.blocked === goal,
       ),
     notes: () => input.notes,
+    tracks: () => input.tracks,
+    schedule: () => input.schedule,
   };
+}
+
+function cycleIntervalOnTracks(
+  tracks: readonly WireTrackRow[],
+  cycle: string,
+): CycleInterval | null {
+  for (const track of tracks) {
+    for (const row of track.cycles) {
+      if (row.cycle === cycle) return row.interval;
+    }
+  }
+  return null;
 }

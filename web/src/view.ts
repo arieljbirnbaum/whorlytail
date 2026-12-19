@@ -100,6 +100,8 @@ export function createView(document: Document): View {
               (edge) => edge.blocker === goal || edge.blocked === goal,
             ),
           notes: () => model.reviewNotes.value,
+          tracks: () => model.tracks.value,
+          schedule: () => model.schedule.value,
         },
         hint: (label) => {
           model.flashUndoHint(label);
@@ -116,6 +118,7 @@ export function createView(document: Document): View {
     setNotice(text, tone) {
       model.noticeText.value = text;
       model.noticeTone.value = tone;
+      model.noticeUndo.value = false;
     },
     setWho(username) {
       model.who.value = username;

@@ -1,8 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
   TRAY_COMPONENT_GAP,
+  TRAY_HANDLE_CONTENT_INSET,
   TRAY_NODE_HEIGHT,
-  trayHandleContentInset,
 } from "../../src/scene/tray-layout.ts";
 import {
   addGoal,
@@ -108,6 +108,26 @@ test("mobile Plan keeps a single-row header, readable tracks, and a 44px Focus t
   await openFocus(page);
   await closeFocusForPlanning(page);
   await expect(page.locator("#add-goal-fab")).toBeVisible();
+});
+
+test("mobile Plan touch tap opens the cycle card", async ({ page }) => {
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Alpha");
+  await page.locator("#add-track").click();
+  await expect(page.locator("#board-empty")).toBeHidden();
+
+  const canvas = page.locator(".plan-board-canvas");
+  await expect(canvas).toBeVisible();
+  const canvasBox = await canvas.boundingBox();
+  expect(canvasBox).not.toBeNull();
+  if (canvasBox === null) return;
+  await touchTap({
+    page,
+    pointerId: 1,
+    x: canvasBox.x + canvasBox.width * 0.5,
+    y: canvasBox.y + canvasBox.height * 0.48,
+  });
+  await expect(page.locator("#cycle-card")).toBeVisible();
 });
 
 test("mobile Plan touch pan locks to one axis and pinch zooms time", async ({
@@ -267,7 +287,7 @@ test("mobile Backlog touch scroll stays on the tree under the finger", async ({
     canvasBox.y +
     canvasBox.height -
     trayHeight +
-    trayHandleContentInset() +
+    TRAY_HANDLE_CONTENT_INSET +
     TRAY_NODE_HEIGHT +
     TRAY_COMPONENT_GAP +
     16;

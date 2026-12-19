@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from "vue";
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  useTemplateRef,
+  watch,
+} from "vue";
 import {
   cycleIntervalMs,
   trackOverlapsInterval,
@@ -12,6 +19,12 @@ import {
   intervalFromEndpointText,
 } from "../ui/cycle-endpoints.ts";
 import { cycleSpanLabel, trackHeading } from "../ui/labels.ts";
+import {
+  focusFirst,
+  rememberFocus,
+  restoreFocus,
+  trapTabKey,
+} from "../ui/overlay-a11y.ts";
 
 const props = defineProps<{
   plan: string;
@@ -72,6 +85,26 @@ watch(
   },
   { immediate: true, deep: true },
 );
+
+const panelRoot = useTemplateRef<HTMLElement>("panelRoot");
+const previousFocus = rememberFocus();
+
+function onPanelKey(event: KeyboardEvent): void {
+  const root = panelRoot.value;
+  if (root !== null) trapTabKey(event, root);
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  emit("close");
+}
+
+onMounted(() => {
+  const root = panelRoot.value;
+  if (root !== null) focusFirst(root);
+});
+
+onBeforeUnmount(() => {
+  restoreFocus(previousFocus);
+});
 
 function onAddTrack(): void {
   props.actions?.addTrack(props.plan);
@@ -179,9 +212,13 @@ function onMoveTargetChange(cycle: string, event: Event): void {
 
 <template>
   <section
+    ref="panelRoot"
     class="tracks-hud"
     id="tracks-panel"
+    role="dialog"
+    aria-modal="true"
     aria-labelledby="tracks-title"
+    @keydown="onPanelKey"
   >
     <header class="tracks-hud-header">
       <h2 id="tracks-title">Tracks</h2>

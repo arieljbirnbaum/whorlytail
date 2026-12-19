@@ -1,6 +1,19 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import type { PlanRecord } from "../domain/plans.ts";
+import {
+  focusFirst,
+  rememberFocus,
+  restoreFocus,
+  trapTabKey,
+} from "../ui/overlay-a11y.ts";
 
 const props = defineProps<{
   plans: readonly PlanRecord[];
@@ -16,6 +29,8 @@ const emit = defineEmits<{
 
 const createForm = ref<HTMLFormElement | null>(null);
 const root = ref<HTMLElement | null>(null);
+const panel = ref<HTMLElement | null>(null);
+let returnFocus: HTMLElement | null = null;
 
 const orderedPlans = computed(() => [...props.plans].sort(comparePlans));
 const showEmpty = computed(() => orderedPlans.value.length === 0);
@@ -45,10 +60,28 @@ function toggleMenu(): void {
 }
 
 function onKey(event: KeyboardEvent): void {
-  if (!props.menuOpen || event.key !== "Escape") return;
+  if (!props.menuOpen) return;
+  const host = panel.value;
+  if (host !== null) trapTabKey(event, host);
+  if (event.key !== "Escape") return;
   event.stopPropagation();
   emit("update:menuOpen", false);
 }
+
+watch(
+  () => props.menuOpen,
+  async (open) => {
+    if (open) {
+      returnFocus = rememberFocus();
+      await nextTick();
+      const host = panel.value;
+      if (host !== null) focusFirst(host);
+      return;
+    }
+    restoreFocus(returnFocus);
+    returnFocus = null;
+  },
+);
 
 function onPointer(event: PointerEvent): void {
   if (!props.menuOpen) return;
@@ -98,14 +131,18 @@ function comparePlans(left: PlanRecord, right: PlanRecord): number {
       aria-controls="plans-menu-panel"
       @click="toggleMenu"
     >
-      {{ triggerLabel }}
+      <span class="plans-trigger-name">{{ triggerLabel }}</span>
+      <span class="plans-chevron" aria-hidden="true">▾</span>
     </button>
     <div
       id="plans-menu-panel"
+      ref="panel"
       class="plans-menu-panel"
       :hidden="!menuOpen"
       role="dialog"
+      aria-modal="true"
       aria-label="Plans"
+      @keydown="onKey"
     >
       <h2>Plans</h2>
       <p v-show="showEmpty" class="empty">No plans yet.</p>
