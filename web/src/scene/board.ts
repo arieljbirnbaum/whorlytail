@@ -1,11 +1,14 @@
 import type { WireTrackRow } from "../domain/tracks.ts";
 import type { IntentBus } from "../intent/bus.ts";
-import { paintCalendarLayer } from "./board-calendar.ts";
+import {
+  type CalendarPaintResult,
+  paintCalendarLayer,
+} from "./board-calendar.ts";
 import { paintChronometerLayer } from "./board-chronometer.ts";
 import {
   type BoardPaintInput,
+  CALENDAR_PAD_X,
   cssHex,
-  PAD_X,
   type PixiContainer,
   type PixiModule,
   trayBand,
@@ -15,15 +18,26 @@ import {
   applyScrollDelta,
   type CalendarCamera,
   centeredTrackIndex,
+  clampScaleFocus,
   clampTrackOriginX,
+  defaultCalendarCamera,
   jumpCameraToCycle,
   jumpCameraToNow,
   layoutTrackColumns,
-  RHYTHM_HEIGHT_PX,
+  originToCenterFocus,
+  panScaleFocus,
+  resetScaleFraming,
+  rhythmHeightPx,
   scalesForTracks,
   scrollDeltaFromPixels,
+  TRACK_COMPRESSED_MIN_WIDTH_PX,
   TRACK_MIN_WIDTH_PX,
   type TrackColumnLayout,
+  trackIndexAtX,
+  trackStripWidth,
+  tracksForCalendar,
+  zoomScaleAt,
+  zoomTimeAt,
 } from "./projection.ts";
 import {
   clampComponentScrollX,
@@ -42,6 +56,29 @@ type Container = PixiContainer;
 
 const KEY_SCROLL_PX = 48;
 const PAGE_SCROLL_FRACTION = 0.85;
+const DRAG_THRESHOLD_PX = 5;
+const GLIDE_MS = 280;
+const WHEEL_ZOOM_SENSITIVITY = 0.0018;
+
+type PointerSample = {
+  readonly x: number;
+  readonly y: number;
+};
+
+type DragSession = {
+  readonly pointerId: number;
+  readonly startX: number;
+  readonly startY: number;
+  lastX: number;
+  lastY: number;
+  dragging: boolean;
+};
+
+type PinchSession = {
+  readonly pointerA: number;
+  readonly pointerB: number;
+  lastDistance: number;
+};
 
 /**
  * Pixi calendar / chronometer leaf with backlog tray graph.
@@ -62,14 +99,21 @@ export class PlanBoard {
   private unsubJump: (() => void) | null = null;
   private unsubJumpCycle: (() => void) | null = null;
   private unsubDock: (() => void) | null = null;
-  private camera: CalendarCamera = {
-    viewedInstantMs: 0,
-    trackOriginX: 0,
-  };
+  private camera: CalendarCamera = defaultCalendarCamera({
+    nowMs: 0,
+    trackCount: 0,
+  });
   private cameraSeeded = false;
   private columnListener:
     | ((columns: readonly TrackColumnLayout[]) => void)
     | null = null;
+  private drag: DragSession | null = null;
+  private pinch: PinchSession | null = null;
+  private readonly pointers = new Map<number, PointerSample>();
+  private glideFrame = 0;
+  private suppressTap = false;
+  private cycleHits: CalendarPaintResult["cycleHits"] = [];
+  private cycleTapTimer = 0;
 
   private readonly onResize = (): void => {
     this.resize();
@@ -98,18 +142,44 @@ export class PlanBoard {
       return;
     }
 
+    this.app?.canvas.focus();
+    const zoomModifier = event.ctrlKey || event.metaKey;
+    if (zoomModifier && event.shiftKey) {
+      this.zoomScaleFromWheel({
+        event,
+        tracks: paint.tracks,
+        viewportWidth: width,
+      });
+      this.paint(paint);
+      return;
+    }
+    if (zoomModifier) {
+      this.zoomTimeFromWheel({
+        event,
+        paint,
+        viewportWidth: width,
+        viewportHeight: height,
+      });
+      this.paint(paint);
+      return;
+    }
+    if (event.altKey) {
+      this.zoomScaleFromWheel({
+        event,
+        tracks: paint.tracks,
+        viewportWidth: width,
+      });
+      this.paint(paint);
+      return;
+    }
+
     if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
       const deltaX = event.shiftKey ? event.deltaY : event.deltaX;
-      this.camera = {
-        viewedInstantMs: this.camera.viewedInstantMs,
-        trackOriginX: clampTrackOriginX({
-          trackOriginX: this.camera.trackOriginX + deltaX,
-          trackCount: paint.tracks.length,
-          viewportWidth: width,
-          padX: PAD_X,
-          minColumnWidth: TRACK_MIN_WIDTH_PX,
-        }),
-      };
+      this.panHorizontally({
+        deltaXPx: deltaX,
+        tracks: paint.tracks,
+        viewportWidth: width,
+      });
       this.paint(paint);
       return;
     }
@@ -123,6 +193,18 @@ export class PlanBoard {
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (this.focusOpen) return;
+    const target = event.target;
+    if (target instanceof HTMLElement) {
+      const tag = target.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target.isContentEditable
+      ) {
+        return;
+      }
+    }
     const paint = this.lastPaint;
     if (paint === null) return;
     const width = Math.max(1, this.host.clientWidth);
@@ -152,18 +234,138 @@ export class PlanBoard {
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
       const sign = event.key === "ArrowRight" ? 1 : -1;
-      this.camera = {
-        viewedInstantMs: this.camera.viewedInstantMs,
-        trackOriginX: clampTrackOriginX({
-          trackOriginX: this.camera.trackOriginX + sign * TRACK_MIN_WIDTH_PX,
-          trackCount: paint.tracks.length,
-          viewportWidth: width,
-          padX: PAD_X,
-          minColumnWidth: TRACK_MIN_WIDTH_PX,
-        }),
-      };
+      this.panHorizontally({
+        deltaXPx: sign * TRACK_MIN_WIDTH_PX,
+        tracks: paint.tracks,
+        viewportWidth: width,
+      });
+      this.paint(paint);
+      return;
+    }
+    if (event.key === "0" || event.key === "Home") {
+      event.preventDefault();
+      this.resetFraming(paint);
       this.paint(paint);
     }
+  };
+
+  private readonly onPointerDown = (event: PointerEvent): void => {
+    if (this.focusOpen) return;
+    const paint = this.lastPaint;
+    if (paint === null) return;
+    const height = Math.max(1, this.host.clientHeight);
+    const tray = trayBand(this.trayDock, height);
+    if (event.offsetY >= tray.top && event.offsetY <= tray.top + tray.height) {
+      return;
+    }
+    this.pointers.set(event.pointerId, { x: event.offsetX, y: event.offsetY });
+    if (this.pointers.size >= 2) {
+      this.beginPinch();
+      this.drag = null;
+      return;
+    }
+    this.drag = {
+      pointerId: event.pointerId,
+      startX: event.offsetX,
+      startY: event.offsetY,
+      lastX: event.offsetX,
+      lastY: event.offsetY,
+      dragging: false,
+    };
+    this.suppressTap = false;
+  };
+
+  private readonly onPointerMove = (event: PointerEvent): void => {
+    if (this.focusOpen) return;
+    const paint = this.lastPaint;
+    if (paint === null) return;
+    if (!this.pointers.has(event.pointerId)) return;
+    this.pointers.set(event.pointerId, { x: event.offsetX, y: event.offsetY });
+    const width = Math.max(1, this.host.clientWidth);
+    const height = Math.max(1, this.host.clientHeight);
+    if (this.pinch !== null) {
+      this.updatePinch({
+        paint,
+        viewportWidth: width,
+        viewportHeight: height,
+      });
+      this.paint(paint);
+      return;
+    }
+    const drag = this.drag;
+    if (drag === null || drag.pointerId !== event.pointerId) return;
+    const dx = event.offsetX - drag.lastX;
+    const dy = event.offsetY - drag.lastY;
+    const traveled = Math.hypot(
+      event.offsetX - drag.startX,
+      event.offsetY - drag.startY,
+    );
+    if (!drag.dragging && traveled < DRAG_THRESHOLD_PX) return;
+    drag.dragging = true;
+    this.suppressTap = true;
+    if (this.world !== null) this.world.eventMode = "none";
+    drag.lastX = event.offsetX;
+    drag.lastY = event.offsetY;
+    this.panHorizontally({
+      deltaXPx: -dx,
+      tracks: paint.tracks,
+      viewportWidth: width,
+    });
+    this.scrollByPixels({
+      deltaYPx: -dy,
+      tracks: paint.tracks,
+      viewportWidth: width,
+    });
+    this.paint(paint);
+  };
+
+  private readonly onPointerUp = (event: PointerEvent): void => {
+    this.pointers.delete(event.pointerId);
+    if (this.pinch !== null) {
+      if (
+        event.pointerId === this.pinch.pointerA ||
+        event.pointerId === this.pinch.pointerB
+      ) {
+        this.pinch = null;
+      }
+    }
+    if (this.drag !== null && this.drag.pointerId === event.pointerId) {
+      this.drag = null;
+    }
+    if (this.world !== null) this.world.eventMode = "passive";
+    if (this.pointers.size < 2) this.pinch = null;
+  };
+
+  private readonly onDoubleClick = (event: MouseEvent): void => {
+    if (this.focusOpen) return;
+    const paint = this.lastPaint;
+    if (paint === null) return;
+    const height = Math.max(1, this.host.clientHeight);
+    const tray = trayBand(this.trayDock, height);
+    if (event.offsetY >= tray.top && event.offsetY <= tray.top + tray.height) {
+      return;
+    }
+    this.cancelCycleActivate();
+    for (const hit of this.cycleHits) {
+      if (
+        event.offsetX >= hit.x &&
+        event.offsetX <= hit.x + hit.width &&
+        event.offsetY >= hit.y &&
+        event.offsetY <= hit.y + hit.height
+      ) {
+        return;
+      }
+    }
+    event.preventDefault();
+    this.resetFraming(paint);
+    this.paint(paint);
+  };
+
+  private readonly onClickCapture = (event: MouseEvent): void => {
+    if (!this.suppressTap) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.suppressTap = false;
   };
 
   constructor(
@@ -188,13 +390,21 @@ export class PlanBoard {
     app.canvas.classList.add("plan-board-canvas");
     app.canvas.setAttribute("aria-label", "Plan calendar");
     app.canvas.setAttribute("tabindex", "0");
+    app.canvas.style.touchAction = "none";
     app.stage.addChild(this.world);
     app.canvas.addEventListener("wheel", this.onWheel, { passive: false });
-    app.canvas.addEventListener("keydown", this.onKeyDown);
+    window.addEventListener("keydown", this.onKeyDown);
+    app.canvas.addEventListener("pointerdown", this.onPointerDown);
+    app.canvas.addEventListener("pointermove", this.onPointerMove);
+    app.canvas.addEventListener("pointerup", this.onPointerUp);
+    app.canvas.addEventListener("pointercancel", this.onPointerUp);
+    app.canvas.addEventListener("dblclick", this.onDoubleClick);
+    app.canvas.addEventListener("click", this.onClickCapture, true);
     this.unsubJump = this.bus.subscribe({
       kind: "jumpToNow",
       listener: () => {
         if (this.lastPaint === null) return;
+        this.cancelGlide();
         this.camera = jumpCameraToNow({
           camera: this.camera,
           nowMs: this.lastPaint.nowMs,
@@ -212,7 +422,7 @@ export class PlanBoard {
           tracks: paint.tracks,
           cycle: intent.cycle,
           viewportWidth: Math.max(1, this.host.clientWidth),
-          padX: PAD_X,
+          padX: CALENDAR_PAD_X,
           minColumnWidth: TRACK_MIN_WIDTH_PX,
         });
         if (next === null) return;
@@ -304,12 +514,24 @@ export class PlanBoard {
 
   paint(input: BoardPaintInput): void {
     this.lastPaint = input;
+    const calendarTracks = tracksForCalendar(input.tracks);
     if (!this.cameraSeeded) {
-      this.camera = {
-        viewedInstantMs: input.nowMs,
-        trackOriginX: 0,
-      };
+      this.camera = defaultCalendarCamera({
+        nowMs: input.nowMs,
+        trackCount: calendarTracks.length,
+      });
       this.cameraSeeded = true;
+    } else {
+      this.camera = {
+        viewedInstantMs: this.camera.viewedInstantMs,
+        trackOriginX: this.camera.trackOriginX,
+        timeZoom: this.camera.timeZoom,
+        scaleZoom: this.camera.scaleZoom,
+        scaleFocus: clampScaleFocus({
+          scaleFocus: this.camera.scaleFocus,
+          trackCount: calendarTracks.length,
+        }),
+      };
     }
     const app = this.app;
     const pixi = this.pixi;
@@ -352,7 +574,7 @@ export class PlanBoard {
     const calendarTop = this.trayDock === "top" ? tray.height : 0;
     const calendarHeight = Math.max(1, height - tray.height);
 
-    this.camera = paintCalendarLayer({
+    const painted = paintCalendarLayer({
       camera: this.camera,
       bus: this.bus,
       pixi,
@@ -366,7 +588,16 @@ export class PlanBoard {
       quiet,
       surface,
       urgency,
+      onNowTick: () => {
+        this.glideToNow();
+      },
+      onCycleActivate: (cycle, ended) => {
+        this.queueCycleActivate(cycle, ended);
+      },
+      ground,
     });
+    this.camera = painted.camera;
+    this.cycleHits = painted.cycleHits;
 
     const trayPaint = paintTrayLayer({
       trayDock: this.trayDock,
@@ -395,26 +626,38 @@ export class PlanBoard {
     listener(this.trackColumns());
   }
 
-  private trackColumns(): readonly TrackColumnLayout[] {
+  private calendarTracks(): readonly WireTrackRow[] {
     const paint = this.lastPaint;
-    if (paint === null || paint.tracks.length === 0) return [];
+    if (paint === null) return [];
+    return tracksForCalendar(paint.tracks);
+  }
+
+  private trackColumns(): readonly TrackColumnLayout[] {
+    const tracks = this.calendarTracks();
+    if (tracks.length === 0) return [];
     const width = Math.max(1, this.host.clientWidth);
     const trackOriginX = clampTrackOriginX({
       trackOriginX: this.camera.trackOriginX,
-      trackCount: paint.tracks.length,
+      trackCount: tracks.length,
       viewportWidth: width,
-      padX: PAD_X,
+      padX: CALENDAR_PAD_X,
       minColumnWidth: TRACK_MIN_WIDTH_PX,
+      compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+      scaleZoom: this.camera.scaleZoom,
+      scaleFocus: this.camera.scaleFocus,
     });
     return layoutTrackColumns({
       scales: scalesForTracks({
-        tracks: paint.tracks,
-        rhythmHeightPx: RHYTHM_HEIGHT_PX,
+        tracks,
+        rhythmHeightPx: rhythmHeightPx(this.camera.timeZoom),
       }),
       viewportWidth: width,
-      padX: PAD_X,
+      padX: CALENDAR_PAD_X,
       minColumnWidth: TRACK_MIN_WIDTH_PX,
+      compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
       trackOriginX,
+      scaleZoom: this.camera.scaleZoom,
+      scaleFocus: this.camera.scaleFocus,
     });
   }
 
@@ -489,23 +732,27 @@ export class PlanBoard {
     readonly tracks: readonly WireTrackRow[];
     readonly viewportWidth: number;
   }): void {
-    const scales = scalesForTracks({
-      tracks: input.tracks,
-      rhythmHeightPx: RHYTHM_HEIGHT_PX,
-    });
+    const tracks = tracksForCalendar(input.tracks);
     const columns = layoutTrackColumns({
-      scales,
+      scales: scalesForTracks({
+        tracks,
+        rhythmHeightPx: rhythmHeightPx(this.camera.timeZoom),
+      }),
       viewportWidth: input.viewportWidth,
-      padX: PAD_X,
+      padX: CALENDAR_PAD_X,
       minColumnWidth: TRACK_MIN_WIDTH_PX,
+      compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
       trackOriginX: this.camera.trackOriginX,
+      scaleZoom: this.camera.scaleZoom,
+      scaleFocus: this.camera.scaleFocus,
     });
     const centerIndex = centeredTrackIndex({
       columns,
       viewportWidth: input.viewportWidth,
     });
     const centered = columns[centerIndex];
-    const weekPxPerMs = RHYTHM_HEIGHT_PX / (7 * 24 * 60 * 60 * 1000);
+    const weekPxPerMs =
+      rhythmHeightPx(this.camera.timeZoom) / (7 * 24 * 60 * 60 * 1000);
     const centeredPxPerMs =
       centered === undefined ? weekPxPerMs : centered.scale.pxPerMs;
     const delta = scrollDeltaFromPixels({
@@ -518,6 +765,267 @@ export class PlanBoard {
     });
   }
 
+  private panHorizontally(input: {
+    readonly deltaXPx: number;
+    readonly tracks: readonly WireTrackRow[];
+    readonly viewportWidth: number;
+  }): void {
+    const tracks = tracksForCalendar(input.tracks);
+    const strip = trackStripWidth({
+      trackCount: tracks.length,
+      viewportWidth: input.viewportWidth,
+      padX: CALENDAR_PAD_X,
+      minColumnWidth: TRACK_MIN_WIDTH_PX,
+      compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+      scaleZoom: this.camera.scaleZoom,
+      scaleFocus: this.camera.scaleFocus,
+    });
+    const inner = Math.max(1, input.viewportWidth - CALENDAR_PAD_X * 2);
+    if (strip > inner + 0.5) {
+      this.camera = {
+        viewedInstantMs: this.camera.viewedInstantMs,
+        trackOriginX: clampTrackOriginX({
+          trackOriginX: this.camera.trackOriginX + input.deltaXPx,
+          trackCount: tracks.length,
+          viewportWidth: input.viewportWidth,
+          padX: CALENDAR_PAD_X,
+          minColumnWidth: TRACK_MIN_WIDTH_PX,
+          compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+          scaleZoom: this.camera.scaleZoom,
+          scaleFocus: this.camera.scaleFocus,
+        }),
+        timeZoom: this.camera.timeZoom,
+        scaleZoom: this.camera.scaleZoom,
+        scaleFocus: this.camera.scaleFocus,
+      };
+      return;
+    }
+    const typicalWidth = Math.max(1, inner / Math.max(1, tracks.length));
+    this.camera = panScaleFocus({
+      camera: this.camera,
+      deltaFocus: input.deltaXPx / typicalWidth,
+      trackCount: tracks.length,
+    });
+    this.recenterScaleFocus({
+      tracks,
+      viewportWidth: input.viewportWidth,
+    });
+  }
+
+  private zoomTimeFromWheel(input: {
+    readonly event: WheelEvent;
+    readonly paint: BoardPaintInput;
+    readonly viewportWidth: number;
+    readonly viewportHeight: number;
+  }): void {
+    const tray = trayBand(this.trayDock, input.viewportHeight);
+    const calendarTop = this.trayDock === "top" ? tray.height : 0;
+    const calendarHeight = Math.max(1, input.viewportHeight - tray.height);
+    const alignY = calendarTop + calendarHeight / 2;
+    const columns = this.trackColumns();
+    const hoverIndex = trackIndexAtX({
+      columns,
+      x: input.event.offsetX,
+    });
+    const hovered = columns[hoverIndex];
+    const weekPxPerMs =
+      rhythmHeightPx(this.camera.timeZoom) / (7 * 24 * 60 * 60 * 1000);
+    const pxPerMs = hovered === undefined ? weekPxPerMs : hovered.scale.pxPerMs;
+    const factor = Math.exp(-input.event.deltaY * WHEEL_ZOOM_SENSITIVITY);
+    this.camera = zoomTimeAt({
+      camera: this.camera,
+      factor,
+      cursorY: input.event.offsetY,
+      alignY,
+      pxPerMs,
+    });
+  }
+
+  private zoomScaleFromWheel(input: {
+    readonly event: WheelEvent;
+    readonly tracks: readonly WireTrackRow[];
+    readonly viewportWidth: number;
+  }): void {
+    const tracks = tracksForCalendar(input.tracks);
+    const columns = this.trackColumns();
+    const focusIndex = trackIndexAtX({
+      columns,
+      x: input.event.offsetX,
+    });
+    const factor = Math.exp(-input.event.deltaY * WHEEL_ZOOM_SENSITIVITY);
+    this.camera = zoomScaleAt({
+      camera: this.camera,
+      factor,
+      focusIndex,
+      trackCount: tracks.length,
+    });
+    this.recenterScaleFocus({
+      tracks,
+      viewportWidth: input.viewportWidth,
+    });
+  }
+
+  private recenterScaleFocus(input: {
+    readonly tracks: readonly WireTrackRow[];
+    readonly viewportWidth: number;
+  }): void {
+    const unshifted = layoutTrackColumns({
+      scales: scalesForTracks({
+        tracks: input.tracks,
+        rhythmHeightPx: rhythmHeightPx(this.camera.timeZoom),
+      }),
+      viewportWidth: input.viewportWidth,
+      padX: CALENDAR_PAD_X,
+      minColumnWidth: TRACK_MIN_WIDTH_PX,
+      compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+      trackOriginX: 0,
+      scaleZoom: this.camera.scaleZoom,
+      scaleFocus: this.camera.scaleFocus,
+    });
+    const origin = originToCenterFocus({
+      viewportWidth: input.viewportWidth,
+      padX: CALENDAR_PAD_X,
+      columns: unshifted,
+      scaleFocus: this.camera.scaleFocus,
+    });
+    this.camera = {
+      viewedInstantMs: this.camera.viewedInstantMs,
+      trackOriginX: clampTrackOriginX({
+        trackOriginX: origin,
+        trackCount: input.tracks.length,
+        viewportWidth: input.viewportWidth,
+        padX: CALENDAR_PAD_X,
+        minColumnWidth: TRACK_MIN_WIDTH_PX,
+        compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+        scaleZoom: this.camera.scaleZoom,
+        scaleFocus: this.camera.scaleFocus,
+      }),
+      timeZoom: this.camera.timeZoom,
+      scaleZoom: this.camera.scaleZoom,
+      scaleFocus: this.camera.scaleFocus,
+    };
+  }
+
+  private beginPinch(): void {
+    const ids = [...this.pointers.keys()];
+    const pointerA = ids[0];
+    const pointerB = ids[1];
+    if (pointerA === undefined || pointerB === undefined) return;
+    const a = this.pointers.get(pointerA);
+    const b = this.pointers.get(pointerB);
+    if (a === undefined || b === undefined) return;
+    this.pinch = {
+      pointerA,
+      pointerB,
+      lastDistance: Math.hypot(b.x - a.x, b.y - a.y),
+    };
+  }
+
+  private updatePinch(input: {
+    readonly paint: BoardPaintInput;
+    readonly viewportWidth: number;
+    readonly viewportHeight: number;
+  }): void {
+    const pinch = this.pinch;
+    if (pinch === null) return;
+    const a = this.pointers.get(pinch.pointerA);
+    const b = this.pointers.get(pinch.pointerB);
+    if (a === undefined || b === undefined) return;
+    const distance = Math.hypot(b.x - a.x, b.y - a.y);
+    const midY = (a.y + b.y) / 2;
+    if (pinch.lastDistance <= 0 || distance <= 0) {
+      pinch.lastDistance = distance;
+      return;
+    }
+    const tray = trayBand(this.trayDock, input.viewportHeight);
+    const calendarTop = this.trayDock === "top" ? tray.height : 0;
+    const calendarHeight = Math.max(1, input.viewportHeight - tray.height);
+    const alignY = calendarTop + calendarHeight / 2;
+    const columns = this.trackColumns();
+    const centerIndex = centeredTrackIndex({
+      columns,
+      viewportWidth: input.viewportWidth,
+    });
+    const centered = columns[centerIndex];
+    const weekPxPerMs =
+      rhythmHeightPx(this.camera.timeZoom) / (7 * 24 * 60 * 60 * 1000);
+    const pxPerMs =
+      centered === undefined ? weekPxPerMs : centered.scale.pxPerMs;
+    this.camera = zoomTimeAt({
+      camera: this.camera,
+      factor: distance / pinch.lastDistance,
+      cursorY: midY,
+      alignY,
+      pxPerMs,
+    });
+    pinch.lastDistance = distance;
+  }
+
+  private queueCycleActivate(cycle: string, ended: boolean): void {
+    this.cancelCycleActivate();
+    this.cycleTapTimer = window.setTimeout(() => {
+      this.cycleTapTimer = 0;
+      if (ended) {
+        this.bus.publish({ kind: "openCycleReview", cycle });
+        return;
+      }
+      this.bus.publish({ kind: "inspectCycle", cycle });
+    }, 220);
+  }
+
+  private cancelCycleActivate(): void {
+    if (this.cycleTapTimer === 0) return;
+    window.clearTimeout(this.cycleTapTimer);
+    this.cycleTapTimer = 0;
+  }
+
+  private resetFraming(paint: BoardPaintInput): void {
+    const tracks = tracksForCalendar(paint.tracks);
+    this.camera = resetScaleFraming({
+      camera: this.camera,
+      trackCount: tracks.length,
+    });
+  }
+
+  private glideToNow(): void {
+    const paint = this.lastPaint;
+    if (paint === null) return;
+    this.cancelGlide();
+    const start = this.camera.viewedInstantMs;
+    const target = paint.nowMs;
+    if (start === target) return;
+    const startedAt = performance.now();
+    const step = (now: number): void => {
+      const latest = this.lastPaint;
+      if (latest === null) {
+        this.glideFrame = 0;
+        return;
+      }
+      const t = Math.min(1, (now - startedAt) / GLIDE_MS);
+      const eased = 1 - (1 - t) * (1 - t);
+      this.camera = {
+        viewedInstantMs: start + (latest.nowMs - start) * eased,
+        trackOriginX: this.camera.trackOriginX,
+        timeZoom: this.camera.timeZoom,
+        scaleZoom: this.camera.scaleZoom,
+        scaleFocus: this.camera.scaleFocus,
+      };
+      this.paint(latest);
+      if (t < 1) {
+        this.glideFrame = requestAnimationFrame(step);
+        return;
+      }
+      this.glideFrame = 0;
+    };
+    this.glideFrame = requestAnimationFrame(step);
+  }
+
+  private cancelGlide(): void {
+    if (this.glideFrame === 0) return;
+    cancelAnimationFrame(this.glideFrame);
+    this.glideFrame = 0;
+  }
+
   private resize(): void {
     const app = this.app;
     if (app === null) return;
@@ -527,6 +1035,8 @@ export class PlanBoard {
   }
 
   destroy(): void {
+    this.cancelGlide();
+    this.cancelCycleActivate();
     if (this.relayoutFrame !== 0) {
       cancelAnimationFrame(this.relayoutFrame);
       this.relayoutFrame = 0;
@@ -544,7 +1054,13 @@ export class PlanBoard {
     const app = this.app;
     if (app !== null) {
       app.canvas.removeEventListener("wheel", this.onWheel);
-      app.canvas.removeEventListener("keydown", this.onKeyDown);
+      window.removeEventListener("keydown", this.onKeyDown);
+      app.canvas.removeEventListener("pointerdown", this.onPointerDown);
+      app.canvas.removeEventListener("pointermove", this.onPointerMove);
+      app.canvas.removeEventListener("pointerup", this.onPointerUp);
+      app.canvas.removeEventListener("pointercancel", this.onPointerUp);
+      app.canvas.removeEventListener("dblclick", this.onDoubleClick);
+      app.canvas.removeEventListener("click", this.onClickCapture, true);
       app.canvas.remove();
       app.destroy(true);
     }

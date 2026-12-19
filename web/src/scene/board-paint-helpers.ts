@@ -21,6 +21,7 @@ export type BoardPaintInput = {
 };
 
 export const PAD_X = 12;
+export const CALENDAR_PAD_X = 92;
 export const PAD_Y = 10;
 export const COLUMN_GAP = 6;
 export const TRAY_FRACTION = 0.3;

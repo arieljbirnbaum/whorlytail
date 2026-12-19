@@ -6,16 +6,23 @@ import {
   applyScrollDelta,
   centeredTrackIndex,
   clampTrackOriginX,
+  DEFAULT_SCALE_ZOOM,
+  DEFAULT_TIME_ZOOM,
   instantToY,
   jumpCameraToCycle,
   jumpCameraToNow,
   layoutTrackColumns,
+  nowPolyline,
   RHYTHM_HEIGHT_PX,
+  rhythmHeightPx,
   rhythmLabels,
   scalesForTracks,
   scrollDeltaFromPixels,
+  TRACK_COMPRESSED_MIN_WIDTH_PX,
   TRACK_MIN_WIDTH_PX,
   trackRhythmMs,
+  tracksForCalendar,
+  zoomTimeAt,
 } from "../../src/scene/projection.ts";
 
 const HOUR = 60 * 60 * 1000;
@@ -132,7 +139,13 @@ test("shared Δt scroll moves tracks at different pixel speeds", () => {
     centeredPxPerMs: coarse.pxPerMs,
   });
   const next = applyScrollDelta({
-    camera: { viewedInstantMs: 0, trackOriginX: 0 },
+    camera: {
+      viewedInstantMs: 0,
+      trackOriginX: 0,
+      timeZoom: DEFAULT_TIME_ZOOM,
+      scaleZoom: DEFAULT_SCALE_ZOOM,
+      scaleFocus: 0,
+    },
     delta,
   });
   assert.ok(Math.abs(next.viewedInstantMs - WEEK) < 1);
@@ -155,7 +168,13 @@ test("shared Δt scroll moves tracks at different pixel speeds", () => {
 
 test("jump to now recenters the viewed instant", () => {
   const jumped = jumpCameraToNow({
-    camera: { viewedInstantMs: 1000, trackOriginX: 40 },
+    camera: {
+      viewedInstantMs: 1000,
+      trackOriginX: 40,
+      timeZoom: DEFAULT_TIME_ZOOM,
+      scaleZoom: DEFAULT_SCALE_ZOOM,
+      scaleFocus: 1,
+    },
     nowMs: 5000,
   });
   assert.equal(jumped.viewedInstantMs, 5000);
@@ -166,7 +185,13 @@ test("jump to cycle centers the viewed instant on that cycle", () => {
   const start = Date.parse("2026-12-08T00:00:00.000Z");
   const end = Date.parse("2026-12-15T00:00:00.000Z");
   const jumped = jumpCameraToCycle({
-    camera: { viewedInstantMs: 1000, trackOriginX: 40 },
+    camera: {
+      viewedInstantMs: 1000,
+      trackOriginX: 40,
+      timeZoom: DEFAULT_TIME_ZOOM,
+      scaleZoom: DEFAULT_SCALE_ZOOM,
+      scaleFocus: 0,
+    },
     tracks: [
       {
         track: "t/week",
@@ -198,7 +223,10 @@ test("viewport may show a subset of tracks", () => {
     viewportWidth: 320,
     padX: 12,
     minColumnWidth: TRACK_MIN_WIDTH_PX,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
     trackOriginX: 0,
+    scaleZoom: DEFAULT_SCALE_ZOOM,
+    scaleFocus: 0,
   });
   const visibleCount = narrow.filter((column) => column.visible).length;
   assert.ok(visibleCount < scales.length);
@@ -210,13 +238,19 @@ test("viewport may show a subset of tracks", () => {
     viewportWidth: 320,
     padX: 12,
     minColumnWidth: TRACK_MIN_WIDTH_PX,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+    scaleZoom: DEFAULT_SCALE_ZOOM,
+    scaleFocus: 0,
   });
   const scrolled = layoutTrackColumns({
     scales,
     viewportWidth: 320,
     padX: 12,
     minColumnWidth: TRACK_MIN_WIDTH_PX,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
     trackOriginX: origin,
+    scaleZoom: DEFAULT_SCALE_ZOOM,
+    scaleFocus: 0,
   });
   assert.ok(scrolled.some((column) => column.visible));
 });
@@ -350,7 +384,123 @@ test("centered track is the column nearest viewport center", () => {
     viewportWidth: 600,
     padX: 0,
     minColumnWidth: 100,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
     trackOriginX: 0,
+    scaleZoom: DEFAULT_SCALE_ZOOM,
+    scaleFocus: 1,
   });
   assert.equal(centeredTrackIndex({ columns, viewportWidth: 600 }), 1);
+});
+
+test("calendar tracks run coarser to finer left to right", () => {
+  const tracks = tracksForCalendar([
+    {
+      track: "t/day",
+      cycles: [{ cycle: "c/d", interval: fixedInterval(0, DAY) }],
+    },
+    {
+      track: "t/week",
+      cycles: [{ cycle: "c/w", interval: fixedInterval(0, WEEK) }],
+    },
+    {
+      track: "t/hour",
+      cycles: [{ cycle: "c/h", interval: fixedInterval(0, HOUR * 6) }],
+    },
+  ]);
+  assert.deepEqual(
+    tracks.map((track) => track.track),
+    ["t/week", "t/day", "t/hour"],
+  );
+});
+
+test("time zoom keeps the instant under the cursor", () => {
+  const pxPerMs = rhythmHeightPx(DEFAULT_TIME_ZOOM) / WEEK;
+  const camera = {
+    viewedInstantMs: 1_000_000,
+    trackOriginX: 0,
+    timeZoom: DEFAULT_TIME_ZOOM,
+    scaleZoom: DEFAULT_SCALE_ZOOM,
+    scaleFocus: 0,
+  };
+  const alignY = 200;
+  const cursorY = 260;
+  const before = instantToY({
+    instantMs: camera.viewedInstantMs + (cursorY - alignY) / pxPerMs,
+    viewedInstantMs: camera.viewedInstantMs,
+    alignY,
+    pxPerMs,
+  });
+  const zoomed = zoomTimeAt({
+    camera,
+    factor: 1.5,
+    cursorY,
+    alignY,
+    pxPerMs,
+  });
+  const after = instantToY({
+    instantMs: camera.viewedInstantMs + (cursorY - alignY) / pxPerMs,
+    viewedInstantMs: zoomed.viewedInstantMs,
+    alignY,
+    pxPerMs: pxPerMs * (zoomed.timeZoom / camera.timeZoom),
+  });
+  assert.ok(Math.abs(before - cursorY) < 0.001);
+  assert.ok(Math.abs(after - cursorY) < 0.001);
+});
+
+test("now polyline steps in gutters and ends in an edge tick when off-screen", () => {
+  const scales = scalesForTracks({
+    tracks: [
+      {
+        track: "t/week",
+        cycles: [{ cycle: "c/w", interval: fixedInterval(0, WEEK) }],
+      },
+      {
+        track: "t/day",
+        cycles: [{ cycle: "c/d", interval: fixedInterval(0, DAY) }],
+      },
+    ],
+    rhythmHeightPx: RHYTHM_HEIGHT_PX,
+  });
+  const columns = layoutTrackColumns({
+    scales,
+    viewportWidth: 600,
+    padX: 12,
+    minColumnWidth: 100,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+    trackOriginX: 0,
+    scaleZoom: DEFAULT_SCALE_ZOOM,
+    scaleFocus: 0.5,
+  });
+  const aligned = nowPolyline({
+    columns,
+    nowMs: 0,
+    viewedInstantMs: 0,
+    alignY: 200,
+    viewportTop: 20,
+    viewportBottom: 380,
+    columnGap: 6,
+  });
+  assert.equal(aligned.edgeTick, null);
+  assert.ok(aligned.points.length >= 4);
+  const first = aligned.points[0];
+  const last = aligned.points[aligned.points.length - 1];
+  if (first === undefined || last === undefined) {
+    assert.fail("expected polyline points");
+  }
+  assert.equal(first.y, 200);
+  assert.equal(last.y, 200);
+
+  const scrolled = nowPolyline({
+    columns,
+    nowMs: 0,
+    viewedInstantMs: WEEK,
+    alignY: 200,
+    viewportTop: 20,
+    viewportBottom: 380,
+    columnGap: 6,
+  });
+  assert.ok(scrolled.edgeTick !== null);
+  if (scrolled.edgeTick === null) assert.fail("expected an edge tick");
+  assert.equal(scrolled.edgeTick.direction, "up");
+  assert.equal(scrolled.edgeTick.y, 20);
 });
