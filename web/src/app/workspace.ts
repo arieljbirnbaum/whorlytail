@@ -68,16 +68,16 @@ export type WorkspaceHandle = {
   removeCycleRemark(plan: string, cycle: string, remark: CycleRemark): void;
   finishCycle(plan: string, cycle: string): void;
   unfinishCycle(plan: string, cycle: string): void;
-  addTrack(plan: string): AddedTrack;
+  addTrack(plan: string): AddedTrack | null;
   putTrack(plan: string, track: string, index: number): void;
   removeTrack(plan: string, track: string): void;
   moveTrack(plan: string, track: string, index: number): void;
-  addCycle(plan: string, track: string, timeZone: string): string;
+  addCycle(plan: string, track: string, timeZone: string): string | null;
   addCycleInterval(
     plan: string,
     track: string,
     interval: CycleInterval,
-  ): string;
+  ): string | null;
   putCycle(
     plan: string,
     track: string,
@@ -190,22 +190,20 @@ export class Workspace implements WorkspaceHandle {
     unfinishCycle(this.session, this.sink, plan, cycle);
   }
 
-  addTrack(plan: string): AddedTrack {
+  addTrack(plan: string): AddedTrack | null {
     const loaded = this.session.loaded;
+    if (loaded === null || loaded.plan !== plan) return null;
     const interval = defaultCycleInterval(
       this.session.account.timeZone,
       Date.now(),
     );
-    if (loaded === null || loaded.plan !== plan) {
-      return { track: "", cycle: "", interval };
-    }
     const track = addTrack(
       this.session,
       this.sink,
       plan,
       visibleTracks(loaded.backlog).length,
     );
-    if (track === null) return { track: "", cycle: "", interval };
+    if (track === null) return null;
     const cycle = addCycle(this.session, this.sink, plan, track, interval);
     return { track, cycle, interval };
   }
@@ -222,7 +220,9 @@ export class Workspace implements WorkspaceHandle {
     moveTrack(this.session, this.sink, plan, track, index);
   }
 
-  addCycle(plan: string, track: string, timeZone: string): string {
+  addCycle(plan: string, track: string, timeZone: string): string | null {
+    const loaded = this.session.loaded;
+    if (loaded === null || loaded.plan !== plan) return null;
     return addCycle(
       this.session,
       this.sink,
@@ -236,7 +236,9 @@ export class Workspace implements WorkspaceHandle {
     plan: string,
     track: string,
     interval: CycleInterval,
-  ): string {
+  ): string | null {
+    const loaded = this.session.loaded;
+    if (loaded === null || loaded.plan !== plan) return null;
     return addCycle(this.session, this.sink, plan, track, interval);
   }
 
@@ -329,12 +331,8 @@ export class IdleWorkspace implements WorkspaceHandle {
 
   unfinishCycle(_plan: string, _cycle: string): void {}
 
-  addTrack(_plan: string): AddedTrack {
-    return {
-      track: "",
-      cycle: "",
-      interval: defaultCycleInterval("UTC", 0),
-    };
+  addTrack(_plan: string): AddedTrack | null {
+    return null;
   }
 
   putTrack(_plan: string, _track: string, _index: number): void {}
@@ -343,16 +341,16 @@ export class IdleWorkspace implements WorkspaceHandle {
 
   moveTrack(_plan: string, _track: string, _index: number): void {}
 
-  addCycle(_plan: string, _track: string, _timeZone: string): string {
-    return "";
+  addCycle(_plan: string, _track: string, _timeZone: string): string | null {
+    return null;
   }
 
   addCycleInterval(
     _plan: string,
     _track: string,
     _interval: CycleInterval,
-  ): string {
-    return "";
+  ): string | null {
+    return null;
   }
 
   putCycle(

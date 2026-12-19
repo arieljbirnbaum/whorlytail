@@ -190,7 +190,6 @@ export function wrapViewActionsForUndo(input: {
       }
       const restore = captureGoalGraph(snapshot, prior);
       actions.removeGoal(plan, goal);
-      if (applyingHistory) return;
       push({
         label: "Remove goal",
         undo: () => {
@@ -200,7 +199,7 @@ export function wrapViewActionsForUndo(input: {
           actions.removeGoal(plan, goal);
         },
       });
-      hint("Removed");
+      if (!applyingHistory) hint("Removed");
     },
     addRequirement: (plan, blocker, blocked) => {
       actions.addRequirement(plan, blocker, blocked);
@@ -257,7 +256,6 @@ export function wrapViewActionsForUndo(input: {
     setSchedule: (plan, goal, cycle) => {
       const before = snapshot.scheduleOf(goal);
       actions.setSchedule(plan, goal, cycle);
-      if (applyingHistory) return;
       push({
         label: "Schedule",
         undo: () => {
@@ -268,12 +266,12 @@ export function wrapViewActionsForUndo(input: {
           actions.setSchedule(plan, goal, cycle);
         },
       });
-      hint("Scheduled");
+      if (!applyingHistory) hint("Scheduled");
     },
     unsetSchedule: (plan, goal) => {
       const before = snapshot.scheduleOf(goal);
       actions.unsetSchedule(plan, goal);
-      if (before === null || applyingHistory) return;
+      if (before === null) return;
       push({
         label: "Unschedule",
         undo: () => {
@@ -283,7 +281,7 @@ export function wrapViewActionsForUndo(input: {
           actions.unsetSchedule(plan, goal);
         },
       });
-      hint("Unscheduled");
+      if (!applyingHistory) hint("Unscheduled");
     },
     setDue: (plan, goal, due) => {
       const before = snapshot.dueOf(goal);
@@ -346,7 +344,6 @@ export function wrapViewActionsForUndo(input: {
       if (trimmed.length === 0) return;
       const stored = { atMs: remark.atMs, text: trimmed };
       actions.appendCycleRemark(plan, cycle, stored);
-      if (applyingHistory) return;
       push({
         label: "Cycle remark",
         undo: () => {
@@ -356,7 +353,7 @@ export function wrapViewActionsForUndo(input: {
           actions.appendCycleRemark(plan, cycle, stored);
         },
       });
-      hint("Cycle remark");
+      if (!applyingHistory) hint("Cycle remark");
     },
     removeCycleRemark: (plan, cycle, remark) => {
       actions.removeCycleRemark(plan, cycle, remark);
@@ -364,7 +361,6 @@ export function wrapViewActionsForUndo(input: {
     finishCycle: (plan, cycle) => {
       if (cycleNotesOf(snapshot.notes(), cycle).finished) return;
       actions.finishCycle(plan, cycle);
-      if (applyingHistory) return;
       push({
         label: "Finish cycle",
         undo: () => {
@@ -380,24 +376,22 @@ export function wrapViewActionsForUndo(input: {
     },
     addTrack: (plan) => {
       const added = actions.addTrack(plan);
-      if (added.track.length === 0) return added;
+      if (added === null) return added;
       const index = snapshot
         .tracks()
         .findIndex((row) => row.track === added.track);
       const restoreIndex = index < 0 ? snapshot.tracks().length : index;
-      if (!applyingHistory) {
-        push({
-          label: "Add track",
-          undo: () => {
-            actions.removeCycle(plan, added.cycle);
-            actions.removeTrack(plan, added.track);
-          },
-          redo: () => {
-            actions.putTrack(plan, added.track, restoreIndex);
-            actions.putCycle(plan, added.track, added.cycle, added.interval);
-          },
-        });
-      }
+      push({
+        label: "Add track",
+        undo: () => {
+          actions.removeCycle(plan, added.cycle);
+          actions.removeTrack(plan, added.track);
+        },
+        redo: () => {
+          actions.putTrack(plan, added.track, restoreIndex);
+          actions.putCycle(plan, added.track, added.cycle, added.interval);
+        },
+      });
       return added;
     },
     putTrack: (plan, track, index) => {
@@ -407,7 +401,7 @@ export function wrapViewActionsForUndo(input: {
       const rows = snapshot.tracks();
       const index = rows.findIndex((row) => row.track === track);
       actions.removeTrack(plan, track);
-      if (index < 0 || applyingHistory) return;
+      if (index < 0) return;
       push({
         label: "Remove track",
         undo: () => {
@@ -421,7 +415,7 @@ export function wrapViewActionsForUndo(input: {
     moveTrack: (plan, track, index) => {
       const before = snapshot.tracks().findIndex((row) => row.track === track);
       actions.moveTrack(plan, track, index);
-      if (before < 0 || before === index || applyingHistory) return;
+      if (before < 0 || before === index) return;
       push({
         label: "Move track",
         undo: () => {
@@ -434,7 +428,7 @@ export function wrapViewActionsForUndo(input: {
     },
     addCycle: (plan, track, timeZone) => {
       const cycle = actions.addCycle(plan, track, timeZone);
-      if (cycle.length === 0 || applyingHistory) return cycle;
+      if (cycle === null) return cycle;
       const interval = cycleIntervalOnTracks(snapshot.tracks(), cycle);
       if (interval === null) return cycle;
       push({
@@ -450,7 +444,7 @@ export function wrapViewActionsForUndo(input: {
     },
     addCycleInterval: (plan, track, interval) => {
       const cycle = actions.addCycleInterval(plan, track, interval);
-      if (cycle.length === 0 || applyingHistory) return cycle;
+      if (cycle === null) return cycle;
       push({
         label: "Add cycle",
         undo: () => {
@@ -473,7 +467,7 @@ export function wrapViewActionsForUndo(input: {
         .filter((row) => row.cycle === cycle)
         .map((row) => row.goal);
       actions.removeCycle(plan, cycle);
-      if (track === null || interval === null || applyingHistory) return;
+      if (track === null || interval === null) return;
       push({
         label: "Remove cycle",
         undo: () => {
@@ -490,7 +484,7 @@ export function wrapViewActionsForUndo(input: {
     setCycleInterval: (plan, cycle, interval) => {
       const before = cycleIntervalOnTracks(snapshot.tracks(), cycle);
       actions.setCycleInterval(plan, cycle, interval);
-      if (before === null || applyingHistory) return;
+      if (before === null) return;
       push({
         label: "Resize cycle",
         undo: () => {
@@ -504,7 +498,7 @@ export function wrapViewActionsForUndo(input: {
     moveCycle: (plan, cycle, track) => {
       const before = findCycleTrack(snapshot.tracks(), cycle);
       actions.moveCycle(plan, cycle, track);
-      if (before === null || before === track || applyingHistory) return;
+      if (before === null || before === track) return;
       push({
         label: "Move cycle",
         undo: () => {
@@ -521,7 +515,7 @@ export function wrapViewActionsForUndo(input: {
       const beforeSchedule = snapshot.scheduleOf(puntInput.cancelGoal);
       const beforeDue = snapshot.dueOf(puntInput.cancelGoal);
       const deferred = actions.puntGoal(plan, puntInput);
-      if (deferred.length === 0 || applyingHistory) return deferred;
+      if (deferred.length === 0) return deferred;
       push({
         label: "Punt",
         undo: () => {
@@ -540,7 +534,7 @@ export function wrapViewActionsForUndo(input: {
           replayPunt(actions, plan, deferred, puntInput);
         },
       });
-      hint("Punted");
+      if (!applyingHistory) hint("Punted");
       return deferred;
     },
   };

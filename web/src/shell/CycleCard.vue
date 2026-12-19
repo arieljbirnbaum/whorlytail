@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, useTemplateRef } from "vue";
+import { computed, onMounted, useTemplateRef } from "vue";
 import { findCyclePlacement } from "../domain/cycle-geometry.ts";
 import type { GoalRecord } from "../domain/goals.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
@@ -15,12 +15,7 @@ import {
   goalTitleIsUntitled,
   goalTitleLabel,
 } from "../ui/labels.ts";
-import {
-  focusFirst,
-  rememberFocus,
-  restoreFocus,
-  trapTabKey,
-} from "../ui/overlay-a11y.ts";
+import { consumeEscape, focusFirst, trapTabKey } from "../ui/overlay-a11y.ts";
 
 const props = defineProps<{
   cycle: string;
@@ -66,23 +61,17 @@ function onEditDates(): void {
 }
 
 const cardRoot = useTemplateRef<HTMLElement>("cardRoot");
-const previousFocus = rememberFocus();
 
 function onCardKey(event: KeyboardEvent): void {
   const root = cardRoot.value;
   if (root !== null) trapTabKey(event, root);
-  if (event.key !== "Escape") return;
-  event.preventDefault();
+  if (!consumeEscape(event)) return;
   emit("close");
 }
 
 onMounted(() => {
   const root = cardRoot.value;
   if (root !== null) focusFirst(root);
-});
-
-onBeforeUnmount(() => {
-  restoreFocus(previousFocus);
 });
 </script>
 

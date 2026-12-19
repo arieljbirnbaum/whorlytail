@@ -63,16 +63,16 @@ export type ViewActions = {
   removeCycleRemark(plan: string, cycle: string, remark: CycleRemark): void;
   finishCycle(plan: string, cycle: string): void;
   unfinishCycle(plan: string, cycle: string): void;
-  addTrack(plan: string): AddedTrack;
+  addTrack(plan: string): AddedTrack | null;
   putTrack(plan: string, track: string, index: number): void;
   removeTrack(plan: string, track: string): void;
   moveTrack(plan: string, track: string, index: number): void;
-  addCycle(plan: string, track: string, timeZone: string): string;
+  addCycle(plan: string, track: string, timeZone: string): string | null;
   addCycleInterval(
     plan: string,
     track: string,
     interval: CycleInterval,
-  ): string;
+  ): string | null;
   putCycle(
     plan: string,
     track: string,

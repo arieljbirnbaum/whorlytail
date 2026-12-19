@@ -13,6 +13,7 @@ import type { GoalRecord } from "../domain/goals.ts";
 import { goalOutcomeOf, type ReviewPlanNotes } from "../domain/review.ts";
 import type { ViewActions } from "../ui/contract.ts";
 import {
+  consumeEscape,
   focusFirst,
   rememberFocus,
   restoreFocus,
@@ -165,8 +166,7 @@ function onClose(): void {
 function onDialogKey(event: KeyboardEvent): void {
   const root = dialogRoot.value;
   if (root !== null) trapTabKey(event, root);
-  if (event.key !== "Escape") return;
-  event.preventDefault();
+  if (!consumeEscape(event)) return;
   onClose();
 }
 

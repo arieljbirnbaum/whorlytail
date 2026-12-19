@@ -62,3 +62,32 @@ export function focusFirst(root: HTMLElement): void {
   if (!root.hasAttribute("tabindex")) root.tabIndex = -1;
   root.focus();
 }
+
+export function consumeEscape(event: KeyboardEvent): boolean {
+  if (event.key !== "Escape") return false;
+  event.preventDefault();
+  event.stopPropagation();
+  return true;
+}
+
+export function pointerInsideId(id: string, target: Node): boolean {
+  const node = document.getElementById(id);
+  if (node === null) return false;
+  return node.contains(target);
+}
+
+export function topModalHoldsPointer(target: Node): boolean {
+  return (
+    pointerInsideId("goal-edit-modal", target) ||
+    pointerInsideId("focus-depth-dialog", target) ||
+    pointerInsideId("first-goal-prompt", target)
+  );
+}
+
+export function topModalOpen(): boolean {
+  return (
+    document.getElementById("goal-edit-modal") !== null ||
+    document.getElementById("focus-depth-dialog") !== null ||
+    document.getElementById("first-goal-prompt") !== null
+  );
+}

@@ -948,7 +948,7 @@ label {
   touch-action: none;
 }
 
-.shell:has(#goal-edit-modal) .plan-board-canvas,
+body:has(#goal-edit-modal) .plan-board-canvas,
 .shell:has(#first-goal-prompt) .plan-board-canvas,
 .shell:has(#focus-depth-dialog) .plan-board-canvas,
 .shell:has(#cycle-card) .plan-board-canvas,

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 import {
+  consumeEscape,
   rememberFocus,
   restoreFocus,
   trapTabKey,
@@ -29,6 +30,11 @@ function onPromptKey(event: KeyboardEvent): void {
   if (root !== null) trapTabKey(event, root);
 }
 
+function onEscape(event: KeyboardEvent): void {
+  if (!consumeEscape(event)) return;
+  emit("close");
+}
+
 function onSubmit(event: Event): void {
   event.preventDefault();
   const next = title.value.trim();
@@ -46,7 +52,7 @@ function onSubmit(event: Event): void {
     aria-modal="true"
     aria-labelledby="first-goal-title"
     @click.self="emit('close')"
-    @keydown.escape="emit('close')"
+    @keydown.escape.stop="onEscape"
     @keydown="onPromptKey"
   >
     <form

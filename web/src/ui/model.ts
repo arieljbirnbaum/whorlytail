@@ -372,13 +372,13 @@ export function createUiModel(): UiModel {
   }
 
   function flashUndoHint(label: string): void {
-    noticeText.value = `${label} · Undo`;
+    noticeText.value = label;
     noticeTone.value = "info";
     noticeUndo.value = true;
     if (hintTimer !== null) clearTimeout(hintTimer);
     hintTimer = setTimeout(() => {
       hintTimer = null;
-      if (noticeText.value === `${label} · Undo`) {
+      if (noticeUndo.value && noticeText.value === label) {
         noticeText.value = "";
         noticeTone.value = "clear";
         noticeUndo.value = false;

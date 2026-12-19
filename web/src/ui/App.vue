@@ -36,9 +36,13 @@ import TrayChrome from "../shell/TrayChrome.vue";
 import type { SignUpInput } from "./contract.ts";
 import { intentBusKey, uiModelKey, viewActionsKey } from "./keys.ts";
 import {
+  consumeEscape,
   focusFirst,
+  pointerInsideId,
   rememberFocus,
   restoreFocus,
+  topModalHoldsPointer,
+  topModalOpen,
   trapTabKey,
 } from "./overlay-a11y.ts";
 
@@ -110,6 +114,7 @@ const passwordRoot = useTemplateRef<HTMLElement>("passwordRoot");
 const settingsRoot = useTemplateRef<HTMLElement>("settingsRoot");
 let passwordReturnFocus: HTMLElement | null = null;
 let settingsReturnFocus: HTMLElement | null = null;
+let cycleChromeReturnFocus: HTMLElement | null = null;
 const boardLeaf = useTemplateRef<{
   ensureGoalVisible: (goal: string) => void;
 } | null>("boardLeaf");
@@ -144,13 +149,9 @@ const noticeRole = computed(() => {
   if (noticeTone.value === "error") return "alert";
   return "status";
 });
-const noticeLabel = computed(() => {
-  if (!noticeUndo.value) return noticeText.value;
-  const suffix = " · Undo";
-  if (noticeText.value.endsWith(suffix))
-    return noticeText.value.slice(0, -suffix.length);
-  return noticeText.value;
-});
+const cycleChromeOpen = computed(
+  () => inspectedCycle.value !== null || endpointCycle.value !== null,
+);
 const boardOverlayOpen = computed(
   () =>
     goalEdit.value !== null ||
@@ -257,6 +258,17 @@ watch(settingsOpen, async (open) => {
   settingsReturnFocus = null;
 });
 
+watch(cycleChromeOpen, (open, wasOpen) => {
+  if (open && !wasOpen) {
+    cycleChromeReturnFocus = rememberFocus();
+    return;
+  }
+  if (!open && wasOpen) {
+    restoreFocus(cycleChromeReturnFocus);
+    cycleChromeReturnFocus = null;
+  }
+});
+
 watch(tracks, (rows) => {
   const cycle = inspectedCycle.value;
   if (cycle !== null) {
@@ -308,16 +320,14 @@ function onTogglePassword(): void {
 function onPasswordKey(event: KeyboardEvent): void {
   const root = passwordRoot.value;
   if (root !== null) trapTabKey(event, root);
-  if (event.key !== "Escape") return;
-  event.preventDefault();
+  if (!consumeEscape(event)) return;
   passwordOpen.value = false;
 }
 
 function onSettingsKey(event: KeyboardEvent): void {
   const root = settingsRoot.value;
   if (root !== null) trapTabKey(event, root);
-  if (event.key !== "Escape") return;
-  event.preventDefault();
+  if (!consumeEscape(event)) return;
   settingsOpen.value = false;
 }
 
@@ -394,6 +404,7 @@ function onPlansMenu(open: boolean): void {
 
 function onHistoryKey(event: KeyboardEvent): void {
   if (event.key === "Escape" && mode.value === "workspace") {
+    if (topModalOpen()) return;
     const chromeOpen =
       plansMenuOpen.value ||
       overflowOpen.value ||
@@ -441,6 +452,7 @@ function onHistoryKey(event: KeyboardEvent): void {
 function onBarPointer(event: PointerEvent): void {
   const target = event.target;
   if (!(target instanceof Node)) return;
+  if (topModalHoldsPointer(target)) return;
   const bar = barRoot.value;
   if (overflowOpen.value && bar !== null && !bar.contains(target)) {
     overflowOpen.value = false;
@@ -471,6 +483,11 @@ function onBarPointer(event: PointerEvent): void {
   if (reviewCycle.value !== null) {
     const panel = document.getElementById("review-panel");
     if (panel !== null && !panel.contains(target)) model.closeReview();
+  }
+  if (inspectedCycle.value !== null || endpointCycle.value !== null) {
+    const inCard = pointerInsideId("cycle-card", target);
+    const inPopover = pointerInsideId("cycle-endpoint-popover", target);
+    if (!inCard && !inPopover) onCycleChromeOutside();
   }
 }
 
@@ -936,7 +953,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
     <div class="notice-stack" id="notice-stack">
       <p class="notice" id="notice" :role="noticeRole">
         <template v-if="noticeUndo">
-          {{ noticeLabel }} ·
+          {{ noticeText }} ·
           <button
             type="button"
             id="notice-undo"

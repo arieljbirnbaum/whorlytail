@@ -20,6 +20,7 @@ import {
 } from "../ui/cycle-endpoints.ts";
 import { cycleSpanLabel, trackHeading } from "../ui/labels.ts";
 import {
+  consumeEscape,
   focusFirst,
   rememberFocus,
   restoreFocus,
@@ -92,8 +93,7 @@ const previousFocus = rememberFocus();
 function onPanelKey(event: KeyboardEvent): void {
   const root = panelRoot.value;
   if (root !== null) trapTabKey(event, root);
-  if (event.key !== "Escape") return;
-  event.preventDefault();
+  if (!consumeEscape(event)) return;
   emit("close");
 }
 

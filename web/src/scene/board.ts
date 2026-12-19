@@ -1,4 +1,4 @@
-import type { WireTrackRow } from "../domain/tracks.ts";
+import type { WireCycleRow, WireTrackRow } from "../domain/tracks.ts";
 import type { IntentBus } from "../intent/bus.ts";
 import {
   type CalendarPaintResult,
@@ -54,6 +54,7 @@ import {
   calendarMinColumnWidth,
   centeredTrackIndex,
   clampScaleFocus,
+  cycleBoundsMs,
   defaultCalendarCamera,
   defaultMobileScaleFocus,
   isMobileCalendarViewport,
@@ -203,6 +204,7 @@ export class PlanBoard {
   private calendarHits: CalendarHitLayout | null = null;
   private selectedCycle: string | null = null;
   private selectedGoal: string | null = null;
+  private selectedPlanId: string | null = null;
   private overlay: CalendarOverlay = EMPTY_CALENDAR_OVERLAY;
   private pendingCreateTimer = 0;
   private pendingCreate: {
@@ -317,7 +319,7 @@ export class PlanBoard {
     const height = Math.max(1, this.host.clientHeight);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      this.stepCanvasSelection(event.key === "ArrowDown" ? 1 : -1, paint);
+      this.stepCanvasSelection(event.key === "ArrowDown" ? 1 : -1);
       return;
     }
     if (event.key === "PageDown" || event.key === "PageUp") {
@@ -847,6 +849,7 @@ export class PlanBoard {
   }
 
   paint(input: BoardPaintInput): void {
+    this.reconcileCanvasSelection(input);
     this.lastPaint = input;
     const calendarTracks = tracksForCalendar(input.tracks);
     const app = this.app;
@@ -1995,31 +1998,25 @@ export class PlanBoard {
     return true;
   }
 
-  private canvasSelectionItems(): readonly {
-    readonly cycle: string;
-    readonly goal: string | null;
-    readonly track: string;
-  }[] {
-    const layout = this.calendarHits;
+  private canvasSelectionItems(): readonly CanvasSelectionItem[] {
     const paint = this.lastPaint;
-    if (layout === null || paint === null) return [];
-    const items: {
-      readonly cycle: string;
-      readonly goal: string | null;
-      readonly track: string;
-    }[] = [];
+    if (paint === null) return [];
+    const items: CanvasSelectionItem[] = [];
     for (const track of paint.tracks) {
-      const hits = layout.cycleHits
-        .filter((hit) => hit.track === track.track)
+      const cycles = track.cycles
         .slice()
-        .sort((left, right) => left.startMs - right.startMs);
-      for (const hit of hits) {
-        items.push({ cycle: hit.cycle, goal: null, track: track.track });
-        for (const occupant of this.occupantHits) {
-          if (occupant.cycle !== hit.cycle) continue;
+        .sort((left, right) => cycleStartMs(left) - cycleStartMs(right));
+      for (const cycle of cycles) {
+        items.push({
+          cycle: cycle.cycle,
+          goal: null,
+          track: track.track,
+        });
+        for (const placement of paint.schedule) {
+          if (placement.cycle !== cycle.cycle) continue;
           items.push({
-            cycle: hit.cycle,
-            goal: occupant.goal,
+            cycle: cycle.cycle,
+            goal: placement.goal,
             track: track.track,
           });
         }
@@ -2028,31 +2025,63 @@ export class PlanBoard {
     return items;
   }
 
-  private currentSelectionIndex(
-    items: readonly {
-      readonly cycle: string;
-      readonly goal: string | null;
-      readonly track: string;
-    }[],
-  ): number {
+  private currentSelectionIndex(items: readonly CanvasSelectionItem[]): number {
     return items.findIndex(
       (item) =>
         item.cycle === this.selectedCycle && item.goal === this.selectedGoal,
     );
   }
 
-  private applyCanvasSelection(item: {
-    readonly cycle: string;
-    readonly goal: string | null;
-    readonly track: string;
-  }): void {
+  private applyCanvasSelection(item: CanvasSelectionItem): void {
     this.selectedCycle = item.cycle;
     this.selectedGoal = item.goal;
-    const paint = this.lastPaint;
-    if (paint !== null) this.paint(paint);
+    this.revealCanvasSelection(item);
   }
 
-  private stepCanvasSelection(delta: number, paint: BoardPaintInput): void {
+  private revealCanvasSelection(item: CanvasSelectionItem): void {
+    const paint = this.lastPaint;
+    if (paint === null) return;
+    this.cancelGlide();
+    const width = Math.max(1, this.host.clientWidth);
+    const next = jumpCameraToCycle({
+      camera: this.camera,
+      tracks: paint.tracks,
+      cycle: item.cycle,
+      viewportWidth: width,
+      padLeft: calendarPadLeft(width),
+      padRight: PAD_X,
+      minColumnWidth: this.minColumnWidth(width, paint.tracks.length),
+      compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+    });
+    if (next !== null) this.camera = next;
+    if (isMobileCalendarViewport(width)) {
+      const index = paint.tracks.findIndex(
+        (track) => track.track === item.track,
+      );
+      if (index >= 0) {
+        this.camera = recenterScaleFocus({
+          camera: {
+            viewedInstantMs: this.camera.viewedInstantMs,
+            trackOriginX: this.camera.trackOriginX,
+            timeZoom: this.camera.timeZoom,
+            scaleZoom: this.camera.scaleZoom,
+            scaleFocus: index,
+          },
+          tracks: paint.tracks,
+          viewportWidth: width,
+          padLeft: calendarPadLeft(width),
+          padRight: PAD_X,
+          minColumnWidth: this.minColumnWidth(width, paint.tracks.length),
+          compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+        });
+        this.mobileUserFocused = true;
+      }
+    }
+    if (item.goal !== null) this.ensureGoalVisible(item.goal);
+    this.paint(paint);
+  }
+
+  private stepCanvasSelection(delta: number): void {
     const items = this.canvasSelectionItems();
     if (items.length === 0) return;
     const current = this.currentSelectionIndex(items);
@@ -2065,7 +2094,6 @@ export class PlanBoard {
     const next = items[nextIndex];
     if (next === undefined) return;
     this.applyCanvasSelection(next);
-    void paint;
   }
 
   private stepCanvasTrack(delta: number, paint: BoardPaintInput): void {
@@ -2078,32 +2106,63 @@ export class PlanBoard {
       current < 0
         ? (tracks[0] ?? "")
         : (items[current]?.track ?? tracks[0] ?? "");
-    const trackIndex = Math.max(0, tracks.indexOf(currentTrack));
-    const nextTrack =
-      tracks[(trackIndex + delta + tracks.length) % tracks.length];
-    if (nextTrack === undefined) return;
-    const next = items.find((item) => item.track === nextTrack);
-    if (next === undefined) return;
-    this.applyCanvasSelection(next);
+    const foundIndex = tracks.indexOf(currentTrack);
+    const trackIndex = Math.max(foundIndex, 0);
+    for (let step = 1; step <= tracks.length; step += 1) {
+      const rawIndex = trackIndex + delta * step;
+      const wrapped =
+        ((rawIndex % tracks.length) + tracks.length) % tracks.length;
+      const nextTrack = tracks[wrapped];
+      if (nextTrack === undefined) continue;
+      const next = items.find((item) => item.track === nextTrack);
+      if (next === undefined) continue;
+      this.applyCanvasSelection(next);
+      return;
+    }
   }
 
   private activateCanvasSelection(): void {
+    const paint = this.lastPaint;
+    if (paint === null) return;
     if (this.selectedGoal !== null) {
+      if (!paint.goals.has(this.selectedGoal)) return;
       this.bus.publish({ kind: "selectGoal", goal: this.selectedGoal });
       this.bus.publish({ kind: "openGoalEdit", goal: this.selectedGoal });
       return;
     }
     if (this.selectedCycle === null) return;
-    const layout = this.calendarHits;
-    const hit =
-      layout === null
-        ? undefined
-        : layout.cycleHits.find((item) => item.cycle === this.selectedCycle);
-    if (hit?.ended) {
+    if (cycleEnded(paint, this.selectedCycle)) {
       this.bus.publish({ kind: "openCycleReview", cycle: this.selectedCycle });
       return;
     }
     this.bus.publish({ kind: "inspectCycle", cycle: this.selectedCycle });
+  }
+
+  private reconcileCanvasSelection(paint: BoardPaintInput): void {
+    if (this.selectedPlanId !== null && this.selectedPlanId !== paint.planId) {
+      this.selectedCycle = null;
+      this.selectedGoal = null;
+    }
+    this.selectedPlanId = paint.planId;
+    if (
+      this.selectedCycle !== null &&
+      !paintHasCycle(paint, this.selectedCycle)
+    ) {
+      this.selectedCycle = null;
+      this.selectedGoal = null;
+      return;
+    }
+    if (this.selectedGoal === null) return;
+    if (!paint.goals.has(this.selectedGoal)) {
+      this.selectedGoal = null;
+      return;
+    }
+    const placement = paint.schedule.find(
+      (row) => row.goal === this.selectedGoal,
+    );
+    if (placement === undefined || placement.cycle !== this.selectedCycle) {
+      this.selectedGoal = null;
+    }
   }
 
   private publishCanvasSelection(): void {
@@ -2466,4 +2525,33 @@ export class PlanBoard {
     this.pixi = null;
     this.world = null;
   }
+}
+
+type CanvasSelectionItem = {
+  readonly cycle: string;
+  readonly goal: string | null;
+  readonly track: string;
+};
+
+function cycleStartMs(cycle: WireCycleRow): number {
+  const bounds = cycleBoundsMs(cycle);
+  return bounds === null ? 0 : bounds.startMs;
+}
+
+function paintHasCycle(paint: BoardPaintInput, cycle: string): boolean {
+  for (const track of paint.tracks) {
+    if (track.cycles.some((row) => row.cycle === cycle)) return true;
+  }
+  return false;
+}
+
+function cycleEnded(paint: BoardPaintInput, cycle: string): boolean {
+  for (const track of paint.tracks) {
+    for (const row of track.cycles) {
+      if (row.cycle !== cycle) continue;
+      const bounds = cycleBoundsMs(row);
+      return bounds !== null && bounds.endMs <= paint.nowMs;
+    }
+  }
+  return false;
 }

@@ -9,6 +9,7 @@ import {
 } from "vue";
 import type { PlanRecord } from "../domain/plans.ts";
 import {
+  consumeEscape,
   focusFirst,
   rememberFocus,
   restoreFocus,
@@ -63,8 +64,7 @@ function onKey(event: KeyboardEvent): void {
   if (!props.menuOpen) return;
   const host = panel.value;
   if (host !== null) trapTabKey(event, host);
-  if (event.key !== "Escape") return;
-  event.stopPropagation();
+  if (!consumeEscape(event)) return;
   emit("update:menuOpen", false);
 }
 
@@ -142,7 +142,6 @@ function comparePlans(left: PlanRecord, right: PlanRecord): number {
       role="dialog"
       aria-modal="true"
       aria-label="Plans"
-      @keydown="onKey"
     >
       <h2>Plans</h2>
       <p v-show="showEmpty" class="empty">No plans yet.</p>

@@ -60,6 +60,7 @@ import {
 } from "../ui/labels.ts";
 import type { GoalEditTarget } from "../ui/model.ts";
 import {
+  consumeEscape,
   focusFirst,
   rememberFocus,
   restoreFocus,
@@ -775,8 +776,7 @@ function stripLinkQuery(): void {
 function onBackdropKey(event: KeyboardEvent): void {
   const root = event.currentTarget;
   if (root instanceof HTMLElement) trapTabKey(event, root);
-  if (event.key !== "Escape") return;
-  event.preventDefault();
+  if (!consumeEscape(event)) return;
   if (popover.value !== null) {
     closePopovers();
     return;

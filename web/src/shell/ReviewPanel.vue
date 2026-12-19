@@ -22,6 +22,7 @@ import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import { formatShortInstant } from "../ui/labels.ts";
 import {
+  consumeEscape,
   focusFirst,
   rememberFocus,
   restoreFocus,
@@ -134,8 +135,7 @@ function onAppendRemark(): void {
 function onPanelKey(event: KeyboardEvent): void {
   const root = panelRoot.value;
   if (root !== null) trapTabKey(event, root);
-  if (event.key !== "Escape") return;
-  event.preventDefault();
+  if (!consumeEscape(event)) return;
   onClose();
 }
 

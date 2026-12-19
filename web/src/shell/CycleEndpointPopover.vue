@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
 import {
   cycleIntervalMs,
   findCyclePlacement,
@@ -12,12 +12,7 @@ import {
   endpointDraftsFromInterval,
   intervalFromEndpointText,
 } from "../ui/cycle-endpoints.ts";
-import {
-  focusFirst,
-  rememberFocus,
-  restoreFocus,
-  trapTabKey,
-} from "../ui/overlay-a11y.ts";
+import { consumeEscape, focusFirst, trapTabKey } from "../ui/overlay-a11y.ts";
 
 const props = defineProps<{
   cycle: string;
@@ -35,23 +30,17 @@ const startText = ref("");
 const endText = ref("");
 const error = ref("");
 const popoverRoot = useTemplateRef<HTMLElement>("popoverRoot");
-const previousFocus = rememberFocus();
 
 function onPopoverKey(event: KeyboardEvent): void {
   const root = popoverRoot.value;
   if (root !== null) trapTabKey(event, root);
-  if (event.key !== "Escape") return;
-  event.preventDefault();
+  if (!consumeEscape(event)) return;
   emit("close");
 }
 
 onMounted(() => {
   const root = popoverRoot.value;
   if (root !== null) focusFirst(root);
-});
-
-onBeforeUnmount(() => {
-  restoreFocus(previousFocus);
 });
 
 const placement = computed(() => findCyclePlacement(props.tracks, props.cycle));
