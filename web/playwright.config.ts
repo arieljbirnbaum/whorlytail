@@ -25,7 +25,7 @@ export default defineConfig({
   webServer: {
     command: clientAlreadyBuilt
       ? "node ../harness/web/stub.mjs"
-      : "npm run certificate && npm run build && node ../harness/web/stub.mjs",
+      : "npm run certificate && npm run build:e2e && node ../harness/web/stub.mjs",
     url: `${origin}/__test/health`,
     ignoreHTTPSErrors: true,
     reuseExistingServer: false,
@@ -37,7 +37,6 @@ export default defineConfig({
       CERT: "tests/cert.pem",
       KEY: "tests/key.pem",
       STATIC_DIR: "dist",
-      WHORLYTAIL_WEB_BASE: "/app/",
       CONFIG_JSON: JSON.stringify({
         apiOrigin: "",
         serverName: "whorlytail.test",

@@ -14,6 +14,10 @@ on:
 permissions:
   contents: read
 
+env:
+  GHC_VERSION: "9.14.1"
+  CABAL_VERSION: "3.16.1.0"
+
 # One run per ref. Cancel a superseded run so the latest commit is the one
 # that finishes, including master.
 concurrency:
@@ -73,22 +77,26 @@ jobs:
 
       # ubuntu-latest ships GHC 9.14.2; setup still installs 9.14.1. On x64
       # that install lands in /usr/local/.ghcup, and setup also reads
-      # ~/.ghcup/bin. Restore both before setup. The key matches the
-      # differential job so one cache serves both.
+      # ~/.ghcup/bin. Cache only the pinned toolchain so 9.14.2 stays out
+      # of the archive. The key matches the differential job.
       - name: Cache GHCup
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.ghcup
-            /usr/local/.ghcup
-          key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-9.14.1-cabal-3.16.1.0
+            /usr/local/.ghcup/bin
+            /usr/local/.ghcup/db
+            /usr/local/.ghcup/share
+            /usr/local/.ghcup/ghc/${{ env.GHC_VERSION }}
+            /usr/local/.ghcup/cabal
+          key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-${{ env.GHC_VERSION }}-cabal-${{ env.CABAL_VERSION }}-pinned
 
       - id: setup
         uses: haskell-actions/setup@9f3ac506801e8cf9661c4418b85eac599d33e426 # v2.13.1
         with:
           # base ^>=4.22.0.0 (core/whorlytail-core.cabal) requires GHC 9.14.x.
-          ghc-version: "9.14.1"
-          cabal-version: "3.16.1.0"
+          ghc-version: ${{ env.GHC_VERSION }}
+          cabal-version: ${{ env.CABAL_VERSION }}
 
       # Restore before configure so dist-newstyle is safe to cache.
       # The key uses the project files, not plan.json, which is only
@@ -177,6 +185,7 @@ jobs:
         with:
           path: |
             spec/.lake/packages
+            !spec/.lake/packages/**/.lake/build/ir
             ~/.cache/mathlib
           key: lean-pkgs-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-${{ hashFiles('spec/lake-manifest.json') }}
           restore-keys: |
@@ -185,27 +194,20 @@ jobs:
 
       # Mathlib's cache and the package tree above restore oleans only.
       # `whorlytail-ref` is a lean_exe, so lake then rebuilds the :c.o
-      # facet for every imported module (~800 native objects, ~135s)
-      # unless `.lake/build/ir` is restored. Those objects and traces
-      # live in `ir`; they gzip to ~140 MB with the project build, so
-      # this cache stays off the olean tree. Restore after the package
-      # cache, which would otherwise replace the package directories.
+      # facet for every imported module unless `.lake/build/ir` is
+      # restored. Package ir is keyed on the toolchain and manifest, not
+      # on Lean sources, so a spec edit reuses the same entry. The glob
+      # follows lake-manifest.json. lean-fmt keeps its own build cache.
+      # Restore after the package cache, which replaces package dirs.
       - name: Cache Lean native objects
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             spec/.lake/build
-            spec/.lake/packages/mathlib/.lake/build/ir
-            spec/.lake/packages/aesop/.lake/build/ir
-            spec/.lake/packages/batteries/.lake/build/ir
-            spec/.lake/packages/importGraph/.lake/build/ir
-            spec/.lake/packages/LeanSearchClient/.lake/build/ir
-            spec/.lake/packages/plausible/.lake/build/ir
-            spec/.lake/packages/proofwidgets/.lake/build/ir
-            spec/.lake/packages/Qq/.lake/build/ir
-          key: lean-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-${{ hashFiles('spec/lake-manifest.json') }}-${{ hashFiles('spec/lakefile.toml', 'spec/**/*.lean') }}
+            spec/.lake/packages/*/.lake/build/ir
+            !spec/.lake/packages/lean-fmt/.lake/build/ir
+          key: lean-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-${{ hashFiles('spec/lake-manifest.json') }}
           restore-keys: |
-            lean-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-${{ hashFiles('spec/lake-manifest.json') }}-
             lean-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('spec/lean-toolchain') }}-
 
       # use-mathlib-cache still runs `lake exe cache get` before
@@ -283,20 +285,24 @@ jobs:
       - run: chmod +x reference/whorlytail-ref
 
       # Restore only: core owns this cache entry. Same key as core so a
-      # warm x64 GHCup tree skips the GHC 9.14.1 install.
+      # warm x64 GHCup tree skips the GHC install.
       - name: Restore GHCup
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.ghcup
-            /usr/local/.ghcup
-          key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-9.14.1-cabal-3.16.1.0
+            /usr/local/.ghcup/bin
+            /usr/local/.ghcup/db
+            /usr/local/.ghcup/share
+            /usr/local/.ghcup/ghc/${{ env.GHC_VERSION }}
+            /usr/local/.ghcup/cabal
+          key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-${{ env.GHC_VERSION }}-cabal-${{ env.CABAL_VERSION }}-pinned
 
       - id: setup
         uses: haskell-actions/setup@9f3ac506801e8cf9661c4418b85eac599d33e426 # v2.13.1
         with:
-          ghc-version: "9.14.1"
-          cabal-version: "3.16.1.0"
+          ghc-version: ${{ env.GHC_VERSION }}
+          cabal-version: ${{ env.CABAL_VERSION }}
 
       # Restore only: the core job owns this cache entry. The key matches
       # the core job (arch and project-file hash) so a restore-key can
@@ -362,13 +368,13 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.ghcup
-          key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-9.14.1-cabal-3.16.1.0
+          key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-${{ env.GHC_VERSION }}-cabal-${{ env.CABAL_VERSION }}
 
       - id: setup
         uses: haskell-actions/setup@9f3ac506801e8cf9661c4418b85eac599d33e426 # v2.13.1
         with:
-          ghc-version: "9.14.1"
-          cabal-version: "3.16.1.0"
+          ghc-version: ${{ env.GHC_VERSION }}
+          cabal-version: ${{ env.CABAL_VERSION }}
 
       - name: Configure
         run: |
@@ -508,25 +514,44 @@ jobs:
 
       # The stub holds one process-wide state and every spec resets it, so
       # Playwright workers stay at 1. Each browser project gets its own
-      # stub port and runs beside the others.
+      # stub port, output directory, and log, and runs beside the others.
       - name: Browser tests
         run: |
           set -euo pipefail
           npm run certificate
-          npm run build
-          pids=()
-          PLAYWRIGHT_CLIENT_BUILT=1 PLAYWRIGHT_PORT=8443 npx playwright test --project=chromium --workers=1 &
-          pids+=($!)
-          PLAYWRIGHT_CLIENT_BUILT=1 PLAYWRIGHT_PORT=8444 npx playwright test --project=firefox --workers=1 &
-          pids+=($!)
-          PLAYWRIGHT_CLIENT_BUILT=1 PLAYWRIGHT_PORT=8445 npx playwright test --project=webkit --workers=1 &
-          pids+=($!)
+          npm run build:e2e
+          mkdir -p test-results
+          chromium_log=$(mktemp)
+          firefox_log=$(mktemp)
+          webkit_log=$(mktemp)
+          PLAYWRIGHT_CLIENT_BUILT=1 PLAYWRIGHT_PORT=8443 \
+            npx playwright test --project=chromium --workers=1 --output=test-results/chromium \
+            >"$chromium_log" 2>&1 &
+          chromium_pid=$!
+          PLAYWRIGHT_CLIENT_BUILT=1 PLAYWRIGHT_PORT=8444 \
+            npx playwright test --project=firefox --workers=1 --output=test-results/firefox \
+            >"$firefox_log" 2>&1 &
+          firefox_pid=$!
+          PLAYWRIGHT_CLIENT_BUILT=1 PLAYWRIGHT_PORT=8445 \
+            npx playwright test --project=webkit --workers=1 --output=test-results/webkit \
+            >"$webkit_log" 2>&1 &
+          webkit_pid=$!
           status=0
-          for pid in "${pids[@]}"; do
-            if ! wait "$pid"; then
-              status=1
-            fi
-          done
+          if ! wait "$chromium_pid"; then
+            status=1
+          fi
+          echo "===== chromium ====="
+          cat "$chromium_log"
+          if ! wait "$firefox_pid"; then
+            status=1
+          fi
+          echo "===== firefox ====="
+          cat "$firefox_log"
+          if ! wait "$webkit_pid"; then
+            status=1
+          fi
+          echo "===== webkit ====="
+          cat "$webkit_log"
           exit "$status"
 
   site:
