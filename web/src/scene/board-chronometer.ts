@@ -3,7 +3,7 @@ import {
   fitLine,
   type PixiContainer,
   type PixiModule,
-  planTintAt,
+  planTintForPlan,
 } from "./board-paint-helpers.ts";
 import {
   CHRONOMETER_FOOTER_PX,
@@ -60,6 +60,7 @@ export function paintChronometerLayer(input: {
       marigold,
       quiet,
       surface,
+      planId: paint.planId,
     });
     return;
   }
@@ -72,6 +73,7 @@ export function paintChronometerLayer(input: {
     marigold,
     quiet,
     surface,
+    planId: paint.planId,
   });
 }
 
@@ -84,8 +86,10 @@ function paintVertical(input: {
   readonly marigold: number;
   readonly quiet: number;
   readonly surface: number;
+  readonly planId: string;
 }): void {
-  const { pixi, world, layout, height, ink, marigold, quiet, surface } = input;
+  const { pixi, world, layout, height, ink, marigold, quiet, surface, planId } =
+    input;
   const caption = new pixi.Text({
     text: "Coarser → finer",
     style: {
@@ -108,6 +112,7 @@ function paintVertical(input: {
       marigold,
       quiet,
       surface,
+      planId,
     });
   }
   paintNowPolyline({
@@ -128,9 +133,11 @@ function paintVerticalTrack(input: {
   readonly marigold: number;
   readonly quiet: number;
   readonly surface: number;
+  readonly planId: string;
 }): void {
-  const { pixi, world, track, height, ink, marigold, quiet, surface } = input;
-  const tint = planTintAt(track.tintIndex);
+  const { pixi, world, track, height, ink, marigold, quiet, surface, planId } =
+    input;
+  const tint = planTintForPlan(planId);
   const heading = new pixi.Text({
     text: fitLine(track.heading, track.width),
     style: {
@@ -259,8 +266,10 @@ function paintHorizontal(input: {
   readonly marigold: number;
   readonly quiet: number;
   readonly surface: number;
+  readonly planId: string;
 }): void {
-  const { pixi, world, layout, width, ink, marigold, quiet, surface } = input;
+  const { pixi, world, layout, width, ink, marigold, quiet, surface, planId } =
+    input;
   const caption = new pixi.Text({
     text: "Coarser → finer",
     style: {
@@ -276,7 +285,7 @@ function paintHorizontal(input: {
 
   const metrics = horizontalBarMetrics({ width });
   for (const track of layout.tracks) {
-    const tint = planTintAt(track.tintIndex);
+    const tint = planTintForPlan(planId);
     const heading = new pixi.Text({
       text: fitLine(track.heading, metrics.barLeft - 12),
       style: {

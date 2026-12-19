@@ -1,5 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  TRAY_COMPONENT_GAP,
+  TRAY_NODE_HEIGHT,
+  trayHandleContentInset,
+} from "../../src/scene/tray-layout.ts";
+import {
   addGoal,
   closeFocusForPlanning,
   createPlan,
@@ -250,12 +255,22 @@ test("mobile Backlog touch scroll stays on the tree under the finger", async ({
   expect(canvasBox).not.toBeNull();
   if (canvasBox === null) return;
 
-  const trayHeight = Math.min(
-    220,
-    Math.max(120, Math.floor(canvasBox.height * 0.3)),
+  const trayHeight = Number.parseFloat(
+    await page
+      .locator(".scene-frame")
+      .evaluate((node) =>
+        getComputedStyle(node).getPropertyValue("--wt-tray-height"),
+      ),
   );
+  expect(Number.isFinite(trayHeight)).toBe(true);
   const secondTreeY =
-    canvasBox.y + canvasBox.height - trayHeight + 12 + 34 + 18 + 16;
+    canvasBox.y +
+    canvasBox.height -
+    trayHeight +
+    trayHandleContentInset() +
+    TRAY_NODE_HEIGHT +
+    TRAY_COMPONENT_GAP +
+    16;
   const startX = canvasBox.x + canvasBox.width * 0.7;
   await touchDrag({
     page,

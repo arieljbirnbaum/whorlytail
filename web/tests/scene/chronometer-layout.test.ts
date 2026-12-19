@@ -109,10 +109,6 @@ test("chronometer tracks run coarser to finer", () => {
     layout.tracks.map((track) => track.track),
     ["quarter", "month", "week"],
   );
-  assert.deepEqual(
-    layout.tracks.map((track) => track.tintIndex),
-    [1, 2, 0],
-  );
 });
 
 test("desktop chronometer places Now at each track's own height", () => {
@@ -139,10 +135,6 @@ test("desktop chronometer places Now at each track's own height", () => {
   assert.equal(
     xs[0] !== undefined && xs[1] !== undefined && xs[0] < xs[1],
     true,
-  );
-  assert.deepEqual(
-    layout.tracks.map((track) => track.tintIndex),
-    [0, 1, 2],
   );
   const phases = layout.tracks.flatMap((track) =>
     track.cycles.map((cycle) => cycle.phase),

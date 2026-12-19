@@ -14,9 +14,16 @@ import {
   PAD_Y,
   type PixiContainer,
   type PixiModule,
-  planTintAt,
+  planTintForPlan,
 } from "./board-paint-helpers.ts";
 import type { CalendarHitLayout } from "./calendar-hits.ts";
+import {
+  type PlanDueAnchor,
+  type PlanSignals,
+  type PlanTensionEdge,
+  type PlanUbTarget,
+  ubTrackerPinX,
+} from "./plan-signals.ts";
 import {
   type CalendarCamera,
   centeredTrackIndex,
@@ -27,6 +34,7 @@ import {
   type layoutCalendarTracks,
   MIN_CYCLE_LABEL_WIDTH_PX,
   MOBILE_SCALE_CHROME_HEIGHT_PX,
+  type NowEdgeTick,
   nowPolyline,
   rhythmLabels,
 } from "./projection.ts";
@@ -87,9 +95,11 @@ export function paintCalendarLayer(input: {
   readonly onNowTick: () => void;
   readonly onTrackSelect: (index: number) => void;
   readonly onCycleActivate: (cycle: string, ended: boolean) => void;
+  readonly onUbActivate: (target: PlanUbTarget) => void;
   readonly onSceneActivate: () => void;
   readonly didDrag: () => boolean;
   readonly ground: number;
+  readonly signals: PlanSignals;
 }): CalendarPaintResult {
   const {
     bus,
@@ -107,6 +117,7 @@ export function paintCalendarLayer(input: {
     onNowTick,
     onTrackSelect,
     onCycleActivate,
+    onUbActivate,
     onSceneActivate,
     didDrag,
     ground,
@@ -156,6 +167,7 @@ export function paintCalendarLayer(input: {
     padRight: PAD_X,
   });
   const occupantHits: OccupantHit[] = [];
+  const cycleScreens = new Map<string, CycleScreen>();
 
   for (const [index, track] of tracks.entries()) {
     const column = columns[index];
@@ -167,7 +179,7 @@ export function paintCalendarLayer(input: {
       mobileChrome > 0 &&
       index !== focusIndex &&
       visibleRight - visibleLeft < 72;
-    const tint = planTintAt(index);
+    const tint = planTintForPlan(paint.planId);
     const well = new pixi.Graphics()
       .roundRect(
         column.x,
@@ -259,7 +271,6 @@ export function paintCalendarLayer(input: {
       });
       const top = Math.min(y0, y1);
       const h = Math.max(14, Math.abs(y1 - y0));
-      if (top + h < viewportTop || top > viewportBottom) continue;
       const ended = bounds.endMs <= paint.nowMs;
       const current =
         bounds.startMs <= paint.nowMs && paint.nowMs < bounds.endMs;
@@ -283,6 +294,18 @@ export function paintCalendarLayer(input: {
       const hitTop = Math.max(top, calendarTop);
       const hitBottom = Math.min(top + h, calendarBottom);
       const hiddenByGutter = hitRight <= hitLeft || peekColumn;
+      cycleScreens.set(cycleId, {
+        cycle: cycleId,
+        track: track.track,
+        x: column.x + 10,
+        y: top,
+        width: colInner - 20,
+        height: h,
+        columnX: column.x,
+        colInner,
+        pxPerMs: column.scale.pxPerMs,
+      });
+      if (top + h < viewportTop || top > viewportBottom) continue;
       if (!hiddenByGutter && hitBottom > hitTop) {
         cycleHits.push({
           x: hitLeft,
@@ -506,6 +529,27 @@ export function paintCalendarLayer(input: {
     padLeft,
   });
   const tick = polyline.edgeTick;
+  paintPlanSignals({
+    pixi,
+    world: layer,
+    paint,
+    columns,
+    cycleScreens,
+    viewedInstantMs,
+    alignY,
+    viewportTop,
+    viewportBottom,
+    width,
+    quiet,
+    surface,
+    urgency,
+    onUbActivate,
+    didDrag,
+    signals: input.signals,
+    nowTick: polyline.edgeTick,
+    calendarTop,
+    calendarHeight,
+  });
   return {
     camera,
     cycleHits,
@@ -740,6 +784,197 @@ function paintTrackSwitchTarget(input: {
     width: hitWidth,
     height: MOBILE_SCALE_CHROME_HEIGHT_PX - 2,
   };
+}
+
+type CycleScreen = {
+  readonly cycle: string;
+  readonly track: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly columnX: number;
+  readonly colInner: number;
+  readonly pxPerMs: number;
+};
+
+function paintPlanSignals(input: {
+  readonly pixi: PixiModule;
+  readonly world: Container;
+  readonly paint: BoardPaintInput;
+  readonly columns: ReturnType<typeof layoutCalendarTracks>["columns"];
+  readonly cycleScreens: ReadonlyMap<string, CycleScreen>;
+  readonly viewedInstantMs: number;
+  readonly alignY: number;
+  readonly viewportTop: number;
+  readonly viewportBottom: number;
+  readonly width: number;
+  readonly quiet: number;
+  readonly surface: number;
+  readonly urgency: number;
+  readonly onUbActivate: (target: PlanUbTarget) => void;
+  readonly didDrag: () => boolean;
+  readonly signals: PlanSignals;
+  readonly nowTick: NowEdgeTick | null;
+  readonly calendarTop: number;
+  readonly calendarHeight: number;
+}): void {
+  const columnByTrack = new Map(
+    input.columns.map((column) => [column.track, column]),
+  );
+  const dues: readonly PlanDueAnchor[] = input.signals.dues;
+  for (const anchor of dues) {
+    const column = columnByTrack.get(anchor.track);
+    const cycle = input.cycleScreens.get(anchor.cycle);
+    if (column === undefined || cycle === undefined) continue;
+    const dueY = instantToY({
+      instantMs: anchor.dueMs,
+      viewedInstantMs: input.viewedInstantMs,
+      alignY: input.alignY,
+      pxPerMs: column.scale.pxPerMs,
+    });
+    if (dueY < input.viewportTop - 8 || dueY > input.viewportBottom + 8) {
+      continue;
+    }
+    const pinX = column.x + 8;
+    const pinColor = anchor.strain ? input.urgency : input.quiet;
+    const pin = new input.pixi.Graphics()
+      .moveTo(pinX, dueY - 5)
+      .lineTo(pinX + 5, dueY)
+      .lineTo(pinX, dueY + 5)
+      .lineTo(pinX - 5, dueY)
+      .closePath()
+      .fill({ color: pinColor, alpha: anchor.strain ? 0.95 : 0.7 });
+    input.world.addChild(pin);
+    const cardLeft = cycle.x;
+    const cardTop = cycle.y;
+    const cardBottom = cycle.y + cycle.height;
+    const linkY = Math.min(cardBottom, Math.max(cardTop, dueY));
+    const link = new input.pixi.Graphics()
+      .moveTo(pinX + 6, dueY)
+      .lineTo(cardLeft, linkY)
+      .stroke({
+        width: 1,
+        color: anchor.strain ? input.urgency : input.quiet,
+        alpha: anchor.strain ? 0.7 : 0.28,
+      });
+    input.world.addChild(link);
+  }
+
+  const tensions: readonly PlanTensionEdge[] = input.signals.tensions;
+  const tensionLayer = new input.pixi.Container();
+  const tensionClip = new input.pixi.Graphics()
+    .rect(0, input.calendarTop, input.width, input.calendarHeight)
+    .fill({ color: 0xffffff });
+  tensionLayer.addChild(tensionClip);
+  tensionLayer.mask = tensionClip;
+  input.world.addChild(tensionLayer);
+  for (const tension of tensions) {
+    const blocker = input.cycleScreens.get(tension.blockerCycle);
+    const blocked = input.cycleScreens.get(tension.blockedCycle);
+    if (blocker === undefined || blocked === undefined) continue;
+    const sameTrack = blocked.track === blocker.track;
+    const blockedToTheLeft = blocked.x <= blocker.x;
+    const fromX = sameTrack
+      ? blocked.x + blocked.width
+      : blockedToTheLeft
+        ? blocked.x + blocked.width
+        : blocked.x;
+    const fromY = blocked.y + blocked.height / 2;
+    const toX = sameTrack
+      ? blocker.x + blocker.width
+      : blockedToTheLeft
+        ? blocker.x
+        : blocker.x + blocker.width;
+    const toY = blocker.y + blocker.height / 2;
+    const midX = (fromX + toX) / 2;
+    const midY = (fromY + toY) / 2;
+    const dx = toX - fromX;
+    const dy = toY - fromY;
+    const length = Math.hypot(dx, dy);
+    if (length < 1) continue;
+    const bulgePx = Math.max(36, Math.min(72, length * 0.22));
+    const controlX = sameTrack
+      ? Math.max(fromX, toX) + 48
+      : midX - (dy / length) * bulgePx;
+    const controlY = sameTrack ? midY : midY + (dx / length) * bulgePx;
+    const curve = new input.pixi.Graphics()
+      .moveTo(fromX, fromY)
+      .quadraticCurveTo(controlX, controlY, toX, toY)
+      .stroke({ width: 2.25, color: input.urgency, alpha: 0.9 });
+    tensionLayer.addChild(curve);
+  }
+
+  const targets: readonly PlanUbTarget[] = input.signals.unfinished;
+  const stacked = new Map<string, number>();
+  for (const target of targets) {
+    const trackId = target.track;
+    const column = trackId === null ? undefined : columnByTrack.get(trackId);
+    const pxPerMs =
+      column === undefined
+        ? (input.columns[0]?.scale.pxPerMs ?? 0)
+        : column.scale.pxPerMs;
+    if (pxPerMs === 0) continue;
+    const targetY = instantToY({
+      instantMs: target.instantMs,
+      viewedInstantMs: input.viewedInstantMs,
+      alignY: input.alignY,
+      pxPerMs,
+    });
+    let direction: "up" | "down" | "here" = "here";
+    let pinY = targetY;
+    if (targetY < input.viewportTop + 10) {
+      direction = "up";
+      pinY = input.viewportTop + 16;
+    } else if (targetY > input.viewportBottom - 10) {
+      direction = "down";
+      pinY = input.viewportBottom - 16;
+    }
+    const stackKey = `${trackId ?? "tray"}:${direction}`;
+    const stack = stacked.get(stackKey) ?? 0;
+    stacked.set(stackKey, stack + 1);
+    const basePinX =
+      column === undefined
+        ? input.width - 22
+        : column.x + Math.max(24, column.width - COLUMN_GAP) - 16;
+    const pinX = ubTrackerPinX({
+      direction,
+      basePinX: direction === "here" ? basePinX - stack * 22 : basePinX,
+      nowTick: input.nowTick,
+    });
+    const stackedY =
+      direction === "here"
+        ? pinY
+        : direction === "down"
+          ? pinY - stack * 22
+          : pinY + stack * 22;
+    const mark = new input.pixi.Container();
+    mark.eventMode = "static";
+    mark.cursor = "pointer";
+    const badge = new input.pixi.Graphics()
+      .roundRect(pinX - 11, stackedY - 11, 22, 22, 6)
+      .fill({ color: input.surface, alpha: 0.94 })
+      .stroke({ width: 1.5, color: input.urgency, alpha: 0.95 });
+    mark.addChild(badge);
+    const glyph = new input.pixi.Text({
+      text: direction === "up" ? "↑" : direction === "down" ? "↓" : "◆",
+      style: {
+        fontFamily: "Nunito, sans-serif",
+        fontSize: 12,
+        fontWeight: "700",
+        fill: input.urgency,
+      },
+    });
+    glyph.x = pinX - 5;
+    glyph.y = stackedY - 8;
+    mark.addChild(glyph);
+    mark.on("pointertap", (event) => {
+      event.stopPropagation();
+      if (input.didDrag()) return;
+      input.onUbActivate(target);
+    });
+    input.world.addChild(mark);
+  }
 }
 
 function paintAlignHairline(input: {

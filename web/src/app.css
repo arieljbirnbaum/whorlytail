@@ -1034,9 +1034,18 @@ label {
   bottom: 1rem;
 }
 
+.scene-frame[data-tray-collapsed="true"]
+  .tray-floating[data-tray-dock="bottom"] {
+  bottom: calc(var(--wt-tray-height, 28px) + 0.6rem);
+}
+
 .tray-floating[data-tray-dock="top"] {
   right: 1rem;
   top: 1rem;
+}
+
+.scene-frame[data-tray-collapsed="true"] .tray-floating[data-tray-dock="top"] {
+  top: calc(var(--wt-tray-height, 28px) + 0.6rem);
 }
 
 .tray-floating-actions,

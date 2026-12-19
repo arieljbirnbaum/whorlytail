@@ -32,6 +32,7 @@ import {
   PAD_X,
   type PixiContainer,
   type PixiModule,
+  TRAY_MIN_HEIGHT,
   trayBand,
 } from "./board-paint-helpers.ts";
 import { paintTrayLayer } from "./board-tray.ts";
@@ -42,6 +43,11 @@ import {
   layoutCalendarHits,
   trackSpanAt,
 } from "./calendar-hits.ts";
+import {
+  computePlanSignals,
+  type PlanSignals,
+  type PlanUbTarget,
+} from "./plan-signals.ts";
 import {
   applyScrollDelta,
   type CalendarCamera,
@@ -72,10 +78,13 @@ import {
   clampTrayScrollY,
   layoutTrayGraph,
   stackComponents,
+  TRAY_HANDLE_INSET,
+  TRAY_HANDLE_THICKNESS,
   TRAY_PAD,
   type TrayGraphLayout,
-  trayComponentIndexAt,
+  trayComponentIdAt,
   trayContentHeight,
+  trayHandleContentInset,
 } from "./tray-layout.ts";
 
 export type { BoardPaintInput } from "./board-paint-helpers.ts";
@@ -113,7 +122,7 @@ type TrayDragSession = {
   lastY: number;
   dragging: boolean;
   axis: DragAxis;
-  readonly componentIndex: number | null;
+  readonly componentId: string | null;
 };
 
 type TrayGoalHit = {
@@ -142,7 +151,16 @@ export class PlanBoard {
   private overlayOpen = false;
   private trayDock: "top" | "bottom" = "bottom";
   private trayScrollY = 0;
-  private readonly componentScrollX = new Map<number, number>();
+  private trayUserHeight: number | null = null;
+  private trayCollapsed = false;
+  private readonly componentScrollX = new Map<string, number>();
+  private trayHandleDrag: {
+    readonly pointerId: number;
+    readonly startY: number;
+    readonly startHeight: number;
+    readonly startUserHeight: number | null;
+    dragged: boolean;
+  } | null = null;
   private lastPaint: BoardPaintInput | null = null;
   private lastTrayLayout: TrayGraphLayout | null = null;
   private lastColumns: readonly TrackColumnLayout[] = [];
@@ -213,11 +231,11 @@ export class PlanBoard {
     if (paint === null) return;
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
-    const tray = trayBand(this.trayDock, height);
+    const tray = this.currentTray(height, this.interactionLayout());
     const localY = event.offsetY;
     const overTray = localY >= tray.top && localY <= tray.top + tray.height;
 
-    if (overTray) {
+    if (overTray && !this.trayCollapsed) {
       this.scrollTrayWheel({
         event,
         paint,
@@ -344,7 +362,7 @@ export class PlanBoard {
     const point = this.canvasPoint(event);
     const height = Math.max(1, this.host.clientHeight);
     const width = Math.max(1, this.host.clientWidth);
-    const tray = trayBand(this.trayDock, height);
+    const tray = this.currentTray(height, this.interactionLayout());
     const axis: DragAxis = event.pointerType === "touch" ? "undecided" : "free";
     this.cancelGlide();
     this.clearPendingCreate();
@@ -352,6 +370,18 @@ export class PlanBoard {
     this.didDrag = false;
     this.ignoreSceneTap = false;
     if (point.y >= tray.top && point.y <= tray.top + tray.height) {
+      if (this.handleContains(point, tray, width)) {
+        this.capturePointer(event.pointerId);
+        this.pointers.set(event.pointerId, point);
+        this.trayHandleDrag = {
+          pointerId: event.pointerId,
+          startY: point.y,
+          startHeight: tray.height,
+          startUserHeight: this.trayUserHeight,
+          dragged: false,
+        };
+        return;
+      }
       const trayHit =
         event.pointerType === "touch"
           ? null
@@ -382,7 +412,7 @@ export class PlanBoard {
         lastY: point.y,
         dragging: false,
         axis,
-        componentIndex: this.trayComponentAt({
+        componentId: this.trayComponentAt({
           paint,
           x: point.x,
           y: point.y,
@@ -456,6 +486,7 @@ export class PlanBoard {
     if (this.focusOpen || this.overlayOpen) return;
     const paint = this.lastPaint;
     if (paint === null) return;
+    this.updateHandleCursor(event);
     const point = this.canvasPoint(event);
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
@@ -487,6 +518,25 @@ export class PlanBoard {
         point,
         paint,
       });
+      return;
+    }
+    const handleDrag = this.trayHandleDrag;
+    if (handleDrag !== null && handleDrag.pointerId === event.pointerId) {
+      const delta =
+        this.trayDock === "bottom"
+          ? handleDrag.startY - point.y
+          : point.y - handleDrag.startY;
+      if (!handleDrag.dragged && Math.abs(delta) < DRAG_THRESHOLD_PX) return;
+      handleDrag.dragged = true;
+      const nextHeight = handleDrag.startHeight + delta;
+      if (nextHeight < TRAY_MIN_HEIGHT - 12) {
+        this.trayCollapsed = true;
+        this.trayUserHeight = handleDrag.startUserHeight;
+      } else {
+        this.trayCollapsed = false;
+        this.trayUserHeight = nextHeight;
+      }
+      this.paint(paint);
       return;
     }
     const drag = this.drag;
@@ -578,6 +628,29 @@ export class PlanBoard {
         this.paint(paint);
       }
     }
+    if (
+      this.trayHandleDrag !== null &&
+      this.trayHandleDrag.pointerId === event.pointerId
+    ) {
+      const dragged = this.trayHandleDrag.dragged;
+      const startUserHeight = this.trayHandleDrag.startUserHeight;
+      this.trayHandleDrag = null;
+      if (dragged && this.trayCollapsed) {
+        this.trayUserHeight = startUserHeight;
+      }
+      const tap = event.type === "pointerup" && !dragged;
+      if (tap && this.trayCollapsed) {
+        this.trayCollapsed = false;
+        if (this.lastPaint !== null) this.paint(this.lastPaint);
+      } else if (tap) {
+        this.bus.publish({
+          kind: "trayDock",
+          dock: this.trayDock === "top" ? "bottom" : "top",
+        });
+      } else if (this.lastPaint !== null) {
+        this.paint(this.lastPaint);
+      }
+    }
     if (this.pointers.size < 2) this.pinch = null;
   };
 
@@ -587,7 +660,7 @@ export class PlanBoard {
     const paint = this.lastPaint;
     if (paint === null) return;
     const height = Math.max(1, this.host.clientHeight);
-    const tray = trayBand(this.trayDock, height);
+    const tray = this.currentTray(height, this.interactionLayout());
     if (event.offsetY >= tray.top && event.offsetY <= tray.top + tray.height) {
       return;
     }
@@ -690,6 +763,7 @@ export class PlanBoard {
       listener: (intent) => {
         this.trayDock = intent.dock;
         this.trayScrollY = 0;
+        this.trayCollapsed = false;
         if (this.lastPaint !== null) this.paint(this.lastPaint);
       },
     });
@@ -707,6 +781,7 @@ export class PlanBoard {
     if (open) {
       this.drag = null;
       this.trayDrag = null;
+      this.trayHandleDrag = null;
       this.pinch = null;
       this.pointers.clear();
       this.cancelGlide();
@@ -736,7 +811,7 @@ export class PlanBoard {
     if (paint === null || layout === null) return;
     const height = Math.max(1, this.host.clientHeight);
     const width = Math.max(1, this.host.clientWidth);
-    const tray = trayBand(this.trayDock, height);
+    const tray = this.currentTray(height, layout);
     const rects = stackComponents({
       components: layout.components,
       dock: this.trayDock,
@@ -750,14 +825,18 @@ export class PlanBoard {
     if (rect === undefined) return;
     const trayBottom = tray.top + tray.height;
     let nextScroll = this.trayScrollY;
-    if (rect.y < tray.top + TRAY_PAD) {
-      const delta = tray.top + TRAY_PAD - rect.y;
+    const topInset =
+      this.trayDock === "bottom" ? trayHandleContentInset() : TRAY_PAD;
+    const bottomInset =
+      this.trayDock === "bottom" ? TRAY_PAD : trayHandleContentInset();
+    if (rect.y < tray.top + topInset) {
+      const delta = tray.top + topInset - rect.y;
       nextScroll =
         this.trayDock === "bottom"
           ? this.trayScrollY - delta
           : this.trayScrollY + delta;
-    } else if (rect.y + rect.height > trayBottom - TRAY_PAD) {
-      const delta = rect.y + rect.height - (trayBottom - TRAY_PAD);
+    } else if (rect.y + rect.height > trayBottom - bottomInset) {
+      const delta = rect.y + rect.height - (trayBottom - bottomInset);
       nextScroll =
         this.trayDock === "bottom"
           ? this.trayScrollY + delta
@@ -866,7 +945,24 @@ export class PlanBoard {
       return;
     }
 
-    const tray = trayBand(this.trayDock, height);
+    const layout = layoutTrayGraph({
+      goals: input.goals,
+      parents: input.parents,
+      blocks: input.blocks,
+      schedule: input.schedule,
+    });
+    this.lastTrayLayout = layout;
+    this.clampComponentScrolls(width, layout);
+    const signals = computePlanSignals({
+      dues: input.dues,
+      schedule: input.schedule,
+      tracks: input.tracks,
+      goals: input.goals,
+      blocks: input.blocks,
+      reviewableCycles: input.reviewableCycles,
+      nowMs: input.nowMs,
+    });
+    const tray = this.currentTray(height, layout);
     const calendarTop = this.trayDock === "top" ? tray.height : 0;
     const calendarHeight = Math.max(1, height - tray.height);
     const trackLayout = layoutCalendarTracks({
@@ -914,11 +1010,15 @@ export class PlanBoard {
         }
         this.bus.publish({ kind: "inspectCycle", cycle });
       },
+      onUbActivate: (target) => {
+        this.glideToUb(target);
+      },
       onSceneActivate: () => {
         this.armFollowupPointerSwallow();
       },
       didDrag: () => this.didDrag || this.ignoreSceneTap,
       ground,
+      signals,
     });
     this.camera = painted.camera;
     this.lastColumns = painted.columns;
@@ -943,6 +1043,7 @@ export class PlanBoard {
       trayDock: this.trayDock,
       trayScrollY: this.trayScrollY,
       componentScrollX: this.componentScrollX,
+      collapsed: this.trayCollapsed,
       bus: this.bus,
       pixi,
       world,
@@ -955,6 +1056,7 @@ export class PlanBoard {
       quiet,
       surface,
       didDrag: () => this.didDrag || this.ignoreSceneTap,
+      layout,
     });
     this.trayScrollY = trayPaint.trayScrollY;
     this.lastTrayLayout = trayPaint.lastTrayLayout;
@@ -974,6 +1076,7 @@ export class PlanBoard {
       rightPeek: painted.rightPeek,
       pagerDotXs: painted.pagerDotXs,
     });
+    this.publishBoardSignals(input, tray, signals);
     this.emitColumns();
     this.renderScene();
   }
@@ -982,6 +1085,28 @@ export class PlanBoard {
     const app = this.app;
     if (app === null) return;
     app.render();
+  }
+
+  private clampComponentScrolls(
+    trayWidth: number,
+    layout: TrayGraphLayout,
+  ): void {
+    const live = new Set(layout.components.map((component) => component.id));
+    for (const id of [...this.componentScrollX.keys()]) {
+      if (!live.has(id)) this.componentScrollX.delete(id);
+    }
+    for (const component of layout.components) {
+      const current = this.componentScrollX.get(component.id);
+      if (current === undefined) continue;
+      this.componentScrollX.set(
+        component.id,
+        clampComponentScrollX({
+          scrollX: current,
+          component,
+          trayWidth,
+        }),
+      );
+    }
   }
 
   private emitColumns(): void {
@@ -1028,8 +1153,11 @@ export class PlanBoard {
         ? input.event.deltaY
         : input.event.deltaX;
       const localY = input.event.offsetY;
-      const tray = trayBand(this.trayDock, Math.max(1, this.host.clientHeight));
-      const componentIndex = trayComponentIndexAt({
+      const tray = this.currentTray(
+        Math.max(1, this.host.clientHeight),
+        layout,
+      );
+      const hitId = trayComponentIdAt({
         components: layout.components,
         dock: this.trayDock,
         trayTop: tray.top,
@@ -1040,15 +1168,18 @@ export class PlanBoard {
         x: input.event.offsetX,
         y: localY,
       });
-      if (componentIndex === null) return;
-      const component = layout.components[componentIndex];
+      const componentId =
+        hitId === null ? (layout.components[0]?.id ?? "") : hitId;
+      const component = layout.components.find(
+        (item) => item.id === componentId,
+      );
       if (component === undefined) return;
       const next = clampComponentScrollX({
-        scrollX: (this.componentScrollX.get(componentIndex) ?? 0) + deltaX,
+        scrollX: (this.componentScrollX.get(component.id) ?? 0) + deltaX,
         component,
         trayWidth: input.trayWidth,
       });
-      this.componentScrollX.set(componentIndex, next);
+      this.componentScrollX.set(component.id, next);
       return;
     }
     this.trayScrollY = clampTrayScrollY({
@@ -1124,7 +1255,10 @@ export class PlanBoard {
     readonly viewportWidth: number;
     readonly viewportHeight: number;
   }): void {
-    const tray = trayBand(this.trayDock, input.viewportHeight);
+    const tray = this.currentTray(
+      input.viewportHeight,
+      this.interactionLayout(),
+    );
     const calendarTop = this.trayDock === "top" ? tray.height : 0;
     const calendarHeight = Math.max(1, input.viewportHeight - tray.height);
     const alignY = calendarTop + calendarHeight / 2;
@@ -1362,9 +1496,12 @@ export class PlanBoard {
   }
 
   private trayComponentScrollDataset(): string {
+    const layout = this.lastTrayLayout;
+    if (layout === null) return "";
     const parts: string[] = [];
-    for (const [index, scrollX] of this.componentScrollX) {
-      parts.push(`${index}:${Math.round(scrollX)}`);
+    for (const [index, component] of layout.components.entries()) {
+      const scrollX = this.componentScrollX.get(component.id) ?? 0;
+      parts.push(`${String(index)}:${String(Math.round(scrollX))}`);
     }
     return parts.join(",");
   }
@@ -1376,7 +1513,7 @@ export class PlanBoard {
     readonly trayWidth: number;
     readonly trayTop: number;
     readonly trayHeight: number;
-  }): number | null {
+  }): string | null {
     const layout =
       this.lastTrayLayout ??
       layoutTrayGraph({
@@ -1385,7 +1522,7 @@ export class PlanBoard {
         blocks: input.paint.blocks,
         schedule: input.paint.schedule,
       });
-    return trayComponentIndexAt({
+    return trayComponentIdAt({
       components: layout.components,
       dock: this.trayDock,
       trayTop: input.trayTop,
@@ -1430,20 +1567,25 @@ export class PlanBoard {
         blocks: input.paint.blocks,
         schedule: input.paint.schedule,
       });
-    if (drag.axis !== "y" && drag.componentIndex !== null) {
-      const componentIndex = drag.componentIndex;
-      const component = layout.components[componentIndex];
+    if (drag.axis !== "y" && drag.componentId !== null) {
+      const componentId = drag.componentId;
+      const component = layout.components.find(
+        (item) => item.id === componentId,
+      );
       if (component !== undefined) {
         const next = clampComponentScrollX({
-          scrollX: (this.componentScrollX.get(componentIndex) ?? 0) - dx,
+          scrollX: (this.componentScrollX.get(componentId) ?? 0) - dx,
           component,
           trayWidth: input.trayWidth,
         });
-        this.componentScrollX.set(componentIndex, next);
+        this.componentScrollX.set(componentId, next);
       }
     }
     if (drag.axis !== "x") {
-      const tray = trayBand(this.trayDock, input.viewportHeight);
+      const tray = this.currentTray(
+        input.viewportHeight,
+        this.interactionLayout(),
+      );
       const signed = this.trayDock === "bottom" ? -dy : dy;
       this.trayScrollY = clampTrayScrollY({
         scrollY: this.trayScrollY + signed,
@@ -1487,7 +1629,10 @@ export class PlanBoard {
       pinch.lastDistance = distance;
       return;
     }
-    const tray = trayBand(this.trayDock, input.viewportHeight);
+    const tray = this.currentTray(
+      input.viewportHeight,
+      this.interactionLayout(),
+    );
     const calendarTop = this.trayDock === "top" ? tray.height : 0;
     const calendarHeight = Math.max(1, input.viewportHeight - tray.height);
     const alignY = calendarTop + calendarHeight / 2;
@@ -1635,7 +1780,7 @@ export class PlanBoard {
       }
     }
     const height = Math.max(1, this.host.clientHeight);
-    const tray = trayBand(this.trayDock, height);
+    const tray = this.currentTray(height, this.interactionLayout());
     this.overlay = overlayForGesture({
       gesture: input.gesture,
       paint: input.paint,
@@ -1800,7 +1945,7 @@ export class PlanBoard {
     paint: BoardPaintInput,
   ): void {
     const height = Math.max(1, this.host.clientHeight);
-    const tray = trayBand(this.trayDock, height);
+    const tray = this.currentTray(height, this.interactionLayout());
     const intent = dropGoalIntent({
       goal,
       point,
@@ -1892,6 +2037,184 @@ export class PlanBoard {
     canvas.releasePointerCapture(pointerId);
   }
 
+  private interactionLayout(): TrayGraphLayout | null {
+    if (this.lastTrayLayout !== null) return this.lastTrayLayout;
+    const paint = this.lastPaint;
+    if (paint === null) return null;
+    return layoutTrayGraph({
+      goals: paint.goals,
+      parents: paint.parents,
+      blocks: paint.blocks,
+      schedule: paint.schedule,
+    });
+  }
+
+  private currentTray(
+    viewportHeight: number,
+    layout: TrayGraphLayout | null,
+  ): {
+    readonly top: number;
+    readonly height: number;
+  } {
+    const width = Math.max(1, this.host.clientWidth);
+    let contentHeight = 0;
+    if (layout !== null) {
+      contentHeight = trayContentHeight({
+        components: layout.components,
+        trayWidth: width,
+      });
+    }
+    return trayBand({
+      dock: this.trayDock,
+      viewportHeight,
+      contentHeight,
+      userHeight: this.trayUserHeight,
+      collapsed: this.trayCollapsed,
+    });
+  }
+
+  private updateHandleCursor(event: PointerEvent): void {
+    const canvas = this.app?.canvas;
+    if (canvas === undefined) return;
+    if (this.trayHandleDrag !== null) {
+      canvas.style.cursor = "ns-resize";
+      return;
+    }
+    const point = this.canvasPoint(event);
+    const height = Math.max(1, this.host.clientHeight);
+    const width = Math.max(1, this.host.clientWidth);
+    const tray = this.currentTray(height, this.interactionLayout());
+    if (this.handleContains(point, tray, width)) {
+      canvas.style.cursor = "ns-resize";
+    }
+  }
+
+  private handleContains(
+    point: PointerSample,
+    tray: { readonly top: number; readonly height: number },
+    width: number,
+  ): boolean {
+    const handleY =
+      this.trayDock === "bottom"
+        ? tray.top + TRAY_HANDLE_INSET
+        : tray.top + tray.height - TRAY_HANDLE_INSET - TRAY_HANDLE_THICKNESS;
+    return (
+      point.x >= width / 2 - 40 &&
+      point.x <= width / 2 + 40 &&
+      point.y >= handleY - 10 &&
+      point.y <= handleY + 18
+    );
+  }
+
+  private publishBoardSignals(
+    paint: BoardPaintInput,
+    tray: { readonly top: number; readonly height: number },
+    signals: PlanSignals,
+  ): void {
+    const layout = this.lastTrayLayout;
+    this.host.dataset.planId = paint.planId;
+    this.host.dataset.dueAnchors = String(signals.dues.length);
+    this.host.dataset.dueStrain = String(
+      signals.dues.filter((row) => row.strain).length,
+    );
+    this.host.dataset.tensionEdges = String(signals.tensions.length);
+    this.host.dataset.ubTrackers = String(signals.unfinished.length);
+    this.host.dataset.trayCollapsed = this.trayCollapsed ? "true" : "false";
+    this.host.dataset.trayComponents =
+      layout === null
+        ? ""
+        : layout.components.map((component) => component.id).join(",");
+    this.host.dataset.componentScroll =
+      layout === null
+        ? ""
+        : layout.components
+            .map((component) => {
+              const scroll = this.componentScrollX.get(component.id) ?? 0;
+              return `${component.id}:${String(scroll)}`;
+            })
+            .join(",");
+    const scene = this.host.parentElement;
+    if (scene === null) return;
+    scene.style.setProperty("--wt-tray-height", `${String(tray.height)}px`);
+    scene.dataset.trayCollapsed = this.trayCollapsed ? "true" : "false";
+    scene.dataset.trayDock = this.trayDock;
+  }
+
+  private glideToUb(target: PlanUbTarget): void {
+    const paint = this.lastPaint;
+    if (paint === null) return;
+    if (target.kind === "goal" && target.track === null) {
+      if (this.trayCollapsed) {
+        this.trayCollapsed = false;
+        this.paint(paint);
+      }
+      this.ensureGoalVisible(target.goal);
+    }
+    if (target.kind === "cycle") {
+      const next = jumpCameraToCycle({
+        camera: this.camera,
+        tracks: paint.tracks,
+        cycle: target.cycle,
+        viewportWidth: Math.max(1, this.host.clientWidth),
+        padLeft: calendarPadLeft(Math.max(1, this.host.clientWidth)),
+        padRight: PAD_X,
+        minColumnWidth: this.minColumnWidth(
+          Math.max(1, this.host.clientWidth),
+          paint.tracks.length,
+        ),
+        compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+      });
+      if (next !== null) {
+        this.glideCamera(next);
+        return;
+      }
+    }
+    this.glideToInstant(target.instantMs);
+  }
+
+  private glideToInstant(instantMs: number): void {
+    this.glideCamera({
+      viewedInstantMs: instantMs,
+      trackOriginX: this.camera.trackOriginX,
+      timeZoom: this.camera.timeZoom,
+      scaleZoom: this.camera.scaleZoom,
+      scaleFocus: this.camera.scaleFocus,
+    });
+  }
+
+  private glideCamera(target: CalendarCamera): void {
+    const paint = this.lastPaint;
+    if (paint === null) return;
+    this.cancelGlide();
+    const startInstant = this.camera.viewedInstantMs;
+    const startOrigin = this.camera.trackOriginX;
+    const startedAt = performance.now();
+    const step = (now: number): void => {
+      const latest = this.lastPaint;
+      if (latest === null) {
+        this.glideFrame = 0;
+        return;
+      }
+      const t = Math.min(1, (now - startedAt) / GLIDE_MS);
+      const eased = 1 - (1 - t) * (1 - t);
+      this.camera = {
+        viewedInstantMs:
+          startInstant + (target.viewedInstantMs - startInstant) * eased,
+        trackOriginX: startOrigin + (target.trackOriginX - startOrigin) * eased,
+        timeZoom: target.timeZoom,
+        scaleZoom: target.scaleZoom,
+        scaleFocus: target.scaleFocus,
+      };
+      this.paint(latest);
+      if (t < 1) {
+        this.glideFrame = requestAnimationFrame(step);
+        return;
+      }
+      this.glideFrame = 0;
+    };
+    this.glideFrame = requestAnimationFrame(step);
+  }
+
   private resetFraming(paint: BoardPaintInput): void {
     const tracks = tracksForCalendar(paint.tracks);
     this.mobileUserFocused = false;
@@ -1920,34 +2243,7 @@ export class PlanBoard {
   private glideToNow(): void {
     const paint = this.lastPaint;
     if (paint === null) return;
-    this.cancelGlide();
-    const start = this.camera.viewedInstantMs;
-    const target = paint.nowMs;
-    if (start === target) return;
-    const startedAt = performance.now();
-    const step = (now: number): void => {
-      const latest = this.lastPaint;
-      if (latest === null) {
-        this.glideFrame = 0;
-        return;
-      }
-      const t = Math.min(1, (now - startedAt) / GLIDE_MS);
-      const eased = 1 - (1 - t) * (1 - t);
-      this.camera = {
-        viewedInstantMs: start + (latest.nowMs - start) * eased,
-        trackOriginX: this.camera.trackOriginX,
-        timeZoom: this.camera.timeZoom,
-        scaleZoom: this.camera.scaleZoom,
-        scaleFocus: this.camera.scaleFocus,
-      };
-      this.paint(latest);
-      if (t < 1) {
-        this.glideFrame = requestAnimationFrame(step);
-        return;
-      }
-      this.glideFrame = 0;
-    };
-    this.glideFrame = requestAnimationFrame(step);
+    this.glideToInstant(paint.nowMs);
   }
 
   private cancelGlide(): void {

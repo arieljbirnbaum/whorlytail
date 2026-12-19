@@ -189,7 +189,10 @@ export function createUiModel(): UiModel {
         finishedCycles: finishedCycles.value,
       }).map((entry) => entry.cycle),
     );
+    const openPlan = plan.value;
+    if (openPlan === null) return null;
     return {
+      planId: openPlan.plan,
       goals: goals.value,
       blocks: blocks.value,
       parents: parents.value,

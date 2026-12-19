@@ -15,7 +15,9 @@ export default defineConfig({
   workers: 1,
   forbidOnly: process.env.CI !== undefined,
   // TipTap + Pixi setup is heavy; CI runners need headroom past the local 30s default.
-  timeout: 60_000,
+  // Chromium shares the CI runner with Firefox and WebKit, so Plan and Focus
+  // schedule flows need a longer budget than a local Chromium-only run.
+  timeout: process.env.CI !== undefined ? 120_000 : 60_000,
   expect: { timeout: 10_000 },
   retries: process.env.CI !== undefined ? 1 : 0,
   use: {

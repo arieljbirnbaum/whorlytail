@@ -23,7 +23,6 @@ export type ChronometerCycleLayout = {
 export type ChronometerTrackLayout = {
   readonly track: string;
   readonly index: number;
-  readonly tintIndex: number;
   readonly x: number;
   readonly width: number;
   readonly heading: string;
@@ -136,8 +135,8 @@ function layoutVertical(input: {
   const tracks: ChronometerTrackLayout[] = [];
   for (const [index, track] of input.tracks.entries()) {
     const x = VERTICAL_PAD_X + index * (trackWidth + GUTTER_PX);
-    const tintIndex = sourceTrackIndex(input.sourceTracks, track.track);
-    const rhythmMs = trackRhythmMs(track, tintIndex);
+    const sourceIndex = sourceTrackIndex(input.sourceTracks, track.track);
+    const rhythmMs = trackRhythmMs(track, sourceIndex);
     const currentCycle = currentByTrack.get(track.track);
     const window = trackWindow({
       track,
@@ -164,7 +163,6 @@ function layoutVertical(input: {
     tracks.push({
       track: track.track,
       index,
-      tintIndex,
       x,
       width: trackWidth,
       heading: chronometerTrackLabel({
@@ -221,8 +219,8 @@ function layoutHorizontal(input: {
   );
   for (const [index, track] of input.tracks.entries()) {
     const y = MOBILE_CAPTION_PX + index * (rowHeight + rowGap);
-    const tintIndex = sourceTrackIndex(input.sourceTracks, track.track);
-    const rhythmMs = trackRhythmMs(track, tintIndex);
+    const sourceIndex = sourceTrackIndex(input.sourceTracks, track.track);
+    const rhythmMs = trackRhythmMs(track, sourceIndex);
     const currentCycle = currentByTrack.get(track.track);
     const headingCycle =
       currentCycle === undefined
@@ -239,7 +237,6 @@ function layoutHorizontal(input: {
     tracks.push({
       track: track.track,
       index,
-      tintIndex,
       x: 8,
       width: input.width - 16,
       heading: chronometerMobileTrackLabel({

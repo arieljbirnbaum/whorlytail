@@ -39,9 +39,9 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
   expect(box).not.toBeNull();
   if (box === null) return;
 
-  const trayHeight = Math.min(220, Math.max(120, Math.floor(box.height * 0.3)));
+  const trayHeight = await liveTrayHeight(page);
   const chipX = box.x + 12 + 40;
-  const chipY = box.y + box.height - trayHeight + 12 + 16;
+  const chipY = box.y + box.height - trayHeight + 28;
   const cycleX = box.x + box.width / 2;
   const cycleY = box.y + (box.height - trayHeight) / 2;
 
@@ -119,9 +119,9 @@ test("outside click dismisses the endpoint popover without creating a cycle", as
   expect(box).not.toBeNull();
   if (box === null) return;
 
-  const trayHeight = Math.min(220, Math.max(120, Math.floor(box.height * 0.3)));
+  const trayHeight = await liveTrayHeight(page);
   const chipX = box.x + 12 + 40;
-  const chipY = box.y + box.height - trayHeight + 12 + 16;
+  const chipY = box.y + box.height - trayHeight + 28;
   const cycleX = box.x + box.width / 2;
   const cycleY = box.y + (box.height - trayHeight) / 2;
 
@@ -152,6 +152,24 @@ test("outside click dismisses the endpoint popover without creating a cycle", as
     1,
   );
 });
+
+async function liveTrayHeight(page: Page): Promise<number> {
+  const frame = page.locator(".scene-frame");
+  await expect(frame).toBeVisible();
+  await expect
+    .poll(async () => {
+      const raw = await frame.evaluate((node) =>
+        getComputedStyle(node).getPropertyValue("--wt-tray-height"),
+      );
+      const height = Number.parseFloat(raw);
+      return Number.isFinite(height) ? height : 0;
+    })
+    .toBeGreaterThan(28);
+  const raw = await frame.evaluate((node) =>
+    getComputedStyle(node).getPropertyValue("--wt-tray-height"),
+  );
+  return Number.parseFloat(raw);
+}
 
 async function version(page: Page): Promise<number> {
   const raw = await page
