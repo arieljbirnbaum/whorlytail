@@ -1345,6 +1345,15 @@ export class PlanBoard {
       tick === null ? "" : String(Math.round(tick.y));
     this.host.dataset.focusedTrackWidth =
       focused === undefined ? "0" : String(Math.round(focused.width));
+    const occupant = this.occupantHits[0];
+    this.host.dataset.occupantX =
+      occupant === undefined
+        ? ""
+        : String(Math.round(occupant.x + occupant.width / 2));
+    this.host.dataset.occupantY =
+      occupant === undefined
+        ? ""
+        : String(Math.round(occupant.y + occupant.height / 2));
     this.host.dataset.timeZoom = String(this.camera.timeZoom);
     this.host.dataset.viewedInstant = String(
       Math.round(this.camera.viewedInstantMs),
@@ -1958,11 +1967,7 @@ export class PlanBoard {
   private syncTicker(): void {
     const app = this.app;
     if (app === null) return;
-    if (this.overlayOpen) {
-      app.ticker.stop();
-      return;
-    }
-    app.ticker.start();
+    app.ticker.stop();
   }
 
   private readonly onVisibility = (): void => {

@@ -66,8 +66,13 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
   await popover.getByRole("button", { name: "Close" }).click();
   await expect(popover).toBeHidden();
 
+  const board = page.locator("#plan-board");
+  await expect(board).toHaveAttribute("data-occupant-x", /\d+/);
+  await expect(board).toHaveAttribute("data-occupant-y", /\d+/);
+  const occupantX = Number(await board.getAttribute("data-occupant-x"));
+  const occupantY = Number(await board.getAttribute("data-occupant-y"));
   const beforeUnschedule = await version(page);
-  await page.mouse.move(cycleX, cycleY);
+  await page.mouse.move(box.x + occupantX, box.y + occupantY);
   await page.mouse.down();
   await page.mouse.move(chipX, chipY, { steps: 12 });
   await page.mouse.up();
@@ -75,6 +80,12 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
     .poll(async () => version(page))
     .toBeGreaterThan(beforeUnschedule);
   await waitForBacklogSettled(page);
+  await expect(board).toHaveAttribute("data-occupant-x", "");
+  await page.mouse.click(cycleX, cycleY);
+  await expect(page.locator("#cycle-card")).toBeVisible();
+  await expect(page.locator("#cycle-card")).not.toContainText("Ship notes");
+  await page.locator("#cycle-card-close").click();
+  await expect(page.locator("#cycle-card")).toBeHidden();
 
   const emptyX = box.x + box.width / 2;
   const emptyY = box.y + 36;
