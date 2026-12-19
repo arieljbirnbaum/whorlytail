@@ -49,6 +49,7 @@ export type CalendarPaintResult = {
   readonly scaleLabel: string;
   readonly leftPeek: string;
   readonly rightPeek: string;
+  readonly pagerDotXs: readonly number[];
   readonly trackSwitchHits: readonly TrackSwitchHit[];
 };
 
@@ -130,6 +131,7 @@ export function paintCalendarLayer(input: {
       scaleLabel: "",
       leftPeek: "",
       rightPeek: "",
+      pagerDotXs: [],
       trackSwitchHits: [],
     };
   }
@@ -446,6 +448,7 @@ export function paintCalendarLayer(input: {
   let scaleLabel = "";
   let leftPeek = "";
   let rightPeek = "";
+  let pagerDotXs: readonly number[] = [];
   let trackSwitchHits: readonly TrackSwitchHit[] = [];
   if (mobileChrome > 0) {
     const chrome = paintMobileScaleChrome({
@@ -465,6 +468,7 @@ export function paintCalendarLayer(input: {
     scaleLabel = chrome.scaleLabel;
     leftPeek = chrome.leftPeek;
     rightPeek = chrome.rightPeek;
+    pagerDotXs = chrome.pagerDotXs;
     trackSwitchHits = chrome.trackSwitchHits;
   }
   const edgeTickTop =
@@ -506,6 +510,7 @@ export function paintCalendarLayer(input: {
     scaleLabel,
     leftPeek,
     rightPeek,
+    pagerDotXs,
     trackSwitchHits,
   };
 }
@@ -527,6 +532,7 @@ function paintMobileScaleChrome(input: {
   readonly scaleLabel: string;
   readonly leftPeek: string;
   readonly rightPeek: string;
+  readonly pagerDotXs: readonly number[];
   readonly trackSwitchHits: readonly TrackSwitchHit[];
 } {
   const focusIndex = centeredTrackIndex({
@@ -541,6 +547,7 @@ function paintMobileScaleChrome(input: {
       scaleLabel: "",
       leftPeek: "",
       rightPeek: "",
+      pagerDotXs: [],
       trackSwitchHits: [],
     };
   }
@@ -609,7 +616,9 @@ function paintMobileScaleChrome(input: {
   const dotsWidth = input.columns.length * 10;
   const clusterWidth = dotsWidth + 8 + name.width;
   const clusterX = focused.x + focused.width / 2 - clusterWidth / 2;
+  const pagerDotXs: number[] = [];
   for (const [index] of input.columns.entries()) {
+    pagerDotXs.push(clusterX + index * 10 + 3);
     const hit = new input.pixi.Container();
     hit.eventMode = "static";
     hit.cursor = "pointer";
@@ -677,7 +686,7 @@ function paintMobileScaleChrome(input: {
       height: peekHeight,
     });
   }
-  return { scaleLabel, leftPeek, rightPeek, trackSwitchHits };
+  return { scaleLabel, leftPeek, rightPeek, pagerDotXs, trackSwitchHits };
 }
 
 function paintTrackSwitchTarget(input: {

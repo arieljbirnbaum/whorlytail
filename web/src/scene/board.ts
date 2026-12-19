@@ -22,7 +22,7 @@ import {
   centeredTrackIndex,
   clampScaleFocus,
   defaultCalendarCamera,
-  defaultScaleFocus,
+  defaultMobileScaleFocus,
   isMobileCalendarViewport,
   jumpCameraToCycle,
   jumpCameraToNow,
@@ -799,6 +799,7 @@ export class PlanBoard {
       scaleLabel: painted.scaleLabel,
       leftPeek: painted.leftPeek,
       rightPeek: painted.rightPeek,
+      pagerDotXs: painted.pagerDotXs,
     });
     this.emitColumns();
   }
@@ -1018,8 +1019,17 @@ export class PlanBoard {
     paint: BoardPaintInput,
     viewportWidth: number,
   ): CalendarCamera {
+    const scaleFocus = Number.isInteger(this.camera.scaleFocus)
+      ? this.camera.scaleFocus
+      : Math.floor(this.camera.scaleFocus);
     return recenterScaleFocus({
-      camera: this.camera,
+      camera: {
+        viewedInstantMs: this.camera.viewedInstantMs,
+        trackOriginX: this.camera.trackOriginX,
+        timeZoom: this.camera.timeZoom,
+        scaleZoom: this.camera.scaleZoom,
+        scaleFocus,
+      },
       tracks: paint.tracks,
       viewportWidth,
       padLeft: calendarPadLeft(viewportWidth),
@@ -1049,7 +1059,7 @@ export class PlanBoard {
         trackOriginX: this.camera.trackOriginX,
         timeZoom: this.camera.timeZoom,
         scaleZoom: this.camera.scaleZoom,
-        scaleFocus: defaultScaleFocus(input.trackCount),
+        scaleFocus: defaultMobileScaleFocus(input.trackCount),
       };
     }
     this.camera = this.framedMobileCamera(input.paint, input.width);
@@ -1120,6 +1130,7 @@ export class PlanBoard {
     readonly scaleLabel: string;
     readonly leftPeek: string;
     readonly rightPeek: string;
+    readonly pagerDotXs: readonly number[];
   }): void {
     const mobile = isMobileCalendarViewport(input.width);
     this.host.dataset.mobileLayout = mobile ? "true" : "false";
@@ -1135,6 +1146,16 @@ export class PlanBoard {
     this.host.dataset.scaleLabel = input.scaleLabel;
     this.host.dataset.leftPeek = input.leftPeek;
     this.host.dataset.rightPeek = input.rightPeek;
+    this.host.dataset.pagerDots = String(input.pagerDotXs.length);
+    this.host.dataset.pagerDotXs = input.pagerDotXs
+      .map((x) => String(Math.round(x)))
+      .join(",");
+    this.host.dataset.focusedTrackX =
+      focused === undefined ? "0" : String(Math.round(focused.x));
+    this.host.dataset.focusedTrackRight =
+      focused === undefined
+        ? "0"
+        : String(Math.round(focused.x + focused.width));
     const tick = this.nowTick;
     this.host.dataset.nowTick = tick === null ? "" : "true";
     this.host.dataset.nowTickX =
@@ -1374,6 +1395,13 @@ export class PlanBoard {
     });
     const width = Math.max(1, this.host.clientWidth);
     if (this.canFrameMobile(width, tracks.length)) {
+      this.camera = {
+        viewedInstantMs: this.camera.viewedInstantMs,
+        trackOriginX: this.camera.trackOriginX,
+        timeZoom: this.camera.timeZoom,
+        scaleZoom: this.camera.scaleZoom,
+        scaleFocus: defaultMobileScaleFocus(tracks.length),
+      };
       this.camera = this.framedMobileCamera(paint, width);
       this.framedMobile = true;
       this.mobileFrameKey = `${String(width)}:${String(tracks.length)}`;

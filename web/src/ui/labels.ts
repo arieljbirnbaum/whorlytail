@@ -121,6 +121,7 @@ export function formatNowLabel(input: {
 
 export function formatTrackScaleLabel(rhythmMs: number): string {
   if (rhythmMs >= 300 * MS_PER_DAY) return "Yearly";
+  if (rhythmMs >= 80 * MS_PER_DAY) return "Quarterly";
   if (rhythmMs >= 20 * MS_PER_DAY) return "Monthly";
   const kind = rhythmKind(rhythmMs);
   if (kind === "week") return "Weekly";

@@ -12,6 +12,8 @@ import {
   cycleLabelFrame,
   DEFAULT_SCALE_ZOOM,
   DEFAULT_TIME_ZOOM,
+  defaultMobileScaleFocus,
+  defaultScaleFocus,
   instantToY,
   jumpCameraToCycle,
   jumpCameraToNow,
@@ -924,6 +926,115 @@ test("a 390-wide Plan keeps one focused track with neighbour peeks", () => {
     padLeft,
   });
   assert.ok(focusedLabel.innerTextWidth >= 160);
+});
+
+test("a 390-wide Plan with four tracks centers an integer neighbour focus", () => {
+  const tracks: WireTrackRow[] = [
+    {
+      track: "t/day",
+      cycles: [{ cycle: "c/d", interval: fixedInterval(0, DAY) }],
+    },
+    {
+      track: "t/quarter",
+      cycles: [{ cycle: "c/q", interval: fixedInterval(0, DAY * 90) }],
+    },
+    {
+      track: "t/week",
+      cycles: [{ cycle: "c/w", interval: fixedInterval(0, WEEK) }],
+    },
+    {
+      track: "t/month",
+      cycles: [{ cycle: "c/m", interval: fixedInterval(0, DAY * 30) }],
+    },
+  ];
+  const padLeft = 68;
+  const padRight = 12;
+  const minColumnWidth = calendarMinColumnWidth({
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    trackCount: tracks.length,
+  });
+  assert.equal(defaultScaleFocus(4), 1.5);
+  assert.equal(defaultMobileScaleFocus(4), 1);
+  const midpoint = recenterScaleFocus({
+    camera: {
+      viewedInstantMs: 0,
+      trackOriginX: 0,
+      timeZoom: DEFAULT_TIME_ZOOM,
+      scaleZoom: DEFAULT_SCALE_ZOOM,
+      scaleFocus: defaultScaleFocus(4),
+    },
+    tracks,
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    minColumnWidth,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+  });
+  const midpointLayout = layoutCalendarTracks({
+    tracks,
+    camera: midpoint,
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    minColumnWidth,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+  });
+  const midpointLeft = midpointLayout.columns[0];
+  if (midpointLeft === undefined) assert.fail("expected a quarterly column");
+  assert.equal(midpointLeft.visible, false);
+  const framed = recenterScaleFocus({
+    camera: {
+      viewedInstantMs: 0,
+      trackOriginX: 0,
+      timeZoom: DEFAULT_TIME_ZOOM,
+      scaleZoom: DEFAULT_SCALE_ZOOM,
+      scaleFocus: defaultMobileScaleFocus(4),
+    },
+    tracks,
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    minColumnWidth,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+  });
+  const layout = layoutCalendarTracks({
+    tracks,
+    camera: framed,
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+    minColumnWidth,
+    compressedMinWidth: TRACK_COMPRESSED_MIN_WIDTH_PX,
+  });
+  const left = layout.columns[0];
+  const focused = layout.columns[1];
+  const right = layout.columns[2];
+  if (left === undefined || focused === undefined || right === undefined) {
+    assert.fail("expected quarterly, monthly, and weekly columns");
+  }
+  const focusCenter = calendarFocusCenterX({
+    viewportWidth: 390,
+    padLeft,
+    padRight,
+  });
+  assert.equal(layout.tracks[1]?.track, "t/month");
+  assert.ok(focused.width >= 240);
+  assert.ok(focused.x > 0);
+  assert.ok(focused.x + focused.width < 390);
+  assert.ok(Math.abs(focused.x + focused.width / 2 - focusCenter) < 0.001);
+  assert.equal(
+    centeredTrackIndex({
+      columns: layout.columns,
+      viewportWidth: 390,
+      padLeft,
+      padRight,
+    }),
+    1,
+  );
+  assert.equal(left.visible, true);
+  assert.equal(right.visible, true);
 });
 
 test("calendar layout orders tracks and clamps the origin", () => {

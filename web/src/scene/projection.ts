@@ -161,6 +161,12 @@ export function defaultScaleFocus(trackCount: number): number {
   return (trackCount - 1) / 2;
 }
 
+/** Integer track index for the mobile focused column, coarser on even counts. */
+export function defaultMobileScaleFocus(trackCount: number): number {
+  if (trackCount <= 1) return 0;
+  return Math.floor((trackCount - 1) / 2);
+}
+
 export function defaultCalendarCamera(input: {
   readonly nowMs: number;
   readonly trackCount: number;

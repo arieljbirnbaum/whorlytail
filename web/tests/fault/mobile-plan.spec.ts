@@ -31,24 +31,14 @@ test("mobile Plan centers the focused track and pager on first load", async ({
 }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Alpha");
-  await addThreeTracks(page);
+  await addFourScaleTracks(page);
 
   const board = page.locator("#plan-board");
-  await expect(board).toHaveAttribute("data-mobile-layout", "true");
-  await expect(board).toHaveAttribute("data-track-count", "3");
-  await expect(board).toHaveAttribute("data-scale-focus", "1");
-  const scaleLabel = await board.getAttribute("data-scale-label");
-  expect(scaleLabel).not.toBeNull();
-  expect(scaleLabel?.length ?? 0).toBeGreaterThan(0);
-  await expect(board).not.toHaveAttribute("data-left-peek", "");
-  await expect(board).not.toHaveAttribute("data-right-peek", "");
+  await expectFirstLoadFourTrackFrame(board);
 
   await page.reload();
   await expect(page.locator("#plan-board")).toBeVisible();
-  await expect(board).toHaveAttribute("data-scale-focus", "1");
-  await expect(board).toHaveAttribute("data-scale-label", scaleLabel ?? "");
-  await expect(board).not.toHaveAttribute("data-left-peek", "");
-  await expect(board).not.toHaveAttribute("data-right-peek", "");
+  await expectFirstLoadFourTrackFrame(board);
 });
 
 test("mobile Plan keeps a single-row header, readable tracks, and a 44px Focus target", async ({
@@ -279,6 +269,81 @@ test("mobile Backlog touch scroll stays on the tree under the finger", async ({
   await expect.poll(async () => trayScrollFor(board, 1)).toBeGreaterThan(0);
   expect(await trayScrollFor(board, 0)).toBe(0);
 });
+
+async function expectFirstLoadFourTrackFrame(
+  board: ReturnType<Page["locator"]>,
+): Promise<void> {
+  await expect(board).toHaveAttribute("data-mobile-layout", "true");
+  await expect(board).toHaveAttribute("data-track-count", "4");
+  await expect(board).toHaveAttribute("data-scale-focus", "1");
+  await expect(board).toHaveAttribute("data-scale-label", "Monthly");
+  await expect(board).toHaveAttribute("data-left-peek", "Quarterly");
+  await expect(board).toHaveAttribute("data-right-peek", "Weekly");
+  await expect(board).toHaveAttribute("data-pager-dots", "4");
+
+  const boardBox = await board.boundingBox();
+  expect(boardBox).not.toBeNull();
+  if (boardBox === null) return;
+  expect(boardBox.width).toBe(390);
+
+  const focusedX = Number(await board.getAttribute("data-focused-track-x"));
+  const focusedRight = Number(
+    await board.getAttribute("data-focused-track-right"),
+  );
+  const focusedWidth = Number(
+    await board.getAttribute("data-focused-track-width"),
+  );
+  expect(focusedX).toBeGreaterThan(0);
+  expect(focusedRight).toBeLessThan(390);
+  expect(focusedWidth).toBeGreaterThanOrEqual(220);
+  expect(focusedRight - focusedX).toBe(focusedWidth);
+  const focusedMid = (focusedX + focusedRight) / 2;
+  expect(Math.abs(focusedMid - (68 + (390 - 68 - 12) / 2))).toBeLessThan(2);
+
+  const rawDots = await board.getAttribute("data-pager-dot-xs");
+  expect(rawDots).not.toBeNull();
+  if (rawDots === null) return;
+  const dots = rawDots.split(",").map((value) => Number(value));
+  expect(dots).toHaveLength(4);
+  for (const x of dots) {
+    expect(x).toBeGreaterThanOrEqual(0);
+    expect(x + 6).toBeLessThanOrEqual(390);
+  }
+}
+
+async function addFourScaleTracks(page: Page): Promise<void> {
+  await page.locator("#add-track").click();
+  await expect(page.locator("#board-empty")).toBeHidden();
+  await page.locator(".bar-overflow-trigger").click();
+  await page.locator("#show-tracks").click();
+  const panel = page.locator("#tracks-panel");
+  await expect(panel).toBeVisible();
+  await panel.locator("#tracks-add-track").click();
+  await expect(panel.locator(".tracks-row")).toHaveCount(2);
+  await panel.locator("#tracks-add-track").click();
+  await expect(panel.locator(".tracks-row")).toHaveCount(3);
+  await panel.locator("#tracks-add-track").click();
+  await expect(panel.locator(".tracks-row")).toHaveCount(4);
+  await setTrackInterval(panel, 0, "2026-12-19T00:00", "2026-12-20T00:00");
+  await setTrackInterval(panel, 1, "2026-10-01T00:00", "2027-01-01T00:00");
+  await setTrackInterval(panel, 2, "2026-12-14T00:00", "2026-12-21T00:00");
+  await setTrackInterval(panel, 3, "2026-12-01T00:00", "2027-01-01T00:00");
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toBeHidden();
+}
+
+async function setTrackInterval(
+  panel: ReturnType<Page["locator"]>,
+  trackIndex: number,
+  start: string,
+  end: string,
+): Promise<void> {
+  const row = panel.locator(".tracks-row").nth(trackIndex);
+  const cycle = row.locator(".cycle-row").first();
+  await cycle.locator('input[type="datetime-local"]').nth(0).fill(start);
+  await cycle.locator('input[type="datetime-local"]').nth(1).fill(end);
+  await cycle.getByRole("button", { name: "Apply interval" }).click();
+}
 
 async function addThreeTracks(page: Page): Promise<void> {
   await page.locator("#add-track").click();
