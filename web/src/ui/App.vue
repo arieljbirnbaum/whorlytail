@@ -124,6 +124,9 @@ const inspectedCycle = ref<string | null>(null);
 const endpointCycle = ref<string | null>(null);
 const devMode = new URLSearchParams(window.location.search).get("dev") === "1";
 const searchOpen = ref(false);
+const trayChrome = useTemplateRef<{
+  focusSearch: () => void;
+} | null>("trayChrome");
 const barRoot = useTemplateRef<HTMLElement>("barRoot");
 let stopInspect: (() => void) | null = null;
 let stopEndpoints: (() => void) | null = null;
@@ -691,8 +694,7 @@ async function onToggleSearch(): Promise<void> {
     return;
   }
   await nextTick();
-  const input = document.getElementById("tray-search-input");
-  if (input instanceof HTMLInputElement) input.focus();
+  trayChrome.value?.focusSearch();
 }
 
 function onCloseSearch(): void {
@@ -1229,6 +1231,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
 
             <TrayChrome
               v-if="showTrayChrome"
+              ref="trayChrome"
               :dock="trayDock"
               :search-query="searchQuery"
               :match-count="searchMatches.length"

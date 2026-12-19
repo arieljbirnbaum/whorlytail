@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useTemplateRef } from "vue";
+import { consumeEscape } from "../ui/overlay-a11y.ts";
+
 defineProps<{
   dock: "top" | "bottom";
   searchQuery: string;
@@ -16,6 +19,8 @@ const emit = defineEmits<{
   "search-next": [];
 }>();
 
+const searchInput = useTemplateRef<HTMLInputElement>("searchInput");
+
 function onSearchInput(event: Event): void {
   const target = event.target;
   if (!(target instanceof HTMLInputElement)) return;
@@ -23,11 +28,19 @@ function onSearchInput(event: Event): void {
 }
 
 function onSearchKey(event: KeyboardEvent): void {
-  if (event.key !== "Escape") return;
-  event.preventDefault();
-  event.stopPropagation();
+  if (!consumeEscape(event)) return;
   emit("close-search");
 }
+
+function focusSearch(): void {
+  const input = searchInput.value;
+  if (input === null) return;
+  input.focus();
+}
+
+defineExpose({
+  focusSearch,
+});
 </script>
 
 <template>
@@ -69,6 +82,7 @@ function onSearchKey(event: KeyboardEvent): void {
         >Find
         <input
           id="tray-search-input"
+          ref="searchInput"
           type="search"
           aria-label="Find goals"
           :value="searchQuery"

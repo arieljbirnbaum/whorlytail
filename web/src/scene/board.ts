@@ -1677,26 +1677,12 @@ export class PlanBoard {
   }
 
   private keyTargetsControl(target: EventTarget | null): boolean {
-    if (!(target instanceof HTMLElement)) return false;
+    if (!(target instanceof Element)) return false;
     if (target === this.app?.canvas) return false;
-    const tag = target.tagName;
-    if (
-      tag === "INPUT" ||
-      tag === "TEXTAREA" ||
-      tag === "SELECT" ||
-      tag === "BUTTON" ||
-      tag === "A" ||
-      tag === "SUMMARY"
-    ) {
-      return true;
-    }
-    if (target.isContentEditable) return true;
-    const role = target.getAttribute("role");
     return (
-      role === "button" ||
-      role === "link" ||
-      role === "menuitem" ||
-      role === "tab"
+      target.closest(
+        "button, a, input, textarea, select, summary, [contenteditable], [role=button], [role=link], [role=menuitem], [role=tab]",
+      ) !== null
     );
   }
 
