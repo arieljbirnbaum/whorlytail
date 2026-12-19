@@ -44,8 +44,10 @@ import Whorlytail.Wire.Backlog
     goalStatusCodec,
   )
 import Whorlytail.Wire.Plan
-  ( WireInterval,
+  ( WireCycleRemark,
+    WireInterval,
     WirePlacement (..),
+    wireCycleRemarkCodec,
     wireIntervalCodec,
   )
 import Whorlytail.Wire.Time (WireDateTime, wireDateTimeCodec)
@@ -69,6 +71,12 @@ data WireBacklogCommand
   | WireUnsetSchedule Text
   | WireSetDue Text WireDateTime
   | WireUnsetDue Text
+  | WireSetCycleOutcome Text Text
+  | WireSetGoalOutcome Text Text
+  | WireAppendCycleRemark Text WireCycleRemark
+  | WirePopCycleRemark Text
+  | WireFinishCycle Text
+  | WireUnfinishCycle Text
   | WireBulk [WireBacklogCommand]
   deriving stock (Eq, Show)
   deriving (ToJSON) via Autodocodec WireBacklogCommand
@@ -93,6 +101,12 @@ commandKeys = \case
   "unsetSchedule" -> Just ["command", "goal"]
   "setDue" -> Just ["command", "goal", "due"]
   "unsetDue" -> Just ["command", "goal"]
+  "setCycleOutcome" -> Just ["command", "cycle", "outcome"]
+  "setGoalOutcome" -> Just ["command", "goal", "outcome"]
+  "appendCycleRemark" -> Just ["command", "cycle", "remark"]
+  "popCycleRemark" -> Just ["command", "cycle"]
+  "finishCycle" -> Just ["command", "cycle"]
+  "unfinishCycle" -> Just ["command", "cycle"]
   "bulk" -> Just ["command", "commands"]
   _ -> Nothing
 
@@ -115,6 +129,8 @@ instance HasObjectCodec WireBacklogCommand where
       intervalField = requiredFieldWith "interval" wireIntervalCodec "Cycle interval"
       placementField = requiredField "placement" "Schedule placement"
       dueField = requiredFieldWith "due" wireDateTimeCodec "Due point"
+      outcomeField = requiredField "outcome" "Outcome text"
+      remarkField = requiredFieldWith "remark" wireCycleRemarkCodec "Cycle remark"
       parentFields = objectCodec :: JSONObjectCodec WireParentEdge
       setGoalFields =
         (,)
@@ -147,6 +163,18 @@ instance HasObjectCodec WireBacklogCommand where
         (,)
           <$> goalField .= fst
           <*> dueField .= snd
+      setCycleOutcomeFields =
+        (,)
+          <$> cycleField .= fst
+          <*> outcomeField .= snd
+      setGoalOutcomeFields =
+        (,)
+          <$> goalField .= fst
+          <*> outcomeField .= snd
+      appendRemarkFields =
+        (,)
+          <$> cycleField .= fst
+          <*> remarkField .= snd
       commandsField =
         requiredFieldWith "commands" closedCommandListCodec "Bulk entries"
       enc = \case
@@ -170,6 +198,15 @@ instance HasObjectCodec WireBacklogCommand where
         WireUnsetSchedule goalId -> ("unsetSchedule", mapToEncoder goalId goalField)
         WireSetDue goalId due -> ("setDue", mapToEncoder (goalId, due) setDueFields)
         WireUnsetDue goalId -> ("unsetDue", mapToEncoder goalId goalField)
+        WireSetCycleOutcome cycleId outcome ->
+          ("setCycleOutcome", mapToEncoder (cycleId, outcome) setCycleOutcomeFields)
+        WireSetGoalOutcome goalId outcome ->
+          ("setGoalOutcome", mapToEncoder (goalId, outcome) setGoalOutcomeFields)
+        WireAppendCycleRemark cycleId remark ->
+          ("appendCycleRemark", mapToEncoder (cycleId, remark) appendRemarkFields)
+        WirePopCycleRemark cycleId -> ("popCycleRemark", mapToEncoder cycleId cycleField)
+        WireFinishCycle cycleId -> ("finishCycle", mapToEncoder cycleId cycleField)
+        WireUnfinishCycle cycleId -> ("unfinishCycle", mapToEncoder cycleId cycleField)
         WireBulk commands -> ("bulk", mapToEncoder commands commandsField)
       dec =
         HashMap.fromList
@@ -197,6 +234,20 @@ instance HasObjectCodec WireBacklogCommand where
             ("unsetSchedule", ("unsetSchedule", mapToDecoder WireUnsetSchedule goalField)),
             ("setDue", ("setDue", mapToDecoder (uncurry WireSetDue) setDueFields)),
             ("unsetDue", ("unsetDue", mapToDecoder WireUnsetDue goalField)),
+            ( "setCycleOutcome",
+              ("setCycleOutcome", mapToDecoder (uncurry WireSetCycleOutcome) setCycleOutcomeFields)
+            ),
+            ( "setGoalOutcome",
+              ("setGoalOutcome", mapToDecoder (uncurry WireSetGoalOutcome) setGoalOutcomeFields)
+            ),
+            ( "appendCycleRemark",
+              ( "appendCycleRemark",
+                mapToDecoder (uncurry WireAppendCycleRemark) appendRemarkFields
+              )
+            ),
+            ("popCycleRemark", ("popCycleRemark", mapToDecoder WirePopCycleRemark cycleField)),
+            ("finishCycle", ("finishCycle", mapToDecoder WireFinishCycle cycleField)),
+            ("unfinishCycle", ("unfinishCycle", mapToDecoder WireUnfinishCycle cycleField)),
             ("bulk", ("bulk", mapToDecoder WireBulk commandsField))
           ]
 
@@ -257,6 +308,13 @@ parseCommand source extra = withObject "BacklogCommand" $ \o -> do
         "unsetSchedule" -> WireUnsetSchedule <$> o .: "goal"
         "setDue" -> WireSetDue <$> o .: "goal" <*> o .: "due"
         "unsetDue" -> WireUnsetDue <$> o .: "goal"
+        "setCycleOutcome" -> WireSetCycleOutcome <$> o .: "cycle" <*> o .: "outcome"
+        "setGoalOutcome" -> WireSetGoalOutcome <$> o .: "goal" <*> o .: "outcome"
+        "appendCycleRemark" ->
+          WireAppendCycleRemark <$> o .: "cycle" <*> o .: "remark"
+        "popCycleRemark" -> WirePopCycleRemark <$> o .: "cycle"
+        "finishCycle" -> WireFinishCycle <$> o .: "cycle"
+        "unfinishCycle" -> WireUnfinishCycle <$> o .: "cycle"
         "bulk" -> do
           entries <- o .: "commands"
           WireBulk <$> traverse (parseWireBacklogCommand []) entries

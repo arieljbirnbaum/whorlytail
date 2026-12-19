@@ -64,15 +64,23 @@ import Whorlytail.Plan
     CycleInterval (..),
     CycleIntervalInvalidError (..),
     CycleOverlapError (..),
+    CycleRemark (..),
+    CycleReview (..),
     Plan (..),
     TrackId,
     TrackNotFoundError (..),
     addCycle,
+    appendCycleRemark,
+    cycleReviewMap,
     cyclesOnTrack,
     dueMap,
     emptyPlan,
+    finishCycle,
+    goalOutcomeMap,
     planBacklog,
     scheduleMap,
+    setCycleOutcome,
+    setGoalOutcome,
     trackOrder,
     tracks,
   )
@@ -90,12 +98,16 @@ import Whorlytail.Wire.Backlog
     parentEdgeKeys,
   )
 import Whorlytail.Wire.Plan
-  ( WireCycleRow (..),
+  ( WireCycleRemark (..),
+    WireCycleReview (..),
+    WireCycleRow (..),
     WireDueRow (..),
+    WireGoalOutcome (..),
     WireInterval (..),
     WirePlacement (..),
     WirePlanSnapshot (..),
     WireTrackRow (..),
+    parseStoredPlanSnapshot,
   )
 import Whorlytail.Wire.Time (encodeDateTime, resolveWireDateTime)
 
@@ -380,6 +392,8 @@ data PlanDecodeError e
   | UnknownTrackInCycle TrackId
   | InvalidPlanCycleBounds CycleId
   | InvalidPlanCycleOverlap TrackId CycleId CycleId
+  | UnknownCycleInReview CycleId
+  | UnknownGoalInOutcome GoalId
   deriving (Eq, Show)
 
 encodePlan :: PlanIds e -> Plan -> Value
@@ -437,12 +451,34 @@ encodePlan ids plan =
                 wireDueAt = encodeDateTime due
               }
           | (goalId, due) <- Map.toList (dueMap plan)
+          ],
+        wireSnapshotCycleReviews =
+          [ WireCycleReview
+              { wireReviewCycle = renderCycleId ids cycleId,
+                wireReviewOutcome = cycleOutcome review,
+                wireReviewRemarks =
+                  [ WireCycleRemark
+                      { wireRemarkAtMs = remarkAtMs remark,
+                        wireRemarkText = remarkText remark
+                      }
+                  | remark <- cycleRemarks review
+                  ],
+                wireReviewFinished = cycleFinished review
+              }
+          | (cycleId, review) <- Map.toList (cycleReviewMap plan)
+          ],
+        wireSnapshotGoalOutcomes =
+          [ WireGoalOutcome
+              { wireOutcomeGoal = renderGoalId (planGoalIds ids) goalId,
+                wireOutcomeText = outcome
+              }
+          | (goalId, outcome) <- Map.toList (goalOutcomeMap plan)
           ]
       }
 
 decodePlan :: PlanIds e -> Value -> Either (PlanDecodeError e) Plan
 decodePlan ids value = do
-  wire <- first UndecodablePlan (decodeWith (lift . parseJSON) value)
+  wire <- first UndecodablePlan (decodeWith (lift . parseStoredPlanSnapshot) value)
   backlog <-
     first mapBacklogError $
       decodeBacklog (planGoalIds ids) $
@@ -455,7 +491,9 @@ decodePlan ids value = do
   withTracks <-
     foldM (addTrackRow ids) (emptyPlan {planBacklog = backlog}) (wireSnapshotTracks wire)
   withSchedule <- foldM (addScheduleRow ids) withTracks (wireSnapshotSchedule wire)
-  foldM (addDueRow ids) withSchedule (wireSnapshotDues wire)
+  withDues <- foldM (addDueRow ids) withSchedule (wireSnapshotDues wire)
+  withReviews <- foldM (addCycleReviewRow ids) withDues (wireSnapshotCycleReviews wire)
+  foldM (addGoalOutcomeRow ids) withReviews (wireSnapshotGoalOutcomes wire)
   where
     mapBacklogError (UndecodableBacklog err) = UndecodablePlan err
     mapBacklogError (InvalidBacklog err) = InvalidPlanBacklog err
@@ -504,6 +542,51 @@ addDueRow ids plan row = do
     first UndecodablePlan (decodeWith (except . resolveGoalId (planGoalIds ids)) (wireDueGoal row))
   due <- first InvalidPlanZone (resolveWireDateTime (wireDueAt row))
   pure plan {dueMap = Map.insert goalId due (dueMap plan)}
+
+addCycleReviewRow ::
+  PlanIds e ->
+  Plan ->
+  WireCycleReview ->
+  Either (PlanDecodeError e) Plan
+addCycleReviewRow ids plan row = do
+  cycleId <-
+    first UndecodablePlan (decodeWith (except . resolveCycleId ids) (wireReviewCycle row))
+  withOutcome <-
+    either (const (Left (UnknownCycleInReview cycleId))) Right $
+      setCycleOutcome cycleId (wireReviewOutcome row) plan
+  withRemarks <-
+    foldM (appendDecodedRemark cycleId) withOutcome (wireReviewRemarks row)
+  if wireReviewFinished row
+    then
+      either (const (Left (UnknownCycleInReview cycleId))) Right $
+        finishCycle cycleId withRemarks
+    else pure withRemarks
+
+appendDecodedRemark ::
+  CycleId ->
+  Plan ->
+  WireCycleRemark ->
+  Either (PlanDecodeError e) Plan
+appendDecodedRemark cycleId plan remark =
+  either (const (Left (UnknownCycleInReview cycleId))) Right $
+    appendCycleRemark
+      cycleId
+      CycleRemark
+        { remarkAtMs = wireRemarkAtMs remark,
+          remarkText = wireRemarkText remark
+        }
+      plan
+
+addGoalOutcomeRow ::
+  PlanIds e ->
+  Plan ->
+  WireGoalOutcome ->
+  Either (PlanDecodeError e) Plan
+addGoalOutcomeRow ids plan row = do
+  goalId <-
+    first UndecodablePlan (decodeWith (except . resolveGoalId (planGoalIds ids)) (wireOutcomeGoal row))
+  either (const (Left (UnknownGoalInOutcome goalId))) Right $
+    setGoalOutcome goalId (wireOutcomeText row) plan
 
 decodeInterval :: WireInterval -> Either (PlanDecodeError e) CycleInterval
 decodeInterval (WireInterval start end) = do

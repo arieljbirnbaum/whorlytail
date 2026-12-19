@@ -31,6 +31,7 @@ import Whorlytail.Plan
     CycleIntervalInvalidError (..),
     CycleNotFoundError (..),
     CycleOverlapError (..),
+    CycleRemark (..),
     Plan,
     TrackId,
     TrackIndexInvalidError (..),
@@ -38,13 +39,19 @@ import Whorlytail.Plan
     TrackNotFoundError (..),
     addCycle,
     addTrack,
+    appendCycleRemark,
+    finishCycle,
     moveCycle,
     moveTrack,
+    popCycleRemark,
     removeCycle,
     removeTrack,
     setCycleInterval,
+    setCycleOutcome,
     setDue,
+    setGoalOutcome,
     setSchedule,
+    unfinishCycle,
     unsetDue,
     unsetSchedule,
     withBacklog,
@@ -61,7 +68,8 @@ import Whorlytail.Wire.Command
     parseWireBacklogCommandFromLog,
   )
 import Whorlytail.Wire.Plan
-  ( WireInterval (..),
+  ( WireCycleRemark (..),
+    WireInterval (..),
     WirePlacement (..),
   )
 import Whorlytail.Wire.Time
@@ -102,6 +110,12 @@ data BacklogCommand r where
   UnsetSchedule :: GoalId -> BacklogCommand ()
   SetDue :: GoalId -> WireDateTime -> BacklogCommand (Either PlanCommandRefusal ())
   UnsetDue :: GoalId -> BacklogCommand ()
+  SetCycleOutcome :: CycleId -> Text -> BacklogCommand (Either PlanCommandRefusal ())
+  SetGoalOutcome :: GoalId -> Text -> BacklogCommand (Either PlanCommandRefusal ())
+  AppendCycleRemark :: CycleId -> CycleRemark -> BacklogCommand (Either PlanCommandRefusal ())
+  PopCycleRemark :: CycleId -> BacklogCommand ()
+  FinishCycle :: CycleId -> BacklogCommand (Either PlanCommandRefusal ())
+  UnfinishCycle :: CycleId -> BacklogCommand ()
   Bulk :: [SomeBacklogCommand] -> BacklogCommand (Either BatchRejection ())
 
 data SomeBacklogCommand where
@@ -146,6 +160,16 @@ applyBacklogCommand command = case command of
   SetDue goalId wireDue ->
     refusedPlan (setDueResolved goalId wireDue)
   UnsetDue goalId -> total (unsetDue goalId)
+  SetCycleOutcome cycleId outcome ->
+    refusedPlan (\plan -> mapLeft RefusedCycleNotFound (setCycleOutcome cycleId outcome plan))
+  SetGoalOutcome goalId outcome ->
+    refusedPlan (\plan -> mapLeft RefusedGoalNotFound (setGoalOutcome goalId outcome plan))
+  AppendCycleRemark cycleId remark ->
+    refusedPlan (\plan -> mapLeft RefusedCycleNotFound (appendCycleRemark cycleId remark plan))
+  PopCycleRemark cycleId -> total (popCycleRemark cycleId)
+  FinishCycle cycleId ->
+    refusedPlan (\plan -> mapLeft RefusedCycleNotFound (finishCycle cycleId plan))
+  UnfinishCycle cycleId -> total (unfinishCycle cycleId)
   Bulk commands -> applyBulk commands
 
 addCycleResolved ::
@@ -287,6 +311,18 @@ foldBulk index pending plan (SomeBacklogCommand command : rest) =
       applyPlanStep index pending plan rest (SetDue goalId due)
     UnsetDue goalId ->
       applyTotalStep index pending plan rest (UnsetDue goalId)
+    SetCycleOutcome cycleId outcome ->
+      applyPlanStep index pending plan rest (SetCycleOutcome cycleId outcome)
+    SetGoalOutcome goalId outcome ->
+      applyPlanStep index pending plan rest (SetGoalOutcome goalId outcome)
+    AppendCycleRemark cycleId remark ->
+      applyPlanStep index pending plan rest (AppendCycleRemark cycleId remark)
+    PopCycleRemark cycleId ->
+      applyTotalStep index pending plan rest (PopCycleRemark cycleId)
+    FinishCycle cycleId ->
+      applyPlanStep index pending plan rest (FinishCycle cycleId)
+    UnfinishCycle cycleId ->
+      applyTotalStep index pending plan rest (UnfinishCycle cycleId)
 
 applyPlanStep ::
   Int ->
@@ -369,6 +405,20 @@ toWire ids = \case
   UnsetSchedule goalId -> WireUnsetSchedule (renderGoal (planGoalIds ids) goalId)
   SetDue goalId due -> WireSetDue (renderGoal (planGoalIds ids) goalId) due
   UnsetDue goalId -> WireUnsetDue (renderGoal (planGoalIds ids) goalId)
+  SetCycleOutcome cycleId outcome ->
+    WireSetCycleOutcome (renderCycleId ids cycleId) outcome
+  SetGoalOutcome goalId outcome ->
+    WireSetGoalOutcome (renderGoal (planGoalIds ids) goalId) outcome
+  AppendCycleRemark cycleId remark ->
+    WireAppendCycleRemark
+      (renderCycleId ids cycleId)
+      WireCycleRemark
+        { wireRemarkAtMs = remarkAtMs remark,
+          wireRemarkText = remarkText remark
+        }
+  PopCycleRemark cycleId -> WirePopCycleRemark (renderCycleId ids cycleId)
+  FinishCycle cycleId -> WireFinishCycle (renderCycleId ids cycleId)
+  UnfinishCycle cycleId -> WireUnfinishCycle (renderCycleId ids cycleId)
   Bulk commands -> WireBulk (map (encodeSomeWire ids) commands)
 
 renderGoal :: GoalIds e -> GoalId -> Text
@@ -452,6 +502,28 @@ fromWire ids position = \case
     SomeBacklogCommand <$> (SetDue <$> resolveGoal ids goal <*> pure due)
   WireUnsetDue goal ->
     SomeBacklogCommand . UnsetDue <$> resolveGoal ids goal
+  WireSetCycleOutcome cycleText outcome ->
+    SomeBacklogCommand
+      <$> (SetCycleOutcome <$> resolveCycle ids cycleText <*> pure outcome)
+  WireSetGoalOutcome goal outcome ->
+    SomeBacklogCommand
+      <$> (SetGoalOutcome <$> resolveGoal ids goal <*> pure outcome)
+  WireAppendCycleRemark cycleText remark ->
+    SomeBacklogCommand
+      <$> ( AppendCycleRemark
+              <$> resolveCycle ids cycleText
+              <*> pure
+                CycleRemark
+                  { remarkAtMs = wireRemarkAtMs remark,
+                    remarkText = wireRemarkText remark
+                  }
+          )
+  WirePopCycleRemark cycleText ->
+    SomeBacklogCommand . PopCycleRemark <$> resolveCycle ids cycleText
+  WireFinishCycle cycleText ->
+    SomeBacklogCommand . FinishCycle <$> resolveCycle ids cycleText
+  WireUnfinishCycle cycleText ->
+    SomeBacklogCommand . UnfinishCycle <$> resolveCycle ids cycleText
   WireBulk commands -> case position of
     Inner -> lift (fail "bulk commands cannot be nested")
     Outer -> do

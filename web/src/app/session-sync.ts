@@ -1,4 +1,5 @@
 import { match } from "ts-pattern";
+import { reviewNotesFromRows } from "../domain/review.ts";
 import { encodeBacklog } from "../persist.ts";
 import {
   backlogRpc,
@@ -353,6 +354,10 @@ export async function pullBacklog(
     snapshot.tracks,
     snapshot.schedule,
     snapshot.dues,
+    reviewNotesFromRows({
+      cycleReviews: snapshot.cycleReviews,
+      goalOutcomes: snapshot.goalOutcomes,
+    }),
   );
   await persistBacklog(session, sink, loaded);
   if (session.disposed || session.loaded !== loaded) return false;

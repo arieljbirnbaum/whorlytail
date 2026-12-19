@@ -2,6 +2,10 @@ import { type DependencyEdge, sameEdge } from "../domain/dependencies.ts";
 import { type GoalRecord, sameGoal } from "../domain/goals.ts";
 import { type ParentLink, sameParentLink } from "../domain/parents.ts";
 import {
+  emptyReviewPlanNotes,
+  type ReviewPlanNotes,
+} from "../domain/review.ts";
+import {
   type DueRow,
   mergeDueRows,
   mergePlacements,
@@ -17,6 +21,7 @@ export interface Backlog {
   readonly tracks: readonly WireTrackRow[];
   readonly schedule: readonly SchedulePlacement[];
   readonly dues: readonly DueRow[];
+  readonly notes: ReviewPlanNotes;
 }
 
 export function emptyBacklogState(): Backlog {
@@ -28,6 +33,7 @@ export function emptyBacklogState(): Backlog {
     tracks: [],
     schedule: [],
     dues: [],
+    notes: emptyReviewPlanNotes(),
   };
 }
 
@@ -82,6 +88,7 @@ export function replaceBacklogState(
   tracks: readonly WireTrackRow[],
   schedule: readonly SchedulePlacement[],
   dues: readonly DueRow[],
+  notes: ReviewPlanNotes,
 ): Backlog {
   return {
     version,
@@ -91,6 +98,7 @@ export function replaceBacklogState(
     tracks: mergeTrackRows(state.tracks, tracks),
     schedule: mergePlacements(state.schedule, schedule),
     dues: mergeDueRows(state.dues, dues),
+    notes,
   };
 }
 

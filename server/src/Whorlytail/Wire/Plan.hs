@@ -8,19 +8,29 @@ module Whorlytail.Wire.Plan
     WireCycleRow (..),
     WireTrackRow (..),
     WireDueRow (..),
+    WireCycleRemark (..),
+    WireCycleReview (..),
+    WireGoalOutcome (..),
     WirePlanSnapshot (..),
     intervalKeys,
     placementKeys,
     cycleRowKeys,
     trackRowKeys,
     dueRowKeys,
+    cycleRemarkKeys,
+    cycleReviewKeys,
+    goalOutcomeKeys,
     planSnapshotKeys,
     wireIntervalCodec,
     wirePlacementCodec,
     wireCycleRowCodec,
     wireTrackRowCodec,
     wireDueRowCodec,
+    wireCycleRemarkCodec,
+    wireCycleReviewCodec,
+    wireGoalOutcomeCodec,
     wirePlanSnapshotCodec,
+    parseStoredPlanSnapshot,
   )
 where
 
@@ -34,7 +44,10 @@ import Autodocodec
     requiredFieldWith,
     (.=),
   )
-import Data.Aeson (FromJSON (..), Key, ToJSON (..), withObject, (.:))
+import Data.Aeson (FromJSON (..), Key, ToJSON (..), Value, withObject, (.:), (.:?))
+import Data.Aeson.Types (Parser)
+import Data.Int (Int64)
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Whorlytail.Wire (parseJSONClosedViaCodec, unexpectedFields)
 import Whorlytail.Wire.Backlog
@@ -169,19 +182,112 @@ instance HasObjectCodec WireDueRow where
 instance FromJSON WireDueRow where
   parseJSON = parseJSONClosedViaCodec dueRowKeys
 
+data WireCycleRemark = WireCycleRemark
+  { wireRemarkAtMs :: Int64,
+    wireRemarkText :: Text
+  }
+  deriving (Eq, Show)
+  deriving (ToJSON) via Autodocodec WireCycleRemark
+
+cycleRemarkKeys :: [Key]
+cycleRemarkKeys = ["atMs", "text"]
+
+wireCycleRemarkCodec :: JSONCodec WireCycleRemark
+wireCycleRemarkCodec = codec
+
+instance HasCodec WireCycleRemark where
+  codec = object "CycleRemark" objectCodec
+
+instance HasObjectCodec WireCycleRemark where
+  objectCodec =
+    WireCycleRemark
+      <$> requiredField "atMs" "Remark instant in Unix milliseconds" .= wireRemarkAtMs
+      <*> requiredField "text" "Remark body" .= wireRemarkText
+
+instance FromJSON WireCycleRemark where
+  parseJSON = parseJSONClosedViaCodec cycleRemarkKeys
+
+data WireCycleReview = WireCycleReview
+  { wireReviewCycle :: Text,
+    wireReviewOutcome :: Text,
+    wireReviewRemarks :: [WireCycleRemark],
+    wireReviewFinished :: Bool
+  }
+  deriving (Eq, Show)
+  deriving (ToJSON) via Autodocodec WireCycleReview
+
+cycleReviewKeys :: [Key]
+cycleReviewKeys = ["cycle", "outcome", "remarks", "finished"]
+
+wireCycleReviewCodec :: JSONCodec WireCycleReview
+wireCycleReviewCodec = codec
+
+instance HasCodec WireCycleReview where
+  codec = object "CycleReview" objectCodec
+
+instance HasObjectCodec WireCycleReview where
+  objectCodec =
+    WireCycleReview
+      <$> requiredField "cycle" "Cycle under review" .= wireReviewCycle
+      <*> requiredField "outcome" "Cycle close-out outcome" .= wireReviewOutcome
+      <*> requiredField "remarks" "Timestamped cycle remarks" .= wireReviewRemarks
+      <*> requiredField "finished" "Whether the cycle is finished" .= wireReviewFinished
+
+instance FromJSON WireCycleReview where
+  parseJSON = parseJSONClosedViaCodec cycleReviewKeys
+
+data WireGoalOutcome = WireGoalOutcome
+  { wireOutcomeGoal :: Text,
+    wireOutcomeText :: Text
+  }
+  deriving (Eq, Show)
+  deriving (ToJSON) via Autodocodec WireGoalOutcome
+
+goalOutcomeKeys :: [Key]
+goalOutcomeKeys = ["goal", "outcome"]
+
+wireGoalOutcomeCodec :: JSONCodec WireGoalOutcome
+wireGoalOutcomeCodec = codec
+
+instance HasCodec WireGoalOutcome where
+  codec = object "GoalOutcome" objectCodec
+
+instance HasObjectCodec WireGoalOutcome where
+  objectCodec =
+    WireGoalOutcome
+      <$> requiredField "goal" "Goal with an outcome" .= wireOutcomeGoal
+      <*> requiredField "outcome" "Goal outcome text" .= wireOutcomeText
+
+instance FromJSON WireGoalOutcome where
+  parseJSON = parseJSONClosedViaCodec goalOutcomeKeys
+
 data WirePlanSnapshot = WirePlanSnapshot
   { wireSnapshotGoals :: [WireGoal],
     wireSnapshotBlocks :: [WireDependencyEdge],
     wireSnapshotParents :: [WireParentEdge],
     wireSnapshotTracks :: [WireTrackRow],
     wireSnapshotSchedule :: [WirePlacement],
-    wireSnapshotDues :: [WireDueRow]
+    wireSnapshotDues :: [WireDueRow],
+    wireSnapshotCycleReviews :: [WireCycleReview],
+    wireSnapshotGoalOutcomes :: [WireGoalOutcome]
   }
   deriving (Eq, Show)
   deriving (ToJSON) via Autodocodec WirePlanSnapshot
 
 planSnapshotKeys :: [Key]
-planSnapshotKeys = ["goals", "blocks", "parents", "tracks", "schedule", "dues"]
+planSnapshotKeys =
+  [ "goals",
+    "blocks",
+    "parents",
+    "tracks",
+    "schedule",
+    "dues",
+    "cycleReviews",
+    "goalOutcomes"
+  ]
+
+storedPlanSnapshotKeys :: [Key]
+storedPlanSnapshotKeys = planSnapshotKeys
 
 wirePlanSnapshotCodec :: JSONCodec WirePlanSnapshot
 wirePlanSnapshotCodec = codec
@@ -198,6 +304,8 @@ instance HasObjectCodec WirePlanSnapshot where
       <*> requiredField "tracks" "Tracks in display order" .= wireSnapshotTracks
       <*> requiredField "schedule" "Goal schedule placements" .= wireSnapshotSchedule
       <*> requiredField "dues" "Goal due points" .= wireSnapshotDues
+      <*> requiredField "cycleReviews" "Cycle Review notes" .= wireSnapshotCycleReviews
+      <*> requiredField "goalOutcomes" "Goal outcome notes" .= wireSnapshotGoalOutcomes
 
 instance FromJSON WirePlanSnapshot where
   parseJSON = withObject "PlanSnapshot" $ \o -> do
@@ -209,3 +317,21 @@ instance FromJSON WirePlanSnapshot where
       <*> o .: "tracks"
       <*> o .: "schedule"
       <*> o .: "dues"
+      <*> o .: "cycleReviews"
+      <*> o .: "goalOutcomes"
+
+-- | Decode a stored snapshot. Older rows may omit Review fields; live wire requires them.
+parseStoredPlanSnapshot :: Value -> Parser WirePlanSnapshot
+parseStoredPlanSnapshot = withObject "PlanSnapshot" $ \o -> do
+  unexpectedFields storedPlanSnapshotKeys o
+  cycleReviews <- o .:? "cycleReviews"
+  goalOutcomes <- o .:? "goalOutcomes"
+  WirePlanSnapshot
+    <$> o .: "goals"
+    <*> o .: "blocks"
+    <*> o .: "parents"
+    <*> o .: "tracks"
+    <*> o .: "schedule"
+    <*> o .: "dues"
+    <*> pure (fromMaybe [] cycleReviews)
+    <*> pure (fromMaybe [] goalOutcomes)

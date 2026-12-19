@@ -1,0 +1,50 @@
+{
+  "$comment": "CycleReview",
+  "additionalProperties": false,
+  "properties": {
+    "cycle": {
+      "$comment": "Cycle under review",
+      "type": "string"
+    },
+    "finished": {
+      "$comment": "Whether the cycle is finished",
+      "type": "boolean"
+    },
+    "outcome": {
+      "$comment": "Cycle close-out outcome",
+      "type": "string"
+    },
+    "remarks": {
+      "$comment": "Timestamped cycle remarks",
+      "items": {
+        "$comment": "CycleRemark",
+        "additionalProperties": false,
+        "properties": {
+          "atMs": {
+            "$comment": "Remark instant in Unix milliseconds",
+            "maximum": 9223372036854775807,
+            "minimum": -9223372036854775808,
+            "type": "integer"
+          },
+          "text": {
+            "$comment": "Remark body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "atMs"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "finished",
+    "remarks",
+    "outcome",
+    "cycle"
+  ],
+  "type": "object"
+}

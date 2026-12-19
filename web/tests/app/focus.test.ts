@@ -52,3 +52,16 @@ test("IntentBus delivers to subscribers", () => {
   bus.publish({ kind: "jumpToNow" });
   assert.deepEqual(seen, ["jumpToNow", "toggleFocus"]);
 });
+
+test("IntentBus delivers jumpToCycle", () => {
+  const bus = new IntentBus();
+  const seen: string[] = [];
+  bus.subscribe({
+    kind: "jumpToCycle",
+    listener: (intent) => {
+      seen.push(intent.cycle);
+    },
+  });
+  bus.publish({ kind: "jumpToCycle", cycle: "cycle-1" });
+  assert.deepEqual(seen, ["cycle-1"]);
+});

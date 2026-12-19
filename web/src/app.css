@@ -1578,6 +1578,59 @@ label {
   min-height: 5rem;
 }
 
+.editor-dock-outcome {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--wt-quiet);
+}
+
+.editor-dock-outcome textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 2.5rem;
+  font: inherit;
+  color: var(--wt-ink);
+  background: var(--wt-ground);
+  border: 1px solid color-mix(in srgb, var(--wt-ink) 16%, transparent);
+  border-radius: 0.3rem;
+  padding: 0.4rem 0.5rem;
+}
+
+.focus-cycle-remarks {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.focus-cycle-remark-row {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.55rem 0.65rem;
+  background: var(--wt-surface);
+  border: 1px solid color-mix(in srgb, var(--wt-ink) 10%, transparent);
+  border-radius: 0.35rem;
+}
+
+.focus-cycle-remark-row label {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--wt-quiet);
+}
+
+.focus-cycle-remark-row textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 2.2rem;
+  font: inherit;
+  color: var(--wt-ink);
+  background: var(--wt-ground);
+  border: 1px solid color-mix(in srgb, var(--wt-ink) 16%, transparent);
+  border-radius: 0.3rem;
+  padding: 0.4rem 0.5rem;
+}
+
 .review-hud {
   /* Overlay the whole work area; do not create an extra grid track. */
   grid-area: 1 / 1 / -1 / -1;
@@ -1625,6 +1678,13 @@ label {
 
 .review-toolbar h3 {
   margin: 0;
+}
+
+.review-toolbar-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  justify-content: flex-end;
 }
 
 .review-meta {

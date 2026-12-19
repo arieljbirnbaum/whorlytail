@@ -109,7 +109,10 @@ const noticeRole = computed(() => {
   if (noticeTone.value === "error") return "alert";
   return "status";
 });
-const showTrayChrome = computed(() => model.planReady.value && !focusOpen.value);
+const showTrayChrome = computed(
+  () =>
+    model.planReady.value && !focusOpen.value && reviewCycle.value === null,
+);
 const plansVersionAttr = computed(() =>
   plansVersion.value === null ? undefined : String(plansVersion.value),
 );
@@ -165,6 +168,14 @@ watch(focusOpen, (open) => {
     inspectedCycle.value = null;
     overflowOpen.value = false;
   }
+});
+
+watch(reviewCycle, (cycle) => {
+  if (cycle === null) return;
+  searchOpen.value = false;
+  tracksOpen.value = false;
+  inspectedCycle.value = null;
+  overflowOpen.value = false;
 });
 
 watch(tracks, (rows) => {
@@ -454,19 +465,36 @@ function onCloseReview(): void {
 }
 
 function onCycleOutcome(cycle: string, outcome: string): void {
-  model.setCycleOutcome(cycle, outcome);
+  const open = planId.value;
+  if (open === null || actions.value === null) return;
+  actions.value.setCycleOutcome(open, cycle, outcome);
 }
 
 function onGoalOutcome(goal: string, outcome: string): void {
-  model.setGoalOutcome(goal, outcome);
+  const open = planId.value;
+  if (open === null || actions.value === null) return;
+  actions.value.setGoalOutcome(open, goal, outcome);
 }
 
 function onAppendRemark(cycle: string, text: string): void {
-  model.appendCycleRemark(cycle, text, Date.now());
+  const open = planId.value;
+  if (open === null || actions.value === null) return;
+  actions.value.appendCycleRemark(open, cycle, {
+    atMs: Date.now(),
+    text,
+  });
 }
 
 function onFinishCycle(cycle: string): void {
-  model.finishCycle(cycle);
+  const open = planId.value;
+  if (open === null || actions.value === null) return;
+  actions.value.finishCycle(open, cycle);
+}
+
+function onJumpToPlan(cycle: string): void {
+  bus.publish({ kind: "closeReview" });
+  bus.publish({ kind: "setFocus", open: false });
+  bus.publish({ kind: "jumpToCycle", cycle });
 }
 
 function onReviewState(goal: string, state: GoalState): void {
@@ -904,6 +932,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               :experiments="experiments"
               :selected-goal="selectedGoal"
               :finished-cycles="finishedCycles"
+              :notes="reviewNotes"
               :bus="bus"
               :actions="actions"
               @update:selected-goal="selectedGoal = $event"
@@ -923,6 +952,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               @update:goal-outcome="onGoalOutcome"
               @append-remark="onAppendRemark"
               @finish="onFinishCycle"
+              @jump-to-plan="onJumpToPlan"
               @punt="onReviewPunt"
               @update:state="onReviewState"
             />

@@ -12,6 +12,7 @@ import {
   parentLinkListSchema,
   parentLinkSchema,
 } from "../domain/parents.ts";
+import type { CycleReviewRow, GoalOutcomeRow } from "../domain/review.ts";
 import {
   type DueRow,
   dueRowListSchema,
@@ -58,6 +59,23 @@ export const wireGoalListSchema = z
   .array(wireGoalSchema)
   .refine(uniqueOn<WireGoal, "goal">("goal"));
 
+const cycleRemarkSchema = z.strictObject({
+  atMs: z.number(),
+  text: z.string(),
+});
+
+const cycleReviewRowSchema = z.strictObject({
+  cycle: z.string(),
+  outcome: z.string(),
+  remarks: z.array(cycleRemarkSchema),
+  finished: z.boolean(),
+});
+
+const goalOutcomeRowSchema = z.strictObject({
+  goal: z.string(),
+  outcome: z.string(),
+});
+
 const planSnapshotSchema = z.strictObject({
   goals: wireGoalListSchema,
   blocks: dependencyEdgeListSchema,
@@ -65,6 +83,8 @@ const planSnapshotSchema = z.strictObject({
   tracks: wireTrackListSchema,
   schedule: schedulePlacementListSchema,
   dues: dueRowListSchema,
+  cycleReviews: z.array(cycleReviewRowSchema),
+  goalOutcomes: z.array(goalOutcomeRowSchema),
 });
 
 export function parseGoalList(value: unknown): readonly WireGoal[] | null {
@@ -155,6 +175,8 @@ export type PlanSnapshot = {
   readonly tracks: readonly WireTrackRow[];
   readonly schedule: readonly SchedulePlacement[];
   readonly dues: readonly DueRow[];
+  readonly cycleReviews: readonly CycleReviewRow[];
+  readonly goalOutcomes: readonly GoalOutcomeRow[];
 };
 
 export type PlanSnapshotRead =
@@ -307,6 +329,36 @@ function encodeCommandFields(
     .with({ kind: "unsetDue" }, (unset) => ({
       command: "unsetDue",
       goal: unset.goal,
+    }))
+    .with({ kind: "setCycleOutcome" }, (set) => ({
+      command: "setCycleOutcome",
+      cycle: set.cycle,
+      outcome: set.outcome,
+    }))
+    .with({ kind: "setGoalOutcome" }, (set) => ({
+      command: "setGoalOutcome",
+      goal: set.goal,
+      outcome: set.outcome,
+    }))
+    .with({ kind: "appendCycleRemark" }, (append) => ({
+      command: "appendCycleRemark",
+      cycle: append.cycle,
+      remark: {
+        atMs: append.remark.atMs,
+        text: append.remark.text,
+      },
+    }))
+    .with({ kind: "popCycleRemark" }, (pop) => ({
+      command: "popCycleRemark",
+      cycle: pop.cycle,
+    }))
+    .with({ kind: "finishCycle" }, (finish) => ({
+      command: "finishCycle",
+      cycle: finish.cycle,
+    }))
+    .with({ kind: "unfinishCycle" }, (unfinish) => ({
+      command: "unfinishCycle",
+      cycle: unfinish.cycle,
     }))
     .with({ kind: "bulk" }, () => {
       throw new Error("nested bulk is not allowed");

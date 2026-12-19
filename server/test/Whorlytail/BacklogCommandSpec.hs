@@ -13,7 +13,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
 import Whorlytail.BacklogCommand
 import Whorlytail.Backlog
-import Whorlytail.Plan (emptyPlan, planBacklog, withBacklog, withBacklogE)
+import Whorlytail.Plan (CycleId, CycleRemark (..), emptyPlan, planBacklog, withBacklog, withBacklogE)
 
 tests :: TestTree
 tests =
@@ -30,6 +30,9 @@ goalA, goalB :: GoalId
 goalA = Uid (UUID.fromWords64 0 1)
 goalB = Uid (UUID.fromWords64 maxBound 2)
 
+cycleA :: CycleId
+cycleA = Uid (UUID.fromWords64 2 1)
+
 commands :: [SomeBacklogCommand]
 commands =
   [ SomeBacklogCommand (SetGoal goalA GoalPayload {title = "write", description = "the draft"}),
@@ -39,6 +42,16 @@ commands =
     SomeBacklogCommand (SetParent (goalA `Blocks` goalB)),
     SomeBacklogCommand (UnsetParent goalA),
     SomeBacklogCommand (SetState InProgress goalA),
+    SomeBacklogCommand (SetCycleOutcome cycleA "Shipped"),
+    SomeBacklogCommand (SetGoalOutcome goalA "Kept"),
+    SomeBacklogCommand
+      ( AppendCycleRemark
+          cycleA
+          CycleRemark {remarkAtMs = 1, remarkText = "hot"}
+      ),
+    SomeBacklogCommand (PopCycleRemark cycleA),
+    SomeBacklogCommand (FinishCycle cycleA),
+    SomeBacklogCommand (UnfinishCycle cycleA),
     SomeBacklogCommand
       ( Bulk
           [ SomeBacklogCommand (SetGoal goalA GoalPayload {title = "write", description = "the draft"}),

@@ -21,6 +21,18 @@ import {
   unsetParentLink,
 } from "./parents.ts";
 import {
+  type CycleRemark,
+  type ReviewPlanNotes,
+  withAppendedRemark,
+  withCycleOutcome,
+  withFinishedCycle,
+  withGoalOutcome,
+  withoutCycleNotes,
+  withoutGoalOutcome,
+  withRemarksPopped,
+  withUnfinishedCycle,
+} from "./review.ts";
+import {
   clearDueForGoal,
   clearScheduleForCycle,
   clearScheduleForGoal,
@@ -50,6 +62,7 @@ export interface BacklogData {
   readonly tracks: readonly WireTrackRow[];
   readonly schedule: readonly SchedulePlacement[];
   readonly dues: readonly DueRow[];
+  readonly notes: ReviewPlanNotes;
 }
 
 export type BacklogMutation =
@@ -117,6 +130,24 @@ export type BacklogMutation =
       readonly due: WireDateTime;
     }
   | { readonly kind: "unsetDue"; readonly goal: string }
+  | {
+      readonly kind: "setCycleOutcome";
+      readonly cycle: string;
+      readonly outcome: string;
+    }
+  | {
+      readonly kind: "setGoalOutcome";
+      readonly goal: string;
+      readonly outcome: string;
+    }
+  | {
+      readonly kind: "appendCycleRemark";
+      readonly cycle: string;
+      readonly remark: CycleRemark;
+    }
+  | { readonly kind: "popCycleRemark"; readonly cycle: string }
+  | { readonly kind: "finishCycle"; readonly cycle: string }
+  | { readonly kind: "unfinishCycle"; readonly cycle: string }
   | { readonly kind: "bulk"; readonly commands: readonly BacklogMutation[] };
 
 export function applyBacklogMutation(
@@ -125,44 +156,30 @@ export function applyBacklogMutation(
 ): BacklogData {
   return match(mutation)
     .with({ kind: "setGoal" }, (setGoal) => ({
+      ...data,
       goals: applySetGoal(data.goals, setGoal),
-      blocks: data.blocks,
-      parents: data.parents,
-      tracks: data.tracks,
-      schedule: data.schedule,
-      dues: data.dues,
     }))
     .with({ kind: "setState" }, (setState) => ({
+      ...data,
       goals: applySetState(data.goals, setState),
-      blocks: data.blocks,
-      parents: data.parents,
-      tracks: data.tracks,
-      schedule: data.schedule,
-      dues: data.dues,
     }))
     .with({ kind: "removeGoal" }, (remove) => ({
+      ...data,
       goals: applyRemoveGoal(data.goals, remove.goal),
       blocks: edgesWithoutGoal(data.blocks, remove.goal),
       parents: parentsWithoutGoal(data.parents, remove.goal),
-      tracks: data.tracks,
       schedule: clearScheduleForGoal(data.schedule, remove.goal),
       dues: clearDueForGoal(data.dues, remove.goal),
+      notes: withoutGoalOutcome(data.notes, remove.goal),
     }))
     .with({ kind: "addDependencyEdge" }, (add) => ({
-      goals: data.goals,
+      ...data,
       blocks: addDependencyEdge(data.blocks, add.edge),
-      parents: data.parents,
-      tracks: data.tracks,
-      schedule: data.schedule,
-      dues: data.dues,
     }))
     .with({ kind: "removeDependencyEdge" }, (remove) => ({
-      goals: data.goals,
+      ...data,
       blocks: removeDependencyEdge(data.blocks, remove.edge),
       parents: parentsWithoutEdge(data.parents, remove.edge),
-      tracks: data.tracks,
-      schedule: data.schedule,
-      dues: data.dues,
     }))
     .with({ kind: "setParent" }, (setParent) => {
       const edge = {
@@ -170,113 +187,88 @@ export function applyBacklogMutation(
         blocked: setParent.link.parent,
       };
       return {
-        goals: data.goals,
+        ...data,
         blocks: addDependencyEdge(data.blocks, edge),
         parents: setParentLink(data.parents, setParent.link),
-        tracks: data.tracks,
-        schedule: data.schedule,
-        dues: data.dues,
       };
     })
     .with({ kind: "unsetParent" }, (unset) => ({
-      goals: data.goals,
-      blocks: data.blocks,
+      ...data,
       parents: unsetParentLink(data.parents, unset.goal),
-      tracks: data.tracks,
-      schedule: data.schedule,
-      dues: data.dues,
     }))
     .with({ kind: "addTrack" }, (add) => ({
-      goals: data.goals,
-      blocks: data.blocks,
-      parents: data.parents,
+      ...data,
       tracks: addTrackRow(data.tracks, add.track, add.index),
-      schedule: data.schedule,
-      dues: data.dues,
     }))
     .with({ kind: "removeTrack" }, (remove) => ({
-      goals: data.goals,
-      blocks: data.blocks,
-      parents: data.parents,
+      ...data,
       tracks: removeTrackRow(data.tracks, remove.track),
-      schedule: data.schedule,
-      dues: data.dues,
     }))
     .with({ kind: "moveTrack" }, (move) => ({
-      goals: data.goals,
-      blocks: data.blocks,
-      parents: data.parents,
+      ...data,
       tracks: moveTrackRow(data.tracks, move.track, move.index),
-      schedule: data.schedule,
-      dues: data.dues,
     }))
     .with({ kind: "addCycle" }, (add) => ({
-      goals: data.goals,
-      blocks: data.blocks,
-      parents: data.parents,
+      ...data,
       tracks: addCycleRow(data.tracks, add.track, add.cycle, add.interval),
-      schedule: data.schedule,
-      dues: data.dues,
     }))
     .with({ kind: "removeCycle" }, (remove) => ({
-      goals: data.goals,
-      blocks: data.blocks,
-      parents: data.parents,
+      ...data,
       tracks: removeCycleRow(data.tracks, remove.cycle),
       schedule: clearScheduleForCycle(data.schedule, remove.cycle),
-      dues: data.dues,
+      notes: withoutCycleNotes(data.notes, remove.cycle),
     }))
     .with({ kind: "setCycleInterval" }, (setInterval) => ({
-      goals: data.goals,
-      blocks: data.blocks,
-      parents: data.parents,
+      ...data,
       tracks: setCycleIntervalRow(
         data.tracks,
         setInterval.cycle,
         setInterval.interval,
       ),
-      schedule: data.schedule,
-      dues: data.dues,
     }))
     .with({ kind: "moveCycle" }, (move) => ({
-      goals: data.goals,
-      blocks: data.blocks,
-      parents: data.parents,
+      ...data,
       tracks: moveCycleRow(data.tracks, move.cycle, move.track),
-      schedule: data.schedule,
-      dues: data.dues,
     }))
     .with({ kind: "setSchedule" }, (set) => ({
-      goals: data.goals,
-      blocks: data.blocks,
-      parents: data.parents,
-      tracks: data.tracks,
+      ...data,
       schedule: setSchedulePlacement(data.schedule, set.placement),
-      dues: data.dues,
     }))
     .with({ kind: "unsetSchedule" }, (unset) => ({
-      goals: data.goals,
-      blocks: data.blocks,
-      parents: data.parents,
-      tracks: data.tracks,
+      ...data,
       schedule: unsetSchedulePlacement(data.schedule, unset.goal),
-      dues: data.dues,
     }))
     .with({ kind: "setDue" }, (set) => ({
-      goals: data.goals,
-      blocks: data.blocks,
-      parents: data.parents,
-      tracks: data.tracks,
-      schedule: data.schedule,
+      ...data,
       dues: setDueRow(data.dues, set.goal, set.due),
     }))
     .with({ kind: "unsetDue" }, (unset) => ({
-      goals: data.goals,
-      blocks: data.blocks,
-      parents: data.parents,
-      tracks: data.tracks,
-      schedule: data.schedule,
+      ...data,
       dues: unsetDueRow(data.dues, unset.goal),
+    }))
+    .with({ kind: "setCycleOutcome" }, (set) => ({
+      ...data,
+      notes: withCycleOutcome(data.notes, set.cycle, set.outcome),
+    }))
+    .with({ kind: "setGoalOutcome" }, (set) => ({
+      ...data,
+      notes: withGoalOutcome(data.notes, set.goal, set.outcome),
+    }))
+    .with({ kind: "appendCycleRemark" }, (append) => ({
+      ...data,
+      notes: withAppendedRemark(data.notes, append.cycle, append.remark),
+    }))
+    .with({ kind: "popCycleRemark" }, (pop) => ({
+      ...data,
+      notes: withRemarksPopped(data.notes, pop.cycle),
+    }))
+    .with({ kind: "finishCycle" }, (finish) => ({
+      ...data,
+      notes: withFinishedCycle(data.notes, finish.cycle),
+    }))
+    .with({ kind: "unfinishCycle" }, (unfinish) => ({
+      ...data,
+      notes: withUnfinishedCycle(data.notes, unfinish.cycle),
     }))
     .with({ kind: "bulk" }, (bulk) => {
       let next = data;

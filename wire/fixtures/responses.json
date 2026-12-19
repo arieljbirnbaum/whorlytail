@@ -61,7 +61,9 @@
       "parents": [],
       "tracks": [],
       "schedule": [],
-      "dues": []
+      "dues": [],
+      "cycleReviews": [],
+      "goalOutcomes": []
     },
     {
       "goals": [
@@ -124,7 +126,9 @@
             }
           }
         }
-      ]
+      ],
+      "cycleReviews": [],
+      "goalOutcomes": []
     }
   ],
   "EmptyObject": [{}],

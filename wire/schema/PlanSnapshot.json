@@ -25,6 +25,60 @@
       },
       "type": "array"
     },
+    "cycleReviews": {
+      "$comment": "Cycle Review notes",
+      "items": {
+        "$comment": "CycleReview",
+        "additionalProperties": false,
+        "properties": {
+          "cycle": {
+            "$comment": "Cycle under review",
+            "type": "string"
+          },
+          "finished": {
+            "$comment": "Whether the cycle is finished",
+            "type": "boolean"
+          },
+          "outcome": {
+            "$comment": "Cycle close-out outcome",
+            "type": "string"
+          },
+          "remarks": {
+            "$comment": "Timestamped cycle remarks",
+            "items": {
+              "$comment": "CycleRemark",
+              "additionalProperties": false,
+              "properties": {
+                "atMs": {
+                  "$comment": "Remark instant in Unix milliseconds",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                },
+                "text": {
+                  "$comment": "Remark body",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "atMs"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "finished",
+          "remarks",
+          "outcome",
+          "cycle"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
     "dues": {
       "$comment": "Goal due points",
       "items": {
@@ -41,6 +95,29 @@
         },
         "required": [
           "due",
+          "goal"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "goalOutcomes": {
+      "$comment": "Goal outcome notes",
+      "items": {
+        "$comment": "GoalOutcome",
+        "additionalProperties": false,
+        "properties": {
+          "goal": {
+            "$comment": "Goal with an outcome",
+            "type": "string"
+          },
+          "outcome": {
+            "$comment": "Goal outcome text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
           "goal"
         ],
         "type": "object"
@@ -196,6 +273,8 @@
     }
   },
   "required": [
+    "goalOutcomes",
+    "cycleReviews",
     "dues",
     "schedule",
     "tracks",

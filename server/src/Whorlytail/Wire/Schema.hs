@@ -50,8 +50,11 @@ import Whorlytail.Wire.Error
     WireVersionMismatch,
   )
 import Whorlytail.Wire.Plan
-  ( WireCycleRow,
+  ( WireCycleRemark,
+    WireCycleReview,
+    WireCycleRow,
     WireDueRow,
+    WireGoalOutcome,
     WireInterval,
     WirePlacement,
     WirePlanSnapshot,
@@ -86,6 +89,9 @@ wireSchemaCatalog =
     entry "CycleRow" (jsonSchemaSealedViaCodec @WireCycleRow),
     entry "TrackRow" (jsonSchemaSealedViaCodec @WireTrackRow),
     entry "DueRow" (jsonSchemaSealedViaCodec @WireDueRow),
+    entry "CycleRemark" (jsonSchemaSealedViaCodec @WireCycleRemark),
+    entry "CycleReview" (jsonSchemaSealedViaCodec @WireCycleReview),
+    entry "GoalOutcome" (jsonSchemaSealedViaCodec @WireGoalOutcome),
     entry "PlanSnapshot" (jsonSchemaSealedViaCodec @WirePlanSnapshot),
     entry "DateTime" (jsonSchemaSealedViaCodec @WireDateTime),
     entry "VersionedRead" (jsonSchemaSealedViaCodec @WireVersionedRead),

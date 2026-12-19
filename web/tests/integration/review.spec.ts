@@ -142,17 +142,48 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   await expect(
     ub.getByRole("heading", { name: "Unfinished Business" }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Carry" }).click();
+  const depth = page.locator("#focus-depth-dialog");
+  await expect(depth).toBeVisible();
+  await depth.getByLabel("Goal outcome").fill("Still writing this");
+  await depth.getByRole("button", { name: "Close" }).click();
+  await expect(depth).toHaveCount(0);
+  await page
+    .locator(".focus-cycle-remark-row")
+    .getByLabel("Add cycle remark")
+    .fill("Ran hot from Focus");
+  await page
+    .locator(".focus-cycle-remark-row")
+    .getByRole("button", { name: "Append remark" })
+    .click();
+  await expect(page.locator(".review-remark-list")).toContainText(
+    "Ran hot from Focus",
+  );
+
   await ub.getByRole("button", { name: "Open Review" }).click();
 
   const review = page.locator("#review-panel");
   await expect(review).toBeVisible();
+  await expect(page.locator("#add-goal-fab")).toHaveCount(0);
+  await expect(page.locator("#tray-search-toggle")).toHaveCount(0);
   await expect(review.locator("#review-heading")).toContainText("Review");
+  const buckets = review.locator(".review-bucket");
+  await expect(buckets.nth(0)).toHaveAttribute("data-bucket", "finished");
+  await expect(buckets.nth(1)).toHaveAttribute("data-bucket", "unfinished");
   await expect(
     review.locator('.review-bucket[data-bucket="unfinished"]'),
   ).toContainText("Carry");
   await expect(
+    review
+      .locator(`.review-row[data-goal="${carry}"]`)
+      .getByLabel("Goal outcome"),
+  ).toHaveValue("Still writing this");
+  await expect(
     review.locator('.review-bucket[data-bucket="finished"]'),
   ).toContainText("Done in cycle");
+  await expect(review.locator(".review-remark-list")).toContainText(
+    "Ran hot from Focus",
+  );
   await expect(
     review.locator(".review-row-unfinished .focus-punt-prominent"),
   ).toBeVisible();
@@ -168,6 +199,45 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   await expect(review.locator(".review-remark-list")).toContainText(
     "Ran hot mid-week",
   );
+
+  await page.reload();
+  await expect(page.getByText("Signed in as ada")).toBeVisible({
+    timeout: 60_000,
+  });
+  await openFocus(page);
+  await page
+    .locator('.do-band[data-band="ub"]')
+    .getByRole("button", {
+      name: "Open Review",
+    })
+    .click();
+  await expect(review).toBeVisible();
+  await expect(review.getByLabel("Cycle outcome")).toHaveValue(
+    "Punted residue; next cycle.",
+  );
+  await expect(
+    review
+      .locator(`.review-row[data-goal="${carry}"]`)
+      .getByLabel("Goal outcome"),
+  ).toHaveValue("Deferred honestly");
+  await expect(review.locator(".review-remark-list")).toContainText(
+    "Ran hot from Focus",
+  );
+  await expect(review.locator(".review-remark-list")).toContainText(
+    "Ran hot mid-week",
+  );
+
+  await review.locator("#review-jump-plan").click();
+  await expect(review).toBeHidden();
+  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  await openFocus(page);
+  await page
+    .locator('.do-band[data-band="ub"]')
+    .getByRole("button", {
+      name: "Open Review",
+    })
+    .click();
+  await expect(review).toBeVisible();
 
   await review
     .locator(`.review-row[data-goal="${carry}"] .focus-punt-prominent`)

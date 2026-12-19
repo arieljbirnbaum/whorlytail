@@ -105,6 +105,16 @@
         "goal": "00000000-0000-0000-0000-000000000001",
         "cycle": "00000000-0000-0000-0000-000000000020"
       }
+    },
+    {
+      "command": "setCycleOutcome",
+      "cycle": "00000000-0000-0000-0000-000000000020",
+      "outcome": "Shipped the planned work."
+    },
+    {
+      "command": "appendCycleRemark",
+      "cycle": "00000000-0000-0000-0000-000000000020",
+      "remark": { "atMs": 1767225600000, "text": "Ran hot mid-week" }
     }
   ],
   "DependencyEdge": [

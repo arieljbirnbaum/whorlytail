@@ -7,6 +7,11 @@ import { type GoalRecord, goalRecordSchema } from "./domain/goals.ts";
 import { type ParentLink, parentLinkListSchema } from "./domain/parents.ts";
 import { planListSchema } from "./domain/plans.ts";
 import {
+  cycleReviewRows,
+  goalOutcomeRows,
+  reviewNotesFromRows,
+} from "./domain/review.ts";
+import {
   type DueRow,
   dueRowListSchema,
   type SchedulePlacement,
@@ -99,6 +104,25 @@ export const storedBacklogSchema = z.strictObject({
   tracks: wireTrackListSchema,
   schedule: schedulePlacementListSchema,
   dues: dueRowListSchema,
+  cycleReviews: z.array(
+    z.strictObject({
+      cycle: z.string(),
+      outcome: z.string(),
+      remarks: z.array(
+        z.strictObject({
+          atMs: z.number(),
+          text: z.string(),
+        }),
+      ),
+      finished: z.boolean(),
+    }),
+  ),
+  goalOutcomes: z.array(
+    z.strictObject({
+      goal: z.string(),
+      outcome: z.string(),
+    }),
+  ),
 });
 
 export type StoredBacklog = {
@@ -109,6 +133,19 @@ export type StoredBacklog = {
   readonly tracks: readonly WireTrackRow[];
   readonly schedule: readonly SchedulePlacement[];
   readonly dues: readonly DueRow[];
+  readonly cycleReviews: readonly {
+    readonly cycle: string;
+    readonly outcome: string;
+    readonly remarks: readonly {
+      readonly atMs: number;
+      readonly text: string;
+    }[];
+    readonly finished: boolean;
+  }[];
+  readonly goalOutcomes: readonly {
+    readonly goal: string;
+    readonly outcome: string;
+  }[];
 };
 
 export interface CacheSnapshot {
@@ -126,6 +163,8 @@ export function encodeBacklog(state: Backlog): StoredBacklog {
     tracks: state.tracks,
     schedule: state.schedule,
     dues: state.dues,
+    cycleReviews: cycleReviewRows(state.notes),
+    goalOutcomes: goalOutcomeRows(state.notes),
   };
 }
 
@@ -138,6 +177,10 @@ export function decodeBacklog(stored: StoredBacklog): Backlog {
     tracks: stored.tracks,
     schedule: stored.schedule,
     dues: stored.dues,
+    notes: reviewNotesFromRows({
+      cycleReviews: stored.cycleReviews,
+      goalOutcomes: stored.goalOutcomes,
+    }),
   };
 }
 export class CacheStore {

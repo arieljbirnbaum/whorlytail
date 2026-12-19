@@ -1,9 +1,14 @@
+{-# LANGUAGE OverloadedStrings #-}
+
 module Whorlytail.Plan
   ( TrackId,
     CycleId,
     CycleInterval (..),
+    CycleRemark (..),
+    CycleReview (..),
     Plan (..),
     emptyPlan,
+    emptyCycleReview,
     TrackNotFoundError (..),
     CycleNotFoundError (..),
     CycleIntervalInvalidError (..),
@@ -19,10 +24,16 @@ module Whorlytail.Plan
     MoveCycleError,
     SetScheduleError,
     SetDueError,
+    SetCycleOutcomeError,
+    SetGoalOutcomeError,
+    AppendCycleRemarkError,
+    FinishCycleError,
     tracks,
     cyclesOnTrack,
     scheduleOf,
     dueOf,
+    cycleReviewOf,
+    goalOutcomeOf,
     addTrack,
     removeTrack,
     moveTrack,
@@ -34,6 +45,12 @@ module Whorlytail.Plan
     unsetSchedule,
     setDue,
     unsetDue,
+    setCycleOutcome,
+    setGoalOutcome,
+    appendCycleRemark,
+    popCycleRemark,
+    finishCycle,
+    unfinishCycle,
     withBacklog,
     withBacklogE,
     removeGoalFromPlan,
@@ -42,9 +59,11 @@ module Whorlytail.Plan
   )
 where
 
+import Data.Int (Int64)
 import Data.List (delete, find)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Text (Text)
 import Data.Time (UTCTime)
 import Whorlytail.Backlog
   ( Backlog,
@@ -71,6 +90,27 @@ data CycleInterval = CycleInterval
   }
   deriving (Show)
 
+data CycleRemark = CycleRemark
+  { remarkAtMs :: Int64,
+    remarkText :: Text
+  }
+  deriving (Eq, Show)
+
+data CycleReview = CycleReview
+  { cycleOutcome :: Text,
+    cycleRemarks :: [CycleRemark],
+    cycleFinished :: Bool
+  }
+  deriving (Eq, Show)
+
+emptyCycleReview :: CycleReview
+emptyCycleReview =
+  CycleReview
+    { cycleOutcome = "",
+      cycleRemarks = [],
+      cycleFinished = False
+    }
+
 data Plan = Plan
   { planBacklog :: Backlog,
     -- | Display order of tracks (scale hierarchy).
@@ -82,7 +122,9 @@ data Plan = Plan
     -- | Goal → at most one cycle that exists.
     scheduleMap :: Map GoalId CycleId,
     -- | Goal → due point.
-    dueMap :: Map GoalId DateTime
+    dueMap :: Map GoalId DateTime,
+    cycleReviewMap :: Map CycleId CycleReview,
+    goalOutcomeMap :: Map GoalId Text
   }
   deriving (Show)
 
@@ -94,7 +136,9 @@ emptyPlan =
       cycleMap = Map.empty,
       cycleOrder = [],
       scheduleMap = Map.empty,
-      dueMap = Map.empty
+      dueMap = Map.empty,
+      cycleReviewMap = Map.empty,
+      goalOutcomeMap = Map.empty
     }
 
 newtype TrackNotFoundError = TrackNotFound TrackId
@@ -144,6 +188,14 @@ type SetScheduleError = Either GoalNotFoundError CycleNotFoundError
 
 type SetDueError = GoalNotFoundError
 
+type SetCycleOutcomeError = CycleNotFoundError
+
+type SetGoalOutcomeError = GoalNotFoundError
+
+type AppendCycleRemarkError = CycleNotFoundError
+
+type FinishCycleError = CycleNotFoundError
+
 -- | Tracks in display order.
 tracks :: Plan -> [TrackId]
 tracks = trackOrder
@@ -162,6 +214,14 @@ scheduleOf plan goalId = Map.lookup goalId (scheduleMap plan)
 
 dueOf :: Plan -> GoalId -> Maybe DateTime
 dueOf plan goalId = Map.lookup goalId (dueMap plan)
+
+cycleReviewOf :: Plan -> CycleId -> CycleReview
+cycleReviewOf plan cycleId =
+  Map.findWithDefault emptyCycleReview cycleId (cycleReviewMap plan)
+
+goalOutcomeOf :: Plan -> GoalId -> Text
+goalOutcomeOf plan goalId =
+  Map.findWithDefault "" goalId (goalOutcomeMap plan)
 
 resolvedInstant :: DateTime -> UTCTime
 resolvedInstant = zonedInstant . resolve
@@ -261,7 +321,8 @@ removeCycle cycleId plan =
   plan
     { cycleMap = Map.delete cycleId (cycleMap plan),
       cycleOrder = delete cycleId (cycleOrder plan),
-      scheduleMap = Map.filter (/= cycleId) (scheduleMap plan)
+      scheduleMap = Map.filter (/= cycleId) (scheduleMap plan),
+      cycleReviewMap = Map.delete cycleId (cycleReviewMap plan)
     }
 
 setCycleInterval ::
@@ -330,7 +391,87 @@ unsetDue :: GoalId -> Plan -> Plan
 unsetDue goalId plan =
   plan {dueMap = Map.delete goalId (dueMap plan)}
 
--- | Apply a pure backlog change; drop schedule/due rows for missing goals.
+setCycleOutcome :: CycleId -> Text -> Plan -> Either SetCycleOutcomeError Plan
+setCycleOutcome cycleId outcome plan
+  | Map.notMember cycleId (cycleMap plan) =
+      Left (CycleNotFound cycleId)
+  | otherwise =
+      Right plan {cycleReviewMap = storeCycleReview cycleId review' (cycleReviewMap plan)}
+  where
+    review = cycleReviewOf plan cycleId
+    review' = review {cycleOutcome = outcome}
+
+setGoalOutcome :: GoalId -> Text -> Plan -> Either SetGoalOutcomeError Plan
+setGoalOutcome goalId outcome plan
+  | Map.notMember goalId (goals (planBacklog plan)) =
+      Left (GoalNotFound goalId)
+  | otherwise =
+      Right plan {goalOutcomeMap = storeGoalOutcome goalId outcome (goalOutcomeMap plan)}
+
+appendCycleRemark ::
+  CycleId ->
+  CycleRemark ->
+  Plan ->
+  Either AppendCycleRemarkError Plan
+appendCycleRemark cycleId remark plan
+  | Map.notMember cycleId (cycleMap plan) =
+      Left (CycleNotFound cycleId)
+  | otherwise =
+      Right plan {cycleReviewMap = storeCycleReview cycleId review' (cycleReviewMap plan)}
+  where
+    review = cycleReviewOf plan cycleId
+    review' = review {cycleRemarks = cycleRemarks review ++ [remark]}
+
+popCycleRemark :: CycleId -> Plan -> Plan
+popCycleRemark cycleId plan =
+  case Map.lookup cycleId (cycleMap plan) of
+    Nothing -> plan
+    Just _ ->
+      plan {cycleReviewMap = storeCycleReview cycleId review' (cycleReviewMap plan)}
+  where
+    review = cycleReviewOf plan cycleId
+    remarks = cycleRemarks review
+    review' =
+      review
+        { cycleRemarks =
+            if null remarks then [] else take (length remarks - 1) remarks
+        }
+
+finishCycle :: CycleId -> Plan -> Either FinishCycleError Plan
+finishCycle cycleId plan
+  | Map.notMember cycleId (cycleMap plan) =
+      Left (CycleNotFound cycleId)
+  | otherwise =
+      Right plan {cycleReviewMap = storeCycleReview cycleId review' (cycleReviewMap plan)}
+  where
+    review = cycleReviewOf plan cycleId
+    review' = review {cycleFinished = True}
+
+unfinishCycle :: CycleId -> Plan -> Plan
+unfinishCycle cycleId plan =
+  case Map.lookup cycleId (cycleMap plan) of
+    Nothing -> plan
+    Just _ ->
+      plan {cycleReviewMap = storeCycleReview cycleId review' (cycleReviewMap plan)}
+  where
+    review = cycleReviewOf plan cycleId
+    review' = review {cycleFinished = False}
+
+storeCycleReview ::
+  CycleId ->
+  CycleReview ->
+  Map CycleId CycleReview ->
+  Map CycleId CycleReview
+storeCycleReview cycleId review reviews
+  | review == emptyCycleReview = Map.delete cycleId reviews
+  | otherwise = Map.insert cycleId review reviews
+
+storeGoalOutcome :: GoalId -> Text -> Map GoalId Text -> Map GoalId Text
+storeGoalOutcome goalId outcome outcomes
+  | outcome == "" = Map.delete goalId outcomes
+  | otherwise = Map.insert goalId outcome outcomes
+
+-- | Apply a pure backlog change; drop schedule/due/outcome rows for missing goals.
 withBacklog :: (Backlog -> Backlog) -> Plan -> Plan
 withBacklog change plan =
   retainGoalMaps plan {planBacklog = change (planBacklog plan)}
@@ -348,5 +489,6 @@ retainGoalMaps plan =
   let present = goals (planBacklog plan)
    in plan
         { scheduleMap = Map.filterWithKey (\goalId _ -> Map.member goalId present) (scheduleMap plan),
-          dueMap = Map.filterWithKey (\goalId _ -> Map.member goalId present) (dueMap plan)
+          dueMap = Map.filterWithKey (\goalId _ -> Map.member goalId present) (dueMap plan),
+          goalOutcomeMap = Map.filterWithKey (\goalId _ -> Map.member goalId present) (goalOutcomeMap plan)
         }

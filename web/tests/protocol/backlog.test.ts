@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { DependencyEdge } from "../../src/domain/dependencies.ts";
 import type { GoalRecord } from "../../src/domain/goals.ts";
 import type { ParentLink } from "../../src/domain/parents.ts";
+import { emptyReviewPlanNotes } from "../../src/domain/review.ts";
 import { parseStoredBacklog } from "../../src/persist.ts";
 import {
   encodeCommand,
@@ -182,6 +183,7 @@ test("accepting a dependency stores the edge and leaves the goal map in place", 
     tracks: [],
     schedule: [],
     dues: [],
+    notes: emptyReviewPlanNotes(),
     pending: [add],
   };
   const taken = takeBacklog(model, 5);
@@ -202,6 +204,7 @@ test("accepting a dependency stores the edge and leaves the goal map in place", 
       tracks: [],
       schedule: [],
       dues: [],
+      notes: emptyReviewPlanNotes(),
       pending: [
         {
           idempotencyKey: "edge-2",
@@ -238,6 +241,7 @@ test("a stale replacement keeps the pending dependency and its idempotency key",
       tracks: [],
       schedule: [],
       dues: [],
+      notes: emptyReviewPlanNotes(),
       pending: [command],
     },
     7,
@@ -257,6 +261,7 @@ test("a stale replacement keeps the pending dependency and its idempotency key",
     [],
     [],
     [],
+    emptyReviewPlanNotes(),
   );
   assert.equal(replaced.version, 7);
   assert.equal(replaced.pending[0], command);
@@ -302,6 +307,7 @@ test("a refused dependency leaves the version and the confirmed edges", () => {
     tracks: [],
     schedule: [],
     dues: [],
+    notes: emptyReviewPlanNotes(),
     pending: [
       {
         idempotencyKey: "edge-9",
@@ -333,6 +339,7 @@ test("removing a goal drops edges that touch it, and changing state leaves those
       tracks: [],
       schedule: [],
       dues: [],
+      notes: emptyReviewPlanNotes(),
       pending: [
         {
           idempotencyKey: "r",
@@ -355,6 +362,7 @@ test("removing a goal drops edges that touch it, and changing state leaves those
       tracks: [],
       schedule: [],
       dues: [],
+      notes: emptyReviewPlanNotes(),
       pending: [
         {
           idempotencyKey: "s",
@@ -378,6 +386,7 @@ test("pending dependency edits show on top of the confirmed edges", () => {
     tracks: [],
     schedule: [],
     dues: [],
+    notes: emptyReviewPlanNotes(),
     pending: [
       {
         idempotencyKey: "s",
@@ -408,6 +417,7 @@ test("pending dependency edits show on top of the confirmed edges", () => {
     tracks: [],
     schedule: [],
     dues: [],
+    notes: emptyReviewPlanNotes(),
     pending: [
       {
         idempotencyKey: "r",
@@ -444,6 +454,8 @@ test("a stored backlog round-trips its blocks in wire order", () => {
     tracks: [],
     schedule: [],
     dues: [],
+    cycleReviews: [],
+    goalOutcomes: [],
   });
   assert.ok(stored);
   const first = stored.goals[0];
@@ -528,6 +540,7 @@ test("overlay changes only the goal a command touches", () => {
     [],
     [],
     [],
+    emptyReviewPlanNotes(),
     [
       {
         idempotencyKey: "k",
@@ -587,6 +600,7 @@ test("taking an acceptance applies the head command and a past receipt does not 
     tracks: [],
     schedule: [],
     dues: [],
+    notes: emptyReviewPlanNotes(),
     pending: [
       {
         idempotencyKey: "k",
@@ -612,6 +626,7 @@ test("taking an acceptance applies the head command and a past receipt does not 
       tracks: [],
       schedule: [],
       dues: [],
+      notes: emptyReviewPlanNotes(),
       pending: model.pending,
     },
     4,
@@ -621,6 +636,7 @@ test("taking an acceptance applies the head command and a past receipt does not 
     [],
     [],
     [],
+    emptyReviewPlanNotes(),
   );
   assert.equal(replaced.goals.get(goalA.id), taken.goals.get(goalA.id));
   assert.equal(emptyBacklog().version, 0);
@@ -672,6 +688,8 @@ test("decodes a plan snapshot query and closed PlanSnapshot body", () => {
     tracks: [],
     schedule: [],
     dues: [],
+    cycleReviews: [],
+    goalOutcomes: [],
   };
   assert.deepEqual(parsePlanSnapshot(body), body);
   assert.deepEqual(parsePlanSnapshotRead({ version: 8, result: body }), {
@@ -761,6 +779,7 @@ test("setParent adds the dependency edge and the parent link", () => {
     tracks: [],
     schedule: [],
     dues: [],
+    notes: emptyReviewPlanNotes(),
     pending: [
       {
         idempotencyKey: "p1",
@@ -793,6 +812,7 @@ test("removing a dependency that carried a parent drops that parent link", () =>
     tracks: [],
     schedule: [],
     dues: [],
+    notes: emptyReviewPlanNotes(),
     pending: [
       {
         idempotencyKey: "r1",
@@ -822,6 +842,7 @@ test("unsetParent keeps the dependency edge", () => {
     tracks: [],
     schedule: [],
     dues: [],
+    notes: emptyReviewPlanNotes(),
     pending: [
       {
         idempotencyKey: "u1",
@@ -849,6 +870,7 @@ test("removing a goal drops parent links that touch it", () => {
     tracks: [],
     schedule: [],
     dues: [],
+    notes: emptyReviewPlanNotes(),
     pending: [
       { idempotencyKey: "r", mutation: { kind: "removeGoal", goal: goalA.id } },
     ],
@@ -869,6 +891,8 @@ test("a stored backlog round-trips its parents", () => {
     tracks: [],
     schedule: [],
     dues: [],
+    cycleReviews: [],
+    goalOutcomes: [],
   });
   assert.ok(stored);
   assert.deepEqual(stored.parents, [{ child: "goal-a", parent: "goal-b" }]);

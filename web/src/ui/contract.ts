@@ -3,6 +3,7 @@ import type { DependencyEdge } from "../domain/dependencies.ts";
 import type { GoalRecord, GoalState } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { PlanRecord } from "../domain/plans.ts";
+import type { CycleRemark, ReviewPlanNotes } from "../domain/review.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { CycleInterval, WireTrackRow } from "../domain/tracks.ts";
 
@@ -56,6 +57,12 @@ export type ViewActions = {
   unsetSchedule(plan: string, goal: string): void;
   setDue(plan: string, goal: string, due: WireDateTime): void;
   unsetDue(plan: string, goal: string): void;
+  setCycleOutcome(plan: string, cycle: string, outcome: string): void;
+  setGoalOutcome(plan: string, goal: string, outcome: string): void;
+  appendCycleRemark(plan: string, cycle: string, remark: CycleRemark): void;
+  popCycleRemark(plan: string, cycle: string): void;
+  finishCycle(plan: string, cycle: string): void;
+  unfinishCycle(plan: string, cycle: string): void;
   addTrack(plan: string): void;
   removeTrack(plan: string, track: string): void;
   moveTrack(plan: string, track: string, index: number): void;
@@ -91,6 +98,7 @@ export type View = {
     tracks: readonly WireTrackRow[],
     schedule: readonly SchedulePlacement[],
     dues: readonly DueRow[],
+    notes: ReviewPlanNotes,
     timeZone: string | null,
   ): void;
 };

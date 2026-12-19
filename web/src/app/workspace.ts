@@ -9,11 +9,14 @@ import {
   addGoal,
   addRequirement,
   addTrack,
+  appendCycleRemark,
   editGoal,
   enqueuePlanCreation,
+  finishCycle,
   loadPlan,
   moveCycle,
   moveTrack,
+  popCycleRemark,
   puntGoal,
   putGoal,
   removeCycle,
@@ -23,10 +26,13 @@ import {
   type Session,
   type SessionSink,
   setCycleInterval,
+  setCycleOutcome,
   setDue,
+  setGoalOutcome,
   setGoalState,
   setParent,
   setSchedule,
+  unfinishCycle,
   unsetDue,
   unsetParent,
   unsetSchedule,
@@ -53,6 +59,16 @@ export type WorkspaceHandle = {
   unsetSchedule(plan: string, goal: string): void;
   setDue(plan: string, goal: string, due: WireDateTime): void;
   unsetDue(plan: string, goal: string): void;
+  setCycleOutcome(plan: string, cycle: string, outcome: string): void;
+  setGoalOutcome(plan: string, goal: string, outcome: string): void;
+  appendCycleRemark(
+    plan: string,
+    cycle: string,
+    remark: { readonly atMs: number; readonly text: string },
+  ): void;
+  popCycleRemark(plan: string, cycle: string): void;
+  finishCycle(plan: string, cycle: string): void;
+  unfinishCycle(plan: string, cycle: string): void;
   addTrack(plan: string): void;
   removeTrack(plan: string, track: string): void;
   moveTrack(plan: string, track: string, index: number): void;
@@ -137,6 +153,34 @@ export class Workspace implements WorkspaceHandle {
 
   unsetDue(plan: string, goal: string): void {
     unsetDue(this.session, this.sink, plan, goal);
+  }
+
+  setCycleOutcome(plan: string, cycle: string, outcome: string): void {
+    setCycleOutcome(this.session, this.sink, plan, cycle, outcome);
+  }
+
+  setGoalOutcome(plan: string, goal: string, outcome: string): void {
+    setGoalOutcome(this.session, this.sink, plan, goal, outcome);
+  }
+
+  appendCycleRemark(
+    plan: string,
+    cycle: string,
+    remark: { readonly atMs: number; readonly text: string },
+  ): void {
+    appendCycleRemark(this.session, this.sink, plan, cycle, remark);
+  }
+
+  popCycleRemark(plan: string, cycle: string): void {
+    popCycleRemark(this.session, this.sink, plan, cycle);
+  }
+
+  finishCycle(plan: string, cycle: string): void {
+    finishCycle(this.session, this.sink, plan, cycle);
+  }
+
+  unfinishCycle(plan: string, cycle: string): void {
+    unfinishCycle(this.session, this.sink, plan, cycle);
   }
 
   addTrack(plan: string): void {
@@ -235,6 +279,22 @@ export class IdleWorkspace implements WorkspaceHandle {
   setDue(_plan: string, _goal: string, _due: WireDateTime): void {}
 
   unsetDue(_plan: string, _goal: string): void {}
+
+  setCycleOutcome(_plan: string, _cycle: string, _outcome: string): void {}
+
+  setGoalOutcome(_plan: string, _goal: string, _outcome: string): void {}
+
+  appendCycleRemark(
+    _plan: string,
+    _cycle: string,
+    _remark: { readonly atMs: number; readonly text: string },
+  ): void {}
+
+  popCycleRemark(_plan: string, _cycle: string): void {}
+
+  finishCycle(_plan: string, _cycle: string): void {}
+
+  unfinishCycle(_plan: string, _cycle: string): void {}
 
   addTrack(_plan: string): void {}
 

@@ -19,6 +19,18 @@ export type ReviewPlanNotes = {
   readonly goalOutcomes: ReadonlyMap<string, string>;
 };
 
+export type CycleReviewRow = {
+  readonly cycle: string;
+  readonly outcome: string;
+  readonly remarks: readonly CycleRemark[];
+  readonly finished: boolean;
+};
+
+export type GoalOutcomeRow = {
+  readonly goal: string;
+  readonly outcome: string;
+};
+
 export type ReviewBucketGoal = {
   readonly goal: GoalRecord;
   readonly kind: "finished" | "unfinished";
@@ -36,6 +48,45 @@ export function emptyReviewPlanNotes(): ReviewPlanNotes {
     cycles: new Map(),
     goalOutcomes: new Map(),
   };
+}
+
+export function reviewNotesFromRows(input: {
+  readonly cycleReviews: readonly CycleReviewRow[];
+  readonly goalOutcomes: readonly GoalOutcomeRow[];
+}): ReviewPlanNotes {
+  const cycles = new Map<string, ReviewCycleNotes>();
+  for (const row of input.cycleReviews) {
+    cycles.set(row.cycle, {
+      outcome: row.outcome,
+      remarks: row.remarks,
+      finished: row.finished,
+    });
+  }
+  const goalOutcomes = new Map<string, string>();
+  for (const row of input.goalOutcomes) {
+    goalOutcomes.set(row.goal, row.outcome);
+  }
+  return { cycles, goalOutcomes };
+}
+
+export function cycleReviewRows(
+  notes: ReviewPlanNotes,
+): readonly CycleReviewRow[] {
+  return [...notes.cycles.entries()].map(([cycle, row]) => ({
+    cycle,
+    outcome: row.outcome,
+    remarks: row.remarks,
+    finished: row.finished,
+  }));
+}
+
+export function goalOutcomeRows(
+  notes: ReviewPlanNotes,
+): readonly GoalOutcomeRow[] {
+  return [...notes.goalOutcomes.entries()].map(([goal, outcome]) => ({
+    goal,
+    outcome,
+  }));
 }
 
 export function cycleNotesOf(
@@ -125,6 +176,26 @@ export function withUnfinishedCycle(
     finished: false,
   });
   return { cycles, goalOutcomes: notes.goalOutcomes };
+}
+
+export function withoutCycleNotes(
+  notes: ReviewPlanNotes,
+  cycle: string,
+): ReviewPlanNotes {
+  if (!notes.cycles.has(cycle)) return notes;
+  const cycles = new Map(notes.cycles);
+  cycles.delete(cycle);
+  return { cycles, goalOutcomes: notes.goalOutcomes };
+}
+
+export function withoutGoalOutcome(
+  notes: ReviewPlanNotes,
+  goal: string,
+): ReviewPlanNotes {
+  if (!notes.goalOutcomes.has(goal)) return notes;
+  const goalOutcomes = new Map(notes.goalOutcomes);
+  goalOutcomes.delete(goal);
+  return { cycles: notes.cycles, goalOutcomes };
 }
 
 export function withRemarksPopped(

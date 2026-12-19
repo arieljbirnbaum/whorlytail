@@ -731,7 +731,9 @@ planSnapshotQuery = withAppAndServer $ \app testServer -> do
                          ]
                      ],
                 "schedule" .= [object ["goal" .= goal, "cycle" .= cycleUri]],
-                "dues" .= [object ["goal" .= goal, "due" .= wall "2026-12-12T17:00:00"]]
+                "dues" .= [object ["goal" .= goal, "due" .= wall "2026-12-12T17:00:00"]],
+                "cycleReviews" .= ([] :: [Value]),
+                "goalOutcomes" .= ([] :: [Value])
               ]
         ]
     )

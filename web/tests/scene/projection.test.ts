@@ -7,6 +7,7 @@ import {
   centeredTrackIndex,
   clampTrackOriginX,
   instantToY,
+  jumpCameraToCycle,
   jumpCameraToNow,
   layoutTrackColumns,
   RHYTHM_HEIGHT_PX,
@@ -159,6 +160,26 @@ test("jump to now recenters the viewed instant", () => {
   });
   assert.equal(jumped.viewedInstantMs, 5000);
   assert.equal(jumped.trackOriginX, 40);
+});
+
+test("jump to cycle centers the viewed instant on that cycle", () => {
+  const start = Date.parse("2026-12-08T00:00:00.000Z");
+  const end = Date.parse("2026-12-15T00:00:00.000Z");
+  const jumped = jumpCameraToCycle({
+    camera: { viewedInstantMs: 1000, trackOriginX: 40 },
+    tracks: [
+      {
+        track: "t/week",
+        cycles: [{ cycle: "c/week", interval: fixedInterval(start, end) }],
+      },
+    ],
+    cycle: "c/week",
+    viewportWidth: 800,
+    padX: 12,
+    minColumnWidth: 148,
+  });
+  assert.ok(jumped);
+  assert.equal(jumped.viewedInstantMs, (start + end) / 2);
 });
 
 test("viewport may show a subset of tracks", () => {

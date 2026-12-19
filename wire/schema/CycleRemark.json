@@ -1,0 +1,21 @@
+{
+  "$comment": "CycleRemark",
+  "additionalProperties": false,
+  "properties": {
+    "atMs": {
+      "$comment": "Remark instant in Unix milliseconds",
+      "maximum": 9223372036854775807,
+      "minimum": -9223372036854775808,
+      "type": "integer"
+    },
+    "text": {
+      "$comment": "Remark body",
+      "type": "string"
+    }
+  },
+  "required": [
+    "text",
+    "atMs"
+  ],
+  "type": "object"
+}

@@ -34,6 +34,7 @@ const emit = defineEmits<{
   finish: [cycle: string];
   punt: [goal: string];
   "update:state": [goal: string, state: GoalState];
+  jumpToPlan: [cycle: string];
 }>();
 
 const seating = ref(false);
@@ -87,6 +88,10 @@ watch(
 
 function onClose(): void {
   emit("close");
+}
+
+function onJumpToPlan(): void {
+  emit("jumpToPlan", props.cycle);
 }
 
 function onCycleOutcome(event: Event): void {
@@ -184,14 +189,24 @@ function playClack(): void {
           {{ intervalLabel }}
         </p>
       </div>
-      <button
-        type="button"
-        id="review-close"
-        class="ghost"
-        @click="onClose"
-      >
-        Close review
-      </button>
+      <div class="review-toolbar-acts">
+        <button
+          type="button"
+          id="review-jump-plan"
+          class="ghost"
+          @click="onJumpToPlan"
+        >
+          Jump to Plan
+        </button>
+        <button
+          type="button"
+          id="review-close"
+          class="ghost"
+          @click="onClose"
+        >
+          Close review
+        </button>
+      </div>
     </div>
 
     <div id="review-body" class="review-body">
@@ -212,6 +227,23 @@ function playClack(): void {
         ></textarea>
       </label>
 
+      <section class="review-bucket" data-bucket="finished">
+        <h4>Finished</h4>
+        <p v-if="buckets.finished.length === 0" class="empty">None</p>
+        <div v-else class="review-rows">
+          <ReviewGoalRow
+            v-for="goal in buckets.finished"
+            :key="goal.id"
+            :goal="goal"
+            bucket="finished"
+            :notes="notes"
+            :prominent-punt="false"
+            @update:state="emit('update:state', goal.id, $event)"
+            @update:outcome="emit('update:goalOutcome', goal.id, $event)"
+          />
+        </div>
+      </section>
+
       <section class="review-bucket" data-bucket="unfinished">
         <h4>Unfinished</h4>
         <p v-if="buckets.unfinished.length === 0" class="empty">None</p>
@@ -226,23 +258,6 @@ function playClack(): void {
             @update:state="emit('update:state', goal.id, $event)"
             @update:outcome="emit('update:goalOutcome', goal.id, $event)"
             @punt="emit('punt', goal.id)"
-          />
-        </div>
-      </section>
-
-      <section class="review-bucket" data-bucket="finished">
-        <h4>Finished</h4>
-        <p v-if="buckets.finished.length === 0" class="empty">None</p>
-        <div v-else class="review-rows">
-          <ReviewGoalRow
-            v-for="goal in buckets.finished"
-            :key="goal.id"
-            :goal="goal"
-            bucket="finished"
-            :notes="notes"
-            :prominent-punt="false"
-            @update:state="emit('update:state', goal.id, $event)"
-            @update:outcome="emit('update:goalOutcome', goal.id, $event)"
           />
         </div>
       </section>

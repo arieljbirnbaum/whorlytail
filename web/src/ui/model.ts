@@ -10,17 +10,9 @@ import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { PlanRecord } from "../domain/plans.ts";
 import {
-  cycleNotesOf,
   emptyReviewPlanNotes,
   finishedCycleIds,
-  goalOutcomeOf,
   type ReviewPlanNotes,
-  withAppendedRemark,
-  withCycleOutcome,
-  withFinishedCycle,
-  withGoalOutcome,
-  withRemarksPopped,
-  withUnfinishedCycle,
 } from "../domain/review.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
@@ -30,11 +22,6 @@ import {
   loadFocusOpen,
   saveFocusOpen,
 } from "../persist/focus.ts";
-import {
-  browserReviewStorage,
-  loadReviewPlanNotes,
-  saveReviewPlanNotes,
-} from "../persist/review.ts";
 import type { BoardPaintInput } from "../scene/board.ts";
 import { matchingGoalIds } from "../scene/tray-layout.ts";
 import type { NoticeTone, PlanPhase } from "./contract.ts";
@@ -99,10 +86,6 @@ export type UiModel = {
   toggleFocus(): void;
   openReview(cycle: string): void;
   closeReview(): void;
-  setCycleOutcome(cycle: string, outcome: string): void;
-  setGoalOutcome(goal: string, outcome: string): void;
-  appendCycleRemark(cycle: string, text: string, atMs: number): void;
-  finishCycle(cycle: string): void;
   openGoalEdit(goal: string | null): void;
   closeGoalEdit(): void;
   closeFirstGoal(): void;
@@ -150,7 +133,6 @@ export function createUiModel(): UiModel {
   const timeZone = ref<string | null>(null);
   const undoStack = new UndoStack();
   const undoEpoch = ref(0);
-  let reviewingHistory = false;
   let hintTimer: ReturnType<typeof setTimeout> | null = null;
 
   undoStack.subscribe(() => {
@@ -270,12 +252,6 @@ export function createUiModel(): UiModel {
     })}`;
   });
 
-  function persistReviewNotes(): void {
-    const openId = plan.value?.plan;
-    if (openId === undefined) return;
-    saveReviewPlanNotes(openId, reviewNotes.value, browserReviewStorage());
-  }
-
   function setOpenPlan(next: PlanRecord | null, phase: PlanPhase | null): void {
     const previousId = plan.value?.plan ?? null;
     const nextId = next?.plan ?? null;
@@ -302,7 +278,6 @@ export function createUiModel(): UiModel {
     }
     firstGoalOpen.value = false;
     focusOpen.value = loadFocusOpen(next.plan, browserFocusStorage());
-    reviewNotes.value = loadReviewPlanNotes(next.plan, browserReviewStorage());
   }
 
   function setFocusOpen(open: boolean): void {
@@ -327,127 +302,6 @@ export function createUiModel(): UiModel {
 
   function closeReview(): void {
     reviewCycle.value = null;
-  }
-
-  function setCycleOutcome(cycle: string, outcome: string): void {
-    const before = cycleNotesOf(reviewNotes.value, cycle).outcome;
-    if (before === outcome) return;
-    reviewNotes.value = withCycleOutcome(reviewNotes.value, cycle, outcome);
-    persistReviewNotes();
-    if (reviewingHistory) return;
-    undoStack.pushCoalesced({
-      key: `cycleOutcome:${cycle}`,
-      windowMs: 500,
-      entry: {
-        label: "Cycle outcome",
-        undo: () => {
-          reviewingHistory = true;
-          try {
-            setCycleOutcome(cycle, before);
-          } finally {
-            reviewingHistory = false;
-          }
-        },
-        redo: () => {
-          reviewingHistory = true;
-          try {
-            setCycleOutcome(cycle, outcome);
-          } finally {
-            reviewingHistory = false;
-          }
-        },
-      },
-    });
-  }
-
-  function setGoalOutcome(goal: string, outcome: string): void {
-    const before = goalOutcomeOf(reviewNotes.value, goal);
-    if (before === outcome) return;
-    reviewNotes.value = withGoalOutcome(reviewNotes.value, goal, outcome);
-    persistReviewNotes();
-    if (reviewingHistory) return;
-    undoStack.pushCoalesced({
-      key: `goalOutcome:${goal}`,
-      windowMs: 500,
-      entry: {
-        label: "Goal outcome",
-        undo: () => {
-          reviewingHistory = true;
-          try {
-            setGoalOutcome(goal, before);
-          } finally {
-            reviewingHistory = false;
-          }
-        },
-        redo: () => {
-          reviewingHistory = true;
-          try {
-            setGoalOutcome(goal, outcome);
-          } finally {
-            reviewingHistory = false;
-          }
-        },
-      },
-    });
-  }
-
-  function appendCycleRemark(cycle: string, text: string, atMs: number): void {
-    const trimmed = text.trim();
-    if (trimmed.length === 0) return;
-    reviewNotes.value = withAppendedRemark(reviewNotes.value, cycle, {
-      atMs,
-      text: trimmed,
-    });
-    persistReviewNotes();
-    if (reviewingHistory) return;
-    undoStack.push({
-      label: "Cycle remark",
-      undo: () => {
-        reviewingHistory = true;
-        try {
-          reviewNotes.value = withRemarksPopped(reviewNotes.value, cycle);
-          persistReviewNotes();
-        } finally {
-          reviewingHistory = false;
-        }
-      },
-      redo: () => {
-        reviewingHistory = true;
-        try {
-          appendCycleRemark(cycle, trimmed, atMs);
-        } finally {
-          reviewingHistory = false;
-        }
-      },
-    });
-  }
-
-  function finishCycle(cycle: string): void {
-    const prior = cycleNotesOf(reviewNotes.value, cycle);
-    if (prior.finished) return;
-    reviewNotes.value = withFinishedCycle(reviewNotes.value, cycle);
-    persistReviewNotes();
-    if (reviewingHistory) return;
-    undoStack.push({
-      label: "Finish cycle",
-      undo: () => {
-        reviewingHistory = true;
-        try {
-          reviewNotes.value = withUnfinishedCycle(reviewNotes.value, cycle);
-          persistReviewNotes();
-        } finally {
-          reviewingHistory = false;
-        }
-      },
-      redo: () => {
-        reviewingHistory = true;
-        try {
-          finishCycle(cycle);
-        } finally {
-          reviewingHistory = false;
-        }
-      },
-    });
   }
 
   function openGoalEdit(goal: string | null): void {
@@ -575,10 +429,6 @@ export function createUiModel(): UiModel {
     toggleFocus,
     openReview,
     closeReview,
-    setCycleOutcome,
-    setGoalOutcome,
-    appendCycleRemark,
-    finishCycle,
     openGoalEdit,
     closeGoalEdit,
     closeFirstGoal,
