@@ -6,7 +6,7 @@ import type { SchedulePlacement } from "../domain/schedule.ts";
 export const TRAY_NODE_WIDTH = 216;
 export const TRAY_NODE_HEIGHT = 34;
 export const TRAY_LEVEL_GAP = 28;
-export const TRAY_ROW_GAP = 8;
+export const TRAY_ROW_GAP = 16;
 export const TRAY_COMPONENT_GAP = 18;
 export const TRAY_PAD = 12;
 
@@ -17,6 +17,7 @@ export type TrayNodeLayout = {
 };
 
 export type TrayComponentLayout = {
+  readonly id: string;
   readonly goals: readonly string[];
   readonly nodes: readonly TrayNodeLayout[];
   readonly levelCount: number;
@@ -29,9 +30,16 @@ export type TrayGraphLayout = {
 
 export type TrayNodeRect = {
   readonly goal: string;
+  readonly componentId: string;
   readonly x: number;
   readonly y: number;
   readonly width: number;
+  readonly height: number;
+};
+
+export type TrayComponentBand = {
+  readonly id: string;
+  readonly top: number;
   readonly height: number;
 };
 
@@ -73,6 +81,7 @@ export function layoutTrayGraph(input: {
     layoutComponent({
       memberIds,
       parentOf,
+      blocks: input.blocks,
       goals: input.goals,
     }),
   );
@@ -112,7 +121,7 @@ export function stackComponents(input: {
   readonly trayTop: number;
   readonly trayHeight: number;
   readonly scrollY: number;
-  readonly scrollXByComponent: ReadonlyMap<number, number>;
+  readonly scrollXByComponent: ReadonlyMap<string, number>;
   readonly trayWidth: number;
 }): readonly TrayNodeRect[] {
   const metrics = blockMetrics(input.components, input.trayWidth);
@@ -136,9 +145,10 @@ export function stackComponents(input: {
         if (node === undefined) continue;
         const column = offset % columns;
         const row = Math.floor(offset / columns);
-        const scrollX = input.scrollXByComponent.get(item.index) ?? 0;
+        const scrollX = input.scrollXByComponent.get(item.component.id) ?? 0;
         rects.push({
           goal: node.goal,
+          componentId: item.component.id,
           x: TRAY_PAD + column * (chip + TRAY_ROW_GAP) - scrollX,
           y: originY + row * (TRAY_NODE_HEIGHT + TRAY_ROW_GAP),
           width: chip,
@@ -147,10 +157,11 @@ export function stackComponents(input: {
       }
       continue;
     }
-    const scrollX = input.scrollXByComponent.get(block.index) ?? 0;
+    const scrollX = input.scrollXByComponent.get(block.component.id) ?? 0;
     for (const node of block.component.nodes) {
       rects.push({
         goal: node.goal,
+        componentId: block.component.id,
         x: TRAY_PAD + node.level * (TRAY_NODE_WIDTH + TRAY_LEVEL_GAP) - scrollX,
         y: originY + node.row * (TRAY_NODE_HEIGHT + TRAY_ROW_GAP),
         width: TRAY_NODE_WIDTH,
@@ -161,51 +172,14 @@ export function stackComponents(input: {
   return rects;
 }
 
-export function trayContentHeight(input: {
-  readonly components: readonly TrayComponentLayout[];
-  readonly trayWidth: number;
-}): number {
-  if (input.components.length === 0) return 0;
-  return stackHeight(input) + TRAY_PAD * 2;
-}
-
-export type TrayBlock =
-  | {
-      readonly kind: "flow";
-      readonly top: number;
-      readonly height: number;
-      readonly items: readonly {
-        readonly index: number;
-        readonly component: TrayComponentLayout;
-      }[];
-    }
-  | {
-      readonly kind: "graph";
-      readonly top: number;
-      readonly height: number;
-      readonly index: number;
-      readonly component: TrayComponentLayout;
-    };
-
-export function planTrayBlocks(input: {
-  readonly components: readonly TrayComponentLayout[];
-  readonly trayWidth: number;
-}): readonly TrayBlock[] {
-  return blockMetrics(input.components, input.trayWidth).blocks;
-}
-
-export function trayComponentIndexAt(input: {
+export function stackComponentBands(input: {
   readonly components: readonly TrayComponentLayout[];
   readonly dock: "top" | "bottom";
   readonly trayTop: number;
   readonly trayHeight: number;
   readonly scrollY: number;
-  readonly scrollXByComponent: ReadonlyMap<number, number>;
   readonly trayWidth: number;
-  readonly x: number;
-  readonly y: number;
-}): number | null {
-  if (input.components.length === 0) return null;
+}): readonly TrayComponentBand[] {
   const metrics = blockMetrics(input.components, input.trayWidth);
   const contentTop =
     input.dock === "bottom"
@@ -215,35 +189,81 @@ export function trayComponentIndexAt(input: {
         TRAY_PAD -
         metrics.height +
         input.scrollY;
-  const chip = trayChipWidth(input.trayWidth);
-  const columns = flowColumnCount(input.trayWidth);
+  const bands: TrayComponentBand[] = [];
   for (const block of metrics.blocks) {
-    const originY = contentTop + block.top;
-    const bandBottom = originY + block.height;
-    if (input.y < originY || input.y > bandBottom) continue;
-    if (block.kind === "graph") return block.index;
-    for (const [offset, item] of block.items.entries()) {
-      const column = offset % columns;
-      const row = Math.floor(offset / columns);
-      const scrollX = input.scrollXByComponent.get(item.index) ?? 0;
-      const chipX = TRAY_PAD + column * (chip + TRAY_ROW_GAP) - scrollX;
-      const chipY = originY + row * (TRAY_NODE_HEIGHT + TRAY_ROW_GAP);
-      if (
-        input.x >= chipX &&
-        input.x <= chipX + chip &&
-        input.y >= chipY &&
-        input.y <= chipY + TRAY_NODE_HEIGHT
-      ) {
-        return item.index;
+    const top = contentTop + block.top;
+    if (block.kind === "flow") {
+      for (const item of block.items) {
+        bands.push({
+          id: item.component.id,
+          top,
+          height: block.height,
+        });
       }
+      continue;
     }
-    return null;
+    bands.push({
+      id: block.component.id,
+      top,
+      height: block.height,
+    });
   }
-  return null;
+  return bands;
+}
+
+export function trayContentHeight(input: {
+  readonly components: readonly TrayComponentLayout[];
+  readonly trayWidth: number;
+}): number {
+  if (input.components.length === 0) return 0;
+  return stackHeight(input) + TRAY_PAD * 2;
+}
+
+export function trayComponentIdAt(input: {
+  readonly components: readonly TrayComponentLayout[];
+  readonly dock: "top" | "bottom";
+  readonly trayTop: number;
+  readonly trayHeight: number;
+  readonly scrollY: number;
+  readonly scrollXByComponent: ReadonlyMap<string, number>;
+  readonly trayWidth: number;
+  readonly x: number;
+  readonly y: number;
+}): string | null {
+  if (input.components.length === 0) return null;
+  const rects = stackComponents({
+    components: input.components,
+    dock: input.dock,
+    trayTop: input.trayTop,
+    trayHeight: input.trayHeight,
+    scrollY: input.scrollY,
+    scrollXByComponent: input.scrollXByComponent,
+    trayWidth: input.trayWidth,
+  });
+  const hit = rects.find(
+    (rect) =>
+      input.y >= rect.y &&
+      input.y <= rect.y + rect.height &&
+      input.x >= rect.x &&
+      input.x <= rect.x + rect.width,
+  );
+  if (hit !== undefined) return hit.componentId;
+  const bands = stackComponentBands({
+    components: input.components,
+    dock: input.dock,
+    trayTop: input.trayTop,
+    trayHeight: input.trayHeight,
+    scrollY: input.scrollY,
+    trayWidth: input.trayWidth,
+  });
+  const band = bands.find(
+    (item) => input.y >= item.top && input.y <= item.top + item.height,
+  );
+  if (band === undefined) return null;
+  return band.id;
 }
 
 type FlowItem = {
-  readonly index: number;
   readonly component: TrayComponentLayout;
 };
 
@@ -258,7 +278,6 @@ type BlockMetric =
       readonly kind: "graph";
       readonly top: number;
       readonly height: number;
-      readonly index: number;
       readonly component: TrayComponentLayout;
     };
 
@@ -287,9 +306,9 @@ function blockMetrics(
     pending = [];
   };
 
-  for (const [index, component] of components.entries()) {
+  for (const component of components) {
     if (isTraySingleton(component)) {
-      pending.push({ index, component });
+      pending.push({ component });
       continue;
     }
     flush();
@@ -299,7 +318,6 @@ function blockMetrics(
       kind: "graph",
       top: cursor,
       height,
-      index,
       component,
     });
     cursor += height;
@@ -395,6 +413,7 @@ export function matchingGoalIds(input: {
 function layoutComponent(input: {
   readonly memberIds: readonly string[];
   readonly parentOf: ReadonlyMap<string, string>;
+  readonly blocks: readonly DependencyEdge[];
   readonly goals: ReadonlyMap<string, GoalRecord>;
 }): TrayComponentLayout {
   const memberSet = new Set(input.memberIds);
@@ -431,6 +450,19 @@ function layoutComponent(input: {
       const rightParent = input.parentOf.get(right) ?? "";
       if (leftParent !== rightParent)
         return leftParent.localeCompare(rightParent);
+      const leftRank = blockedDepth({
+        goal: left,
+        memberSet,
+        blocks: input.blocks,
+        seen: new Set(),
+      });
+      const rightRank = blockedDepth({
+        goal: right,
+        memberSet,
+        blocks: input.blocks,
+        seen: new Set(),
+      });
+      if (leftRank !== rightRank) return leftRank - rightRank;
       return compareGoalTitles(left, right, input.goals);
     });
     for (const [row, goal] of bucket.entries()) {
@@ -440,11 +472,44 @@ function layoutComponent(input: {
   }
 
   return {
+    id: trayComponentId(input.memberIds),
     goals: input.memberIds,
     nodes,
     levelCount: maxLevel + 1,
     rowCount: maxRow + 1,
   };
+}
+
+export function trayComponentId(goals: readonly string[]): string {
+  const sorted = [...goals].sort((left, right) => left.localeCompare(right));
+  const first = sorted[0];
+  return first === undefined ? "" : first;
+}
+
+function blockedDepth(input: {
+  readonly goal: string;
+  readonly memberSet: ReadonlySet<string>;
+  readonly blocks: readonly DependencyEdge[];
+  readonly seen: Set<string>;
+}): number {
+  if (input.seen.has(input.goal)) return 0;
+  input.seen.add(input.goal);
+  let deepest = 0;
+  for (const edge of input.blocks) {
+    if (edge.blocked !== input.goal) continue;
+    if (!input.memberSet.has(edge.blocker)) continue;
+    deepest = Math.max(
+      deepest,
+      1 +
+        blockedDepth({
+          goal: edge.blocker,
+          memberSet: input.memberSet,
+          blocks: input.blocks,
+          seen: input.seen,
+        }),
+    );
+  }
+  return deepest;
 }
 
 function ancestryDepth(input: {

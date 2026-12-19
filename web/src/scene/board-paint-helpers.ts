@@ -4,9 +4,11 @@ import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import { goalTitleIsUntitled, goalTitleLabel } from "../ui/labels.ts";
+import { planTintSlot } from "./plan-signals.ts";
 import { CALENDAR_NARROW_VIEWPORT_PX } from "./projection.ts";
 
 export type BoardPaintInput = {
+  readonly planId: string;
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly blocks: readonly DependencyEdge[];
   readonly parents: readonly ParentLink[];
@@ -35,20 +37,42 @@ export function calendarPadLeft(viewportWidth: number): number {
   return CALENDAR_PAD_X;
 }
 export const COLUMN_GAP = 6;
-export const TRAY_FRACTION = 0.3;
-export const TRAY_MAX_HEIGHT = 220;
-export const TRAY_MIN_HEIGHT = 120;
+export const TRAY_MIN_HEIGHT = 88;
+export const TRAY_COLLAPSED_HEIGHT = 28;
+export const TRAY_HANDLE_PAD = 28;
+export const TRAY_ADAPTIVE_MAX = 360;
 
-export function trayBand(
-  dock: "top" | "bottom",
-  height: number,
-): { readonly top: number; readonly height: number } {
-  const trayHeight = Math.min(
-    TRAY_MAX_HEIGHT,
-    Math.max(TRAY_MIN_HEIGHT, Math.floor(height * TRAY_FRACTION)),
+export type TrayBandInput = {
+  readonly dock: "top" | "bottom";
+  readonly viewportHeight: number;
+  readonly contentHeight: number;
+  readonly userHeight: number | null;
+  readonly collapsed: boolean;
+};
+
+export function trayBand(input: TrayBandInput): {
+  readonly top: number;
+  readonly height: number;
+} {
+  const maxOpen = Math.max(
+    TRAY_MIN_HEIGHT,
+    Math.floor(input.viewportHeight * 0.7),
   );
+  let trayHeight = TRAY_COLLAPSED_HEIGHT;
+  if (!input.collapsed) {
+    const adaptiveCap = Math.min(
+      TRAY_ADAPTIVE_MAX,
+      Math.max(TRAY_MIN_HEIGHT, Math.floor(input.viewportHeight * 0.45)),
+    );
+    const adaptive = Math.min(
+      adaptiveCap,
+      Math.max(TRAY_MIN_HEIGHT, input.contentHeight + TRAY_HANDLE_PAD),
+    );
+    const requested = input.userHeight === null ? adaptive : input.userHeight;
+    trayHeight = Math.min(maxOpen, Math.max(TRAY_MIN_HEIGHT, requested));
+  }
   return {
-    top: dock === "top" ? 0 : height - trayHeight,
+    top: input.dock === "top" ? 0 : input.viewportHeight - trayHeight,
     height: trayHeight,
   };
 }
@@ -65,14 +89,14 @@ export function cssHex(name: string): number {
   return Number.parseInt(digits, 16);
 }
 
-export function planTintAt(index: number): number {
-  const names = [
+export function planTintForPlan(planId: string): number {
+  const names: readonly string[] = [
     "--wt-plan-tint-0",
     "--wt-plan-tint-1",
     "--wt-plan-tint-2",
     "--wt-plan-tint-3",
-  ] as const;
-  const name = names[index % names.length];
+  ];
+  const name = names[planTintSlot(planId)];
   if (name === undefined) return cssHex("--wt-plan-tint-0");
   return cssHex(name);
 }

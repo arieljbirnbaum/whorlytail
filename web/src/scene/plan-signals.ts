@@ -1,0 +1,203 @@
+import { resolveInstantMs } from "../domain/datetime.ts";
+import type { DependencyEdge } from "../domain/dependencies.ts";
+import { type GoalRecord, isFinished } from "../domain/goals.ts";
+import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
+import { findCycleTrack, type WireTrackRow } from "../domain/tracks.ts";
+import { cycleBoundsMs } from "./projection.ts";
+
+export type PlanDueAnchor = {
+  readonly goal: string;
+  readonly track: string;
+  readonly cycle: string;
+  readonly dueMs: number;
+  readonly strain: boolean;
+};
+
+export type PlanTensionEdge = {
+  readonly edge: DependencyEdge;
+  readonly blockerCycle: string;
+  readonly blockedCycle: string;
+};
+
+export type PlanUbTarget =
+  | {
+      readonly kind: "cycle";
+      readonly cycle: string;
+      readonly track: string;
+      readonly instantMs: number;
+      readonly unfinishedCount: number;
+    }
+  | {
+      readonly kind: "goal";
+      readonly goal: string;
+      readonly track: string | null;
+      readonly instantMs: number;
+    };
+
+export function planDueAnchors(input: {
+  readonly dues: readonly DueRow[];
+  readonly schedule: readonly SchedulePlacement[];
+  readonly tracks: readonly WireTrackRow[];
+  readonly goals: ReadonlyMap<string, GoalRecord>;
+  readonly nowMs: number;
+}): readonly PlanDueAnchor[] {
+  const scheduleByGoal = scheduleMap(input.schedule);
+  const anchors: PlanDueAnchor[] = [];
+  for (const row of input.dues) {
+    const cycle = scheduleByGoal.get(row.goal);
+    if (cycle === undefined) continue;
+    const track = findCycleTrack(input.tracks, cycle);
+    if (track === null) continue;
+    const dueMs = resolveInstantMs(row.due);
+    if (dueMs === null) continue;
+    const bounds = cycleBoundsOnTracks(input.tracks, cycle);
+    const record = input.goals.get(row.goal);
+    const unfinished = record === undefined || !isFinished(record.state);
+    const overdue = unfinished && dueMs < input.nowMs;
+    const scheduledPastDue =
+      unfinished && bounds !== null && bounds.startMs > dueMs;
+    anchors.push({
+      goal: row.goal,
+      track,
+      cycle,
+      dueMs,
+      strain: overdue || scheduledPastDue,
+    });
+  }
+  anchors.sort((left, right) => {
+    if (left.dueMs !== right.dueMs) return left.dueMs - right.dueMs;
+    return left.goal.localeCompare(right.goal);
+  });
+  return anchors;
+}
+
+export function planTensionEdges(input: {
+  readonly blocks: readonly DependencyEdge[];
+  readonly schedule: readonly SchedulePlacement[];
+  readonly tracks: readonly WireTrackRow[];
+}): readonly PlanTensionEdge[] {
+  const scheduleByGoal = scheduleMap(input.schedule);
+  const found: PlanTensionEdge[] = [];
+  for (const edge of input.blocks) {
+    const blockerCycle = scheduleByGoal.get(edge.blocker);
+    const blockedCycle = scheduleByGoal.get(edge.blocked);
+    if (blockerCycle === undefined || blockedCycle === undefined) continue;
+    const blockerBounds = cycleBoundsOnTracks(input.tracks, blockerCycle);
+    const blockedBounds = cycleBoundsOnTracks(input.tracks, blockedCycle);
+    if (blockerBounds === null || blockedBounds === null) continue;
+    if (blockedBounds.startMs >= blockerBounds.startMs) continue;
+    found.push({
+      edge,
+      blockerCycle,
+      blockedCycle,
+    });
+  }
+  found.sort((left, right) => {
+    const blocker = left.edge.blocker.localeCompare(right.edge.blocker);
+    if (blocker !== 0) return blocker;
+    return left.edge.blocked.localeCompare(right.edge.blocked);
+  });
+  return found;
+}
+
+export function planUnfinishedBusiness(input: {
+  readonly reviewableCycles: ReadonlySet<string>;
+  readonly tracks: readonly WireTrackRow[];
+  readonly schedule: readonly SchedulePlacement[];
+  readonly dues: readonly DueRow[];
+  readonly goals: ReadonlyMap<string, GoalRecord>;
+  readonly nowMs: number;
+}): readonly PlanUbTarget[] {
+  const targets: PlanUbTarget[] = [];
+  for (const track of input.tracks) {
+    for (const cycle of track.cycles) {
+      if (!input.reviewableCycles.has(cycle.cycle)) continue;
+      const bounds = cycleBoundsMs(cycle);
+      if (bounds === null) continue;
+      const occupants = input.schedule.filter(
+        (row) => row.cycle === cycle.cycle,
+      );
+      let unfinishedCount = 0;
+      for (const occupant of occupants) {
+        const goal = input.goals.get(occupant.goal);
+        if (goal === undefined) continue;
+        if (!isFinished(goal.state)) unfinishedCount += 1;
+      }
+      targets.push({
+        kind: "cycle",
+        cycle: cycle.cycle,
+        track: track.track,
+        instantMs: (bounds.startMs + bounds.endMs) / 2,
+        unfinishedCount,
+      });
+    }
+  }
+  const dueByGoal = dueMap(input.dues);
+  const scheduleByGoal = scheduleMap(input.schedule);
+  for (const [goalId, record] of input.goals) {
+    if (isFinished(record.state)) continue;
+    const due = dueByGoal.get(goalId);
+    if (due === undefined) continue;
+    const dueMs = resolveInstantMs(due);
+    if (dueMs === null || dueMs >= input.nowMs) continue;
+    const cycle = scheduleByGoal.get(goalId);
+    const track =
+      cycle === undefined ? null : findCycleTrack(input.tracks, cycle);
+    targets.push({
+      kind: "goal",
+      goal: goalId,
+      track,
+      instantMs: dueMs,
+    });
+  }
+  targets.sort((left, right) => {
+    if (left.instantMs !== right.instantMs) {
+      return left.instantMs - right.instantMs;
+    }
+    if (left.kind !== right.kind) return left.kind.localeCompare(right.kind);
+    if (left.kind === "cycle" && right.kind === "cycle") {
+      return left.cycle.localeCompare(right.cycle);
+    }
+    if (left.kind === "goal" && right.kind === "goal") {
+      return left.goal.localeCompare(right.goal);
+    }
+    return 0;
+  });
+  return targets;
+}
+
+export function planTintSlot(planId: string): number {
+  let hash = 2166136261;
+  for (let index = 0; index < planId.length; index += 1) {
+    hash ^= planId.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) % 4;
+}
+
+function scheduleMap(
+  schedule: readonly SchedulePlacement[],
+): Map<string, string> {
+  const mapped = new Map<string, string>();
+  for (const row of schedule) mapped.set(row.goal, row.cycle);
+  return mapped;
+}
+
+function dueMap(dues: readonly DueRow[]): Map<string, DueRow["due"]> {
+  const mapped = new Map<string, DueRow["due"]>();
+  for (const row of dues) mapped.set(row.goal, row.due);
+  return mapped;
+}
+
+function cycleBoundsOnTracks(
+  tracks: readonly WireTrackRow[],
+  cycle: string,
+): { readonly startMs: number; readonly endMs: number } | null {
+  for (const track of tracks) {
+    for (const row of track.cycles) {
+      if (row.cycle !== cycle) continue;
+      return cycleBoundsMs(row);
+    }
+  }
+  return null;
+}

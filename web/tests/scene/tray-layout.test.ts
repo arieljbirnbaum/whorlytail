@@ -9,7 +9,7 @@ import {
   matchingGoalIds,
   stackComponents,
   stackHeight,
-  trayComponentIndexAt,
+  trayComponentIdAt,
 } from "../../src/scene/tray-layout.ts";
 
 function goal(id: string, title: string): GoalRecord {
@@ -32,6 +32,10 @@ test("unrelated unscheduled goals are separate components", () => {
     layout.components.map((row) => row.goals),
     [["g/a"], ["g/b"]],
   );
+  assert.deepEqual(
+    layout.components.map((row) => row.id),
+    ["g/a", "g/b"],
+  );
 });
 
 test("comprises ancestry lays out left to right", () => {
@@ -53,6 +57,25 @@ test("comprises ancestry lays out left to right", () => {
   const child = component.nodes.find((node) => node.goal === "g/child");
   assert.equal(parent?.level, 0);
   assert.equal(child?.level, 1);
+});
+
+test("blockers sit above the goals they block", () => {
+  const goals = new Map([
+    ["g/blocked", goal("g/blocked", "Blocked")],
+    ["g/blocker", goal("g/blocker", "Blocker")],
+  ]);
+  const layout = layoutTrayGraph({
+    goals,
+    parents: [],
+    blocks: [{ blocker: "g/blocker", blocked: "g/blocked" }],
+    schedule: [],
+  });
+  const component = layout.components[0];
+  if (component === undefined) throw new Error("missing component");
+  const blocker = component.nodes.find((node) => node.goal === "g/blocker");
+  const blocked = component.nodes.find((node) => node.goal === "g/blocked");
+  assert.equal(blocker?.row, 0);
+  assert.equal(blocked?.row, 1);
 });
 
 test("dependency edges join connected components", () => {
@@ -237,7 +260,67 @@ test("each goal tree keeps its own horizontal scroll and edge cues", () => {
   assert.equal(parked.canScrollRight, true);
 });
 
-test("a point in a later goal tree hits that tree, and empty tray space hits none", () => {
+test("each connected component keeps its own horizontal scroll", () => {
+  const goals = new Map([
+    ["g/parent-a", goal("g/parent-a", "Parent A")],
+    ["g/child-a", goal("g/child-a", "Child A")],
+    ["g/parent-b", goal("g/parent-b", "Parent B")],
+    ["g/child-b", goal("g/child-b", "Child B")],
+  ]);
+  const layout = layoutTrayGraph({
+    goals,
+    parents: [
+      { child: "g/child-a", parent: "g/parent-a" },
+      { child: "g/child-b", parent: "g/parent-b" },
+    ],
+    blocks: [],
+    schedule: [],
+  });
+  assert.equal(layout.components.length, 2);
+  const first = layout.components[0];
+  const second = layout.components[1];
+  if (first === undefined || second === undefined) {
+    throw new Error("missing components");
+  }
+  const scrolled = new Map<string, number>([[first.id, 40]]);
+  const rects = stackComponents({
+    components: layout.components,
+    dock: "bottom",
+    trayTop: 0,
+    trayHeight: 240,
+    scrollY: 0,
+    scrollXByComponent: scrolled,
+    trayWidth: 800,
+  });
+  const firstParent = rects.find((rect) => rect.goal === first.nodes[0]?.goal);
+  const secondParent = rects.find(
+    (rect) => rect.goal === second.nodes[0]?.goal,
+  );
+  const firstUnscrolled = stackComponents({
+    components: layout.components,
+    dock: "bottom",
+    trayTop: 0,
+    trayHeight: 240,
+    scrollY: 0,
+    scrollXByComponent: new Map(),
+    trayWidth: 800,
+  }).find((rect) => rect.goal === first.nodes[0]?.goal);
+  const secondUnscrolled = stackComponents({
+    components: layout.components,
+    dock: "bottom",
+    trayTop: 0,
+    trayHeight: 240,
+    scrollY: 0,
+    scrollXByComponent: new Map(),
+    trayWidth: 800,
+  }).find((rect) => rect.goal === second.nodes[0]?.goal);
+  assert.equal(firstParent?.componentId, first.id);
+  assert.equal(secondParent?.componentId, second.id);
+  assert.equal((firstUnscrolled?.x ?? 0) - (firstParent?.x ?? 0), 40);
+  assert.equal(secondParent?.x, secondUnscrolled?.x);
+});
+
+test("a point in a later goal tree hits that tree id", () => {
   const goals = new Map([
     ["g/parent", goal("g/parent", "Alpha parent")],
     ["g/child", goal("g/child", "Alpha child")],
@@ -254,13 +337,34 @@ test("a point in a later goal tree hits that tree, and empty tray space hits non
     schedule: [],
   });
   assert.equal(layout.components.length, 2);
+  const first = layout.components[0];
+  const second = layout.components[1];
+  if (first === undefined || second === undefined) {
+    throw new Error("missing components");
+  }
   const trayTop = 500;
-  const trayHeight = 160;
+  const trayHeight = 200;
   const trayWidth = 390;
-  const firstBandY = trayTop + 12 + 8;
-  const secondBandY = trayTop + 12 + 34 + 18 + 8;
+  const firstRects = stackComponents({
+    components: layout.components,
+    dock: "bottom",
+    trayTop,
+    trayHeight,
+    scrollY: 0,
+    scrollXByComponent: new Map(),
+    trayWidth,
+  });
+  const firstChip = firstRects.find(
+    (rect) => rect.goal === first.nodes[0]?.goal,
+  );
+  const secondChip = firstRects.find(
+    (rect) => rect.goal === second.nodes[0]?.goal,
+  );
+  if (firstChip === undefined || secondChip === undefined) {
+    throw new Error("missing chips");
+  }
   assert.equal(
-    trayComponentIndexAt({
+    trayComponentIdAt({
       components: layout.components,
       dock: "bottom",
       trayTop,
@@ -268,13 +372,27 @@ test("a point in a later goal tree hits that tree, and empty tray space hits non
       scrollY: 0,
       scrollXByComponent: new Map(),
       trayWidth,
-      x: 40,
-      y: firstBandY,
+      x: firstChip.x + 8,
+      y: firstChip.y + 8,
     }),
-    0,
+    first.id,
   );
   assert.equal(
-    trayComponentIndexAt({
+    trayComponentIdAt({
+      components: layout.components,
+      dock: "bottom",
+      trayTop,
+      trayHeight,
+      scrollY: 0,
+      scrollXByComponent: new Map(),
+      trayWidth,
+      x: secondChip.x + 8,
+      y: secondChip.y + 8,
+    }),
+    second.id,
+  );
+  assert.equal(
+    trayComponentIdAt({
       components: layout.components,
       dock: "bottom",
       trayTop,
@@ -283,21 +401,7 @@ test("a point in a later goal tree hits that tree, and empty tray space hits non
       scrollXByComponent: new Map(),
       trayWidth,
       x: 200,
-      y: secondBandY,
-    }),
-    1,
-  );
-  assert.equal(
-    trayComponentIndexAt({
-      components: layout.components,
-      dock: "bottom",
-      trayTop,
-      trayHeight,
-      scrollY: 0,
-      scrollXByComponent: new Map(),
-      trayWidth,
-      x: 200,
-      y: trayTop + 4,
+      y: trayTop + 2,
     }),
     null,
   );
