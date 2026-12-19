@@ -4,6 +4,7 @@ import {
   cyclePlaceLabel,
   cycleSpanLabel,
   formatRhythmLabel,
+  formatShortInstant,
   goalStateLabel,
   goalTitleIsUntitled,
   goalTitleLabel,
@@ -232,3 +233,15 @@ function fortnightCycle(cycle: string, startMs: number) {
     },
   };
 }
+
+test("short instants format in the plan time zone", () => {
+  const ms = Date.parse("2026-12-15T12:00:00.000Z");
+  const utc = formatShortInstant(ms, "UTC");
+  const berlin = formatShortInstant(ms, "Europe/Berlin");
+  assert.match(utc, /15 Dec/);
+  assert.match(berlin, /15 Dec/);
+  assert.match(utc, /12:00/);
+  assert.match(berlin, /13:00/);
+  assert.notEqual(utc, berlin);
+  assert.equal(formatShortInstant(ms, "Not/AZone"), new Date(ms).toISOString());
+});

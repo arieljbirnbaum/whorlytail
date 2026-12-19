@@ -73,6 +73,7 @@ tests =
       testCase "a bulk command is one versioned write, and a failure writes nothing" bulkCommand,
       testCase "tracks, cycles, schedule, and dues share the plan log" tracksCyclesScheduleAndDues,
       testCase "a plan snapshot query returns every slice at one version" planSnapshotQuery,
+      testCase "review notes persist and refuse a missing cycle" reviewNotesPersist,
       testCase "an unexpected field is a malformed request" unexpectedFieldIsRejected,
       testCase "an expired session is 401 sessionExpired, distinct from an unknown token" expiredSessionIsTyped,
       testCase "use over HTTP slides the expiry, and idleness ends it" useSlidesExpiryOverHttp,
@@ -731,13 +732,239 @@ planSnapshotQuery = withAppAndServer $ \app testServer -> do
                          ]
                      ],
                 "schedule" .= [object ["goal" .= goal, "cycle" .= cycleUri]],
-                "dues" .= [object ["goal" .= goal, "due" .= wall "2026-12-12T17:00:00"]]
+                "dues" .= [object ["goal" .= goal, "due" .= wall "2026-12-12T17:00:00"]],
+                "cycleReviews" .= ([] :: [Value]),
+                "goalOutcomes" .= ([] :: [Value])
               ]
         ]
     )
     snapshot
   unmodified <- expect app methodPost "/query" auth (snapshotQuery (Just 5))
   jsonEq (object ["unmodified" .= Null, "version" .= (5 :: Int)]) unmodified
+
+reviewNotesPersist :: IO ()
+reviewNotesPersist = withAppAndServer $ \app testServer -> do
+  (token, session) <- signUpBearer testServer "ada"
+  plan <- newPlan testServer session 1
+  let auth = jsonHeaders <> bearerHeader token
+      context = UriContext (Username "ada") (ServerName "whorlytail.test")
+      planUri = renderPlanUri context plan
+      goal = renderGoalUri context plan (Uid (UUID.fromWords64 0 1))
+      track = renderTrackUri context plan (Uid (UUID.fromWords64 0 2))
+      cycleUri = renderCycleUri context plan (Uid (UUID.fromWords64 0 3))
+      missing = renderCycleUri context plan (Uid (UUID.fromWords64 0 9))
+      wall local =
+        object
+          [ "wall"
+              .= object
+                [ "local" .= (local :: Text),
+                  "timeZone" .= ("Europe/Berlin" :: Text)
+                ]
+          ]
+      interval start end =
+        object
+          [ "startTime" .= wall start,
+            "endTime" .= wall end
+          ]
+      rpc body = expect app methodPost "/rpc" auth body
+      snapshot =
+        encode
+          ( object
+              [ "plan" .= object ["plan" .= planUri, "query" .= ("snapshot" :: Text)]
+              ]
+          )
+  _ <- expectJson app methodPost "/rpc" auth (setGoal planUri goal "a" "g1" 0) 200 (has "accepted")
+  _ <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("addTrack" :: Text),
+                    "track" .= track,
+                    "index" .= (0 :: Int),
+                    "idempotencyKey" .= ("review-track" :: Text),
+                    "version" .= (1 :: Int)
+                  ]
+            ]
+        )
+  _ <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("addCycle" :: Text),
+                    "track" .= track,
+                    "cycle" .= cycleUri,
+                    "interval" .= interval "2026-12-08T00:00:00" "2026-12-15T00:00:00",
+                    "idempotencyKey" .= ("review-cycle" :: Text),
+                    "version" .= (2 :: Int)
+                  ]
+            ]
+        )
+  refused <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("setCycleOutcome" :: Text),
+                    "cycle" .= missing,
+                    "outcome" .= ("nope" :: Text),
+                    "idempotencyKey" .= ("review-missing" :: Text),
+                    "version" .= (3 :: Int)
+                  ]
+            ]
+        )
+  statusCode (simpleStatus refused) @?= 422
+  jsonEq
+    ( object
+        [ "rejected" .= object ["cycleNotFound" .= missing],
+          "version" .= (3 :: Int)
+        ]
+    )
+    refused
+  _ <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("setCycleOutcome" :: Text),
+                    "cycle" .= cycleUri,
+                    "outcome" .= ("Shipped" :: Text),
+                    "idempotencyKey" .= ("review-outcome" :: Text),
+                    "version" .= (3 :: Int)
+                  ]
+            ]
+        )
+  _ <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("setGoalOutcome" :: Text),
+                    "goal" .= goal,
+                    "outcome" .= ("Kept" :: Text),
+                    "idempotencyKey" .= ("review-goal" :: Text),
+                    "version" .= (4 :: Int)
+                  ]
+            ]
+        )
+  _ <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("appendCycleRemark" :: Text),
+                    "cycle" .= cycleUri,
+                    "remark" .= object ["atMs" .= (10 :: Int), "text" .= ("hot" :: Text)],
+                    "idempotencyKey" .= ("review-remark" :: Text),
+                    "version" .= (5 :: Int)
+                  ]
+            ]
+        )
+  _ <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("appendCycleRemark" :: Text),
+                    "cycle" .= cycleUri,
+                    "remark" .= object ["atMs" .= (20 :: Int), "text" .= ("later" :: Text)],
+                    "idempotencyKey" .= ("review-later" :: Text),
+                    "version" .= (6 :: Int)
+                  ]
+            ]
+        )
+  _ <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("removeCycleRemark" :: Text),
+                    "cycle" .= cycleUri,
+                    "remark" .= object ["atMs" .= (10 :: Int), "text" .= ("hot" :: Text)],
+                    "idempotencyKey" .= ("review-remove" :: Text),
+                    "version" .= (7 :: Int)
+                  ]
+            ]
+        )
+  _ <-
+    rpc $
+      encode
+        ( object
+            [ "plan"
+                .= object
+                  [ "plan" .= planUri,
+                    "command" .= ("finishCycle" :: Text),
+                    "cycle" .= cycleUri,
+                    "idempotencyKey" .= ("review-finish" :: Text),
+                    "version" .= (8 :: Int)
+                  ]
+            ]
+        )
+  body <- expect app methodPost "/query" auth snapshot
+  jsonEq
+    ( object
+        [ "version" .= (9 :: Int),
+          "result"
+            .= object
+              [ "goals"
+                  .= [ object
+                         [ "goal" .= goal,
+                           "title" .= ("a" :: Text),
+                           "description" .= ("" :: Text),
+                           "state" .= ("needsAction" :: Text)
+                         ]
+                     ],
+                "blocks" .= ([] :: [Value]),
+                "parents" .= ([] :: [Value]),
+                "tracks"
+                  .= [ object
+                         [ "track" .= track,
+                           "cycles"
+                             .= [ object
+                                    [ "cycle" .= cycleUri,
+                                      "interval" .= interval "2026-12-08T00:00:00" "2026-12-15T00:00:00"
+                                    ]
+                                ]
+                         ]
+                     ],
+                "schedule" .= ([] :: [Value]),
+                "dues" .= ([] :: [Value]),
+                "cycleReviews"
+                  .= [ object
+                         [ "cycle" .= cycleUri,
+                           "outcome" .= ("Shipped" :: Text),
+                           "remarks"
+                             .= [ object
+                                    [ "atMs" .= (20 :: Int),
+                                      "text" .= ("later" :: Text)
+                                    ]
+                                ],
+                           "finished" .= True
+                         ]
+                     ],
+                "goalOutcomes"
+                  .= [object ["goal" .= goal, "outcome" .= ("Kept" :: Text)]]
+              ]
+        ]
+    )
+    body
 
 unexpectedFieldIsRejected :: IO ()
 unexpectedFieldIsRejected = withAppAndServer $ \app testServer -> do

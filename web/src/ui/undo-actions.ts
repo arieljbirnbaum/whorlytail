@@ -2,6 +2,11 @@ import type { WireDateTime } from "../domain/datetime.ts";
 import type { DependencyEdge } from "../domain/dependencies.ts";
 import type { GoalRecord, GoalState } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
+import {
+  cycleNotesOf,
+  goalOutcomeOf,
+  type ReviewPlanNotes,
+} from "../domain/review.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { UndoStack } from "../domain/undo.ts";
 import type { PuntGoalInput, ViewActions } from "./contract.ts";
@@ -14,6 +19,7 @@ export type UndoSnapshot = {
   readonly scheduleOf: (goal: string) => string | null;
   readonly dueOf: (goal: string) => WireDateTime | null;
   readonly edgesTouching: (goal: string) => readonly DependencyEdge[];
+  readonly notes: () => ReviewPlanNotes;
 };
 
 export type UndoHint = (label: string) => void;
@@ -303,6 +309,71 @@ export function wrapViewActionsForUndo(input: {
         },
       });
     },
+    setCycleOutcome: (plan, cycle, outcome) => {
+      const before = cycleNotesOf(snapshot.notes(), cycle).outcome;
+      if (before === outcome) return;
+      actions.setCycleOutcome(plan, cycle, outcome);
+      pushCoalesced(`cycleOutcome:${cycle}`, {
+        label: "Cycle outcome",
+        undo: () => {
+          actions.setCycleOutcome(plan, cycle, before);
+        },
+        redo: () => {
+          actions.setCycleOutcome(plan, cycle, outcome);
+        },
+      });
+    },
+    setGoalOutcome: (plan, goal, outcome) => {
+      const before = goalOutcomeOf(snapshot.notes(), goal);
+      if (before === outcome) return;
+      actions.setGoalOutcome(plan, goal, outcome);
+      pushCoalesced(`goalOutcome:${goal}`, {
+        label: "Goal outcome",
+        undo: () => {
+          actions.setGoalOutcome(plan, goal, before);
+        },
+        redo: () => {
+          actions.setGoalOutcome(plan, goal, outcome);
+        },
+      });
+    },
+    appendCycleRemark: (plan, cycle, remark) => {
+      const trimmed = remark.text.trim();
+      if (trimmed.length === 0) return;
+      const stored = { atMs: remark.atMs, text: trimmed };
+      actions.appendCycleRemark(plan, cycle, stored);
+      if (applyingHistory) return;
+      push({
+        label: "Cycle remark",
+        undo: () => {
+          actions.removeCycleRemark(plan, cycle, stored);
+        },
+        redo: () => {
+          actions.appendCycleRemark(plan, cycle, stored);
+        },
+      });
+      hint("Cycle remark");
+    },
+    removeCycleRemark: (plan, cycle, remark) => {
+      actions.removeCycleRemark(plan, cycle, remark);
+    },
+    finishCycle: (plan, cycle) => {
+      if (cycleNotesOf(snapshot.notes(), cycle).finished) return;
+      actions.finishCycle(plan, cycle);
+      if (applyingHistory) return;
+      push({
+        label: "Finish cycle",
+        undo: () => {
+          actions.unfinishCycle(plan, cycle);
+        },
+        redo: () => {
+          actions.finishCycle(plan, cycle);
+        },
+      });
+    },
+    unfinishCycle: (plan, cycle) => {
+      actions.unfinishCycle(plan, cycle);
+    },
     addTrack: (plan) => {
       actions.addTrack(plan);
     },
@@ -433,6 +504,7 @@ export function undoSnapshotFromMaps(input: {
   readonly blocks: readonly DependencyEdge[];
   readonly schedule: readonly SchedulePlacement[];
   readonly dues: readonly DueRow[];
+  readonly notes: ReviewPlanNotes;
 }): UndoSnapshot {
   return {
     goal: (id) => {
@@ -455,5 +527,6 @@ export function undoSnapshotFromMaps(input: {
       input.blocks.filter(
         (edge) => edge.blocker === goal || edge.blocked === goal,
       ),
+    notes: () => input.notes,
   };
 }

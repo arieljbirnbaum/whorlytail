@@ -1907,6 +1907,80 @@ label {
   min-height: 5rem;
 }
 
+.editor-dock-outcome {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--wt-quiet);
+}
+
+.editor-dock-outcome textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 2.5rem;
+  font: inherit;
+  color: var(--wt-ink);
+  background: var(--wt-ground);
+  border: 1px solid color-mix(in srgb, var(--wt-ink) 16%, transparent);
+  border-radius: 0.3rem;
+  padding: 0.4rem 0.5rem;
+}
+
+.focus-cycle-remarks {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.focus-cycle-remark-row {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.35rem 0.5rem;
+  background: var(--wt-surface);
+  border: 1px solid color-mix(in srgb, var(--wt-ink) 10%, transparent);
+  border-radius: 0.35rem;
+}
+
+.focus-cycle-remark-trigger {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.55rem;
+  width: 100%;
+  min-height: 0;
+  padding: 0.15rem 0;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.focus-cycle-remark-count,
+.focus-cycle-remark-jot {
+  font-size: 0.8rem;
+  color: var(--wt-quiet);
+}
+
+.focus-cycle-remark-compose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.focus-cycle-remark-compose input {
+  width: 100%;
+  min-height: 2.05rem;
+  font: inherit;
+  color: var(--wt-ink);
+  background: var(--wt-ground);
+  border: 1px solid color-mix(in srgb, var(--wt-ink) 16%, transparent);
+  border-radius: 0.3rem;
+  padding: 0.3rem 0.5rem;
+}
+
 .review-hud {
   /* Overlay the whole work area; do not create an extra grid track. */
   grid-area: 1 / 1 / -1 / -1;
@@ -1917,9 +1991,10 @@ label {
   height: 100%;
   min-height: 0;
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 0.75rem;
-  align-content: start;
-  overflow: auto;
+  align-content: stretch;
+  overflow: hidden;
   padding: 0.85rem 1rem 1.25rem;
   background: var(--wt-surface);
   border-left: 1px solid color-mix(in srgb, var(--wt-ink) 10%, transparent);
@@ -1944,6 +2019,11 @@ label {
   gap: 0.5rem 0.75rem;
   align-items: flex-start;
   justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--wt-surface);
+  padding-bottom: 0.35rem;
 }
 
 .review-heading-block {
@@ -1956,6 +2036,13 @@ label {
   margin: 0;
 }
 
+.review-toolbar-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  justify-content: flex-end;
+}
+
 .review-meta {
   margin: 0;
   font-size: 0.8rem;
@@ -1965,6 +2052,8 @@ label {
 .review-body {
   display: grid;
   gap: 0.9rem;
+  min-height: 0;
+  overflow: auto;
 }
 
 .review-finished-banner {

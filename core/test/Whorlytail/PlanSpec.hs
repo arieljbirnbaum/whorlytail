@@ -26,6 +26,7 @@ tests =
       cycleTests,
       scheduleTests,
       dueTests,
+      reviewTests,
       backlogInteractionTests
     ]
 
@@ -342,6 +343,84 @@ dueTests =
         case dueOf (unsetDue (gid 1) p2) (gid 1) of
           Nothing -> pure ()
           Just _ -> assertFailure "due should stay cleared"
+    ]
+
+reviewTests :: TestTree
+reviewTests =
+  testGroup
+    "review notes"
+    [ testCase "cycle outcome, remarks, and finish require the cycle" $ do
+        zone <- berlin
+        p0 <- withTrack (tid 1) emptyPlan
+        p1 <-
+          expectRight
+            ( addCycle
+                (tid 1)
+                (cid 1)
+                (interval zone (2026, 12, 1) (2026, 12, 8))
+                p0
+            )
+        missing <- expectLeft (setCycleOutcome (cid 9) "x" p1)
+        missing @?= CycleNotFound (cid 9)
+        p2 <- expectRight (setCycleOutcome (cid 1) "Shipped" p1)
+        cycleOutcome (cycleReviewOf p2 (cid 1)) @?= "Shipped"
+        p3 <-
+          expectRight
+            ( appendCycleRemark
+                (cid 1)
+                CycleRemark {remarkAtMs = 10, remarkText = "hot"}
+                p2
+            )
+        cycleRemarks (cycleReviewOf p3 (cid 1))
+          @?= [CycleRemark {remarkAtMs = 10, remarkText = "hot"}]
+        let p4 =
+              removeCycleRemark
+                (cid 1)
+                CycleRemark {remarkAtMs = 10, remarkText = "hot"}
+                p3
+        cycleRemarks (cycleReviewOf p4 (cid 1)) @?= []
+        pLater <-
+          expectRight
+            ( appendCycleRemark
+                (cid 1)
+                CycleRemark {remarkAtMs = 20, remarkText = "later"}
+                p3
+            )
+        let pKeep =
+              removeCycleRemark
+                (cid 1)
+                CycleRemark {remarkAtMs = 10, remarkText = "hot"}
+                pLater
+        cycleRemarks (cycleReviewOf pKeep (cid 1))
+          @?= [CycleRemark {remarkAtMs = 20, remarkText = "later"}]
+        p5 <- expectRight (finishCycle (cid 1) p2)
+        cycleFinished (cycleReviewOf p5 (cid 1)) @?= True
+        let p6 = unfinishCycle (cid 1) p5
+        cycleFinished (cycleReviewOf p6 (cid 1)) @?= False,
+      testCase "goal outcome requires the goal and empty text drops the row" $ do
+        missing <- expectLeft (setGoalOutcome (gid 9) "x" emptyPlan)
+        missing @?= GoalNotFound (gid 9)
+        p1 <- expectRight (setGoalOutcome (gid 1) "Done well" planWithGoal)
+        goalOutcomeOf p1 (gid 1) @?= "Done well"
+        p2 <- expectRight (setGoalOutcome (gid 1) "" p1)
+        goalOutcomeOf p2 (gid 1) @?= "",
+      testCase "removeCycle and removeGoal clear Review rows" $ do
+        zone <- berlin
+        p0 <- withTrack (tid 1) planWithGoal
+        p1 <-
+          expectRight
+            ( addCycle
+                (tid 1)
+                (cid 1)
+                (interval zone (2026, 12, 1) (2026, 12, 8))
+                p0
+            )
+        p2 <- expectRight (setCycleOutcome (cid 1) "note" p1)
+        p3 <- expectRight (setGoalOutcome (gid 1) "goal note" p2)
+        let p4 = removeCycle (cid 1) p3
+        cycleReviewOf p4 (cid 1) @?= emptyCycleReview
+        let p5 = removeGoalFromPlan (gid 1) p3
+        goalOutcomeOf p5 (gid 1) @?= ""
     ]
 
 backlogInteractionTests :: TestTree

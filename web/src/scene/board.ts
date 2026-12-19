@@ -16,6 +16,7 @@ import {
   type CalendarCamera,
   centeredTrackIndex,
   clampTrackOriginX,
+  jumpCameraToCycle,
   jumpCameraToNow,
   layoutTrackColumns,
   RHYTHM_HEIGHT_PX,
@@ -59,6 +60,7 @@ export class PlanBoard {
   private hostObserver: ResizeObserver | null = null;
   private relayoutFrame = 0;
   private unsubJump: (() => void) | null = null;
+  private unsubJumpCycle: (() => void) | null = null;
   private unsubDock: (() => void) | null = null;
   private camera: CalendarCamera = {
     viewedInstantMs: 0,
@@ -198,6 +200,24 @@ export class PlanBoard {
           nowMs: this.lastPaint.nowMs,
         });
         this.paint(this.lastPaint);
+      },
+    });
+    this.unsubJumpCycle = this.bus.subscribe({
+      kind: "jumpToCycle",
+      listener: (intent) => {
+        const paint = this.lastPaint;
+        if (paint === null) return;
+        const next = jumpCameraToCycle({
+          camera: this.camera,
+          tracks: paint.tracks,
+          cycle: intent.cycle,
+          viewportWidth: Math.max(1, this.host.clientWidth),
+          padX: PAD_X,
+          minColumnWidth: TRACK_MIN_WIDTH_PX,
+        });
+        if (next === null) return;
+        this.camera = next;
+        this.paint(paint);
       },
     });
     this.unsubDock = this.bus.subscribe({
@@ -513,6 +533,8 @@ export class PlanBoard {
     }
     this.unsubJump?.();
     this.unsubJump = null;
+    this.unsubJumpCycle?.();
+    this.unsubJumpCycle = null;
     this.unsubDock?.();
     this.unsubDock = null;
     this.hostObserver?.disconnect();

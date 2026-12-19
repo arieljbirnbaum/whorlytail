@@ -7,6 +7,15 @@ import { type GoalRecord, goalRecordSchema } from "./domain/goals.ts";
 import { type ParentLink, parentLinkListSchema } from "./domain/parents.ts";
 import { planListSchema } from "./domain/plans.ts";
 import {
+  type CycleReviewRow,
+  cycleReviewRowListSchema,
+  cycleReviewRows,
+  type GoalOutcomeRow,
+  goalOutcomeRowListSchema,
+  goalOutcomeRows,
+  reviewNotesFromRows,
+} from "./domain/review.ts";
+import {
   type DueRow,
   dueRowListSchema,
   type SchedulePlacement,
@@ -99,6 +108,8 @@ export const storedBacklogSchema = z.strictObject({
   tracks: wireTrackListSchema,
   schedule: schedulePlacementListSchema,
   dues: dueRowListSchema,
+  cycleReviews: cycleReviewRowListSchema,
+  goalOutcomes: goalOutcomeRowListSchema,
 });
 
 export type StoredBacklog = {
@@ -109,6 +120,8 @@ export type StoredBacklog = {
   readonly tracks: readonly WireTrackRow[];
   readonly schedule: readonly SchedulePlacement[];
   readonly dues: readonly DueRow[];
+  readonly cycleReviews: readonly CycleReviewRow[];
+  readonly goalOutcomes: readonly GoalOutcomeRow[];
 };
 
 export interface CacheSnapshot {
@@ -126,6 +139,8 @@ export function encodeBacklog(state: Backlog): StoredBacklog {
     tracks: state.tracks,
     schedule: state.schedule,
     dues: state.dues,
+    cycleReviews: cycleReviewRows(state.notes),
+    goalOutcomes: goalOutcomeRows(state.notes),
   };
 }
 
@@ -138,6 +153,10 @@ export function decodeBacklog(stored: StoredBacklog): Backlog {
     tracks: stored.tracks,
     schedule: stored.schedule,
     dues: stored.dues,
+    notes: reviewNotesFromRows({
+      cycleReviews: stored.cycleReviews,
+      goalOutcomes: stored.goalOutcomes,
+    }),
   };
 }
 export class CacheStore {

@@ -2,6 +2,7 @@ import { match } from "ts-pattern";
 import type { BacklogMutation } from "../domain/backlog.ts";
 import type { WireDateTime } from "../domain/datetime.ts";
 import type { GoalState } from "../domain/goals.ts";
+import type { CycleRemark } from "../domain/review.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { CycleInterval } from "../domain/tracks.ts";
 import { cycleUri, goalUri, newId, planUri, trackUri } from "../ids.ts";
@@ -26,6 +27,7 @@ import {
   overlayGoals,
   visibleBlocks,
   visibleDues,
+  visibleNotes,
   visibleParents,
   visibleSchedule,
   visibleTracks,
@@ -244,6 +246,7 @@ export async function loadPlan(
       tracks: state.tracks,
       schedule: state.schedule,
       dues: state.dues,
+      notes: state.notes,
       pending: [],
     };
   }
@@ -588,6 +591,104 @@ export function unsetDue(
   });
 }
 
+export function setCycleOutcome(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  cycle: string,
+  outcome: string,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    idempotencyKey: newId(),
+    mutation: {
+      kind: "setCycleOutcome",
+      cycle,
+      outcome,
+    },
+  });
+}
+
+export function setGoalOutcome(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  goal: string,
+  outcome: string,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    idempotencyKey: newId(),
+    mutation: {
+      kind: "setGoalOutcome",
+      goal,
+      outcome,
+    },
+  });
+}
+
+export function appendCycleRemark(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  cycle: string,
+  remark: CycleRemark,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    idempotencyKey: newId(),
+    mutation: {
+      kind: "appendCycleRemark",
+      cycle,
+      remark,
+    },
+  });
+}
+
+export function removeCycleRemark(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  cycle: string,
+  remark: CycleRemark,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    idempotencyKey: newId(),
+    mutation: {
+      kind: "removeCycleRemark",
+      cycle,
+      remark,
+    },
+  });
+}
+
+export function finishCycle(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  cycle: string,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    idempotencyKey: newId(),
+    mutation: {
+      kind: "finishCycle",
+      cycle,
+    },
+  });
+}
+
+export function unfinishCycle(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  cycle: string,
+): void {
+  enqueueBacklog(session, sink, plan, {
+    idempotencyKey: newId(),
+    mutation: {
+      kind: "unfinishCycle",
+      cycle,
+    },
+  });
+}
+
 export function enqueueBulk(
   session: Session,
   sink: SessionSink,
@@ -661,6 +762,7 @@ export function paintedGoals(session: Session, plan: string) {
       tracks: visibleTracks(empty),
       schedule: visibleSchedule(empty),
       dues: visibleDues(empty),
+      notes: visibleNotes(empty),
     };
   }
   return {
@@ -671,6 +773,7 @@ export function paintedGoals(session: Session, plan: string) {
       loaded.backlog.tracks,
       loaded.backlog.schedule,
       loaded.backlog.dues,
+      loaded.backlog.notes,
       loaded.backlog.pending,
     ),
     blocks: visibleBlocks(loaded.backlog),
@@ -678,6 +781,7 @@ export function paintedGoals(session: Session, plan: string) {
     tracks: visibleTracks(loaded.backlog),
     schedule: visibleSchedule(loaded.backlog),
     dues: visibleDues(loaded.backlog),
+    notes: visibleNotes(loaded.backlog),
   };
 }
 
@@ -741,6 +845,7 @@ function adoptSnapshot(session: Session, snapshot: CacheSnapshot): void {
       tracks: state.tracks,
       schedule: state.schedule,
       dues: state.dues,
+      notes: state.notes,
       pending: [],
     },
     goalsEditable: false,
@@ -765,10 +870,41 @@ function enqueueBacklog(
     tracks: loaded.backlog.tracks,
     schedule: loaded.backlog.schedule,
     dues: loaded.backlog.dues,
-    pending: [...loaded.backlog.pending, command],
+    notes: loaded.backlog.notes,
+    pending: coalescePending(loaded.backlog.pending, command),
   };
   sink.changed();
   kickBacklog(session, sink);
+}
+
+function coalescePending(
+  pending: readonly BacklogCommand[],
+  command: BacklogCommand,
+): readonly BacklogCommand[] {
+  const inFlightHead = 1;
+  if (pending.length <= inFlightHead) return [...pending, command];
+  const tail = pending[pending.length - 1];
+  if (tail === undefined) return [...pending, command];
+  if (!sameOutcomeTarget(tail.mutation, command.mutation)) {
+    return [...pending, command];
+  }
+  return [
+    ...pending.slice(0, -1),
+    { idempotencyKey: tail.idempotencyKey, mutation: command.mutation },
+  ];
+}
+
+function sameOutcomeTarget(
+  left: BacklogMutation,
+  right: BacklogMutation,
+): boolean {
+  if (left.kind === "setCycleOutcome" && right.kind === "setCycleOutcome") {
+    return left.cycle === right.cycle;
+  }
+  if (left.kind === "setGoalOutcome" && right.kind === "setGoalOutcome") {
+    return left.goal === right.goal;
+  }
+  return false;
 }
 
 function visibleGoal(session: Session, plan: string, goal: string) {
@@ -781,6 +917,7 @@ function visibleGoal(session: Session, plan: string, goal: string) {
     loaded.backlog.tracks,
     loaded.backlog.schedule,
     loaded.backlog.dues,
+    loaded.backlog.notes,
     loaded.backlog.pending,
   ).get(goal);
 }

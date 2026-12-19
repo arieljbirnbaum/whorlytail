@@ -3,7 +3,7 @@
 
 module Whorlytail.WireSpec (tests) where
 
-import Data.Aeson (Value (..), encode, object, (.=))
+import Data.Aeson (Value (..), encode, object, parseJSON, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (parseEither)
 import Data.ByteString.Lazy.Char8 qualified as LB
@@ -30,6 +30,10 @@ import Whorlytail.Wire.Command
     parseWireBacklogCommand,
     parseWireBacklogCommandFromLog,
   )
+import Whorlytail.Wire.Plan
+  ( WirePlanSnapshot (..),
+    parseStoredPlanSnapshot,
+  )
 import Whorlytail.Wire.Schema (WireSchemaEntry (..), wireSchemaCatalog)
 import Whorlytail.Wire.Versioned
   ( WireVersionedRead (..),
@@ -52,7 +56,8 @@ tests =
       testCase "versioned read codec round-trips and rejects unknowns" versionedReadCodec,
       testCase "account command codec rejects unknown fields" accountCommandRejectsUnknown,
       testCase "accepted envelope encodes null accepted" acceptedEnvelope,
-      testCase "schema catalog covers every sealed export" schemaCatalogNonEmpty
+      testCase "schema catalog covers every sealed export" schemaCatalogNonEmpty,
+      testCase "stored snapshots may omit Review fields" storedSnapshotOmitsReview
     ]
 
 edgeRejectsUnknown :: IO ()
@@ -291,6 +296,26 @@ acceptedEnvelope :: IO ()
 acceptedEnvelope = do
   encodeWireAccepted @?= object ["accepted" .= Null]
   toJSONViaCodec WireAccepted @?= object ["accepted" .= Null]
+
+storedSnapshotOmitsReview :: IO ()
+storedSnapshotOmitsReview = do
+  let legacy =
+        object
+          [ "goals" .= ([] :: [Value]),
+            "blocks" .= ([] :: [Value]),
+            "parents" .= ([] :: [Value]),
+            "tracks" .= ([] :: [Value]),
+            "schedule" .= ([] :: [Value]),
+            "dues" .= ([] :: [Value])
+          ]
+  case parseEither parseStoredPlanSnapshot legacy of
+    Left err -> assertFailure err
+    Right snapshot -> do
+      wireSnapshotCycleReviews snapshot @?= []
+      wireSnapshotGoalOutcomes snapshot @?= []
+  case parseEither (parseJSON @WirePlanSnapshot) legacy of
+    Left _ -> pure ()
+    Right _ -> assertFailure "live snapshot decode accepted missing Review fields"
 
 schemaCatalogNonEmpty :: IO ()
 schemaCatalogNonEmpty = do

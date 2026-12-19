@@ -12,6 +12,7 @@ import {
 } from "../domain/review.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
+import { formatShortInstant } from "../ui/labels.ts";
 import ReviewGoalRow from "./ReviewGoalRow.vue";
 
 const SETTLE_MS = 420;
@@ -24,6 +25,7 @@ const props = defineProps<{
   schedule: readonly SchedulePlacement[];
   tracks: readonly WireTrackRow[];
   notes: ReviewPlanNotes;
+  timeZone: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -34,6 +36,7 @@ const emit = defineEmits<{
   finish: [cycle: string];
   punt: [goal: string];
   "update:state": [goal: string, state: GoalState];
+  jumpToPlan: [cycle: string];
 }>();
 
 const seating = ref(false);
@@ -70,8 +73,16 @@ const intervalLabel = computed((): string => {
   const row = meta.value;
   if (row === null) return "";
   if (row.startMs === null || row.endMs === null) return "";
-  return `${formatInstant(row.startMs)} → ${formatInstant(row.endMs)}`;
+  const zone = props.timeZone;
+  if (zone === null) return "";
+  return `${formatShortInstant(row.startMs, zone)} → ${formatShortInstant(row.endMs, zone)}`;
 });
+
+function remarkTime(ms: number): string {
+  const zone = props.timeZone;
+  if (zone === null) return new Date(ms).toISOString();
+  return formatShortInstant(ms, zone);
+}
 
 watch(
   () => props.cycle,
@@ -87,6 +98,10 @@ watch(
 
 function onClose(): void {
   emit("close");
+}
+
+function onJumpToPlan(): void {
+  emit("jumpToPlan", props.cycle);
 }
 
 function onCycleOutcome(event: Event): void {
@@ -113,32 +128,6 @@ async function onFinishCycle(): Promise<void> {
     seating.value = false;
     emit("close");
   }, SETTLE_MS);
-}
-
-function formatInstant(ms: number): string {
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(ms));
-  } catch {
-    return new Date(ms).toISOString();
-  }
-}
-
-function formatRemarkTime(ms: number): string {
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(ms));
-  } catch {
-    return new Date(ms).toISOString();
-  }
 }
 
 function playClack(): void {
@@ -184,14 +173,24 @@ function playClack(): void {
           {{ intervalLabel }}
         </p>
       </div>
-      <button
-        type="button"
-        id="review-close"
-        class="ghost"
-        @click="onClose"
-      >
-        Close review
-      </button>
+      <div class="review-toolbar-acts">
+        <button
+          type="button"
+          id="review-jump-plan"
+          class="ghost"
+          @click="onJumpToPlan"
+        >
+          Jump to Plan
+        </button>
+        <button
+          type="button"
+          id="review-close"
+          class="ghost"
+          @click="onClose"
+        >
+          Close review
+        </button>
+      </div>
     </div>
 
     <div id="review-body" class="review-body">
@@ -212,6 +211,23 @@ function playClack(): void {
         ></textarea>
       </label>
 
+      <section class="review-bucket" data-bucket="finished">
+        <h4>Finished</h4>
+        <p v-if="buckets.finished.length === 0" class="empty">None</p>
+        <div v-else class="review-rows">
+          <ReviewGoalRow
+            v-for="goal in buckets.finished"
+            :key="goal.id"
+            :goal="goal"
+            bucket="finished"
+            :notes="notes"
+            :prominent-punt="false"
+            @update:state="emit('update:state', goal.id, $event)"
+            @update:outcome="emit('update:goalOutcome', goal.id, $event)"
+          />
+        </div>
+      </section>
+
       <section class="review-bucket" data-bucket="unfinished">
         <h4>Unfinished</h4>
         <p v-if="buckets.unfinished.length === 0" class="empty">None</p>
@@ -230,23 +246,6 @@ function playClack(): void {
         </div>
       </section>
 
-      <section class="review-bucket" data-bucket="finished">
-        <h4>Finished</h4>
-        <p v-if="buckets.finished.length === 0" class="empty">None</p>
-        <div v-else class="review-rows">
-          <ReviewGoalRow
-            v-for="goal in buckets.finished"
-            :key="goal.id"
-            :goal="goal"
-            bucket="finished"
-            :notes="notes"
-            :prominent-punt="false"
-            @update:state="emit('update:state', goal.id, $event)"
-            @update:outcome="emit('update:goalOutcome', goal.id, $event)"
-          />
-        </div>
-      </section>
-
       <section class="review-remarks">
         <h4>Cycle remarks</h4>
         <ul v-if="cycleNotes.remarks.length > 0" class="review-remark-list">
@@ -255,7 +254,7 @@ function playClack(): void {
             :key="`${remark.atMs}-${index}`"
           >
             <time :datetime="new Date(remark.atMs).toISOString()">{{
-              formatRemarkTime(remark.atMs)
+              remarkTime(remark.atMs)
             }}</time>
             {{ remark.text }}
           </li>
@@ -277,7 +276,7 @@ function playClack(): void {
             :disabled="remarkDraft.trim().length === 0"
             @click="onAppendRemark"
           >
-            Append remark
+            Add remark
           </button>
         </div>
       </section>

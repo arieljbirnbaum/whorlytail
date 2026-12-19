@@ -1,12 +1,35 @@
+import { z } from "zod";
 import { resolveInstantMs } from "./datetime.ts";
 import { type GoalRecord, type GoalState, isFinished } from "./goals.ts";
 import type { SchedulePlacement } from "./schedule.ts";
 import type { WireCycleRow, WireTrackRow } from "./tracks.ts";
 
-export type CycleRemark = {
-  readonly atMs: number;
-  readonly text: string;
-};
+export const cycleRemarkSchema = z.strictObject({
+  atMs: z.number().int(),
+  text: z.string(),
+});
+
+export type CycleRemark = z.infer<typeof cycleRemarkSchema>;
+
+export const cycleReviewRowSchema = z.strictObject({
+  cycle: z.string(),
+  outcome: z.string(),
+  remarks: z.array(cycleRemarkSchema),
+  finished: z.boolean(),
+});
+
+export const cycleReviewRowListSchema = z.array(cycleReviewRowSchema);
+
+export type CycleReviewRow = z.infer<typeof cycleReviewRowSchema>;
+
+export const goalOutcomeRowSchema = z.strictObject({
+  goal: z.string(),
+  outcome: z.string(),
+});
+
+export const goalOutcomeRowListSchema = z.array(goalOutcomeRowSchema);
+
+export type GoalOutcomeRow = z.infer<typeof goalOutcomeRowSchema>;
 
 export type ReviewCycleNotes = {
   readonly outcome: string;
@@ -36,6 +59,45 @@ export function emptyReviewPlanNotes(): ReviewPlanNotes {
     cycles: new Map(),
     goalOutcomes: new Map(),
   };
+}
+
+export function reviewNotesFromRows(input: {
+  readonly cycleReviews: readonly CycleReviewRow[];
+  readonly goalOutcomes: readonly GoalOutcomeRow[];
+}): ReviewPlanNotes {
+  const cycles = new Map<string, ReviewCycleNotes>();
+  for (const row of input.cycleReviews) {
+    cycles.set(row.cycle, {
+      outcome: row.outcome,
+      remarks: row.remarks,
+      finished: row.finished,
+    });
+  }
+  const goalOutcomes = new Map<string, string>();
+  for (const row of input.goalOutcomes) {
+    goalOutcomes.set(row.goal, row.outcome);
+  }
+  return { cycles, goalOutcomes };
+}
+
+export function cycleReviewRows(
+  notes: ReviewPlanNotes,
+): readonly CycleReviewRow[] {
+  return [...notes.cycles.entries()].map(([cycle, row]) => ({
+    cycle,
+    outcome: row.outcome,
+    remarks: [...row.remarks],
+    finished: row.finished,
+  }));
+}
+
+export function goalOutcomeRows(
+  notes: ReviewPlanNotes,
+): readonly GoalOutcomeRow[] {
+  return [...notes.goalOutcomes.entries()].map(([goal, outcome]) => ({
+    goal,
+    outcome,
+  }));
 }
 
 export function cycleNotesOf(
@@ -127,19 +189,56 @@ export function withUnfinishedCycle(
   return { cycles, goalOutcomes: notes.goalOutcomes };
 }
 
-export function withRemarksPopped(
+export function withoutCycleNotes(
   notes: ReviewPlanNotes,
   cycle: string,
 ): ReviewPlanNotes {
+  if (!notes.cycles.has(cycle)) return notes;
+  const cycles = new Map(notes.cycles);
+  cycles.delete(cycle);
+  return { cycles, goalOutcomes: notes.goalOutcomes };
+}
+
+export function withoutGoalOutcome(
+  notes: ReviewPlanNotes,
+  goal: string,
+): ReviewPlanNotes {
+  if (!notes.goalOutcomes.has(goal)) return notes;
+  const goalOutcomes = new Map(notes.goalOutcomes);
+  goalOutcomes.delete(goal);
+  return { cycles: notes.cycles, goalOutcomes };
+}
+
+export function withRemarkRemoved(
+  notes: ReviewPlanNotes,
+  cycle: string,
+  remark: CycleRemark,
+): ReviewPlanNotes {
   const prior = cycleNotesOf(notes, cycle);
-  if (prior.remarks.length === 0) return notes;
+  const index = lastRemarkIndex(prior.remarks, remark);
+  if (index < 0) return notes;
+  const remarks = prior.remarks.filter((_, at) => at !== index);
   const cycles = new Map(notes.cycles);
   cycles.set(cycle, {
     outcome: prior.outcome,
-    remarks: prior.remarks.slice(0, -1),
+    remarks,
     finished: prior.finished,
   });
   return { cycles, goalOutcomes: notes.goalOutcomes };
+}
+
+function lastRemarkIndex(
+  remarks: readonly CycleRemark[],
+  remark: CycleRemark,
+): number {
+  for (let index = remarks.length - 1; index >= 0; index -= 1) {
+    const current = remarks[index];
+    if (current === undefined) continue;
+    if (current.atMs === remark.atMs && current.text === remark.text) {
+      return index;
+    }
+  }
+  return -1;
 }
 
 export function finishedCycleIds(notes: ReviewPlanNotes): ReadonlySet<string> {

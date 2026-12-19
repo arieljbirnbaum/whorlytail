@@ -1,4 +1,5 @@
 import { match } from "ts-pattern";
+import { emptyReviewPlanNotes } from "../domain/review.ts";
 import { sweepServerCaches } from "../persist.ts";
 import type { Profile } from "../protocol/index.ts";
 import {
@@ -120,6 +121,24 @@ export class ClientApp {
       },
       unsetDue: (plan, goal) => {
         this.workspace.unsetDue(plan, goal);
+      },
+      setCycleOutcome: (plan, cycle, outcome) => {
+        this.workspace.setCycleOutcome(plan, cycle, outcome);
+      },
+      setGoalOutcome: (plan, goal, outcome) => {
+        this.workspace.setGoalOutcome(plan, goal, outcome);
+      },
+      appendCycleRemark: (plan, cycle, remark) => {
+        this.workspace.appendCycleRemark(plan, cycle, remark);
+      },
+      removeCycleRemark: (plan, cycle, remark) => {
+        this.workspace.removeCycleRemark(plan, cycle, remark);
+      },
+      finishCycle: (plan, cycle) => {
+        this.workspace.finishCycle(plan, cycle);
+      },
+      unfinishCycle: (plan, cycle) => {
+        this.workspace.unfinishCycle(plan, cycle);
       },
       addTrack: (plan) => {
         this.workspace.addTrack(plan);
@@ -577,7 +596,16 @@ export class ClientApp {
       this.view.setBacklogVersion(null);
       this.view.paintPlans([], null);
       this.view.showPlan(null, "ready");
-      this.view.paintGoals(new Map(), [], [], [], [], [], null);
+      this.view.paintGoals(
+        new Map(),
+        [],
+        [],
+        [],
+        [],
+        [],
+        emptyReviewPlanNotes(),
+        null,
+      );
       return;
     }
     const selected = selectedPlan(session);
@@ -605,7 +633,16 @@ export class ClientApp {
     this.view.showPlan(open, phase);
     const timeZone = open?.effectiveTimeZone ?? session.account.timeZone;
     if (selected === null || loaded === null || !confirmed)
-      this.view.paintGoals(new Map(), [], [], [], [], [], timeZone);
+      this.view.paintGoals(
+        new Map(),
+        [],
+        [],
+        [],
+        [],
+        [],
+        emptyReviewPlanNotes(),
+        timeZone,
+      );
     else {
       const painted = paintedGoals(session, selected);
       this.view.paintGoals(
@@ -615,6 +652,7 @@ export class ClientApp {
         painted.tracks,
         painted.schedule,
         painted.dues,
+        painted.notes,
         timeZone,
       );
     }

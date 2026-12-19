@@ -10,12 +10,14 @@ import {
   watch,
 } from "vue";
 import type { GoalRecord } from "../domain/goals.ts";
+import { goalOutcomeOf, type ReviewPlanNotes } from "../domain/review.ts";
 import type { ViewActions } from "../ui/contract.ts";
 
 const props = defineProps<{
   plan: string;
   goalId: string;
   goals: ReadonlyMap<string, GoalRecord>;
+  notes: ReviewPlanNotes;
   actions: ViewActions | null;
 }>();
 
@@ -36,6 +38,8 @@ const selected = computed((): GoalRecord | null => {
   if (record === undefined) return null;
   return record;
 });
+
+const outcome = computed(() => goalOutcomeOf(props.notes, props.goalId));
 
 onMounted(() => {
   void syncFromRecord(true);
@@ -135,6 +139,13 @@ function onTitleBlur(): void {
   publish();
 }
 
+function onOutcomeInput(event: Event): void {
+  if (props.actions === null) return;
+  const field = event.target;
+  if (!(field instanceof HTMLTextAreaElement)) return;
+  props.actions.setGoalOutcome(props.plan, props.goalId, field.value);
+}
+
 function onClose(): void {
   publish();
   emit("close");
@@ -187,6 +198,16 @@ function descriptionDocument(text: string): JSONContent {
           <legend>Description</legend>
           <div ref="bodyHost" class="editor-dock-body"></div>
         </fieldset>
+        <label class="editor-dock-outcome">
+          Goal outcome
+          <textarea
+            :value="outcome"
+            rows="2"
+            aria-label="Goal outcome"
+            placeholder="What this goal left behind"
+            @input="onOutcomeInput"
+          ></textarea>
+        </label>
       </template>
     </aside>
   </div>

@@ -14,6 +14,7 @@ import {
   type DoBandId,
   type DoExperiments,
   type DoPlacement,
+  findCurrentCycles,
   layoutDo,
 } from "../domain/do.ts";
 import {
@@ -28,12 +29,14 @@ import {
 } from "../domain/focus.ts";
 import type { GoalRecord, GoalState } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
+import type { ReviewPlanNotes } from "../domain/review.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import type { IntentBus } from "../intent/bus.ts";
 import type { ViewActions } from "../ui/contract.ts";
 import { cyclePlaceLabel } from "../ui/labels.ts";
 import FocusBandSection from "./FocusBandSection.vue";
+import FocusCycleRemark from "./FocusCycleRemark.vue";
 import FocusCycleRow from "./FocusCycleRow.vue";
 import FocusDepthDialog from "./FocusDepthDialog.vue";
 import FocusGoalRow from "./FocusGoalRow.vue";
@@ -58,6 +61,7 @@ const props = defineProps<{
   experiments: DoExperiments;
   selectedGoal: string | null;
   finishedCycles: ReadonlySet<string>;
+  notes: ReviewPlanNotes;
   bus: IntentBus;
   actions: ViewActions | null;
 }>();
@@ -112,6 +116,16 @@ const ubOverdue = computed((): readonly DoPlacement[] => {
 const showUb = computed(
   () => ubCycles.value.length > 0 || ubOverdue.value.length > 0,
 );
+
+const remarkCycles = computed((): readonly { readonly cycle: string }[] => {
+  const current = findCurrentCycles(props.tracks, Date.now());
+  const seen = new Set(current.map((row) => row.cycle));
+  const ended = ubCycles.value.filter((row) => !seen.has(row.cycle));
+  return [
+    ...current.map((row) => ({ cycle: row.cycle })),
+    ...ended.map((row) => ({ cycle: row.cycle })),
+  ];
+});
 
 const bandLayout = computed(() => {
   if (layout.value === null) return null;
@@ -364,6 +378,14 @@ function openReview(cycle: string): void {
   props.bus.publish({ kind: "openCycleReview", cycle });
 }
 
+function onAppendRemark(cycle: string, text: string): void {
+  if (props.actions === null || props.plan === null) return;
+  props.actions.appendCycleRemark(props.plan, cycle, {
+    atMs: Date.now(),
+    text,
+  });
+}
+
 function setMenuGoal(goal: string | null): void {
   menuGoal.value = goal;
 }
@@ -489,6 +511,23 @@ const overdueRows = computed((): readonly {
           @follow-neighbor="followNeighbor"
           @expand="expandBand"
         />
+
+        <section
+          v-if="remarkCycles.length > 0"
+          class="do-band focus-cycle-remarks"
+          data-band="remarks"
+        >
+          <h3 class="do-band-title">Cycle remarks</h3>
+          <FocusCycleRemark
+            v-for="entry in remarkCycles"
+            :key="entry.cycle"
+            :cycle="entry.cycle"
+            :label="cycleRowLabel(entry.cycle)"
+            :notes="notes"
+            :time-zone="timeZone"
+            @append-remark="onAppendRemark"
+          />
+        </section>
       </template>
     </div>
 
@@ -503,6 +542,7 @@ const overdueRows = computed((): readonly {
       :plan="plan"
       :goal-id="selectedGoal"
       :goals="goals"
+      :notes="notes"
       :actions="actions"
       @close="closeDepth"
     />

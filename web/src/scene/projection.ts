@@ -217,6 +217,77 @@ export function cycleBoundsMs(cycle: WireCycleRow): CycleBounds | null {
   return { cycle: cycle.cycle, startMs, endMs };
 }
 
+export function cycleTrackAndCenter(input: {
+  readonly tracks: readonly WireTrackRow[];
+  readonly cycle: string;
+}): { readonly track: string; readonly instantMs: number } | null {
+  for (const track of input.tracks) {
+    for (const cycle of track.cycles) {
+      if (cycle.cycle !== input.cycle) continue;
+      const bounds = cycleBoundsMs(cycle);
+      if (bounds === null) return null;
+      return {
+        track: track.track,
+        instantMs: (bounds.startMs + bounds.endMs) / 2,
+      };
+    }
+  }
+  return null;
+}
+
+export function jumpCameraToCycle(input: {
+  readonly camera: CalendarCamera;
+  readonly tracks: readonly WireTrackRow[];
+  readonly cycle: string;
+  readonly viewportWidth: number;
+  readonly padX: number;
+  readonly minColumnWidth: number;
+}): CalendarCamera | null {
+  const found = cycleTrackAndCenter({
+    tracks: input.tracks,
+    cycle: input.cycle,
+  });
+  if (found === null) return null;
+  const scales = scalesForTracks({
+    tracks: input.tracks,
+    rhythmHeightPx: RHYTHM_HEIGHT_PX,
+  });
+  const index = scales.findIndex((scale) => scale.track === found.track);
+  const origin =
+    index < 0
+      ? input.camera.trackOriginX
+      : clampTrackOriginX({
+          trackOriginX: originForTrackColumn({
+            index,
+            trackCount: scales.length,
+            viewportWidth: input.viewportWidth,
+            padX: input.padX,
+            minColumnWidth: input.minColumnWidth,
+          }),
+          trackCount: scales.length,
+          viewportWidth: input.viewportWidth,
+          padX: input.padX,
+          minColumnWidth: input.minColumnWidth,
+        });
+  return {
+    viewedInstantMs: found.instantMs,
+    trackOriginX: origin,
+  };
+}
+
+function originForTrackColumn(input: {
+  readonly index: number;
+  readonly trackCount: number;
+  readonly viewportWidth: number;
+  readonly padX: number;
+  readonly minColumnWidth: number;
+}): number {
+  const inner = Math.max(1, input.viewportWidth - input.padX * 2);
+  const equalWidth = inner / Math.max(1, input.trackCount);
+  const columnWidth = Math.max(input.minColumnWidth, equalWidth);
+  return input.index * columnWidth - Math.max(0, (inner - columnWidth) / 2);
+}
+
 export function rhythmLabels(input: {
   readonly rhythmMs: number;
   readonly viewedInstantMs: number;

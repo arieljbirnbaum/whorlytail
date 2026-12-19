@@ -420,6 +420,8 @@ function createPlan(username, fields, finish) {
       cycles: new Map(),
       schedule: new Map(),
       dues: new Map(),
+      cycleReviews: new Map(),
+      goalOutcomes: new Map(),
       receipts: new Map(),
     });
     account.revision += 1;
@@ -705,6 +707,8 @@ async function query(username, kind, finish) {
         tracks: encodeTrackList(located.plan),
         schedule: encodeScheduleList(located.plan.schedule),
         dues: encodeDueList(located.plan.dues),
+        cycleReviews: encodeCycleReviewList(located.plan.cycleReviews),
+        goalOutcomes: encodeGoalOutcomeList(located.plan.goalOutcomes),
       }),
     );
     return;
@@ -762,7 +766,13 @@ function applyGoalCommand(planUri, plan, fields) {
     fields.command === "setSchedule" ||
     fields.command === "unsetSchedule" ||
     fields.command === "setDue" ||
-    fields.command === "unsetDue"
+    fields.command === "unsetDue" ||
+    fields.command === "setCycleOutcome" ||
+    fields.command === "setGoalOutcome" ||
+    fields.command === "appendCycleRemark" ||
+    fields.command === "removeCycleRemark" ||
+    fields.command === "finishCycle" ||
+    fields.command === "unfinishCycle"
   ) {
     return applyPlanStructureCommand(planUri, plan, fields);
   }
@@ -798,6 +808,7 @@ function applyGoalCommand(planUri, plan, fields) {
     deleteParentsTouching(plan, goal);
     plan.schedule.delete(goal);
     plan.dues.delete(goal);
+    plan.goalOutcomes.delete(goal);
     return { kind: "applied" };
   }
   if (fields.command === "setState") {
@@ -890,6 +901,20 @@ function snapshotPlan(plan) {
     ),
     schedule: new Map(plan.schedule),
     dues: new Map(plan.dues),
+    cycleReviews: new Map(
+      [...plan.cycleReviews.entries()].map(([cycle, review]) => [
+        cycle,
+        {
+          outcome: review.outcome,
+          remarks: review.remarks.map((remark) => ({
+            atMs: remark.atMs,
+            text: remark.text,
+          })),
+          finished: review.finished,
+        },
+      ]),
+    ),
+    goalOutcomes: new Map(plan.goalOutcomes),
   };
 }
 
@@ -901,6 +926,8 @@ function restorePlan(plan, snapshot) {
   plan.cycles = snapshot.cycles;
   plan.schedule = snapshot.schedule;
   plan.dues = snapshot.dues;
+  plan.cycleReviews = snapshot.cycleReviews;
+  plan.goalOutcomes = snapshot.goalOutcomes;
 }
 
 function applyPlanStructureCommand(planUri, plan, fields) {
@@ -993,6 +1020,7 @@ function applyPlanStructureCommand(planUri, plan, fields) {
       return { kind: "malformed", message: "removeCycle" };
     }
     plan.cycles.delete(fields.cycle);
+    plan.cycleReviews.delete(fields.cycle);
     for (const [goal, cycle] of [...plan.schedule.entries()]) {
       if (cycle === fields.cycle) plan.schedule.delete(goal);
     }
@@ -1094,7 +1122,153 @@ function applyPlanStructureCommand(planUri, plan, fields) {
     plan.dues.delete(fields.goal);
     return { kind: "applied" };
   }
+  if (fields.command === "setCycleOutcome") {
+    if (
+      typeof fields.cycle !== "string" ||
+      !fields.cycle.startsWith(`${planUri}/cycle/`) ||
+      typeof fields.outcome !== "string"
+    ) {
+      return { kind: "malformed", message: "setCycleOutcome" };
+    }
+    if (!plan.cycles.has(fields.cycle)) {
+      return { kind: "refused", rejected: { cycleNotFound: fields.cycle } };
+    }
+    const review = cycleReviewOf(plan, fields.cycle);
+    storeCycleReview(plan, fields.cycle, {
+      outcome: fields.outcome,
+      remarks: review.remarks,
+      finished: review.finished,
+    });
+    return { kind: "applied" };
+  }
+  if (fields.command === "setGoalOutcome") {
+    if (
+      typeof fields.goal !== "string" ||
+      !fields.goal.startsWith(`${planUri}/goal/`) ||
+      typeof fields.outcome !== "string"
+    ) {
+      return { kind: "malformed", message: "setGoalOutcome" };
+    }
+    if (!plan.goals.has(fields.goal)) {
+      return { kind: "refused", rejected: { goalNotFound: fields.goal } };
+    }
+    if (fields.outcome.length === 0) plan.goalOutcomes.delete(fields.goal);
+    else plan.goalOutcomes.set(fields.goal, fields.outcome);
+    return { kind: "applied" };
+  }
+  if (fields.command === "appendCycleRemark") {
+    const remark = fields.remark;
+    if (
+      typeof fields.cycle !== "string" ||
+      !fields.cycle.startsWith(`${planUri}/cycle/`) ||
+      remark === null ||
+      typeof remark !== "object" ||
+      Array.isArray(remark) ||
+      !Number.isInteger(remark.atMs) ||
+      typeof remark.text !== "string"
+    ) {
+      return { kind: "malformed", message: "appendCycleRemark" };
+    }
+    if (!plan.cycles.has(fields.cycle)) {
+      return { kind: "refused", rejected: { cycleNotFound: fields.cycle } };
+    }
+    const review = cycleReviewOf(plan, fields.cycle);
+    storeCycleReview(plan, fields.cycle, {
+      outcome: review.outcome,
+      remarks: [...review.remarks, { atMs: remark.atMs, text: remark.text }],
+      finished: review.finished,
+    });
+    return { kind: "applied" };
+  }
+  if (fields.command === "removeCycleRemark") {
+    const remark = fields.remark;
+    if (
+      typeof fields.cycle !== "string" ||
+      !fields.cycle.startsWith(`${planUri}/cycle/`) ||
+      remark === null ||
+      typeof remark !== "object" ||
+      Array.isArray(remark) ||
+      !Number.isInteger(remark.atMs) ||
+      typeof remark.text !== "string"
+    ) {
+      return { kind: "malformed", message: "removeCycleRemark" };
+    }
+    if (!plan.cycles.has(fields.cycle)) return { kind: "applied" };
+    const review = cycleReviewOf(plan, fields.cycle);
+    const remarks = [...review.remarks];
+    let match = -1;
+    for (let index = remarks.length - 1; index >= 0; index -= 1) {
+      const current = remarks[index];
+      if (
+        current !== undefined &&
+        current.atMs === remark.atMs &&
+        current.text === remark.text
+      ) {
+        match = index;
+        break;
+      }
+    }
+    if (match >= 0) remarks.splice(match, 1);
+    storeCycleReview(plan, fields.cycle, {
+      outcome: review.outcome,
+      remarks,
+      finished: review.finished,
+    });
+    return { kind: "applied" };
+  }
+  if (fields.command === "finishCycle") {
+    if (
+      typeof fields.cycle !== "string" ||
+      !fields.cycle.startsWith(`${planUri}/cycle/`)
+    ) {
+      return { kind: "malformed", message: "finishCycle" };
+    }
+    if (!plan.cycles.has(fields.cycle)) {
+      return { kind: "refused", rejected: { cycleNotFound: fields.cycle } };
+    }
+    const review = cycleReviewOf(plan, fields.cycle);
+    storeCycleReview(plan, fields.cycle, {
+      outcome: review.outcome,
+      remarks: review.remarks,
+      finished: true,
+    });
+    return { kind: "applied" };
+  }
+  if (fields.command === "unfinishCycle") {
+    if (
+      typeof fields.cycle !== "string" ||
+      !fields.cycle.startsWith(`${planUri}/cycle/`)
+    ) {
+      return { kind: "malformed", message: "unfinishCycle" };
+    }
+    if (!plan.cycles.has(fields.cycle)) return { kind: "applied" };
+    const review = cycleReviewOf(plan, fields.cycle);
+    storeCycleReview(plan, fields.cycle, {
+      outcome: review.outcome,
+      remarks: review.remarks,
+      finished: false,
+    });
+    return { kind: "applied" };
+  }
   return { kind: "malformed", message: "command" };
+}
+
+function cycleReviewOf(plan, cycle) {
+  const existing = plan.cycleReviews.get(cycle);
+  if (existing !== undefined) return existing;
+  return { outcome: "", remarks: [], finished: false };
+}
+
+function storeCycleReview(plan, cycle, review) {
+  if (
+    review.outcome.length === 0 &&
+    review.remarks.length === 0 &&
+    review.finished === false
+  ) {
+    plan.cycleReviews.delete(cycle);
+    return;
+  }
+  plan.cycleReviews.set(cycle, review);
 }
 
 function encodeGoalList(goals) {
@@ -1143,6 +1317,34 @@ function encodeScheduleList(schedule) {
 function encodeDueList(dues) {
   return [...dues.entries()]
     .map(([goal, due]) => ({ goal, due }))
+    .sort((left, right) => {
+      if (left.goal < right.goal) return -1;
+      if (left.goal > right.goal) return 1;
+      return 0;
+    });
+}
+
+function encodeCycleReviewList(reviews) {
+  return [...reviews.entries()]
+    .map(([cycle, review]) => ({
+      cycle,
+      outcome: review.outcome,
+      remarks: review.remarks.map((remark) => ({
+        atMs: remark.atMs,
+        text: remark.text,
+      })),
+      finished: review.finished,
+    }))
+    .sort((left, right) => {
+      if (left.cycle < right.cycle) return -1;
+      if (left.cycle > right.cycle) return 1;
+      return 0;
+    });
+}
+
+function encodeGoalOutcomeList(outcomes) {
+  return [...outcomes.entries()]
+    .map(([goal, outcome]) => ({ goal, outcome }))
     .sort((left, right) => {
       if (left.goal < right.goal) return -1;
       if (left.goal > right.goal) return 1;

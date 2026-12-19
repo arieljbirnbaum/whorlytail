@@ -6,6 +6,10 @@ import {
 import type { DependencyEdge } from "../domain/dependencies.ts";
 import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
+import {
+  emptyReviewPlanNotes,
+  type ReviewPlanNotes,
+} from "../domain/review.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import {
@@ -51,6 +55,7 @@ export interface BacklogSync {
   readonly tracks: readonly WireTrackRow[];
   readonly schedule: readonly SchedulePlacement[];
   readonly dues: readonly DueRow[];
+  readonly notes: ReviewPlanNotes;
   readonly pending: readonly BacklogCommand[];
 }
 
@@ -64,6 +69,7 @@ export function emptyBacklog(): BacklogSync {
     tracks: state.tracks,
     schedule: state.schedule,
     dues: state.dues,
+    notes: state.notes,
     pending: [],
   };
 }
@@ -77,6 +83,7 @@ export function backlogState(sync: BacklogSync): Backlog {
     tracks: sync.tracks,
     schedule: sync.schedule,
     dues: sync.dues,
+    notes: sync.notes,
   };
 }
 
@@ -100,6 +107,7 @@ export function applyGoalCommand(
       tracks: [],
       schedule: [],
       dues: [],
+      notes: emptyReviewPlanNotes(),
     },
     command,
   ).goals;
@@ -117,6 +125,7 @@ export function applyDependencyCommand(
       tracks: [],
       schedule: [],
       dues: [],
+      notes: emptyReviewPlanNotes(),
     },
     command,
   ).blocks;
@@ -138,6 +147,7 @@ export function applyParentCommand(
       tracks: [],
       schedule: [],
       dues: [],
+      notes: emptyReviewPlanNotes(),
     },
     command,
   );
@@ -162,6 +172,7 @@ function appliedSync(sync: BacklogSync): BacklogData {
       tracks: sync.tracks,
       schedule: sync.schedule,
       dues: sync.dues,
+      notes: sync.notes,
     },
     sync.pending,
   );
@@ -174,10 +185,11 @@ export function overlayGoals(
   tracks: readonly WireTrackRow[],
   schedule: readonly SchedulePlacement[],
   dues: readonly DueRow[],
+  notes: ReviewPlanNotes,
   pending: readonly BacklogCommand[],
 ): ReadonlyMap<string, GoalRecord> {
   return applyPending(
-    { goals, blocks, parents, tracks, schedule, dues },
+    { goals, blocks, parents, tracks, schedule, dues, notes },
     pending,
   ).goals;
 }
@@ -204,6 +216,10 @@ export function visibleDues(sync: BacklogSync): readonly DueRow[] {
   return appliedSync(sync).dues;
 }
 
+export function visibleNotes(sync: BacklogSync): ReviewPlanNotes {
+  return appliedSync(sync).notes;
+}
+
 export function dropPendingHead(sync: BacklogSync): BacklogSync {
   return {
     version: sync.version,
@@ -213,6 +229,7 @@ export function dropPendingHead(sync: BacklogSync): BacklogSync {
     tracks: sync.tracks,
     schedule: sync.schedule,
     dues: sync.dues,
+    notes: sync.notes,
     pending: sync.pending.slice(1),
   };
 }
@@ -228,6 +245,7 @@ export function takeBacklog(sync: BacklogSync, version: number): BacklogSync {
       tracks: sync.tracks,
       schedule: sync.schedule,
       dues: sync.dues,
+      notes: sync.notes,
       pending: sync.pending,
     };
   const next = applyBacklogCommand(
@@ -238,6 +256,7 @@ export function takeBacklog(sync: BacklogSync, version: number): BacklogSync {
       tracks: sync.tracks,
       schedule: sync.schedule,
       dues: sync.dues,
+      notes: sync.notes,
     },
     command,
   );
@@ -249,6 +268,7 @@ export function takeBacklog(sync: BacklogSync, version: number): BacklogSync {
     tracks: next.tracks,
     schedule: next.schedule,
     dues: next.dues,
+    notes: next.notes,
     pending: sync.pending.slice(1),
   };
 }
@@ -262,6 +282,7 @@ export function replaceBacklog(
   tracks: readonly WireTrackRow[],
   schedule: readonly SchedulePlacement[],
   dues: readonly DueRow[],
+  notes: ReviewPlanNotes,
 ): BacklogSync {
   const next = replaceBacklogState(
     {
@@ -272,6 +293,7 @@ export function replaceBacklog(
       tracks: sync.tracks,
       schedule: sync.schedule,
       dues: sync.dues,
+      notes: sync.notes,
     },
     version,
     goals,
@@ -280,6 +302,7 @@ export function replaceBacklog(
     tracks,
     schedule,
     dues,
+    notes,
   );
   return {
     version: next.version,
@@ -289,6 +312,7 @@ export function replaceBacklog(
     tracks: next.tracks,
     schedule: next.schedule,
     dues: next.dues,
+    notes: next.notes,
     pending: sync.pending,
   };
 }

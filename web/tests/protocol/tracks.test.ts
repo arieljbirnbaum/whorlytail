@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { puntMutations } from "../../src/domain/backlog.ts";
 import type { WireDateTime } from "../../src/domain/datetime.ts";
+import { emptyReviewPlanNotes } from "../../src/domain/review.ts";
 import type { SchedulePlacement } from "../../src/domain/schedule.ts";
 import type { CycleInterval, WireTrackRow } from "../../src/domain/tracks.ts";
 import { parseStoredBacklog } from "../../src/persist.ts";
@@ -142,6 +143,50 @@ test("track, cycle, schedule, and due bodies nest composites", () => {
       },
     },
   );
+  assert.deepEqual(
+    encodeCommand({
+      plan,
+      idempotencyKey: "o1",
+      version: 6,
+      mutation: {
+        kind: "appendCycleRemark",
+        cycle,
+        remark: { atMs: 1_767_225_600_000, text: "Ran hot mid-week" },
+      },
+    }),
+    {
+      plan: {
+        plan,
+        command: "appendCycleRemark",
+        cycle,
+        remark: { atMs: 1_767_225_600_000, text: "Ran hot mid-week" },
+        idempotencyKey: "o1",
+        version: 6,
+      },
+    },
+  );
+  assert.deepEqual(
+    encodeCommand({
+      plan,
+      idempotencyKey: "o2",
+      version: 7,
+      mutation: {
+        kind: "removeCycleRemark",
+        cycle,
+        remark: { atMs: 1_767_225_600_000, text: "Ran hot mid-week" },
+      },
+    }),
+    {
+      plan: {
+        plan,
+        command: "removeCycleRemark",
+        cycle,
+        remark: { atMs: 1_767_225_600_000, text: "Ran hot mid-week" },
+        idempotencyKey: "o2",
+        version: 7,
+      },
+    },
+  );
 });
 
 test("pending track and schedule commands overlay the confirmed snapshot", () => {
@@ -154,6 +199,7 @@ test("pending track and schedule commands overlay the confirmed snapshot", () =>
     tracks: [confirmed],
     schedule: [],
     dues: [],
+    notes: emptyReviewPlanNotes(),
     pending: [
       {
         idempotencyKey: "c1",
@@ -190,6 +236,7 @@ test("removing a cycle clears placements that pointed at it", () => {
       { goal: `${goal}-other`, cycle: `${cycle}-kept` },
     ],
     dues: [{ goal, due: wallDue }],
+    notes: emptyReviewPlanNotes(),
     pending: [
       { idempotencyKey: "r", mutation: { kind: "removeCycle", cycle } },
     ],
@@ -221,6 +268,7 @@ test("removing a goal clears its schedule and due", () => {
       tracks: [{ track, cycles: [{ cycle, interval }] }],
       schedule: [{ goal, cycle }],
       dues: [{ goal, due: wallDue }],
+      notes: emptyReviewPlanNotes(),
     },
     { idempotencyKey: "r", mutation: { kind: "removeGoal", goal } },
   );
@@ -297,6 +345,7 @@ test("a bulk punt sequence overlays create, schedule, and cancel", () => {
     tracks: [{ track, cycles: [{ cycle, interval }] }],
     schedule: [],
     dues: [],
+    notes: emptyReviewPlanNotes(),
     pending: [
       { idempotencyKey: "punt-1", mutation: { kind: "bulk", commands: steps } },
     ],
@@ -321,6 +370,8 @@ test("a plan snapshot replaces tracks, schedule, and dues together", () => {
     tracks,
     schedule,
     dues,
+    cycleReviews: [],
+    goalOutcomes: [],
   };
   assert.deepEqual(parsePlanSnapshotRead({ version: 5, result: body }), {
     kind: "snapshot",
@@ -336,6 +387,7 @@ test("a plan snapshot replaces tracks, schedule, and dues together", () => {
     tracks,
     schedule,
     dues,
+    emptyReviewPlanNotes(),
   );
   assert.equal(replaced.version, 5);
   assert.deepEqual(replaced.tracks, tracks);
@@ -352,6 +404,8 @@ test("a stored backlog keeps tracks, schedule, and dues", () => {
     tracks: [{ track, cycles: [{ cycle, interval }] }],
     schedule: [{ goal, cycle }],
     dues: [{ goal, due: wallDue }],
+    cycleReviews: [],
+    goalOutcomes: [],
   });
   assert.ok(stored);
   assert.deepEqual(stored.tracks, [{ track, cycles: [{ cycle, interval }] }]);

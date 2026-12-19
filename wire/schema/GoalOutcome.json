@@ -1,0 +1,19 @@
+{
+  "$comment": "GoalOutcome",
+  "additionalProperties": false,
+  "properties": {
+    "goal": {
+      "$comment": "Goal with an outcome",
+      "type": "string"
+    },
+    "outcome": {
+      "$comment": "Goal outcome text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "outcome",
+    "goal"
+  ],
+  "type": "object"
+}

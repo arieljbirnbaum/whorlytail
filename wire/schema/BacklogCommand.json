@@ -104,6 +104,28 @@
     {
       "additionalProperties": false,
       "properties": {
+        "command": {
+          "const": "setCycleOutcome"
+        },
+        "cycle": {
+          "$comment": "Cycle id",
+          "type": "string"
+        },
+        "outcome": {
+          "$comment": "Outcome text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "outcome",
+        "cycle"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "child": {
           "$comment": "Child goal",
           "type": "string"
@@ -265,6 +287,45 @@
       "additionalProperties": false,
       "properties": {
         "command": {
+          "const": "setGoalOutcome"
+        },
+        "goal": {
+          "$comment": "Goal id",
+          "type": "string"
+        },
+        "outcome": {
+          "$comment": "Outcome text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "outcome",
+        "goal"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "unfinishCycle"
+        },
+        "cycle": {
+          "$comment": "Cycle id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "cycle"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
           "const": "addTrack"
         },
         "index": {
@@ -338,6 +399,45 @@
       "additionalProperties": false,
       "properties": {
         "command": {
+          "const": "appendCycleRemark"
+        },
+        "cycle": {
+          "$comment": "Cycle id",
+          "type": "string"
+        },
+        "remark": {
+          "$comment": "Cycle remark\nCycleRemark",
+          "additionalProperties": false,
+          "properties": {
+            "atMs": {
+              "$comment": "Remark instant in Unix milliseconds",
+              "maximum": 9223372036854775807,
+              "minimum": -9223372036854775808,
+              "type": "integer"
+            },
+            "text": {
+              "$comment": "Remark body",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text",
+            "atMs"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "command",
+        "remark",
+        "cycle"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
           "const": "setDue"
         },
         "due": {
@@ -379,6 +479,45 @@
         "description",
         "title",
         "goal"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "removeCycleRemark"
+        },
+        "cycle": {
+          "$comment": "Cycle id",
+          "type": "string"
+        },
+        "remark": {
+          "$comment": "Cycle remark\nCycleRemark",
+          "additionalProperties": false,
+          "properties": {
+            "atMs": {
+              "$comment": "Remark instant in Unix milliseconds",
+              "maximum": 9223372036854775807,
+              "minimum": -9223372036854775808,
+              "type": "integer"
+            },
+            "text": {
+              "$comment": "Remark body",
+              "type": "string"
+            }
+          },
+          "required": [
+            "text",
+            "atMs"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "command",
+        "remark",
+        "cycle"
       ],
       "type": "object"
     },
@@ -464,6 +603,23 @@
       "required": [
         "command",
         "placement"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "finishCycle"
+        },
+        "cycle": {
+          "$comment": "Cycle id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "cycle"
       ],
       "type": "object"
     }

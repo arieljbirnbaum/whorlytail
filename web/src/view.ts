@@ -99,6 +99,7 @@ export function createView(document: Document): View {
             model.blocks.value.filter(
               (edge) => edge.blocker === goal || edge.blocked === goal,
             ),
+          notes: () => model.reviewNotes.value,
         },
         hint: (label) => {
           model.flashUndoHint(label);
@@ -146,13 +147,23 @@ export function createView(document: Document): View {
       }
       model.setOpenPlan(plan, phase);
     },
-    paintGoals(listed, blocks, parents, tracks, schedule, dues, timeZone) {
+    paintGoals(
+      listed,
+      blocks,
+      parents,
+      tracks,
+      schedule,
+      dues,
+      notes,
+      timeZone,
+    ) {
       model.goals.value = listed;
       model.blocks.value = blocks;
       model.parents.value = parents;
       model.tracks.value = tracks;
       model.schedule.value = schedule;
       model.dues.value = dues;
+      model.reviewNotes.value = notes;
       model.timeZone.value = timeZone;
       const selected = model.selectedGoal.value;
       if (selected !== null && !listed.has(selected)) {
