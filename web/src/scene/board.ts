@@ -54,6 +54,7 @@ type Container = PixiContainer;
 
 const KEY_SCROLL_PX = 48;
 const PAGE_SCROLL_FRACTION = 0.85;
+const CLOCK_TICK_MS = 30_000;
 const DRAG_THRESHOLD_PX = 5;
 const GLIDE_MS = 280;
 const WHEEL_ZOOM_SENSITIVITY = 0.0018;
@@ -98,6 +99,7 @@ export class PlanBoard {
   private unsubJump: (() => void) | null = null;
   private unsubJumpCycle: (() => void) | null = null;
   private unsubDock: (() => void) | null = null;
+  private clockTimer: ReturnType<typeof setInterval> | null = null;
   private camera: CalendarCamera = defaultCalendarCamera({
     nowMs: 0,
     trackCount: 0,
@@ -388,9 +390,16 @@ export class PlanBoard {
     this.app = app;
     this.host.append(app.canvas);
     app.canvas.classList.add("plan-board-canvas");
-    app.canvas.setAttribute("aria-label", "Plan calendar");
+    app.canvas.setAttribute(
+      "aria-label",
+      this.focusOpen ? "Focus chronometer" : "Plan calendar",
+    );
     app.canvas.setAttribute("tabindex", "0");
     app.canvas.style.touchAction = "none";
+    this.clockTimer = setInterval(() => {
+      this.tickClock();
+    }, CLOCK_TICK_MS);
+    document.addEventListener("visibilitychange", this.onVisibility);
     app.stage.addChild(this.world);
     app.canvas.addEventListener("wheel", this.onWheel, { passive: false });
     window.addEventListener("keydown", this.onKeyDown);
@@ -453,6 +462,13 @@ export class PlanBoard {
 
   setFocusOpen(open: boolean): void {
     this.focusOpen = open;
+    const canvas = this.app?.canvas;
+    if (canvas !== undefined) {
+      canvas.setAttribute(
+        "aria-label",
+        open ? "Focus chronometer" : "Plan calendar",
+      );
+    }
     this.scheduleRelayout();
   }
 
@@ -571,8 +587,10 @@ export class PlanBoard {
         paint: input,
         width,
         height,
+        ink,
         marigold,
         quiet,
+        surface,
       });
       this.emitColumns();
       return;
@@ -998,6 +1016,19 @@ export class PlanBoard {
     app.renderer.resize(width, height);
   }
 
+  private readonly onVisibility = (): void => {
+    this.tickClock();
+  };
+
+  private tickClock(): void {
+    const paint = this.lastPaint;
+    if (paint === null || document.hidden) return;
+    this.paint({
+      ...paint,
+      nowMs: Date.now(),
+    });
+  }
+
   destroy(): void {
     this.cancelGlide();
     this.clearFollowupPointerSwallow();
@@ -1011,6 +1042,11 @@ export class PlanBoard {
     this.unsubJumpCycle = null;
     this.unsubDock?.();
     this.unsubDock = null;
+    if (this.clockTimer !== null) {
+      clearInterval(this.clockTimer);
+      this.clockTimer = null;
+    }
+    document.removeEventListener("visibilitychange", this.onVisibility);
     this.hostObserver?.disconnect();
     this.hostObserver = null;
     this.columnListener = null;

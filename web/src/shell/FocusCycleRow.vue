@@ -26,7 +26,7 @@ const emit = defineEmits<{
         </span>
       </p>
       <button type="button" class="primary-act" @click="emit('openReview')">
-        Open Review
+        Review cycle →
       </button>
     </div>
   </article>
