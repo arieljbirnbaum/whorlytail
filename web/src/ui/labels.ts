@@ -108,6 +108,15 @@ export function cyclePlaceLabel(input: {
   return "Cycle";
 }
 
+export function formatNowLabel(input: {
+  readonly instantMs: number;
+  readonly timeZone: string;
+}): string {
+  const parts = localPartsInZone(input.instantMs, input.timeZone);
+  if (parts === null) return "Now";
+  return `Now · ${dayMonth(parts)}`;
+}
+
 export function formatRhythmLabel(input: {
   readonly instantMs: number;
   readonly rhythmMs: number;

@@ -21,7 +21,18 @@ export type BoardPaintInput = {
 };
 
 export const PAD_X = 12;
+export const CALENDAR_PAD_X = 92;
+/** Left Now gutter on viewports at or below `CALENDAR_NARROW_VIEWPORT_PX`. */
+export const CALENDAR_PAD_X_NARROW = 68;
+export const CALENDAR_NARROW_VIEWPORT_PX = 640;
 export const PAD_Y = 10;
+
+export function calendarPadLeft(viewportWidth: number): number {
+  if (viewportWidth <= CALENDAR_NARROW_VIEWPORT_PX) {
+    return CALENDAR_PAD_X_NARROW;
+  }
+  return CALENDAR_PAD_X;
+}
 export const COLUMN_GAP = 6;
 export const TRAY_FRACTION = 0.3;
 export const TRAY_MAX_HEIGHT = 220;
