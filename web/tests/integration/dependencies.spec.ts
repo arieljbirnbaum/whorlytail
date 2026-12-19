@@ -6,7 +6,11 @@ import {
   type Page,
   test,
 } from "@playwright/test";
-import { resetHarness } from "../helpers/harness.ts";
+import {
+  captureNewGoalFromFab,
+  resetHarness,
+  waitForBacklogSettled,
+} from "../helpers/harness.ts";
 
 let invite = "";
 const password = "long-enough-password";
@@ -34,9 +38,10 @@ test("adds, removes, and reloads a goal's requirements", async ({
   await createPlan(page, "Home");
   await addGoal(page, "Alpha", "First");
   await addGoal(page, "Bravo", "Second");
+  const afterGoals = await waitForBacklogSettled(page);
   await expect(page.locator("#plan-detail")).toHaveAttribute(
     "data-backlog-version",
-    "2",
+    String(afterGoals),
   );
   const alpha = await articleWithTitle(page, "Alpha");
   const bravo = await articleWithTitle(page, "Bravo");
@@ -59,14 +64,14 @@ test("adds, removes, and reloads a goal's requirements", async ({
   await expect(alpha).toHaveAttribute("data-blocked", "true");
   await expect(page.locator("#plan-detail")).toHaveAttribute(
     "data-backlog-version",
-    "3",
+    String(afterGoals + 1),
   );
   const added = await finishedCommands(request, "addDependencyEdge");
   expect(added).toHaveLength(1);
   const addWrite = added[0];
   if (addWrite === undefined) throw new Error("missing add");
   expect(addWrite.status).toBe(200);
-  expect(addWrite.requestVersion).toBe(2);
+  expect(addWrite.requestVersion).toBe(afterGoals);
   expect(addWrite.blocker).toBe(bravoId);
   expect(addWrite.blocked).toBe(alphaId);
   expect(addWrite.idempotencyKey?.length).toBeGreaterThan(0);
@@ -78,14 +83,14 @@ test("adds, removes, and reloads a goal's requirements", async ({
   await expect(alpha).not.toHaveAttribute("data-blocked");
   await expect(page.locator("#plan-detail")).toHaveAttribute(
     "data-backlog-version",
-    "4",
+    String(afterGoals + 2),
   );
   const removed = await finishedCommands(request, "removeDependencyEdge");
   expect(removed).toHaveLength(1);
   const removeWrite = removed[0];
   if (removeWrite === undefined) throw new Error("missing remove");
   expect(removeWrite.status).toBe(200);
-  expect(removeWrite.requestVersion).toBe(3);
+  expect(removeWrite.requestVersion).toBe(afterGoals + 1);
   expect(removeWrite.blocker).toBe(bravoId);
   expect(removeWrite.blocked).toBe(alphaId);
   expect(removeWrite.idempotencyKey?.length).toBeGreaterThan(0);
@@ -95,7 +100,7 @@ test("adds, removes, and reloads a goal's requirements", async ({
   await alpha.getByRole("button", { name: "Add requirement" }).click();
   await expect(page.locator("#plan-detail")).toHaveAttribute(
     "data-backlog-version",
-    "5",
+    String(afterGoals + 3),
   );
   await request.post("/__test/clear-log");
   await page.reload();
@@ -144,6 +149,7 @@ test("shows a cycle refusal and keeps the accepted edge", async ({ page }) => {
   await createPlan(page, "Home");
   await addGoal(page, "Alpha", "First");
   await addGoal(page, "Bravo", "Second");
+  const afterGoals = await waitForBacklogSettled(page);
   const alpha = await articleWithTitle(page, "Alpha");
   const bravo = await articleWithTitle(page, "Bravo");
   const alphaId = await goalId(alpha);
@@ -153,7 +159,7 @@ test("shows a cycle refusal and keeps the accepted edge", async ({ page }) => {
   await alpha.getByRole("button", { name: "Add requirement" }).click();
   await expect(page.locator("#plan-detail")).toHaveAttribute(
     "data-backlog-version",
-    "3",
+    String(afterGoals + 1),
   );
 
   await bravo.getByLabel("Required goal").selectOption({ label: "Alpha" });
@@ -167,7 +173,7 @@ test("shows a cycle refusal and keeps the accepted edge", async ({ page }) => {
   await expect(requirementItems(alpha)).toContainText("Bravo");
   await expect(page.locator("#plan-detail")).toHaveAttribute(
     "data-backlog-version",
-    "3",
+    String(afterGoals + 1),
   );
 });
 
@@ -183,9 +189,10 @@ test("retries a dependency write with the same idempotency key after a stale ver
   await createPlan(page, "Home");
   await addGoal(page, "Alpha", "First");
   await addGoal(page, "Bravo", "Second");
+  const afterGoals = await waitForBacklogSettled(page);
   await expect(page.locator("#plan-detail")).toHaveAttribute(
     "data-backlog-version",
-    "2",
+    String(afterGoals),
   );
   const alpha = await articleWithTitle(page, "Alpha");
   const bravoId = await goalId(await articleWithTitle(page, "Bravo"));
@@ -205,7 +212,7 @@ test("retries a dependency write with the same idempotency key after a stale ver
         title: "Alpha",
         description: "elsewhere",
         idempotencyKey: randomUUID(),
-        version: 2,
+        version: afterGoals,
       },
     },
   });
@@ -222,7 +229,7 @@ test("retries a dependency write with the same idempotency key after a stale ver
   await expect(requirementItems(alpha)).toContainText("Bravo");
   await expect(page.locator("#plan-detail")).toHaveAttribute(
     "data-backlog-version",
-    "4",
+    String(afterGoals + 2),
   );
   const writes = await finishedCommands(request, "addDependencyEdge");
   const first = writes[0];
@@ -230,9 +237,9 @@ test("retries a dependency write with the same idempotency key after a stale ver
   if (first === undefined || second === undefined)
     throw new Error("missing write");
   expect(first.status).toBe(412);
-  expect(first.requestVersion).toBe(2);
+  expect(first.requestVersion).toBe(afterGoals);
   expect(second.status).toBe(200);
-  expect(second.requestVersion).toBe(3);
+  expect(second.requestVersion).toBe(afterGoals + 1);
   expect(first.idempotencyKey).toBe(second.idempotencyKey);
   expect(first.idempotencyKey?.length).toBeGreaterThan(0);
   expect(first.blocker).toBe(bravoId);
@@ -311,23 +318,7 @@ async function addGoal(
   description: string,
 ): Promise<void> {
   await closeFocusForPlanning(page);
-  await page.locator("#add-goal-fab").click();
-  const firstGoal = page.locator("#first-goal-prompt");
-  if (await firstGoal.isVisible()) {
-    await firstGoal.getByLabel("Goal title").fill(title);
-    await firstGoal.getByRole("button", { name: "Add goal" }).click();
-    await expect(firstGoal).toBeHidden();
-  } else {
-    const modal = page.locator("#goal-edit-modal");
-    await expect(modal).toBeVisible();
-    await modal.getByLabel("Goal title").fill(title);
-    if (description.length > 0) {
-      await modal.getByRole("textbox", { name: "Goal description" }).click();
-      await page.keyboard.type(description);
-    }
-    await modal.getByRole("button", { name: "Close" }).click();
-    await expect(modal).toBeHidden();
-  }
+  await captureNewGoalFromFab(page, title, description);
   await expect.poll(async () => titles(page)).toContain(title);
   await openFocus(page);
 }

@@ -21,7 +21,10 @@ import {
   takeBacklog,
 } from "../sync/backlog.ts";
 import { messageFor } from "./messages.ts";
-import { retryNetworkFailure } from "./network-retry.ts";
+import {
+  NETWORK_RETRY_DELAY_MS,
+  retryNetworkFailure,
+} from "./network-retry.ts";
 import type { LoadedBacklog, Session, SessionSink } from "./session-types.ts";
 
 const mismatchLimit = 3;
@@ -149,10 +152,7 @@ async function runPlans(session: Session, sink: SessionSink): Promise<void> {
       .with({ kind: "failure" }, async ({ failure }) => {
         if (session.disposed) return true;
         if (ended(failure)) sink.ended(failure);
-        else {
-          sink.notice(messageFor(failure), "error");
-          sink.loadFailed();
-        }
+        else sink.notice(messageFor(failure), "error");
         return true;
       })
       .exhaustive();
@@ -240,10 +240,7 @@ async function runBacklog(session: Session, sink: SessionSink): Promise<void> {
       .with({ kind: "failure" }, async ({ failure }) => {
         if (session.disposed) return true;
         if (ended(failure)) sink.ended(failure);
-        else {
-          sink.notice(messageFor(failure), "error");
-          sink.loadFailed();
-        }
+        else sink.notice(messageFor(failure), "error");
         return true;
       })
       .exhaustive();
@@ -257,8 +254,9 @@ export async function pullPlans(
   version: number | null,
 ): Promise<boolean> {
   if (session.disposed) return false;
-  const result = await retryNetworkFailure(() =>
-    queryPlans(session.config.apiOrigin, version),
+  const result = await retryNetworkFailure(
+    () => queryPlans(session.config.apiOrigin, version),
+    NETWORK_RETRY_DELAY_MS,
   );
   if (session.disposed) return false;
   return match(result)
@@ -291,6 +289,7 @@ export async function pullPlans(
       await persistPlans(session, sink);
       if (session.disposed) return false;
       sink.changed();
+      sink.loadSucceeded();
       return true;
     })
     .exhaustive();
@@ -305,8 +304,9 @@ export async function pullBacklog(
   if (session.disposed || session.loaded !== loaded) return false;
   const plan = loaded.plan;
   const origin = session.config.apiOrigin;
-  const read = await retryNetworkFailure(() =>
-    queryPlanSnapshot(origin, plan, version),
+  const read = await retryNetworkFailure(
+    () => queryPlanSnapshot(origin, plan, version),
+    NETWORK_RETRY_DELAY_MS,
   );
   if (session.disposed || session.loaded !== loaded) return false;
   if (read.kind === "failure") {
@@ -339,6 +339,7 @@ export async function pullBacklog(
     if (session.disposed || session.loaded !== loaded) return false;
     loaded.goalsEditable = true;
     sink.changed();
+    sink.loadSucceeded();
     return true;
   }
   if (session.disposed || session.loaded !== loaded) return false;
@@ -357,6 +358,7 @@ export async function pullBacklog(
   if (session.disposed || session.loaded !== loaded) return false;
   loaded.goalsEditable = true;
   sink.changed();
+  sink.loadSucceeded();
   return true;
 }
 

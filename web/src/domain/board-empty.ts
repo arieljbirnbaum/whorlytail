@@ -3,7 +3,6 @@ export type TrackCycleCount = {
 };
 
 export function boardHasNoCycles(tracks: readonly TrackCycleCount[]): boolean {
-  if (tracks.length === 0) return true;
   return tracks.every((track) => track.cycles.length === 0);
 }
 

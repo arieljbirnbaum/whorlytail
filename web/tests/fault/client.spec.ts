@@ -5,7 +5,11 @@ import {
   type Page,
   test,
 } from "@playwright/test";
-import { resetHarness } from "../helpers/harness.ts";
+import {
+  captureNewGoalFromFab,
+  resetHarness,
+  waitForBacklogSettled,
+} from "../helpers/harness.ts";
 
 const password = "long-enough-password";
 const zone = "Europe/Berlin";
@@ -71,10 +75,7 @@ test("reloads from the stored backlog when the version matches", async ({
   await signUp(page, "ada");
   await createPlan(page, "Home");
   await addGoal(page, "Alpha", "First");
-  await expect(page.locator("#plan-detail")).toHaveAttribute(
-    "data-backlog-version",
-    "1",
-  );
+  const version = await waitForBacklogSettled(page);
   await request.post("/__test/clear-log");
   await page.reload();
   await expect(page.getByText("Signed in as ada")).toBeVisible();
@@ -85,7 +86,7 @@ test("reloads from the stored backlog when the version matches", async ({
     "1",
   );
   await expect
-    .poll(async () => matchingSnapshotRead(await readLog(request)))
+    .poll(async () => matchingSnapshotRead(await readLog(request), version))
     .toBe(true);
 });
 
@@ -143,7 +144,7 @@ test("sends working-data commands for one plan one at a time", async ({
   await expect.poll(async () => serialGoals(await readLog(request))).toBe(true);
 });
 
-test("keeps the workspace when a delayed boot unauthorized arrives after sign-up", async ({
+test("keeps the signed-out shell hidden until a delayed boot query finishes", async ({
   page,
   request,
 }) => {
@@ -154,18 +155,16 @@ test("keeps the workspace when a delayed boot unauthorized arrives after sign-up
   await page.goto("/app/");
   await expect(page.locator("#session-boot")).toBeVisible();
   await expect(page.getByRole("form", { name: "Log in" })).toBeHidden();
+  await expect(page.getByRole("tab", { name: "Sign up" })).toBeHidden();
   await waitForSignedOutShell(page);
-  await signUp(page, "ada");
-  await expect(page.getByText("Signed in as ada")).toBeVisible();
-  await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
-  await page.waitForTimeout(2800);
-  await expect(page.getByText("Signed in as ada")).toBeVisible();
-  await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
-  await expect(page.getByRole("form", { name: "Log in" })).toBeHidden();
+  await expect(page.locator("#session-boot")).toBeHidden();
+  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
 });
 
 async function waitForSignedOutShell(page: Page): Promise<void> {
-  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible({
+    timeout: 15_000,
+  });
   await expect(page.locator("#session-boot")).toBeHidden();
   const bootNotice = page.getByText("Loading…", { exact: true });
   await expect(bootNotice).toHaveCount(0);
@@ -227,23 +226,7 @@ async function addGoal(
     .locator("#plan-detail")
     .getAttribute("data-backlog-version");
   const before = raw === null ? 0 : Number(raw);
-  await page.locator("#add-goal-fab").click();
-  const firstGoal = page.locator("#first-goal-prompt");
-  if (await firstGoal.isVisible()) {
-    await firstGoal.getByLabel("Goal title").fill(title);
-    await firstGoal.getByRole("button", { name: "Add goal" }).click();
-    await expect(firstGoal).toBeHidden();
-  } else {
-    const modal = page.locator("#goal-edit-modal");
-    await expect(modal).toBeVisible();
-    await modal.getByLabel("Goal title").fill(title);
-    if (description.length > 0) {
-      await modal.getByRole("textbox", { name: "Goal description" }).click();
-      await page.keyboard.type(description);
-    }
-    await modal.getByRole("button", { name: "Close" }).click();
-    await expect(modal).toBeHidden();
-  }
+  await captureNewGoalFromFab(page, title, description);
   await expect
     .poll(async () => {
       const next = await page
@@ -342,11 +325,14 @@ function isLogEntry(value: unknown): value is LogEntry {
   return "arrivedMs" in value && "command" in value && "query" in value;
 }
 
-function matchingSnapshotRead(entries: readonly LogEntry[]): boolean {
+function matchingSnapshotRead(
+  entries: readonly LogEntry[],
+  version: number,
+): boolean {
   return entries.some(
     (entry) =>
       entry.query === "snapshot" &&
-      entry.requestVersion === 1 &&
+      entry.requestVersion === version &&
       entry.responseHasResult === false &&
       entry.finishedMs !== null,
   );

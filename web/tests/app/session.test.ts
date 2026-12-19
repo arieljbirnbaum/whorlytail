@@ -63,6 +63,7 @@ test("dispose stops plan retry loops after a permanent session failure", async (
     },
     backlogRefused: () => undefined,
     loadFailed: () => undefined,
+    loadSucceeded: () => undefined,
   };
 
   enqueuePlanCreation(session, sink, "Home");

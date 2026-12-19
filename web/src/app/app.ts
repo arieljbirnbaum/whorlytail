@@ -18,7 +18,10 @@ import {
 } from "../protocol/index.ts";
 import type { View } from "../ui/contract.ts";
 import { messageFor } from "./messages.ts";
-import { retryNetworkFailure } from "./network-retry.ts";
+import {
+  NETWORK_RETRY_DELAY_MS,
+  retryNetworkFailure,
+} from "./network-retry.ts";
 import {
   type Account,
   disposeSession,
@@ -37,6 +40,9 @@ export class ClientApp {
   private session: Session | null = null;
   private workspace: WorkspaceHandle = new IdleWorkspace();
   private authBusy = false;
+  private loadBusy = false;
+  private bootHeld = false;
+  private loadFailed = false;
 
   constructor(
     private readonly config: ClientConfig,
@@ -143,6 +149,16 @@ export class ClientApp {
   }
 
   async start(): Promise<void> {
+    if (this.loadBusy) return;
+    this.loadBusy = true;
+    try {
+      await this.startBody();
+    } finally {
+      this.loadBusy = false;
+    }
+  }
+
+  private async startBody(): Promise<void> {
     this.view.setMode("boot");
     this.view.setRetryVisible(false);
     this.view.setNotice("Loading Whorlytail…", "info");
@@ -158,22 +174,25 @@ export class ClientApp {
     if (verify !== null) await this.verifyEmail(verify);
   }
 
-  private bootHeld = false;
-  private loadFailed = false;
-
   private async retryLoad(): Promise<void> {
-    this.view.setRetryVisible(false);
-    const session = this.session;
-    if (session === null) {
-      await this.start();
-      return;
+    if (this.loadBusy) return;
+    this.loadBusy = true;
+    try {
+      this.view.setRetryVisible(false);
+      const session = this.session;
+      if (session === null) {
+        await this.startBody();
+        return;
+      }
+      this.loadFailed = false;
+      this.view.setNotice("Loading Whorlytail…", "info");
+      await hydrateSession(session, this.sinkFor(session));
+      if (this.session !== session) return;
+      if (!this.loadFailed) this.view.setNotice("", "clear");
+      this.render();
+    } finally {
+      this.loadBusy = false;
     }
-    this.loadFailed = false;
-    this.view.setNotice("Loading Whorlytail…", "info");
-    await hydrateSession(session, this.sinkFor(session));
-    if (this.session !== session) return;
-    if (!this.loadFailed) this.view.setNotice("", "clear");
-    this.render();
   }
 
   private async logIn(username: string, password: string): Promise<void> {
@@ -417,8 +436,9 @@ export class ClientApp {
     quietUnauthorized: boolean,
   ): Promise<Profile | null> {
     const sessionAtStart = this.session;
-    const result = await retryNetworkFailure(() =>
-      queryProfile(this.config.apiOrigin),
+    const result = await retryNetworkFailure(
+      () => queryProfile(this.config.apiOrigin),
+      NETWORK_RETRY_DELAY_MS,
     );
     if (result.kind === "failure") {
       const { failure } = result;
@@ -540,6 +560,11 @@ export class ClientApp {
         if (this.session !== session) return;
         this.loadFailed = true;
         this.view.setRetryVisible(true);
+      },
+      loadSucceeded: () => {
+        if (this.session !== session) return;
+        this.loadFailed = false;
+        this.view.setRetryVisible(false);
       },
     };
   }

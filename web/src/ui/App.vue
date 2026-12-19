@@ -8,6 +8,7 @@ import DoExperimentsPanel from "../shell/DoExperimentsPanel.vue";
 import FirstGoalPrompt from "../shell/FirstGoalPrompt.vue";
 import FocusPanel from "../shell/FocusPanel.vue";
 import GoalEditModal from "../shell/GoalEditModal.vue";
+import type { BoardColumnRect } from "../shell/PlanBoardLeaf.vue";
 import PlanBoardLeaf from "../shell/PlanBoardLeaf.vue";
 import PlanSetup from "../shell/PlanSetup.vue";
 import PlansMenu from "../shell/PlansMenu.vue";
@@ -116,9 +117,7 @@ const backlogVersionAttr = computed(() =>
   backlogVersion.value === null ? undefined : String(backlogVersion.value),
 );
 const zone = computed(() => timeZone.value);
-const emptyTrackHintsStyle = computed(() => ({
-  gridTemplateColumns: `repeat(${String(Math.max(tracks.value.length, 1))}, minmax(0, 1fr))`,
-}));
+const trackColumns = ref<readonly BoardColumnRect[]>([]);
 const cycleCard = computed(() => {
   const cycle = inspectedCycle.value;
   const plan = planId.value;
@@ -378,7 +377,7 @@ function onCreateFirstGoal(title: string): void {
   const current = actions.value;
   if (open === null || current === null) return;
   const goal = current.addGoal(open, title, "");
-  model.selectedGoal.value = goal;
+  if (goal.length > 0) model.selectedGoal.value = goal;
   model.closeFirstGoal();
 }
 
@@ -431,10 +430,23 @@ function onAddCycleOnTrack(track: string): void {
   actions.value?.addCycle(open, track, zoneValue);
 }
 
-function emptyTrackHintStyle(track: string): { gridColumn: string } {
-  const index = tracks.value.findIndex((row) => row.track === track);
-  const column = index < 0 ? 1 : index + 1;
-  return { gridColumn: String(column) };
+function onBoardColumns(columns: readonly BoardColumnRect[]): void {
+  trackColumns.value = columns;
+}
+
+function emptyTrackHintStyle(track: string): {
+  readonly left: string;
+  readonly width: string;
+  readonly display: string;
+} {
+  const column = trackColumns.value.find((row) => row.track === track);
+  if (column === undefined || !column.visible)
+    return { left: "0px", width: "0px", display: "none" };
+  return {
+    left: `${String(column.x)}px`,
+    width: `${String(column.width)}px`,
+    display: "grid",
+  };
 }
 
 function onCloseReview(): void {
@@ -785,6 +797,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               :bus="bus"
               :focus-open="focusOpen"
               :paint="boardPaint"
+              @columns="onBoardColumns"
             >
               <div
                 class="board-empty"
@@ -816,7 +829,6 @@ function fieldValue(form: HTMLFormElement, name: string): string {
                 class="empty-track-hints"
                 id="empty-track-hints"
                 :hidden="!showEmptyTrackHints"
-                :style="emptyTrackHintsStyle"
               >
                 <article
                   v-for="row in emptyTracks"
@@ -827,7 +839,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
                 >
                   <p class="empty-track-copy">No cycles here yet</p>
                   <p class="empty-track-quiet">
-                    Click or drag to add a weekly cycle
+                    Add a weekly cycle so goals can be scheduled
                   </p>
                   <button
                     type="button"

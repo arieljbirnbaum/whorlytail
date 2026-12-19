@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { nextTick, onMounted, ref, useTemplateRef } from "vue";
 import type { SignUpInput } from "../ui/contract.ts";
 
 const props = defineProps<{
@@ -17,6 +17,8 @@ const loginForm = ref<HTMLFormElement | null>(null);
 const signupForm = ref<HTMLFormElement | null>(null);
 const resetRequestForm = ref<HTMLFormElement | null>(null);
 const resetCompleteForm = ref<HTMLFormElement | null>(null);
+const loginTab = useTemplateRef<HTMLButtonElement>("loginTab");
+const signupTab = useTemplateRef<HTMLButtonElement>("signupTab");
 const signupZone = ref("");
 const timeZones = ref<readonly string[]>([]);
 const showResetRequest = ref(false);
@@ -89,6 +91,34 @@ function passwordInputType(visible: boolean): "text" | "password" {
 function passwordToggleLabel(visible: boolean): string {
   return visible ? "Hide" : "Show";
 }
+
+function selectAuthTab(tab: "logIn" | "signUp"): void {
+  authTab.value = tab;
+  void focusAuthTab(tab);
+}
+
+async function focusAuthTab(tab: "logIn" | "signUp"): Promise<void> {
+  await nextTick();
+  const button = tab === "logIn" ? loginTab.value : signupTab.value;
+  if (button !== null) button.focus();
+}
+
+function onAuthTabsKeydown(event: KeyboardEvent): void {
+  if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+    event.preventDefault();
+    selectAuthTab(authTab.value === "logIn" ? "signUp" : "logIn");
+    return;
+  }
+  if (event.key === "Home") {
+    event.preventDefault();
+    selectAuthTab("logIn");
+    return;
+  }
+  if (event.key === "End") {
+    event.preventDefault();
+    selectAuthTab("signUp");
+  }
+}
 </script>
 
 <template>
@@ -104,50 +134,60 @@ function passwordToggleLabel(visible: boolean): string {
         aria-labelledby="reset-complete-title"
         @submit="onCompleteReset"
       >
-        <label class="password-field"
-          >New password
-          <span class="password-input-row">
-            <input
-              name="newPassword"
-              :type="passwordInputType(resetPasswordVisible)"
-              autocomplete="new-password"
-              required
-            />
-            <button
-              type="button"
-              class="ghost password-toggle"
-              :aria-pressed="resetPasswordVisible ? 'true' : 'false'"
-              @click="resetPasswordVisible = !resetPasswordVisible"
-            >
-              {{ passwordToggleLabel(resetPasswordVisible) }}
-            </button>
-          </span>
-        </label>
+        <label class="password-field" for="reset-complete-password"
+          >New password</label
+        >
+        <span class="password-input-row">
+          <input
+            id="reset-complete-password"
+            name="newPassword"
+            :type="passwordInputType(resetPasswordVisible)"
+            autocomplete="new-password"
+            required
+          />
+          <button
+            type="button"
+            class="ghost password-toggle"
+            :aria-pressed="resetPasswordVisible ? 'true' : 'false'"
+            @click="resetPasswordVisible = !resetPasswordVisible"
+          >
+            {{ passwordToggleLabel(resetPasswordVisible) }}
+          </button>
+        </span>
         <button type="submit" class="primary-act">Save new password</button>
       </form>
     </section>
 
     <template v-else>
-      <div class="auth-tabs" role="tablist" aria-label="Account access">
+      <div
+        class="auth-tabs"
+        role="tablist"
+        aria-label="Account access"
+        @keydown="onAuthTabsKeydown"
+      >
         <button
+          ref="loginTab"
           type="button"
           role="tab"
           id="auth-tab-login"
           class="auth-tab"
+          aria-controls="login-panel"
           :aria-selected="authTab === 'logIn' ? 'true' : 'false'"
           :tabindex="authTab === 'logIn' ? 0 : -1"
-          @click="authTab = 'logIn'"
+          @click="selectAuthTab('logIn')"
         >
           Log in
         </button>
         <button
+          ref="signupTab"
           type="button"
           role="tab"
           id="auth-tab-signup"
           class="auth-tab"
+          aria-controls="signup-panel"
           :aria-selected="authTab === 'signUp' ? 'true' : 'false'"
           :tabindex="authTab === 'signUp' ? 0 : -1"
-          @click="authTab = 'signUp'"
+          @click="selectAuthTab('signUp')"
         >
           Sign up
         </button>
@@ -156,6 +196,7 @@ function passwordToggleLabel(visible: boolean): string {
       <section
         v-show="authTab === 'logIn'"
         class="auth-card"
+        id="login-panel"
         role="tabpanel"
         aria-labelledby="auth-tab-login"
       >
@@ -170,25 +211,24 @@ function passwordToggleLabel(visible: boolean): string {
             >Username
             <input name="username" autocomplete="username" required
           /></label>
-          <label class="password-field"
-            >Password
-            <span class="password-input-row">
-              <input
-                name="password"
-                :type="passwordInputType(loginPasswordVisible)"
-                autocomplete="current-password"
-                required
-              />
-              <button
-                type="button"
-                class="ghost password-toggle"
-                :aria-pressed="loginPasswordVisible ? 'true' : 'false'"
-                @click="loginPasswordVisible = !loginPasswordVisible"
-              >
-                {{ passwordToggleLabel(loginPasswordVisible) }}
-              </button>
-            </span>
-          </label>
+          <label class="password-field" for="login-password">Password</label>
+          <span class="password-input-row">
+            <input
+              id="login-password"
+              name="password"
+              :type="passwordInputType(loginPasswordVisible)"
+              autocomplete="current-password"
+              required
+            />
+            <button
+              type="button"
+              class="ghost password-toggle"
+              :aria-pressed="loginPasswordVisible ? 'true' : 'false'"
+              @click="loginPasswordVisible = !loginPasswordVisible"
+            >
+              {{ passwordToggleLabel(loginPasswordVisible) }}
+            </button>
+          </span>
           <button type="submit" class="primary-act">Log in</button>
         </form>
         <button
@@ -227,6 +267,7 @@ function passwordToggleLabel(visible: boolean): string {
       <section
         v-show="authTab === 'signUp'"
         class="auth-card"
+        id="signup-panel"
         role="tabpanel"
         aria-labelledby="auth-tab-signup"
       >
@@ -244,27 +285,26 @@ function passwordToggleLabel(visible: boolean): string {
             >Username
             <input name="username" autocomplete="username" required
           /></label>
-          <label class="password-field"
-            >Password
-            <span class="password-input-row">
-              <input
-                name="password"
-                :type="passwordInputType(signupPasswordVisible)"
-                autocomplete="new-password"
-                minlength="8"
-                required
-                aria-describedby="signup-password-hint"
-              />
-              <button
-                type="button"
-                class="ghost password-toggle"
-                :aria-pressed="signupPasswordVisible ? 'true' : 'false'"
-                @click="signupPasswordVisible = !signupPasswordVisible"
-              >
-                {{ passwordToggleLabel(signupPasswordVisible) }}
-              </button>
-            </span>
-          </label>
+          <label class="password-field" for="signup-password">Password</label>
+          <span class="password-input-row">
+            <input
+              id="signup-password"
+              name="password"
+              :type="passwordInputType(signupPasswordVisible)"
+              autocomplete="new-password"
+              minlength="8"
+              required
+              aria-describedby="signup-password-hint"
+            />
+            <button
+              type="button"
+              class="ghost password-toggle"
+              :aria-pressed="signupPasswordVisible ? 'true' : 'false'"
+              @click="signupPasswordVisible = !signupPasswordVisible"
+            >
+              {{ passwordToggleLabel(signupPasswordVisible) }}
+            </button>
+          </span>
           <p id="signup-password-hint" class="auth-copy">
             At least 8 characters.
           </p>

@@ -25,15 +25,28 @@ test("auth screen separates Log in and Sign up and can reveal a password", async
   await expect(page.getByRole("form", { name: "Log in" })).toBeHidden();
   await expect(page.getByText("At least 8 characters.")).toBeVisible();
 
-  const password = page
+  const signupPassword = page
     .getByRole("form", { name: "Sign up" })
-    .locator('input[name="password"]');
-  await expect(password).toHaveAttribute("type", "password");
+    .getByLabel("Password");
+  await expect(signupPassword).toHaveAccessibleName("Password");
+  await expect(signupPassword).toHaveAttribute("type", "password");
   await page
     .getByRole("form", { name: "Sign up" })
     .getByRole("button", { name: "Show" })
     .click();
-  await expect(password).toHaveAttribute("type", "text");
+  await expect(signupPassword).toHaveAttribute("type", "text");
+});
+
+test("auth tabs move with arrow keys", async ({ page }) => {
+  await page.getByRole("tab", { name: "Log in" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "Sign up" })).toBeFocused();
+  await expect(page.getByRole("form", { name: "Sign up" })).toBeVisible();
+  await page.keyboard.press("Home");
+  await expect(page.getByRole("tab", { name: "Log in" })).toBeFocused();
+  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  await page.keyboard.press("End");
+  await expect(page.getByRole("tab", { name: "Sign up" })).toBeFocused();
 });
 
 test("plans landing uses plain language and first goal is title-first", async ({
@@ -92,6 +105,17 @@ test("an empty track does not cover populated tracks", async ({ page }) => {
   await expect(page.locator("#board-empty")).toBeHidden();
   await expect(page.locator("#empty-track-hints")).toBeVisible();
   await expect(page.locator("#plan-board")).toBeVisible();
+  const hint = page.locator(".empty-track-hint");
+  await expect(hint).toBeVisible();
+  await expect(hint.getByRole("button", { name: "+ Add cycle" })).toBeVisible();
+  const populated = await page.locator("#plan-board").boundingBox();
+  const hintBox = await hint.boundingBox();
+  expect(populated).not.toBeNull();
+  expect(hintBox).not.toBeNull();
+  if (populated === null || hintBox === null) return;
+  expect(hintBox.x).toBeGreaterThanOrEqual(
+    populated.x + populated.width / 2 - 8,
+  );
 });
 
 test("reloading a signed-in session does not flash the login form", async ({

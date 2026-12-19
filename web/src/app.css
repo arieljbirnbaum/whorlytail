@@ -846,10 +846,9 @@ label {
 
 .empty-track-hints {
   position: absolute;
-  inset: 3.2rem 0.45rem auto;
+  inset: 0;
   z-index: 3;
-  display: grid;
-  gap: 0.45rem;
+  overflow: hidden;
   pointer-events: none;
 }
 
@@ -858,14 +857,21 @@ label {
 }
 
 .empty-track-hint {
+  position: absolute;
+  top: 3.55rem;
+  box-sizing: border-box;
   display: grid;
   gap: 0.35rem;
   min-width: 0;
-  margin: 0.35rem;
+  margin: 0;
   padding: 0.75rem 0.85rem;
   background: color-mix(in srgb, var(--wt-surface) 94%, transparent);
   border: 1px dashed var(--wt-line);
   border-radius: 0.55rem;
+  pointer-events: none;
+}
+
+.empty-track-hint .add-cycle-local {
   pointer-events: auto;
 }
 
@@ -1110,7 +1116,6 @@ label {
 
 @media (max-width: 720px) {
   .empty-track-hint {
-    margin: 0.2rem;
     padding: 0.5rem 0.45rem;
   }
 

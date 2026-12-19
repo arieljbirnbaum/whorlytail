@@ -7,6 +7,7 @@ import {
   ref,
   watch,
 } from "vue";
+import { boardHasNoCycles } from "../domain/board-empty.ts";
 import type { DependencyEdge } from "../domain/dependencies.ts";
 import {
   bandKey,
@@ -126,37 +127,36 @@ const futureBands = computed(
     bandLayout.value?.bands.filter((band) => band.band.kind !== "past") ?? [],
 );
 
-const emptyGuide = computed((): string => {
-  if (props.tracks.length === 0) {
-    return "Start by adding a track and your first cycle on Plan — Focus will light up automatically.";
-  }
-  if (props.tracks.every((track) => track.cycles.length === 0)) {
-    return "Add a cycle on Plan so Focus can show what is scheduled.";
-  }
-  if (props.goals.size === 0) {
-    return "Add your first goal on Plan — Focus will show it here.";
-  }
-  return "Nothing to act on right now.";
-});
-
-const emptyFocusTitle = computed((): string => {
-  if (props.goals.size === 0 || props.tracks.length === 0) {
-    return "Nothing scheduled for today yet";
-  }
-  if (props.tracks.every((track) => track.cycles.length === 0)) {
-    return "Nothing scheduled for today yet";
-  }
-  return "Nothing to act on right now.";
-});
-
-const emptyFocusCta = computed((): string => {
-  if (props.tracks.length === 0) return "Add your first track on Plan";
-  if (props.tracks.every((track) => track.cycles.length === 0)) {
-    return "Add a cycle on Plan";
-  }
-  if (props.goals.size === 0) return "Add your first goal on Plan";
-  return "Go to Plan";
-});
+const emptyFocus = computed(
+  (): { readonly title: string; readonly body: string; readonly cta: string } => {
+    if (props.tracks.length === 0) {
+      return {
+        title: "Nothing scheduled for today yet",
+        body: "Start by adding a track and your first cycle on Plan — Focus will light up automatically.",
+        cta: "Add your first track on Plan",
+      };
+    }
+    if (boardHasNoCycles(props.tracks)) {
+      return {
+        title: "Nothing scheduled for today yet",
+        body: "Add a cycle on Plan so Focus can show what is scheduled.",
+        cta: "Add a cycle on Plan",
+      };
+    }
+    if (props.goals.size === 0) {
+      return {
+        title: "Nothing scheduled for today yet",
+        body: "Add your first goal on Plan — Focus will show it here.",
+        cta: "Add your first goal on Plan",
+      };
+    }
+    return {
+      title: "Nothing to act on right now.",
+      body: "Nothing to act on right now.",
+      cta: "Go to Plan",
+    };
+  },
+);
 
 function onEmptyFocusCta(): void {
   props.bus.publish({ kind: "setFocus", open: false });
@@ -395,15 +395,15 @@ const overdueRows = computed((): readonly {
         class="focus-empty"
         id="goal-empty"
       >
-        <h2 class="focus-empty-title">{{ emptyFocusTitle }}</h2>
-        <p class="empty">{{ emptyGuide }}</p>
+        <h2 class="focus-empty-title">{{ emptyFocus.title }}</h2>
+        <p class="empty">{{ emptyFocus.body }}</p>
         <button
           type="button"
           id="focus-empty-cta"
           class="primary-act"
           @click="onEmptyFocusCta"
         >
-          {{ emptyFocusCta }}
+          {{ emptyFocus.cta }}
         </button>
       </div>
 

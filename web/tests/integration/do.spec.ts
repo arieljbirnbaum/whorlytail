@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { resetHarness } from "../helpers/harness.ts";
+import { captureNewGoalFromFab, resetHarness } from "../helpers/harness.ts";
 
 let invite = "";
 const password = "long-enough-password";
@@ -309,23 +309,7 @@ async function addGoal(
     .locator("#plan-detail")
     .getAttribute("data-backlog-version");
   const before = raw === null ? 0 : Number(raw);
-  await page.locator("#add-goal-fab").click();
-  const firstGoal = page.locator("#first-goal-prompt");
-  if (await firstGoal.isVisible()) {
-    await firstGoal.getByLabel("Goal title").fill(title);
-    await firstGoal.getByRole("button", { name: "Add goal" }).click();
-    await expect(firstGoal).toBeHidden();
-  } else {
-    const modal = page.locator("#goal-edit-modal");
-    await expect(modal).toBeVisible();
-    await modal.getByLabel("Goal title").fill(title);
-    if (description.length > 0) {
-      await modal.getByRole("textbox", { name: "Goal description" }).click();
-      await page.keyboard.type(description);
-    }
-    await modal.getByRole("button", { name: "Close" }).click();
-    await expect(modal).toBeHidden();
-  }
+  await captureNewGoalFromFab(page, title, description);
   await expect
     .poll(async () => {
       const next = await page
