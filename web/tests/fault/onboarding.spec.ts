@@ -103,6 +103,7 @@ test("an empty track does not cover populated tracks", async ({ page }) => {
   await page.locator("#add-track").click();
   await expect(page.locator("#board-empty")).toBeHidden();
 
+  await page.locator("#plans-trigger").click();
   await page.locator("#show-tracks").click();
   const panel = page.locator("#tracks-panel");
   await panel.locator("#tracks-add-track").click();
@@ -155,7 +156,7 @@ test("reloading a signed-in session does not flash the login form", async ({
     document.addEventListener("DOMContentLoaded", markIfAuth);
   });
   await page.reload();
-  await expect(page.getByText("Signed in as ada")).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 15_000,
   });
   await expect(page.getByRole("form", { name: "Log in" })).toBeHidden();
@@ -170,19 +171,22 @@ test("a failed boot query offers Retry", async ({ page }) => {
   await page.goto("/app/");
   await expect(page.locator("#retry-load")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("form", { name: "Log in" })).toBeHidden();
-  await expect(page.getByRole("alert")).toHaveText(
-    "Could not reach the server.",
-  );
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("Could not reach the server.");
+  await expect(alert.locator("#retry-load")).toBeVisible();
   await expect(page.locator("#session-boot .boot-copy")).toBeHidden();
   await expect(page.locator("#notice")).not.toContainText(
     "Loading Whorlytail…",
   );
   const alertBox = await page.locator("#notice").boundingBox();
-  const retryBox = await page.locator("#retry-row").boundingBox();
+  const retryBox = await page.locator("#retry-load").boundingBox();
   expect(alertBox).not.toBeNull();
   expect(retryBox).not.toBeNull();
   if (alertBox === null || retryBox === null) return;
-  expect(retryBox.y).toBeGreaterThanOrEqual(alertBox.y + alertBox.height);
+  expect(retryBox.y).toBeGreaterThanOrEqual(alertBox.y);
+  expect(retryBox.y + retryBox.height).toBeLessThanOrEqual(
+    alertBox.y + alertBox.height,
+  );
   await page.unroute("**/query");
   await page.locator("#retry-load").click();
   await waitForSignedOutShell(page);
@@ -202,7 +206,7 @@ async function signUp(page: Page, username: string): Promise<void> {
   await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
-  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible();
+  await expect(page.locator("#mark-trigger")).toBeVisible();
 }
 
 async function createPlan(page: Page, name: string): Promise<void> {
@@ -213,17 +217,20 @@ async function createPlan(page: Page, name: string): Promise<void> {
 }
 
 async function closeFocusForPlanning(page: Page): Promise<void> {
-  const toggle = page.locator("#focus-toggle");
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-pressed")) === "true")
-    await page.locator("#focus-toggle").dispatchEvent("click");
-  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  const focus = page.locator("#focus-surface");
+  await expect(focus).toBeVisible();
+  if ((await focus.getAttribute("aria-pressed")) === "true")
+    await page.locator("#calendar-surface").dispatchEvent("click");
+  await expect(page.locator("#calendar-surface")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 }
 
 async function openFocus(page: Page): Promise<void> {
-  const toggle = page.locator("#focus-toggle");
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-pressed")) !== "true")
-    await page.locator("#focus-toggle").dispatchEvent("click");
-  await expect(page.locator("#plan-mode")).toHaveText("Focus");
+  const focus = page.locator("#focus-surface");
+  await expect(focus).toBeVisible();
+  if ((await focus.getAttribute("aria-pressed")) !== "true")
+    await focus.dispatchEvent("click");
+  await expect(focus).toHaveAttribute("aria-pressed", "true");
 }

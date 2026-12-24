@@ -879,12 +879,12 @@ export class PlanBoard {
     }
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
-    const ground = cssHex("--wt-ground");
+    const ground = cssHex("--wt-canvas");
     const ink = cssHex("--wt-ink");
-    const marigold = cssHex("--wt-marigold");
-    const quiet = cssHex("--wt-quiet");
+    const marigold = cssHex("--wt-spark");
+    const quiet = cssHex("--wt-plan-slate-solid");
     const surface = cssHex("--wt-surface");
-    const urgency = cssHex("--wt-urgency");
+    const urgency = cssHex("--wt-danger");
     const field = new pixi.Graphics()
       .rect(0, 0, width, height)
       .fill({ color: ground });

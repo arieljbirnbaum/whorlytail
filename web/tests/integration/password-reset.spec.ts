@@ -1,5 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
-import { readHarnessMail, resetHarness } from "../helpers/harness.ts";
+import {
+  openSettings,
+  readHarnessMail,
+  resetHarness,
+  signOut,
+} from "../helpers/harness.ts";
 
 let invite = "";
 const password = "long-enough-password";
@@ -18,8 +23,8 @@ test("verifies email and resets password from the auth screen", async ({
   request,
 }) => {
   await signUp(page, "ada");
-  await page.getByRole("button", { name: "Account" }).click();
-  const security = page.locator("#password-panel");
+  await openSettings(page);
+  const security = page.locator("#settings-panel");
   await expect(security).toBeVisible();
   await security
     .getByRole("textbox", { name: "Email" })
@@ -32,8 +37,7 @@ test("verifies email and resets password from the auth screen", async ({
   expect(verify).toBeDefined();
   if (verify === undefined) return;
 
-  await page.getByRole("button", { name: "Log out" }).click();
-  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  await signOut(page);
   await page.goto(`/app/?verify=${verify.token}`);
   await waitForSignedOutShell(page);
   await expect(page.locator("#notice")).toContainText("Email confirmed");
@@ -78,7 +82,7 @@ test("verifies email and resets password from the auth screen", async ({
     .getByRole("form", { name: "Log in" })
     .getByRole("button", { name: "Log in" })
     .click();
-  await expect(page.getByText("Signed in as ada")).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 60_000,
   });
 });
@@ -105,7 +109,7 @@ async function signUp(page: Page, username: string): Promise<void> {
     .getByRole("form", { name: "Sign up" })
     .getByRole("button", { name: "Sign up" })
     .click();
-  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 60_000,
   });
 }

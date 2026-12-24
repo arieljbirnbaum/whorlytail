@@ -180,7 +180,7 @@ async function signUp(page: Page, username: string): Promise<void> {
   await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
-  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 60_000,
   });
 }
@@ -193,19 +193,22 @@ async function createPlan(page: Page, name: string): Promise<void> {
 }
 
 async function closeFocusForPlanning(page: Page): Promise<void> {
-  const toggle = page.locator("#focus-toggle");
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-pressed")) === "true")
-    await toggle.click();
-  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  const focus = page.locator("#focus-surface");
+  await expect(focus).toBeVisible();
+  if ((await focus.getAttribute("aria-pressed")) === "true")
+    await page.locator("#calendar-surface").click();
+  await expect(page.locator("#calendar-surface")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 async function openFocus(page: Page): Promise<void> {
-  const toggle = page.locator("#focus-toggle");
-  if ((await toggle.getAttribute("aria-pressed")) !== "true")
-    await toggle.click();
-  await expect(page.locator("#plan-mode")).toHaveText("Focus");
+  const focus = page.locator("#focus-surface");
+  if ((await focus.getAttribute("aria-pressed")) !== "true")
+    await focus.click();
+  await expect(focus).toHaveAttribute("aria-pressed", "true");
 }
 
 async function addGoal(

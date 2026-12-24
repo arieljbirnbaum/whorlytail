@@ -176,10 +176,14 @@ export function planUnfinishedBusiness(input: {
 }
 
 export const PLAN_TINT_VARS: readonly string[] = [
-  "--wt-plan-tint-0",
-  "--wt-plan-tint-1",
-  "--wt-plan-tint-2",
-  "--wt-plan-tint-3",
+  "--wt-plan-teal-solid",
+  "--wt-plan-emerald-solid",
+  "--wt-plan-cobalt-solid",
+  "--wt-plan-plum-solid",
+  "--wt-plan-berry-solid",
+  "--wt-plan-amber-solid",
+  "--wt-plan-terracotta-solid",
+  "--wt-plan-slate-solid",
 ];
 
 export type PlanSignals = {

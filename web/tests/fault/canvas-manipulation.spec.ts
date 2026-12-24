@@ -3,6 +3,7 @@ import {
   addGoal,
   createPlan,
   deleteDatabase,
+  openTracks,
   resetHarness,
   signUp,
   waitForBacklogSettled,
@@ -150,7 +151,7 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
   await expect.poll(async () => version(page)).toBeGreaterThan(beforeCreate);
   await waitForBacklogSettled(page);
 
-  await page.locator("#show-tracks").click();
+  await openTracks(page);
   const panel = page.locator("#tracks-panel");
   await expect(panel.locator(".cycle-row")).toHaveCount(2);
   await expect(panel.locator('input[type="datetime-local"]')).toHaveCount(0);
@@ -203,7 +204,7 @@ test("outside click dismisses the endpoint popover without creating a cycle", as
   await page.waitForTimeout(400);
   await expect.poll(async () => version(page)).toBe(beforeDismiss);
 
-  await page.locator("#show-tracks").click();
+  await openTracks(page);
   await expect(page.locator("#tracks-panel").locator(".cycle-row")).toHaveCount(
     1,
   );

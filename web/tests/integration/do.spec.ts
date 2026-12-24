@@ -157,7 +157,7 @@ test("marks current-cycle prominence after schedule seeding", async ({
   }
   await request.post("/__test/clear-log");
   await page.reload();
-  await expect(page.getByText("Signed in as ada")).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 60_000,
   });
   await openFocus(page);
@@ -190,8 +190,9 @@ test("settings experiments stay behind the dev flag until opened", async ({
   await signUp(page, "ada");
   await createPlan(page, "Home");
   await addGoal(page, "Alpha", "First");
-  await expect(page.locator("#experiments-panel")).toBeHidden();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.locator("#experiments-panel")).toHaveCount(0);
+  await page.locator("#mark-trigger").click();
+  await page.locator("#show-settings").click();
   await expect(page.locator("#experiments-panel")).toBeVisible();
   await expect(
     page.getByRole("form", { name: "Do experiments" }),
@@ -207,10 +208,12 @@ test("settings experiments stay behind the dev flag until opened", async ({
   ).toHaveValue("oneGoalThenSignpost");
 
   await page.goto("/app/");
-  await expect(page.getByText("Signed in as ada")).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 60_000,
   });
-  await expect(page.getByRole("button", { name: "Settings" })).toHaveCount(0);
+  await page.locator("#mark-trigger").click();
+  await page.locator("#show-settings").click();
+  await expect(page.locator("#settings-panel")).toBeVisible();
   await expect(page.locator("#experiments-panel")).toHaveCount(0);
 });
 
@@ -274,7 +277,7 @@ async function signUp(page: Page, username: string): Promise<void> {
   await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
-  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 60_000,
   });
 }
@@ -287,26 +290,23 @@ async function createPlan(page: Page, name: string): Promise<void> {
 }
 
 async function closeFocusForPlanning(page: Page): Promise<void> {
-  const toggle = page.locator("#focus-toggle");
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-pressed")) === "true")
-    await activateFocusToggle(page);
-  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  const focus = page.locator("#focus-surface");
+  await expect(focus).toBeVisible();
+  if ((await focus.getAttribute("aria-pressed")) === "true")
+    await page.locator("#calendar-surface").dispatchEvent("click");
+  await expect(page.locator("#calendar-surface")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 async function openFocus(page: Page): Promise<void> {
-  const toggle = page.locator("#focus-toggle");
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-pressed")) !== "true")
-    await activateFocusToggle(page);
-  await expect(page.locator("#plan-mode")).toHaveText("Focus");
-}
-
-/** Dispatch click on the control itself; pointer hit-tests flake under scene chrome in CI. */
-async function activateFocusToggle(page: Page): Promise<void> {
-  await expect(page.locator("#goal-edit-modal")).toHaveCount(0);
-  await page.locator("#focus-toggle").dispatchEvent("click");
+  const focus = page.locator("#focus-surface");
+  await expect(focus).toBeVisible();
+  if ((await focus.getAttribute("aria-pressed")) !== "true")
+    await focus.dispatchEvent("click");
+  await expect(focus).toHaveAttribute("aria-pressed", "true");
 }
 
 async function addGoal(

@@ -27,7 +27,9 @@ const emit = defineEmits<{
       <button
         type="button"
         class="wt-pill wt-mark-pill"
+        id="mark-trigger"
         :data-open="markOpen ? 'true' : 'false'"
+        :aria-expanded="markOpen ? 'true' : 'false'"
         aria-label="App menu"
         @click="emit('toggleMark')"
       >
@@ -37,7 +39,9 @@ const emit = defineEmits<{
       <button
         type="button"
         class="wt-pill"
+        id="plans-trigger"
         :data-open="plansOpen ? 'true' : 'false'"
+        :aria-expanded="plansOpen ? 'true' : 'false'"
         @click="emit('togglePlans')"
       >
         Plans
@@ -53,6 +57,7 @@ const emit = defineEmits<{
         <WtSparkBeacon :active="beaconCalendar">
           <button
             type="button"
+            id="calendar-surface"
             :aria-pressed="surface === 'calendar'"
             @click="emit('setSurface', 'calendar')"
           >
@@ -61,6 +66,7 @@ const emit = defineEmits<{
         </WtSparkBeacon>
         <button
           type="button"
+          id="focus-surface"
           :aria-pressed="surface === 'focus' || surface === 'review'"
           @click="emit('setSurface', 'focus')"
         >
@@ -72,6 +78,7 @@ const emit = defineEmits<{
       <button
         type="button"
         class="wt-icon-btn"
+        id="undo"
         aria-label="Undo"
         :disabled="!canUndo"
         @click="emit('undo')"
@@ -81,6 +88,7 @@ const emit = defineEmits<{
       <button
         type="button"
         class="wt-icon-btn"
+        id="redo"
         aria-label="Redo"
         :disabled="!canRedo"
         @click="emit('redo')"

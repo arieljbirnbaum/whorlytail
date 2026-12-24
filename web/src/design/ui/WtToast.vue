@@ -2,6 +2,7 @@
 defineProps<{
   message: string;
   undoLabel: string;
+  undoable: boolean;
 }>();
 
 import WtIcon from "./WtIcon.vue";
@@ -13,9 +14,15 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="wt-toast" role="status">
+  <div class="wt-toast" id="notice" role="status">
     <span>{{ message }}</span>
-    <button type="button" class="wt-toast-undo" @click="emit('undo')">
+    <button
+      v-if="undoable"
+      type="button"
+      class="wt-toast-undo"
+      id="notice-undo"
+      @click="emit('undo')"
+    >
       {{ undoLabel }}
     </button>
     <button

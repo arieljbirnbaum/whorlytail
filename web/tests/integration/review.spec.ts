@@ -132,7 +132,7 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   expect(completeDone.ok()).toBe(true);
 
   await page.reload();
-  await expect(page.getByText("Signed in as ada")).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 60_000,
   });
   await openFocus(page);
@@ -214,7 +214,7 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   );
 
   await page.reload();
-  await expect(page.getByText("Signed in as ada")).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 60_000,
   });
   await openFocus(page);
@@ -275,7 +275,7 @@ async function signUp(page: Page, username: string): Promise<void> {
   await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
-  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 60_000,
   });
 }
@@ -288,26 +288,23 @@ async function createPlan(page: Page, name: string): Promise<void> {
 }
 
 async function closeFocusForPlanning(page: Page): Promise<void> {
-  const toggle = page.locator("#focus-toggle");
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-pressed")) === "true")
-    await activateFocusToggle(page);
-  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  const focus = page.locator("#focus-surface");
+  await expect(focus).toBeVisible();
+  if ((await focus.getAttribute("aria-pressed")) === "true")
+    await page.locator("#calendar-surface").dispatchEvent("click");
+  await expect(page.locator("#calendar-surface")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 async function openFocus(page: Page): Promise<void> {
-  const toggle = page.locator("#focus-toggle");
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-pressed")) !== "true")
-    await activateFocusToggle(page);
-  await expect(page.locator("#plan-mode")).toHaveText("Focus");
-}
-
-/** Dispatch click on the control itself; pointer hit-tests flake under scene chrome in CI. */
-async function activateFocusToggle(page: Page): Promise<void> {
-  await expect(page.locator("#goal-edit-modal")).toHaveCount(0);
-  await page.locator("#focus-toggle").dispatchEvent("click");
+  const focus = page.locator("#focus-surface");
+  await expect(focus).toBeVisible();
+  if ((await focus.getAttribute("aria-pressed")) !== "true")
+    await focus.dispatchEvent("click");
+  await expect(focus).toHaveAttribute("aria-pressed", "true");
 }
 
 async function addGoal(

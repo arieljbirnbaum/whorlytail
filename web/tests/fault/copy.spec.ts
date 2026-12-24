@@ -6,6 +6,7 @@ import {
   deleteDatabase,
   openFocus,
   openGoalEdit,
+  openTracks,
   resetHarness,
   signUp,
   waitForSignedOutShell,
@@ -36,7 +37,7 @@ test("landing and tracks copy stays human", async ({ page }) => {
   await expect(page.getByText(/Track \d/)).toHaveCount(0);
 
   await createPlan(page, "Home");
-  await page.locator("#show-tracks").click();
+  await openTracks(page);
   const panel = page.locator("#tracks-panel");
   await expect(panel).toBeVisible();
   await panel.locator("#tracks-add-track").click();
@@ -102,7 +103,15 @@ test("untitled goals stay muted and details say Goal title", async ({
     .locator(".focus-row-title")
     .filter({ hasText: "Untitled goal" });
   await expect(untitled).toHaveClass(/goal-title-untitled/);
-  await expect(untitled).toHaveCSS("color", "rgb(107, 83, 68)");
+  const muted = await untitled.evaluate((element) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--wt-ink-muted)";
+    element.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  await expect(untitled).toHaveCSS("color", muted);
   await expect(untitled).toHaveCSS("font-style", "italic");
   await expect(untitled).toHaveCSS("font-weight", "500");
   const named = page.locator(".focus-row-title").filter({ hasText: "Ready" });

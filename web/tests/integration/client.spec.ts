@@ -72,7 +72,7 @@ test("keeps the workspace after a fast sign-up during boot session cleanup", asy
   await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
-  await expect(page.getByText("Signed in as ada")).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 60_000,
   });
   await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
@@ -81,7 +81,7 @@ test("keeps the workspace after a fast sign-up during boot session cleanup", asy
     undefined,
     { timeout: 45_000 },
   );
-  await expect(page.getByText("Signed in as ada")).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 60_000,
   });
   await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();

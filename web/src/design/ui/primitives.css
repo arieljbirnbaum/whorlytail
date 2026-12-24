@@ -4,7 +4,8 @@
 }
 
 .wt-topbar {
-  position: relative;
+  position: sticky;
+  top: 0;
   z-index: var(--wt-z-topbar);
   display: grid;
   grid-template-columns: minmax(max-content, 1fr) auto minmax(0, 1fr);
@@ -262,6 +263,7 @@
   align-items: center;
   gap: 10px;
   min-height: 40px;
+  max-width: min(22rem, calc(100% - 11.5rem));
   padding: 0 10px 0 14px;
   border-radius: var(--wt-radius-md);
   background: var(--wt-ink);
@@ -417,6 +419,10 @@
     height: auto;
     min-height: var(--wt-topbar-height);
     padding-bottom: 6px;
+  }
+
+  .wt-toast {
+    bottom: calc(16px + 52px);
   }
 
   .wt-offline-inline {

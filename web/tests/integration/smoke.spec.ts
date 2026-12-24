@@ -7,9 +7,12 @@ import {
   logIn,
   openFocus,
   openGoalEdit,
+  openNamedPlan,
+  openSettings,
   queryGoals,
   readHarnessMail,
   resetHarness,
+  signOut,
   signUp,
   waitForBacklogSettled,
   waitForSignedOutShell,
@@ -36,8 +39,8 @@ test("signs up, verifies email, logs in, loads a plan, and edits a goal", async 
   request,
 }) => {
   await signUp(page, invite, "ada", password, zone);
-  await page.getByRole("button", { name: "Account" }).click();
-  const security = page.locator("#password-panel");
+  await openSettings(page);
+  const security = page.locator("#settings-panel");
   await expect(security).toBeVisible();
   await security
     .getByRole("textbox", { name: "Email" })
@@ -50,14 +53,13 @@ test("signs up, verifies email, logs in, loads a plan, and edits a goal", async 
   expect(verify).toBeDefined();
   if (verify === undefined) return;
 
-  await page.getByRole("button", { name: "Log out" }).click();
-  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  await signOut(page);
   await page.goto(`/app/?verify=${verify.token}`);
   await waitForSignedOutShell(page);
   await expect(page.locator("#notice")).toContainText("Email confirmed");
 
   await logIn(page, "ada", password);
-  await expect(page.getByText("Signed in as ada")).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 60_000,
   });
   await createPlan(page, "Home");
@@ -97,13 +99,12 @@ test("signs up, verifies email, logs in, loads a plan, and edits a goal", async 
     })
     .toBe("Changed");
 
-  await page.getByRole("button", { name: "Log out" }).click();
-  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+  await signOut(page);
   await logIn(page, "ada", password);
-  await expect(page.getByText("Signed in as ada")).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 60_000,
   });
-  await page.getByRole("button", { name: "Home" }).click();
+  await openNamedPlan(page, "Home");
   await openFocus(page);
   await expect(page.locator("#goal-list")).toHaveAttribute(
     "data-goal-count",
@@ -116,19 +117,19 @@ test("signs up, verifies email, logs in, loads a plan, and edits a goal", async 
 
 test("changes the password and rejects the old one", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
-  await page.getByRole("button", { name: "Account" }).click();
+  await openSettings(page);
   const form = page.getByRole("form", { name: "Change password" });
   await form.getByLabel("Current password").fill(password);
   await form.getByLabel("New password").fill(nextPassword);
   await form.getByRole("button", { name: "Save password" }).click();
   await expect(page.getByRole("status")).toHaveText("Password changed.");
-  await page.getByRole("button", { name: "Log out" }).click();
+  await signOut(page);
   await logIn(page, "ada", password);
   await expect(page.getByRole("alert")).toHaveText(
     "That username and password did not match.",
   );
   await logIn(page, "ada", nextPassword);
-  await expect(page.getByText("Signed in as ada")).toBeVisible({
+  await expect(page.locator("#mark-trigger")).toBeVisible({
     timeout: 60_000,
   });
 });

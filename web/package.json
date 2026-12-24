@@ -22,7 +22,7 @@
     "check-wire": "node --experimental-strip-types ../wire/check-fixtures.mjs",
     "storybook": "STORYBOOK=1 storybook dev -p 6006",
     "build-storybook": "STORYBOOK=1 storybook build",
-    "lint:design": "bash ../scripts/check-design-invariants.sh src/design && bash ../scripts/check-design-invariants.sh stories && bash ../scripts/check-design-invariants.sh .storybook"
+    "lint:design": "bash ../scripts/check-design-invariants.sh src && bash ../scripts/check-design-invariants.sh stories && bash ../scripts/check-design-invariants.sh .storybook"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",

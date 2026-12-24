@@ -25,9 +25,7 @@ test.beforeEach(async ({ page, request }) => {
   await waitForSignedOutShell(page);
 });
 
-test("goal card covers the header so Schedule and Close stay hittable", async ({
-  page,
-}) => {
+test("goal card leaves Undo and the top bar hittable", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
   await captureNewGoalFromFab(page, "Seed goal", "");
@@ -35,20 +33,21 @@ test("goal card covers the header so Schedule and Close stay hittable", async ({
   const card = page.locator("#goal-edit-modal");
   await expect(card).toBeVisible();
   const headerCovered = await page.evaluate(() => {
-    const focus = document.querySelector("#focus-toggle");
-    if (!(focus instanceof HTMLElement)) return false;
-    const box = focus.getBoundingClientRect();
+    const undo = document.querySelector("#undo");
+    if (!(undo instanceof HTMLElement)) return true;
+    const box = undo.getBoundingClientRect();
     const top = document.elementFromPoint(
       box.left + box.width / 2,
       box.top + box.height / 2,
     );
-    if (!(top instanceof Element)) return false;
+    if (!(top instanceof Element)) return true;
     return top.closest("#goal-edit-modal") !== null;
   });
-  expect(headerCovered).toBe(true);
-  await expect(page.locator("#focus-toggle")).toHaveAttribute(
+  expect(headerCovered).toBe(false);
+  await expect(page.locator("#undo")).toBeVisible();
+  await expect(page.locator("#calendar-surface")).toHaveAttribute(
     "aria-pressed",
-    "false",
+    "true",
   );
   await expect(card).toBeVisible();
   const scheduleHit = await page.evaluate(() => {

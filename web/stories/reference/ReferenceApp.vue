@@ -174,6 +174,7 @@ function themeSwatch(theme: ThemeId): string {
     <WtBanner
       v-if="store.bannerOpen"
       message="Couldn't reach server — 2 edits saved locally and waiting to sync."
+      :retryable="true"
       @retry="store.bannerOpen = false"
       @dismiss="store.bannerOpen = false"
     />
@@ -240,6 +241,7 @@ function themeSwatch(theme: ThemeId): string {
       v-if="store.toast !== null"
       :message="store.toast.message"
       :undo-label="store.toast.undoLabel"
+      :undoable="store.toast.undoLabel.length > 0"
       @undo="undo(store); store.toast = null"
       @dismiss="store.toast = null"
     />

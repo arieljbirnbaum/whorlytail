@@ -5,6 +5,7 @@ import {
   createPlan,
   deleteDatabase,
   openGoalEdit,
+  openTracks,
   resetHarness,
   signUp,
   waitForBacklogSettled,
@@ -154,7 +155,7 @@ async function waitForCycleApplied(page: Page, before: string): Promise<void> {
 
 async function shiftCurrentCycleToPastAndAddCurrent(page: Page): Promise<void> {
   await closeFocusForPlanning(page);
-  await page.locator("#show-tracks").click();
+  await openTracks(page);
   const panel = page.locator("#tracks-panel");
   await expect(panel).toBeVisible();
   const row = panel.locator(".cycle-row").first();

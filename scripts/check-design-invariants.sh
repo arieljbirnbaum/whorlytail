@@ -36,8 +36,7 @@ COLOR_FILES=()
 while IFS= read -r file; do
   COLOR_FILES+=("$file")
 done < <(list_files \( -name '*.css' -o -name '*.vue' -o -name '*.ts' -o -name '*.tsx' \) \
-  ! -name 'tokens.*' ! -name 'icons.*' ! -name '*.test.*' \
-  ! -path '*/src/ui/*' ! -path '*/src/shell/*')
+  ! -name 'tokens.*' ! -name 'icons.*' ! -name '*.test.*')
 
 echo "Scanning ${#ALL_FILES[@]} UI files and ${#COLOR_FILES[@]} color-scanned files."
 
@@ -96,7 +95,6 @@ if search_files 0 '[▾▼▸►⌄]' "${ALL_FILES[@]}"; then
 fi
 
 # 2. Ban hardcoded hex / rgb / hsl colors outside tokens and the icon registry.
-# Production Vue/Pixi app sources stay out of this design-token scan.
 if [ "${#COLOR_FILES[@]}" -gt 0 ]; then
   if search_files 0 '#[0-9a-fA-F]{3,8}\b' "${COLOR_FILES[@]}"; then
     echo "ERROR: Hardcoded hex color found outside tokens.css/tokens.ts. Use var(--wt-*) tokens."
