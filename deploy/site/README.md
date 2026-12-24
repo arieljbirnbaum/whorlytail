@@ -12,7 +12,7 @@ deploy/site/publish.sh /path/to/wrangler /path/to/output BRANCH COMMIT MESSAGE M
 
 `assemble-preview.sh` builds the path-prefixed preview tree: the client at `r/SLUG/app/`, a short root index that links there, and a matching redirect. The Vite build must have used `WHORLYTAIL_WEB_BASE=/r/SLUG/app/`. See [preview README](../preview/README.md).
 
-`publish.sh` takes `MODE` `production` or `preview`. Production uploads only when `BRANCH` is the Pages production branch. Preview uploads only when `BRANCH` is not that production branch (the shared preview custom domain). A project that does not exist is not created. Wrangler is the executable from `deploy/site` (`npm ci` there installs the pinned version).
+`publish.sh` takes `MODE` `production` or `preview`. It checks that `OUTPUT_DIR` is an assembled site, then calls `pages-upload.sh`. Production uploads only when `BRANCH` is the Pages production branch. Preview uploads only when `BRANCH` is not that production branch (the shared preview custom domain). A project that does not exist is not created. Wrangler is the executable from `deploy/site` (`npm ci` there installs the pinned version). Storybook uploads use the same helper; see [Storybook README](../storybook/README.md).
 
 ## What CI runs
 
