@@ -13,14 +13,13 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="wt-banner" id="notice" role="alert">
+  <div class="wt-banner" role="alert">
     <WtIcon name="warning" :size-px="16" />
     <span>{{ message }}</span>
     <button
       v-if="retryable"
       type="button"
       class="wt-banner-retry"
-      id="retry-load"
       @click="emit('retry')"
     >
       Retry now

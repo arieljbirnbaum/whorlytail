@@ -1,18 +1,18 @@
+import {
+  browserKeyValueStorage,
+  type KeyValueStorage,
+  readStoredValue,
+  writeStoredValue,
+} from "./storage.ts";
+
 export type PlanVisibility = "show" | "dim" | "hide";
 
 const prefix = "whorlytail.planVisibility.";
 
-export type PlanVisibilityStorage = {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-};
+export type PlanVisibilityStorage = KeyValueStorage;
 
 export function browserPlanVisibilityStorage(): PlanVisibilityStorage | null {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return null;
-  }
+  return browserKeyValueStorage();
 }
 
 export function isPlanVisibility(value: string): value is PlanVisibility {
@@ -23,13 +23,8 @@ export function loadPlanVisibility(
   plan: string,
   storage: PlanVisibilityStorage | null,
 ): PlanVisibility {
-  if (storage === null) return "show";
-  try {
-    const raw = storage.getItem(prefix + plan);
-    if (raw !== null && isPlanVisibility(raw)) return raw;
-  } catch {
-    return "show";
-  }
+  const raw = readStoredValue(storage, prefix + plan);
+  if (raw !== null && isPlanVisibility(raw)) return raw;
   return "show";
 }
 
@@ -38,10 +33,5 @@ export function savePlanVisibility(
   visibility: PlanVisibility,
   storage: PlanVisibilityStorage | null,
 ): void {
-  if (storage === null) return;
-  try {
-    storage.setItem(prefix + plan, visibility);
-  } catch {
-    return;
-  }
+  writeStoredValue(storage, prefix + plan, visibility);
 }

@@ -1,11 +1,26 @@
 <script setup lang="ts">
+import {
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  useTemplateRef,
+  watch,
+} from "vue";
 import { THEMES, type ThemeId } from "../design/tokens.ts";
 import WtIcon from "../design/ui/WtIcon.vue";
+import {
+  bindPopover,
+  focusPopover,
+  type PopoverFocus,
+  rememberPopoverFocus,
+  restorePopoverFocus,
+} from "../ui/popover.ts";
 
-defineProps<{
+const props = defineProps<{
   open: boolean;
   who: string | null;
   theme: ThemeId;
+  trigger: HTMLElement | null;
 }>();
 
 const emit = defineEmits<{
@@ -15,17 +30,43 @@ const emit = defineEmits<{
   signOut: [];
 }>();
 
-function themeSwatch(theme: ThemeId): string {
-  if (theme === "bamboo") return "var(--wt-plan-emerald-solid)";
-  if (theme === "cobalt") return "var(--wt-plan-cobalt-solid)";
-  return "var(--wt-plan-teal-solid)";
-}
+const panel = useTemplateRef<HTMLElement>("panel");
+const focusState: PopoverFocus = { current: null };
+let stopPopover: (() => void) | null = null;
+
+watch(
+  () => props.open,
+  async (open) => {
+    if (open) {
+      rememberPopoverFocus(focusState);
+      await nextTick();
+      await focusPopover(panel.value);
+      return;
+    }
+    restorePopoverFocus(focusState);
+  },
+);
+
+onMounted(() => {
+  stopPopover = bindPopover({
+    open: () => props.open,
+    panel: () => panel.value,
+    trigger: () => props.trigger,
+    close: () => emit("close"),
+  });
+});
+
+onBeforeUnmount(() => {
+  stopPopover?.();
+  stopPopover = null;
+});
 </script>
 
 <template>
   <div
     v-if="open"
     id="mark-menu"
+    ref="panel"
     class="wt-menu"
     role="dialog"
     aria-label="App menu"
@@ -49,7 +90,7 @@ function themeSwatch(theme: ThemeId): string {
           type="button"
           :aria-label="entry.label"
           :aria-pressed="theme === entry.id ? 'true' : 'false'"
-          :style="{ background: themeSwatch(entry.id) }"
+          :data-theme="entry.id"
           :data-theme-pick="entry.id"
           @click="emit('chooseTheme', entry.id)"
         />

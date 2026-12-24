@@ -1,6 +1,6 @@
-import { PLAN_ACCENTS, type PlanAccentId } from "./tokens.ts";
+import type { PlanAccentId } from "./tokens.ts";
 
-const ACCENT_IDS: readonly PlanAccentId[] = [
+export const PLAN_ACCENT_IDS: readonly PlanAccentId[] = [
   "teal",
   "emerald",
   "cobalt",
@@ -17,16 +17,20 @@ export function planAccentId(planId: string): PlanAccentId {
     hash ^= planId.charCodeAt(index);
     hash = Math.imul(hash, 16777619);
   }
-  const slot = (hash >>> 0) % ACCENT_IDS.length;
-  const accent = ACCENT_IDS[slot];
+  const slot = (hash >>> 0) % PLAN_ACCENT_IDS.length;
+  const accent = PLAN_ACCENT_IDS[slot];
   if (accent === undefined) return "teal";
   return accent;
 }
 
-export function planAccentSolidVar(planId: string): string {
-  return `var(--wt-plan-${planAccentId(planId)}-solid)`;
+export function planAccentSlot(planId: string): number {
+  return PLAN_ACCENT_IDS.indexOf(planAccentId(planId));
 }
 
-export function planAccentLabel(planId: string): string {
-  return PLAN_ACCENTS[planAccentId(planId)].label;
+export function planAccentSolidCssVar(planId: string): string {
+  return `--wt-plan-${planAccentId(planId)}-solid`;
+}
+
+export function planAccentSolidVar(planId: string): string {
+  return `var(${planAccentSolidCssVar(planId)})`;
 }

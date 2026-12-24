@@ -32,12 +32,6 @@ import {
   savePlanVisibility,
 } from "../persist/plan-visibility.ts";
 import { browserThemeStorage, loadTheme } from "../persist/theme.ts";
-import {
-  browserWeekStartStorage,
-  loadWeekStart,
-  saveWeekStart,
-  type WeekStart,
-} from "../persist/week-start.ts";
 import AuthPanel from "../shell/AuthPanel.vue";
 import CycleCard from "../shell/CycleCard.vue";
 import CycleEndpointPopover from "../shell/CycleEndpointPopover.vue";
@@ -56,14 +50,12 @@ import TrayChrome from "../shell/TrayChrome.vue";
 import type { SignUpInput } from "./contract.ts";
 import { intentBusKey, uiModelKey, viewActionsKey } from "./keys.ts";
 import {
-  consumeEscape,
   focusFirst,
   pointerInsideId,
   rememberFocus,
   restoreFocus,
   topModalHoldsPointer,
   topModalOpen,
-  trapTabKey,
 } from "./overlay-a11y.ts";
 
 const injectedModel = inject(uiModelKey);
@@ -136,7 +128,6 @@ const boardLeaf = useTemplateRef<{
 const plansMenuOpen = ref(false);
 const markMenuOpen = ref(false);
 const theme = ref<ThemeId>(loadTheme(browserThemeStorage()));
-const weekStart = ref<WeekStart>(loadWeekStart(browserWeekStartStorage()));
 const visibilityEpoch = ref(0);
 const planVisibilityStorage = browserPlanVisibilityStorage();
 const inspectedCycle = ref<string | null>(null);
@@ -146,7 +137,12 @@ const searchOpen = ref(false);
 const trayChrome = useTemplateRef<{
   focusSearch: () => void;
 } | null>("trayChrome");
-const barRoot = useTemplateRef<HTMLElement>("barRoot");
+const topBar = useTemplateRef<{
+  markTrigger: HTMLButtonElement | null;
+  plansTrigger: HTMLButtonElement | null;
+}>("topBar");
+const markTrigger = computed(() => topBar.value?.markTrigger ?? null);
+const plansTrigger = computed(() => topBar.value?.plansTrigger ?? null);
 let stopInspect: (() => void) | null = null;
 let stopEndpoints: (() => void) | null = null;
 let stopSchedule: (() => void) | null = null;
@@ -161,7 +157,6 @@ const actions = computed(() => actionsRef.value);
 const planId = computed(() => plan.value?.plan ?? null);
 const planName = computed(() => plan.value?.name ?? "");
 const planVisible = computed(() => plan.value !== null);
-const focusLabel = computed(() => (focusOpen.value ? "Focus" : "Plan"));
 const surface = computed((): "calendar" | "focus" | "review" => {
   if (reviewCycle.value !== null) return "review";
   if (focusOpen.value) return "focus";
@@ -265,10 +260,15 @@ watch(reviewCycle, (cycle) => {
 
 watch(settingsOpen, async (open) => {
   if (open) {
-    settingsReturnFocus = rememberFocus();
+    const previous = rememberFocus();
+    settingsReturnFocus =
+      previous !== null && previous.closest("#mark-menu") !== null
+        ? markTrigger.value
+        : previous;
     await nextTick();
-    const root = settingsRoot.value;
-    if (root !== null) focusFirst(root);
+    const layer = settingsRoot.value;
+    const dialog = layer?.querySelector(".wt-modal");
+    if (dialog instanceof HTMLElement) focusFirst(dialog);
     return;
   }
   restoreFocus(settingsReturnFocus);
@@ -328,13 +328,6 @@ function onLogOut(): void {
   actions.value?.logOut();
 }
 
-function onSettingsKey(event: KeyboardEvent): void {
-  const root = settingsRoot.value;
-  if (root !== null) trapTabKey(event, root);
-  if (!consumeEscape(event)) return;
-  settingsOpen.value = false;
-}
-
 function onPasswordSubmit(currentPassword: string, newPassword: string): void {
   actions.value?.changePassword(currentPassword, newPassword);
 }
@@ -385,11 +378,6 @@ function chooseTheme(next: ThemeId): void {
   });
 }
 
-function chooseWeekStart(next: WeekStart): void {
-  weekStart.value = next;
-  saveWeekStart(next, browserWeekStartStorage());
-}
-
 function onToggleMark(): void {
   const next = !markMenuOpen.value;
   markMenuOpen.value = next;
@@ -400,6 +388,10 @@ function onOpenSettings(): void {
   markMenuOpen.value = false;
   settingsOpen.value = true;
   dismissChrome("settings");
+}
+
+function clearNotice(): void {
+  model.clearNotice();
 }
 
 function onUndo(): void {
@@ -480,26 +472,12 @@ function onBarPointer(event: PointerEvent): void {
   const target = event.target;
   if (!(target instanceof Node)) return;
   if (topModalHoldsPointer(target)) return;
-  if (markMenuOpen.value) {
-    const menu = document.getElementById("mark-menu");
-    const trigger = document.getElementById("mark-trigger");
-    const inMenu = menu?.contains(target) === true;
-    const inTrigger = trigger?.contains(target) === true;
-    if (!inMenu && !inTrigger) markMenuOpen.value = false;
-  }
   if (tracksOpen.value) {
     const panel = document.getElementById("tracks-panel");
     if (panel !== null && !panel.contains(target)) {
       const trigger = document.getElementById("show-tracks");
       if (trigger === null || !trigger.contains(target)) tracksOpen.value = false;
     }
-  }
-  if (settingsOpen.value) {
-    const panel = document.getElementById("settings-panel");
-    const bar = barRoot.value;
-    const inBar = bar?.contains(target) === true;
-    if (panel !== null && !panel.contains(target) && !inBar)
-      settingsOpen.value = false;
   }
   if (reviewCycle.value !== null) {
     const panel = document.getElementById("review-panel");
@@ -847,8 +825,9 @@ function onReviewPunt(goal: string): void {
     :data-focus="focusOpen ? 'open' : 'closed'"
     :style="{ '--focus-chrono-tracks': String(Math.max(tracks.length, 1)) }"
   >
-    <div v-if="mode === 'workspace'" ref="barRoot" class="bar-slot">
+    <div v-if="mode === 'workspace'" class="bar-slot">
       <WtTopBar
+        ref="topBar"
         :mark-open="markMenuOpen"
         :plans-open="plansMenuOpen"
         :surface="surface"
@@ -862,11 +841,11 @@ function onReviewPunt(goal: string): void {
         @undo="onUndo"
         @redo="onRedo"
       />
-      <p class="visually-hidden" id="plan-mode" hidden>{{ focusLabel }}</p>
       <MarkMenu
         :open="markMenuOpen"
         :who="who"
         :theme="theme"
+        :trigger="markTrigger"
         @close="markMenuOpen = false"
         @open-settings="onOpenSettings"
         @choose-theme="chooseTheme"
@@ -878,6 +857,7 @@ function onReviewPunt(goal: string): void {
         :menu-open="plansMenuOpen"
         :visibility-of="visibilityOf"
         :tracks-available="tracksAvailable"
+        :trigger="plansTrigger"
         @update:menu-open="onPlansMenu"
         @open-plan="onOpenPlan"
         @create-plan="onCreatePlan"
@@ -888,10 +868,11 @@ function onReviewPunt(goal: string): void {
 
     <WtBanner
       v-if="noticeTone === 'error' && noticeText.length > 0"
+      id="notice"
       :message="noticeText"
       :retryable="retryVisible"
       @retry="onRetryLoad"
-      @dismiss="model.noticeText.value = ''; model.noticeTone.value = 'clear'"
+      @dismiss="clearNotice"
     />
     <p
       v-else-if="retryVisible"
@@ -904,11 +885,12 @@ function onReviewPunt(goal: string): void {
     </p>
     <WtToast
       v-if="noticeTone !== 'error' && noticeText.length > 0"
+      id="notice"
       :message="noticeText"
       undo-label="Undo"
       :undoable="noticeUndo"
       @undo="onUndo"
-      @dismiss="model.noticeText.value = ''; model.noticeTone.value = 'clear'"
+      @dismiss="clearNotice"
     />
 
     <main class="stage">
@@ -1006,6 +988,7 @@ function onReviewPunt(goal: string): void {
               :focus-open="focusOpen"
               :overlay-open="boardOverlayOpen"
               :paint="boardPaint"
+              :theme="theme"
               @columns="onBoardColumns"
             >
               <div
@@ -1149,22 +1132,16 @@ function onReviewPunt(goal: string): void {
       id="settings-panel"
       ref="settingsRoot"
       class="wt-settings-layer"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Settings"
-      @keydown="onSettingsKey"
     >
       <SettingsModal
         :theme="theme"
         :who="who"
         :verified-email="verifiedEmail"
         :time-zone="timeZone"
-        :week-start="weekStart"
         :experiments="experiments"
         :show-experiments="devMode"
         @close="settingsOpen = false"
         @choose-theme="chooseTheme"
-        @choose-week-start="chooseWeekStart"
         @sign-out="onLogOut"
         @request-email="onEmailSubmit"
         @change-password="onPasswordSubmit"

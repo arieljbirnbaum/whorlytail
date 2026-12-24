@@ -6,6 +6,7 @@ import {
   openTracks,
   resetHarness,
   signUp,
+  toastUndo,
   waitForBacklogSettled,
   waitForSignedOutShell,
 } from "../helpers/harness.ts";
@@ -54,7 +55,7 @@ test("Enter on focused notice Undo reverses the last mutation", async ({
   await expect.poll(async () => version(page)).toBeGreaterThan(beforeSchedule);
   await expect(page.locator("#notice")).toContainText("Scheduled");
 
-  const undo = page.locator("#notice-undo");
+  const undo = toastUndo(page);
   await undo.focus();
   await expect(undo).toBeFocused();
   await page.keyboard.press("Enter");
@@ -94,7 +95,7 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
   await page.mouse.up();
   await expect.poll(async () => version(page)).toBeGreaterThan(beforeSchedule);
   await expect(page.locator("#notice")).toContainText("Scheduled");
-  await page.locator("#notice-undo").click();
+  await toastUndo(page).click();
   await waitForBacklogSettled(page);
   await expect(page.locator("#plan-board")).toHaveAttribute(
     "data-occupant-x",

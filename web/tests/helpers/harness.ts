@@ -73,8 +73,40 @@ export async function signUp(
   await waitForWorkspace(page);
 }
 
+export function markTrigger(page: Page) {
+  return page.getByRole("button", { name: "App menu" });
+}
+
+export function plansTrigger(page: Page) {
+  return page.getByRole("button", { name: "Plans", exact: true });
+}
+
+export function calendarSurface(page: Page) {
+  return page.getByRole("button", { name: "Calendar", exact: true });
+}
+
+export function focusSurface(page: Page) {
+  return page.getByRole("button", { name: "Focus", exact: true });
+}
+
+export function undoButton(page: Page) {
+  return page.locator(".wt-topbar").getByRole("button", { name: "Undo" });
+}
+
+export function redoButton(page: Page) {
+  return page.locator(".wt-topbar").getByRole("button", { name: "Redo" });
+}
+
+export function toastUndo(page: Page) {
+  return page.locator(".wt-toast").getByRole("button", { name: "Undo" });
+}
+
+export function retryLoad(page: Page) {
+  return page.getByRole("button", { name: "Retry now" });
+}
+
 export async function waitForWorkspace(page: Page): Promise<void> {
-  await expect(page.locator("#mark-trigger")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
 }
@@ -82,7 +114,7 @@ export async function waitForWorkspace(page: Page): Promise<void> {
 export async function openMarkMenu(page: Page): Promise<void> {
   const menu = page.locator("#mark-menu");
   if (await menu.isVisible()) return;
-  await page.locator("#mark-trigger").click();
+  await markTrigger(page).click();
   await expect(menu).toBeVisible();
 }
 
@@ -108,7 +140,7 @@ export async function signOut(page: Page): Promise<void> {
 export async function openPlansMenu(page: Page): Promise<void> {
   const panel = page.locator("#plans-menu-panel");
   if (await panel.isVisible()) return;
-  await page.locator("#plans-trigger").click();
+  await plansTrigger(page).click();
   await expect(panel).toBeVisible();
 }
 
@@ -137,19 +169,16 @@ export async function logIn(
 }
 
 export async function closeFocusForPlanning(page: Page): Promise<void> {
-  const focus = page.locator("#focus-surface");
+  const focus = focusSurface(page);
   await expect(focus).toBeVisible();
   if ((await focus.getAttribute("aria-pressed")) === "true")
-    await page.locator("#calendar-surface").dispatchEvent("click");
-  await expect(page.locator("#calendar-surface")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+    await calendarSurface(page).dispatchEvent("click");
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 export async function openFocus(page: Page): Promise<void> {
-  const focus = page.locator("#focus-surface");
+  const focus = focusSurface(page);
   await expect(focus).toBeVisible();
   if ((await focus.getAttribute("aria-pressed")) !== "true")
     await focus.dispatchEvent("click");

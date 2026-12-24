@@ -110,7 +110,6 @@ export function createView(document: Document): View {
     },
     setMode(mode) {
       model.mode.value = mode;
-      if (mode !== "workspace") model.passwordOpen.value = false;
     },
     setRetryVisible(visible) {
       model.retryVisible.value = visible;

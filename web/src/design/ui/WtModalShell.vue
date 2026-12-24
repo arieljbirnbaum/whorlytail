@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { nextTick, onMounted, useTemplateRef } from "vue";
+import { consumeEscape, focusFirst, trapTabKey } from "../../ui/overlay-a11y.ts";
 import WtIcon from "./WtIcon.vue";
 
 defineProps<{
@@ -10,6 +12,25 @@ const emit = defineEmits<{
   close: [];
   remove: [];
 }>();
+
+const dialog = useTemplateRef<HTMLElement>("dialog");
+
+function onKey(event: KeyboardEvent): void {
+  const root = dialog.value;
+  if (root !== null) trapTabKey(event, root);
+  if (!consumeEscape(event)) return;
+  emit("close");
+}
+
+onMounted(async () => {
+  await nextTick();
+  const root = dialog.value;
+  if (root !== null) focusFirst(root);
+});
+
+defineExpose({
+  dialog,
+});
 </script>
 
 <template>
@@ -19,7 +40,15 @@ const emit = defineEmits<{
     aria-label="Close"
     @click="emit('close')"
   />
-  <div class="wt-modal" role="dialog" :aria-label="title">
+  <div
+    ref="dialog"
+    class="wt-modal"
+    role="dialog"
+    aria-modal="true"
+    :aria-label="title"
+    tabindex="-1"
+    @keydown="onKey"
+  >
     <header class="wt-modal-head">
       <slot name="header">
         <strong>{{ title }}</strong>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTemplateRef } from "vue";
 import WtIcon from "./WtIcon.vue";
 import WtSparkBeacon from "./WtSparkBeacon.vue";
 
@@ -19,15 +20,23 @@ const emit = defineEmits<{
   undo: [];
   redo: [];
 }>();
+
+const markTrigger = useTemplateRef<HTMLButtonElement>("markTrigger");
+const plansTrigger = useTemplateRef<HTMLButtonElement>("plansTrigger");
+
+defineExpose({
+  markTrigger,
+  plansTrigger,
+});
 </script>
 
 <template>
   <header class="wt-topbar">
     <div class="wt-topbar-left">
       <button
+        ref="markTrigger"
         type="button"
         class="wt-pill wt-mark-pill"
-        id="mark-trigger"
         :data-open="markOpen ? 'true' : 'false'"
         :aria-expanded="markOpen ? 'true' : 'false'"
         aria-label="App menu"
@@ -37,9 +46,9 @@ const emit = defineEmits<{
         <WtIcon name="chevron" :size-px="12" class="wt-chevron" />
       </button>
       <button
+        ref="plansTrigger"
         type="button"
         class="wt-pill"
-        id="plans-trigger"
         :data-open="plansOpen ? 'true' : 'false'"
         :aria-expanded="plansOpen ? 'true' : 'false'"
         @click="emit('togglePlans')"
@@ -57,7 +66,6 @@ const emit = defineEmits<{
         <WtSparkBeacon :active="beaconCalendar">
           <button
             type="button"
-            id="calendar-surface"
             :aria-pressed="surface === 'calendar'"
             @click="emit('setSurface', 'calendar')"
           >
@@ -66,7 +74,6 @@ const emit = defineEmits<{
         </WtSparkBeacon>
         <button
           type="button"
-          id="focus-surface"
           :aria-pressed="surface === 'focus' || surface === 'review'"
           @click="emit('setSurface', 'focus')"
         >
@@ -78,7 +85,6 @@ const emit = defineEmits<{
       <button
         type="button"
         class="wt-icon-btn"
-        id="undo"
         aria-label="Undo"
         :disabled="!canUndo"
         @click="emit('undo')"
@@ -88,7 +94,6 @@ const emit = defineEmits<{
       <button
         type="button"
         class="wt-icon-btn"
-        id="redo"
         aria-label="Redo"
         :disabled="!canRedo"
         @click="emit('redo')"

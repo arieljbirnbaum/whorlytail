@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  markTrigger,
   openSettings,
   readHarnessMail,
   resetHarness,
@@ -82,7 +83,7 @@ test("verifies email and resets password from the auth screen", async ({
     .getByRole("form", { name: "Log in" })
     .getByRole("button", { name: "Log in" })
     .click();
-  await expect(page.locator("#mark-trigger")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
 });
@@ -109,7 +110,7 @@ async function signUp(page: Page, username: string): Promise<void> {
     .getByRole("form", { name: "Sign up" })
     .getByRole("button", { name: "Sign up" })
     .click();
-  await expect(page.locator("#mark-trigger")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
 }

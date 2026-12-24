@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
-import { captureNewGoalFromFab, resetHarness } from "../helpers/harness.ts";
+import {
+  calendarSurface,
+  captureNewGoalFromFab,
+  focusSurface,
+  markTrigger,
+  resetHarness,
+} from "../helpers/harness.ts";
 
 let invite = "";
 const password = "long-enough-password";
@@ -132,7 +138,7 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   expect(completeDone.ok()).toBe(true);
 
   await page.reload();
-  await expect(page.locator("#mark-trigger")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
   await openFocus(page);
@@ -214,7 +220,7 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   );
 
   await page.reload();
-  await expect(page.locator("#mark-trigger")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
   await openFocus(page);
@@ -242,7 +248,7 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
 
   await review.locator("#review-jump-plan").click();
   await expect(review).toBeHidden();
-  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await openFocus(page);
   await page
     .locator('.do-band[data-band="ub"]')
@@ -275,7 +281,7 @@ async function signUp(page: Page, username: string): Promise<void> {
   await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
-  await expect(page.locator("#mark-trigger")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
 }
@@ -288,19 +294,16 @@ async function createPlan(page: Page, name: string): Promise<void> {
 }
 
 async function closeFocusForPlanning(page: Page): Promise<void> {
-  const focus = page.locator("#focus-surface");
+  const focus = focusSurface(page);
   await expect(focus).toBeVisible();
   if ((await focus.getAttribute("aria-pressed")) === "true")
-    await page.locator("#calendar-surface").dispatchEvent("click");
-  await expect(page.locator("#calendar-surface")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+    await calendarSurface(page).dispatchEvent("click");
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 async function openFocus(page: Page): Promise<void> {
-  const focus = page.locator("#focus-surface");
+  const focus = focusSurface(page);
   await expect(focus).toBeVisible();
   if ((await focus.getAttribute("aria-pressed")) !== "true")
     await focus.dispatchEvent("click");

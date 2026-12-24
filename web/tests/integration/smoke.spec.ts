@@ -5,6 +5,7 @@ import {
   createPlan,
   deleteDatabase,
   logIn,
+  markTrigger,
   openFocus,
   openGoalEdit,
   openNamedPlan,
@@ -59,7 +60,7 @@ test("signs up, verifies email, logs in, loads a plan, and edits a goal", async 
   await expect(page.locator("#notice")).toContainText("Email confirmed");
 
   await logIn(page, "ada", password);
-  await expect(page.locator("#mark-trigger")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
   await createPlan(page, "Home");
@@ -101,7 +102,7 @@ test("signs up, verifies email, logs in, loads a plan, and edits a goal", async 
 
   await signOut(page);
   await logIn(page, "ada", password);
-  await expect(page.locator("#mark-trigger")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
   await openNamedPlan(page, "Home");
@@ -129,7 +130,7 @@ test("changes the password and rejects the old one", async ({ page }) => {
     "That username and password did not match.",
   );
   await logIn(page, "ada", nextPassword);
-  await expect(page.locator("#mark-trigger")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
 });

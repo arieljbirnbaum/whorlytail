@@ -2,7 +2,6 @@
 import { THEMES, type ThemeId } from "../design/tokens.ts";
 import WtModalShell from "../design/ui/WtModalShell.vue";
 import type { DoExperiments } from "../domain/do.ts";
-import type { WeekStart } from "../persist/week-start.ts";
 import DoExperimentsPanel from "./DoExperimentsPanel.vue";
 
 defineProps<{
@@ -10,7 +9,6 @@ defineProps<{
   who: string | null;
   verifiedEmail: string | null;
   timeZone: string | null;
-  weekStart: WeekStart;
   experiments: DoExperiments;
   showExperiments: boolean;
 }>();
@@ -18,7 +16,6 @@ defineProps<{
 const emit = defineEmits<{
   close: [];
   chooseTheme: [theme: ThemeId];
-  chooseWeekStart: [weekStart: WeekStart];
   signOut: [];
   requestEmail: [email: string];
   changePassword: [currentPassword: string, newPassword: string];
@@ -52,7 +49,6 @@ function onPasswordSubmit(event: Event): void {
     fieldValue(target, "newPassword"),
   );
 }
-
 </script>
 
 <template>
@@ -101,27 +97,6 @@ function onPasswordSubmit(event: Event): void {
         <span>Time zone</span>
         <span class="wt-settings-value">
           {{ timeZone === null ? "—" : timeZone }}
-        </span>
-      </div>
-      <div class="wt-settings-row">
-        <span>Week starts on</span>
-        <span class="wt-week-picks">
-          <button
-            type="button"
-            class="wt-week-pick"
-            :aria-pressed="weekStart === 'monday' ? 'true' : 'false'"
-            @click="emit('chooseWeekStart', 'monday')"
-          >
-            Monday
-          </button>
-          <button
-            type="button"
-            class="wt-week-pick"
-            :aria-pressed="weekStart === 'sunday' ? 'true' : 'false'"
-            @click="emit('chooseWeekStart', 'sunday')"
-          >
-            Sunday
-          </button>
         </span>
       </div>
 

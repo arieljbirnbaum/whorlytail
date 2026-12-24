@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { captureNewGoalFromFab, resetHarness } from "../helpers/harness.ts";
+import {
+  calendarSurface,
+  captureNewGoalFromFab,
+  focusSurface,
+  markTrigger,
+  resetHarness,
+} from "../helpers/harness.ts";
 
 let invite = "";
 const password = "long-enough-password";
@@ -44,7 +50,7 @@ test("paints Do bands for ready, blocked, and finished goals", async ({
   await expect(page.locator("#goal-edit-modal")).toBeHidden();
 
   await openFocus(page);
-  await expect(page.locator("#plan-mode")).toHaveText("Focus");
+  await expect(focusSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#do-now-anchor")).toBeAttached();
   const ready = await articleWithTitle(page, "Ready");
   const blocked = await articleWithTitle(page, "Blocked");
@@ -157,7 +163,7 @@ test("marks current-cycle prominence after schedule seeding", async ({
   }
   await request.post("/__test/clear-log");
   await page.reload();
-  await expect(page.locator("#mark-trigger")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
   await openFocus(page);
@@ -191,7 +197,7 @@ test("settings experiments stay behind the dev flag until opened", async ({
   await createPlan(page, "Home");
   await addGoal(page, "Alpha", "First");
   await expect(page.locator("#experiments-panel")).toHaveCount(0);
-  await page.locator("#mark-trigger").click();
+  await markTrigger(page).click();
   await page.locator("#show-settings").click();
   await expect(page.locator("#experiments-panel")).toBeVisible();
   await expect(
@@ -208,10 +214,10 @@ test("settings experiments stay behind the dev flag until opened", async ({
   ).toHaveValue("oneGoalThenSignpost");
 
   await page.goto("/app/");
-  await expect(page.locator("#mark-trigger")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
-  await page.locator("#mark-trigger").click();
+  await markTrigger(page).click();
   await page.locator("#show-settings").click();
   await expect(page.locator("#settings-panel")).toBeVisible();
   await expect(page.locator("#experiments-panel")).toHaveCount(0);
@@ -220,7 +226,7 @@ test("settings experiments stay behind the dev flag until opened", async ({
 test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {
   await signUp(page, "ada");
   await createPlan(page, "Home");
-  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#plan-board")).toHaveAttribute(
     "data-mode",
     "calendar",
@@ -243,7 +249,7 @@ test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {
     })
     .toBeGreaterThan(200);
   await openFocus(page);
-  await expect(page.locator("#plan-mode")).toHaveText("Focus");
+  await expect(focusSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#plan-board")).toHaveAttribute(
     "data-mode",
     "chronometer",
@@ -277,7 +283,7 @@ async function signUp(page: Page, username: string): Promise<void> {
   await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
-  await expect(page.locator("#mark-trigger")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
 }
@@ -290,19 +296,16 @@ async function createPlan(page: Page, name: string): Promise<void> {
 }
 
 async function closeFocusForPlanning(page: Page): Promise<void> {
-  const focus = page.locator("#focus-surface");
+  const focus = focusSurface(page);
   await expect(focus).toBeVisible();
   if ((await focus.getAttribute("aria-pressed")) === "true")
-    await page.locator("#calendar-surface").dispatchEvent("click");
-  await expect(page.locator("#calendar-surface")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+    await calendarSurface(page).dispatchEvent("click");
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 async function openFocus(page: Page): Promise<void> {
-  const focus = page.locator("#focus-surface");
+  const focus = focusSurface(page);
   await expect(focus).toBeVisible();
   if ((await focus.getAttribute("aria-pressed")) !== "true")
     await focus.dispatchEvent("click");

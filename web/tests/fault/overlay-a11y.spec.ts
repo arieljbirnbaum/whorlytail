@@ -3,6 +3,7 @@ import {
   addGoal,
   createPlan,
   deleteDatabase,
+  markTrigger,
   openGoalEdit,
   openTracks,
   resetHarness,
@@ -55,7 +56,7 @@ test("cycle card and endpoint popover dismiss with Escape, outside click, Tab tr
 
   await page.keyboard.press("Enter");
   await expect(card).toBeVisible();
-  await page.locator("#mark-trigger").click();
+  await markTrigger(page).click();
   await expect(card).toBeHidden();
 
   await canvas.focus();
@@ -74,7 +75,7 @@ test("cycle card and endpoint popover dismiss with Escape, outside click, Tab tr
   await expect(card).toBeVisible();
   await page.locator("#cycle-card-range").click();
   await expect(popover).toBeVisible();
-  await page.locator("#mark-trigger").click();
+  await markTrigger(page).click();
   await expect(popover).toBeHidden();
   await expect(card).toBeHidden();
 });

@@ -1,10 +1,10 @@
+import { planAccentSolidCssVar } from "../design/plan-accent.ts";
 import type { DependencyEdge } from "../domain/dependencies.ts";
 import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import { goalTitleIsUntitled, goalTitleLabel } from "../ui/labels.ts";
-import { PLAN_TINT_VARS, planTintSlot } from "./plan-signals.ts";
 import { CALENDAR_NARROW_VIEWPORT_PX } from "./projection.ts";
 
 export type BoardPaintInput = {
@@ -99,9 +99,7 @@ export function cssHex(name: string): number {
 }
 
 export function planTintForPlan(planId: string): number {
-  const name = PLAN_TINT_VARS[planTintSlot(planId)];
-  if (name === undefined) return cssHex("--wt-plan-teal-solid");
-  return cssHex(name);
+  return cssHex(planAccentSolidCssVar(planId));
 }
 
 export function planTintForTrack(planId: string, trackIndex: number): number {

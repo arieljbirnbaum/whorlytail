@@ -837,6 +837,12 @@ export class PlanBoard {
     this.emitColumns();
   }
 
+  repaint(): void {
+    const paint = this.lastPaint;
+    if (paint === null) return;
+    this.paint(paint);
+  }
+
   paint(input: BoardPaintInput): void {
     this.reconcileCanvasSelection(input);
     this.lastPaint = input;

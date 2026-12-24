@@ -1,40 +1,29 @@
-import { DEFAULT_THEME, type ThemeId } from "../design/tokens.ts";
+import { DEFAULT_THEME, THEMES, type ThemeId } from "../design/tokens.ts";
+import {
+  browserKeyValueStorage,
+  type KeyValueStorage,
+  readStoredValue,
+  writeStoredValue,
+} from "./storage.ts";
 
 const storageKey = "whorlytail.theme";
 
-export type ThemeStorage = {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-};
+export type ThemeStorage = KeyValueStorage;
 
 export function browserThemeStorage(): ThemeStorage | null {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return null;
-  }
+  return browserKeyValueStorage();
 }
 
 export function isThemeId(value: string): value is ThemeId {
-  return value === "peacock" || value === "bamboo" || value === "cobalt";
+  return THEMES.some((entry) => entry.id === value);
 }
 
 export function loadTheme(storage: ThemeStorage | null): ThemeId {
-  if (storage === null) return DEFAULT_THEME;
-  try {
-    const raw = storage.getItem(storageKey);
-    if (raw !== null && isThemeId(raw)) return raw;
-  } catch {
-    return DEFAULT_THEME;
-  }
+  const raw = readStoredValue(storage, storageKey);
+  if (raw !== null && isThemeId(raw)) return raw;
   return DEFAULT_THEME;
 }
 
 export function saveTheme(theme: ThemeId, storage: ThemeStorage | null): void {
-  if (storage === null) return;
-  try {
-    storage.setItem(storageKey, theme);
-  } catch {
-    return;
-  }
+  writeStoredValue(storage, storageKey, theme);
 }

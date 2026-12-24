@@ -367,6 +367,7 @@
   border: 1px solid var(--wt-border-strong);
   padding: 0;
   cursor: pointer;
+  background: var(--wt-primary);
 }
 
 .wt-field,

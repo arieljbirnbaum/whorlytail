@@ -1,5 +1,13 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { captureNewGoalFromFab, resetHarness } from "../helpers/harness.ts";
+import {
+  calendarSurface,
+  captureNewGoalFromFab,
+  focusSurface,
+  markTrigger,
+  redoButton,
+  resetHarness,
+  undoButton,
+} from "../helpers/harness.ts";
 
 let invite = "";
 const password = "long-enough-password";
@@ -24,12 +32,12 @@ test("Undo and redo reverse goal state from Focus", async ({ page }) => {
   await row.locator("select.goal-state").selectOption("completed");
   await expect(row.locator("select.goal-state")).toHaveValue("completed");
 
-  await expect(page.locator("#undo")).toBeEnabled();
-  await page.locator("#undo").click();
+  await expect(undoButton(page)).toBeEnabled();
+  await undoButton(page).click();
   await expect(row.locator("select.goal-state")).toHaveValue("needsAction");
 
-  await expect(page.locator("#redo")).toBeEnabled();
-  await page.locator("#redo").click();
+  await expect(redoButton(page)).toBeEnabled();
+  await redoButton(page).click();
   await expect(row.locator("select.goal-state")).toHaveValue("completed");
 
   await page.keyboard.press("Control+z");
@@ -45,7 +53,7 @@ async function signUp(page: Page, username: string): Promise<void> {
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
   await expect(page.locator("#workspace")).toBeVisible();
-  await expect(page.locator("#mark-trigger")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
 }
@@ -58,19 +66,16 @@ async function createPlan(page: Page, name: string): Promise<void> {
 }
 
 async function closeFocusForPlanning(page: Page): Promise<void> {
-  const focus = page.locator("#focus-surface");
+  const focus = focusSurface(page);
   await expect(focus).toBeVisible();
   if ((await focus.getAttribute("aria-pressed")) === "true")
-    await page.locator("#calendar-surface").dispatchEvent("click");
-  await expect(page.locator("#calendar-surface")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+    await calendarSurface(page).dispatchEvent("click");
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 async function openFocus(page: Page): Promise<void> {
-  const focus = page.locator("#focus-surface");
+  const focus = focusSurface(page);
   await expect(focus).toBeVisible();
   if ((await focus.getAttribute("aria-pressed")) !== "true")
     await focus.dispatchEvent("click");

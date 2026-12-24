@@ -1,15 +1,22 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import { planAccentSolidVar } from "../design/plan-accent.ts";
 import type { PlanRecord } from "../domain/plans.ts";
 import type { PlanVisibility } from "../persist/plan-visibility.ts";
 import {
-  consumeEscape,
-  focusFirst,
-  rememberFocus,
-  restoreFocus,
-  trapTabKey,
-} from "../ui/overlay-a11y.ts";
+  bindPopover,
+  focusPopover,
+  type PopoverFocus,
+  rememberPopoverFocus,
+  restorePopoverFocus,
+} from "../ui/popover.ts";
 
 const props = defineProps<{
   plans: readonly PlanRecord[];
@@ -17,6 +24,7 @@ const props = defineProps<{
   menuOpen: boolean;
   visibilityOf: (plan: string) => PlanVisibility;
   tracksAvailable: boolean;
+  trigger: HTMLElement | null;
 }>();
 
 const emit = defineEmits<{
@@ -29,7 +37,8 @@ const emit = defineEmits<{
 
 const createForm = ref<HTMLFormElement | null>(null);
 const panel = ref<HTMLElement | null>(null);
-let returnFocus: HTMLElement | null = null;
+const focusState: PopoverFocus = { current: null };
+let stopPopover: (() => void) | null = null;
 
 const orderedPlans = computed(() => [...props.plans].sort(comparePlans));
 const showEmpty = computed(() => orderedPlans.value.length === 0);
@@ -50,48 +59,31 @@ function onOpenPlan(plan: string): void {
   emit("update:menuOpen", false);
 }
 
-function onKey(event: KeyboardEvent): void {
-  if (!props.menuOpen) return;
-  const host = panel.value;
-  if (host !== null) trapTabKey(event, host);
-  if (!consumeEscape(event)) return;
-  emit("update:menuOpen", false);
-}
-
 watch(
   () => props.menuOpen,
   async (open) => {
     if (open) {
-      returnFocus = rememberFocus();
+      rememberPopoverFocus(focusState);
       await nextTick();
-      const host = panel.value;
-      if (host !== null) focusFirst(host);
+      await focusPopover(panel.value);
       return;
     }
-    restoreFocus(returnFocus);
-    returnFocus = null;
+    restorePopoverFocus(focusState);
   },
 );
 
-function onPointer(event: PointerEvent): void {
-  if (!props.menuOpen) return;
-  const target = event.target;
-  if (!(target instanceof Node)) return;
-  const host = panel.value;
-  const trigger = document.getElementById("plans-trigger");
-  if (host?.contains(target)) return;
-  if (trigger?.contains(target)) return;
-  emit("update:menuOpen", false);
-}
-
 onMounted(() => {
-  window.addEventListener("keydown", onKey);
-  window.addEventListener("pointerdown", onPointer);
+  stopPopover = bindPopover({
+    open: () => props.menuOpen,
+    panel: () => panel.value,
+    trigger: () => props.trigger,
+    close: () => emit("update:menuOpen", false),
+  });
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener("keydown", onKey);
-  window.removeEventListener("pointerdown", onPointer);
+  stopPopover?.();
+  stopPopover = null;
 });
 
 function fieldValue(form: HTMLFormElement, name: string): string {

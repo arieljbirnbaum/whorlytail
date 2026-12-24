@@ -7,7 +7,10 @@ import {
   test,
 } from "@playwright/test";
 import {
+  calendarSurface,
   captureNewGoalFromFab,
+  focusSurface,
+  markTrigger,
   resetHarness,
   waitForBacklogSettled,
 } from "../helpers/harness.ts";
@@ -282,7 +285,7 @@ async function signUp(page: Page, username: string): Promise<void> {
   await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
-  await expect(page.locator("#mark-trigger")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
 }
@@ -295,19 +298,16 @@ async function createPlan(page: Page, name: string): Promise<void> {
 }
 
 async function closeFocusForPlanning(page: Page): Promise<void> {
-  const focus = page.locator("#focus-surface");
+  const focus = focusSurface(page);
   await expect(focus).toBeVisible();
   if ((await focus.getAttribute("aria-pressed")) === "true")
-    await page.locator("#calendar-surface").click();
-  await expect(page.locator("#calendar-surface")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+    await calendarSurface(page).click();
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 async function openFocus(page: Page): Promise<void> {
-  const focus = page.locator("#focus-surface");
+  const focus = focusSurface(page);
   if ((await focus.getAttribute("aria-pressed")) !== "true")
     await focus.click();
   await expect(focus).toHaveAttribute("aria-pressed", "true");

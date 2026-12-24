@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  calendarSurface,
   captureNewGoalFromFab,
   closeFocusForPlanning,
   createPlan,
@@ -7,6 +8,7 @@ import {
   openGoalEdit,
   resetHarness,
   signUp,
+  undoButton,
   waitForSignedOutShell,
 } from "../helpers/harness.ts";
 
@@ -33,7 +35,7 @@ test("goal card leaves Undo and the top bar hittable", async ({ page }) => {
   const card = page.locator("#goal-edit-modal");
   await expect(card).toBeVisible();
   const headerCovered = await page.evaluate(() => {
-    const undo = document.querySelector("#undo");
+    const undo = document.querySelector('.wt-topbar button[aria-label="Undo"]');
     if (!(undo instanceof HTMLElement)) return true;
     const box = undo.getBoundingClientRect();
     const top = document.elementFromPoint(
@@ -44,11 +46,8 @@ test("goal card leaves Undo and the top bar hittable", async ({ page }) => {
     return top.closest("#goal-edit-modal") !== null;
   });
   expect(headerCovered).toBe(false);
-  await expect(page.locator("#undo")).toBeVisible();
-  await expect(page.locator("#calendar-surface")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(undoButton(page)).toBeVisible();
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(card).toBeVisible();
   const scheduleHit = await page.evaluate(() => {
     const chip = document.querySelector("#goal-edit-schedule");
@@ -79,7 +78,7 @@ test("goal card leaves Undo and the top bar hittable", async ({ page }) => {
   expect(closeHit).toBe(true);
   await card.getByRole("button", { name: "Close" }).click();
   await expect(card).toBeHidden();
-  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
 });
 
 test("captures a goal from the title with Enter and keeps the card on screen", async ({

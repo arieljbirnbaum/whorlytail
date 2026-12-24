@@ -2169,8 +2169,7 @@ body:has(#goal-edit-modal) .plan-board-canvas,
   gap: 12px;
 }
 
-.wt-settings-value,
-.wt-week-picks {
+.wt-settings-value {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2188,20 +2187,6 @@ body:has(#goal-edit-modal) .plan-board-canvas,
 .wt-verify-pill[data-verified="true"] {
   background: var(--wt-success-soft);
   color: var(--wt-success-on-soft);
-}
-
-.wt-week-pick {
-  min-height: 28px;
-  padding: 0 8px;
-  border-radius: var(--wt-radius-pill);
-  border: 1px solid var(--wt-border);
-  background: var(--wt-surface-subtle);
-  font-size: var(--wt-text-xs);
-}
-
-.wt-week-pick[aria-pressed="true"] {
-  background: var(--wt-primary-soft);
-  color: var(--wt-primary-on-soft);
 }
 
 .wt-settings-form {
