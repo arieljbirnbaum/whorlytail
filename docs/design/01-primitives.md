@@ -1,0 +1,41 @@
+# 01 · UI Primitives & State Contracts
+
+All shared primitives consume `tokens.css` and `icons.svg` / `icons.ts`.
+
+## 1. Breakpoints & Z-Index Stack
+| Token | Value | Role |
+|---|---|---|
+| `--wt-bp-mobile` | `< 768px` | Narrow / mobile layout (symmetric edge pull-drawers, 375px baseline) |
+| `--wt-bp-tablet` | `768px – 1199px` | Compact desktop (Cycle Log collapsible, tighter Chronograph taper) |
+| `--wt-bp-desktop` | `>= 1200px` | Full desktop (`1440px` baseline; docked Tray / docked Cycle Log) |
+| `--wt-z-canvas` | `10` | Calendar / Chronograph `<canvas>` |
+| `--wt-z-hud` | `20` | Off-screen `Now` HUD pill, floating quick-log pill |
+| `--wt-z-drawer` | `30` | Mobile pull-drawers & scrim |
+| `--wt-z-modal-scrim` | `40` | Modal backdrop scrim (clipped *below* top bar height) |
+| `--wt-z-modal` | `50` | Unified modal dialog shell |
+| `--wt-z-topbar` | `60` | Persistent global top bar (**always > modal & scrim**) |
+| `--wt-z-popover` | `70` | Top-bar menus (`[mark ⌄]`, `[Plans ⌄]`), anchored `+` popovers, date/time pickers |
+| `--wt-z-toast` | `80` | Bottom-left Undo / status toasts |
+
+## 2. Global Top Bar (`height: 48px`)
+- Identical control order on desktop and mobile (no separate `AB` avatar):
+  - Left: `[mark ⌄]` pill trigger + `[Plans ⌄]` pill trigger + conditional amber `Offline · N queued` pill.
+  - Center: `Calendar | Focus` segmented switcher (`Focus` carries subtle warm `--wt-spark-soft` active pill).
+  - Right: `Undo (↩)` and `Redo (↪)` icon buttons.
+- **States:** `default`, `hover` (`--wt-surface-hover`), `focus-visible` (`2px solid --wt-primary` ring), `active/open` (chevron rotates `180deg`, `150ms ease-out`), `disabled` (`opacity: 0.38`, pointer-events none).
+
+## 3. Unified Auto-Save Modal Shell
+- Opens beneath `--wt-z-topbar`; top bar stays interactive.
+- Header: clean title (no `"Edit …"` prefix) + single `×` icon close button.
+- Footer (for entities): bottom-left destructive trash icon (`--wt-danger` on hover); zero `"Save"`/`"Done"` buttons; zero explainer copy.
+- Keyboard: `Esc` closes modal; `Cmd/Ctrl+Z` and `Cmd/Ctrl+Shift+Z` work while open.
+
+## 4. Guidance Cue — Pattern A (`Amber Spark Beacon`)
+- Visual: `2px` `--wt-spark` ring with gentle outward pulse (`2.2s ease-in-out infinite`) anchored directly to the real persistent control.
+- `prefers-reduced-motion: reduce`: animation disabled; renders a steady soft `2px` `--wt-spark` halo (`0 0 0 4px var(--wt-spark-soft)`).
+- Lifecycle: strictly 1 active beacon at a time; self-extinguishes permanently on first activation of the target control.
+- Pattern B (Beacon + single micro-whisper) is forbidden unless explicitly approved for a genuinely ambiguous icon-only control.
+
+## 5. Edge Pull-Drawer Handles (Mobile `< 768px`)
+- OS-safe thumb-zone pill tab (`min-width: 28px`, `min-height: 56px`, touch target `>= 44×44px`) inset slightly from raw screen bezel so taps and drags never trigger iOS Safari / Android Chrome edge-swipe back/forward.
+- Carries rotated rounded open chevron (`>` / `<`) + optional badge (coral pip for off-screen unfinished work; entry count for Cycle Log / Tray).

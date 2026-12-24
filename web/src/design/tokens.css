@@ -1,0 +1,238 @@
+/* Generated from tokens.json — do not hand-edit.
+ * Whorlytail Design System Tokens (Ailurid Group)
+ * Default theme: Peacock Teal Studio (:root / [data-theme="peacock"])
+ */
+
+:root,
+[data-theme="peacock"] {
+  /* Brand mark reference tokens (logo / wordmark / illustrations only) */
+  --wt-brand-red: #E8232A;
+  --wt-brand-rust: #A3161B;
+  --wt-brand-marigold: #F2A93B;
+  --wt-brand-warm-white: #F4EFE6;
+  --wt-brand-cream: #FFFDF8;
+  --wt-brand-ink: #161213;
+  --wt-brand-tail-tip: #2A1B19;
+  --wt-brand-wood: #F7CB87;
+
+  /* Semantic theme tokens */
+  --wt-canvas: #F7F4EC;
+  --wt-surface: #FFFFFF;
+  --wt-surface-subtle: #EFEAE0;
+  --wt-surface-hover: #E7E1D4;
+  --wt-ink: #182022;
+  --wt-ink-muted: rgba(24, 32, 34, 0.70);
+  --wt-ink-subtle: rgba(24, 32, 34, 0.48);
+  --wt-ink-faint: rgba(24, 32, 34, 0.28);
+  --wt-border: rgba(24, 32, 34, 0.10);
+  --wt-border-strong: rgba(24, 32, 34, 0.17);
+  --wt-gridline: rgba(24, 32, 34, 0.06);
+  --wt-primary: #0F8E91;
+  --wt-primary-hover: #0D7F82;
+  --wt-primary-lip: #0A6466;
+  --wt-primary-soft: #DDF3F3;
+  --wt-primary-on-soft: #0A6466;
+  --wt-primary-on-fill: #FFFFFF;
+  --wt-spark: #F5A623;
+  --wt-spark-soft: #FEF3D9;
+  --wt-spark-on-soft: #9A5B00;
+  --wt-spark-on-fill: #161213;
+  --wt-success: #22A06B;
+  --wt-success-soft: #E1F5EC;
+  --wt-success-on-soft: #15734E;
+  --wt-danger: #E03A3E;
+  --wt-danger-soft: #FDECEC;
+  --wt-danger-on-soft: #B42327;
+  --wt-shadow-sm: 0 2px 6px rgba(24, 32, 34, 0.04);
+  --wt-shadow-md: 0 8px 24px rgba(24, 32, 34, 0.08), 0 2px 6px rgba(24, 32, 34, 0.04);
+  --wt-shadow-lg: 0 18px 44px rgba(24, 32, 34, 0.12), 0 3px 10px rgba(24, 32, 34, 0.05);
+
+  /* Plan accent swatches (colors belong to Plans, inherited by tracks/cycles) */
+  --wt-plan-teal-solid: #0F8E91;
+  --wt-plan-teal-bg: #DDF3F3;
+  --wt-plan-teal-fg: #0A6466;
+  --wt-plan-teal-vapor: rgba(15, 142, 145, 0.12);
+  --wt-plan-emerald-solid: #1E9E6A;
+  --wt-plan-emerald-bg: #E1F5EC;
+  --wt-plan-emerald-fg: #13754D;
+  --wt-plan-emerald-vapor: rgba(30, 158, 106, 0.12);
+  --wt-plan-cobalt-solid: #2D6FF0;
+  --wt-plan-cobalt-bg: #E3EDFF;
+  --wt-plan-cobalt-fg: #1C4DB5;
+  --wt-plan-cobalt-vapor: rgba(45, 111, 240, 0.12);
+  --wt-plan-plum-solid: #7C3AED;
+  --wt-plan-plum-bg: #F3E8FF;
+  --wt-plan-plum-fg: #5B21B6;
+  --wt-plan-plum-vapor: rgba(124, 58, 237, 0.12);
+  --wt-plan-berry-solid: #C0267D;
+  --wt-plan-berry-bg: #FCE8F3;
+  --wt-plan-berry-fg: #8E1A5C;
+  --wt-plan-berry-vapor: rgba(192, 38, 125, 0.12);
+  --wt-plan-amber-solid: #D98A16;
+  --wt-plan-amber-bg: #FEF3D9;
+  --wt-plan-amber-fg: #8A5200;
+  --wt-plan-amber-vapor: rgba(217, 138, 22, 0.13);
+  --wt-plan-terracotta-solid: #D45D3A;
+  --wt-plan-terracotta-bg: #FDECE6;
+  --wt-plan-terracotta-fg: #9A3B20;
+  --wt-plan-terracotta-vapor: rgba(212, 93, 58, 0.12);
+  --wt-plan-slate-solid: #5A6B73;
+  --wt-plan-slate-bg: #EAEFF1;
+  --wt-plan-slate-fg: #3A484F;
+  --wt-plan-slate-vapor: rgba(90, 107, 115, 0.12);
+
+  /* Spacing & layout metrics */
+  --wt-space-1: 4px;
+  --wt-space-2: 8px;
+  --wt-space-3: 12px;
+  --wt-space-4: 16px;
+  --wt-space-5: 20px;
+  --wt-space-6: 24px;
+  --wt-space-8: 32px;
+  --wt-space-10: 40px;
+  --wt-space-12: 48px;
+  --wt-topbar-height: 48px;
+  --wt-touch-min: 44px;
+  --wt-drawer-handle-w: 28px;
+  --wt-drawer-handle-h: 56px;
+
+  /* Radii */
+  --wt-radius-sm: 7px;
+  --wt-radius-md: 10px;
+  --wt-radius-lg: 14px;
+  --wt-radius-xl: 18px;
+  --wt-radius-pill: 999px;
+
+  /* Typography */
+  --wt-font-ui: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --wt-font-body: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --wt-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --wt-text-xs: 11px;
+  --wt-text-sm: 12.5px;
+  --wt-text-base: 14px;
+  --wt-text-lg: 16px;
+  --wt-text-xl: 20px;
+
+  /* Breakpoints (reference vars; use matching px in @media queries) */
+  --wt-bp-mobile-max: 767px;
+  --wt-bp-tablet-min: 768px;
+  --wt-bp-desktop-min: 1200px;
+
+  /* Z-index stack (topbar mathematically above modal & scrim) */
+  --wt-z-canvas: 10;
+  --wt-z-hud: 20;
+  --wt-z-drawer: 30;
+  --wt-z-modal-scrim: 40;
+  --wt-z-modal: 50;
+  --wt-z-topbar: 60;
+  --wt-z-popover: 70;
+  --wt-z-toast: 80;
+
+  /* Motion */
+  --wt-dur-fast: 120ms;
+  --wt-dur-base: 150ms;
+  --wt-dur-modal: 200ms;
+  --wt-dur-morph: 280ms;
+  --wt-dur-beacon: 2200ms;
+  --wt-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --wt-ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+[data-theme="bamboo"] {
+  /* Semantic theme tokens */
+  --wt-canvas: #F2F7F3;
+  --wt-surface: #FFFFFF;
+  --wt-surface-subtle: #E9F2EC;
+  --wt-surface-hover: #DDECE2;
+  --wt-ink: #16201B;
+  --wt-ink-muted: rgba(22, 32, 27, 0.70);
+  --wt-ink-subtle: rgba(22, 32, 27, 0.48);
+  --wt-ink-faint: rgba(22, 32, 27, 0.28);
+  --wt-border: rgba(22, 32, 27, 0.10);
+  --wt-border-strong: rgba(22, 32, 27, 0.17);
+  --wt-gridline: rgba(22, 32, 27, 0.06);
+  --wt-primary: #1E9E6A;
+  --wt-primary-hover: #198D5E;
+  --wt-primary-lip: #13754D;
+  --wt-primary-soft: #E1F5EC;
+  --wt-primary-on-soft: #13754D;
+  --wt-primary-on-fill: #FFFFFF;
+  --wt-spark: #F5A623;
+  --wt-spark-soft: #FEF3D9;
+  --wt-spark-on-soft: #9A5B00;
+  --wt-spark-on-fill: #161213;
+  --wt-success: #22A06B;
+  --wt-success-soft: #E1F5EC;
+  --wt-success-on-soft: #15734E;
+  --wt-danger: #E03A3E;
+  --wt-danger-soft: #FDECEC;
+  --wt-danger-on-soft: #B42327;
+  --wt-shadow-sm: 0 2px 6px rgba(22, 32, 27, 0.04);
+  --wt-shadow-md: 0 8px 24px rgba(22, 32, 27, 0.08), 0 2px 6px rgba(22, 32, 27, 0.04);
+  --wt-shadow-lg: 0 18px 44px rgba(22, 32, 27, 0.12), 0 3px 10px rgba(22, 32, 27, 0.05);
+}
+
+[data-theme="cobalt"] {
+  /* Semantic theme tokens */
+  --wt-canvas: #F1F5FC;
+  --wt-surface: #FFFFFF;
+  --wt-surface-subtle: #E7EEF9;
+  --wt-surface-hover: #DCE6F7;
+  --wt-ink: #151C2C;
+  --wt-ink-muted: rgba(21, 28, 44, 0.70);
+  --wt-ink-subtle: rgba(21, 28, 44, 0.48);
+  --wt-ink-faint: rgba(21, 28, 44, 0.28);
+  --wt-border: rgba(21, 28, 44, 0.10);
+  --wt-border-strong: rgba(21, 28, 44, 0.17);
+  --wt-gridline: rgba(21, 28, 44, 0.06);
+  --wt-primary: #2D6FF0;
+  --wt-primary-hover: #2461D9;
+  --wt-primary-lip: #1C4DB5;
+  --wt-primary-soft: #E3EDFF;
+  --wt-primary-on-soft: #1C4DB5;
+  --wt-primary-on-fill: #FFFFFF;
+  --wt-spark: #F5A623;
+  --wt-spark-soft: #FEF3D9;
+  --wt-spark-on-soft: #9A5B00;
+  --wt-spark-on-fill: #161213;
+  --wt-success: #22A06B;
+  --wt-success-soft: #E1F5EC;
+  --wt-success-on-soft: #15734E;
+  --wt-danger: #E03A3E;
+  --wt-danger-soft: #FDECEC;
+  --wt-danger-on-soft: #B42327;
+  --wt-shadow-sm: 0 2px 6px rgba(21, 28, 44, 0.04);
+  --wt-shadow-md: 0 8px 24px rgba(21, 28, 44, 0.08), 0 2px 6px rgba(21, 28, 44, 0.04);
+  --wt-shadow-lg: 0 18px 44px rgba(21, 28, 44, 0.12), 0 3px 10px rgba(21, 28, 44, 0.05);
+}
+
+/* Global rounded open chevron rotation */
+.wt-chevron {
+  display: inline-block;
+  transition: transform var(--wt-dur-base) var(--wt-ease-out);
+}
+.wt-chevron[data-open="true"] {
+  transform: rotate(180deg);
+}
+
+/* Guidance Cue — Pattern A: Amber Spark Beacon */
+@keyframes wt-beacon-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px var(--wt-spark), 0 0 0 4px var(--wt-spark-soft);
+  }
+  50% {
+    box-shadow: 0 0 0 2px var(--wt-spark), 0 0 0 9px rgba(245, 166, 35, 0);
+  }
+}
+.wt-beacon {
+  animation: wt-beacon-pulse var(--wt-dur-beacon) ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wt-chevron {
+    transition: none;
+  }
+  .wt-beacon {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--wt-spark), 0 0 0 4px var(--wt-spark-soft);
+  }
+}

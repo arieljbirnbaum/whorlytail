@@ -7,8 +7,29 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!**/package-lock.json", "!**/dist", "!**/.vscode"]
+    "includes": [
+      "**",
+      "!**/package-lock.json",
+      "!**/dist",
+      "!**/.vscode",
+      "!**/storybook-static"
+    ]
   },
+  "overrides": [
+    {
+      "includes": [
+        "**/src/design/tokens.css",
+        "**/src/design/tokens.json",
+        "**/src/design/icons.svg"
+      ],
+      "formatter": {
+        "enabled": false
+      },
+      "linter": {
+        "enabled": false
+      }
+    }
+  ],
   "formatter": {
     "enabled": true,
     "indentStyle": "space",

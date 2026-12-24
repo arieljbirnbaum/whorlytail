@@ -1,0 +1,29 @@
+@import "../src/design/tokens.css";
+
+html,
+body,
+#storybook-root {
+  margin: 0;
+  min-height: 100%;
+  background: var(--wt-canvas);
+  color: var(--wt-ink);
+  font-family: var(--wt-font-body);
+}
+
+html[data-reduced-motion="reduce"] .wt-chevron {
+  transition: none;
+}
+
+html[data-reduced-motion="reduce"] .wt-beacon {
+  animation: none;
+  box-shadow:
+    0 0 0 2px var(--wt-spark),
+    0 0 0 4px var(--wt-spark-soft);
+}
+
+html[data-reduced-motion="reduce"] .wt-morph,
+html[data-reduced-motion="reduce"] .wt-drawer,
+html[data-reduced-motion="reduce"] .wt-propagate {
+  transition: none;
+  animation: none;
+}

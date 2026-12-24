@@ -50,7 +50,12 @@ const standardsRules = {
 
 export default defineConfig(
   {
-    ignores: ["dist/**", "node_modules/**", "package-lock.json"],
+    ignores: [
+      "dist/**",
+      "node_modules/**",
+      "package-lock.json",
+      "storybook-static/**",
+    ],
   },
   {
     files: ["**/*.{ts,mts,cts}"],
