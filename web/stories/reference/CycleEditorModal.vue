@@ -20,6 +20,7 @@ function propagate(field: "start" | "end" | "duration"): void {
   <WtModalShell
     title="Alpha 1 Design Freeze"
     :removable="true"
+    dialog-id="story-cycle-editor"
     @close="store.modal = 'none'"
     @remove="store.modal = 'none'"
   >

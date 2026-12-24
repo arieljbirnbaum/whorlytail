@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  addFirstTrack,
   addGoal,
   clickCycleBody,
   createPlan,
@@ -32,7 +33,7 @@ test("Enter on focused notice Undo reverses the last mutation", async ({
 }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Ship notes", "");
@@ -58,7 +59,7 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
 }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Ship notes", "");
@@ -89,15 +90,12 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
   await clickCycleBody(page);
   await expect(page.locator("#cycle-card")).toBeVisible();
   await expect(page.locator("#cycle-card")).toContainText("Ship notes");
-  await page.locator("#cycle-card-range").click();
-  const popover = page.locator("#cycle-endpoint-popover");
-  await expect(popover).toBeVisible();
-  await expect(popover.getByText(zone)).toBeVisible();
-  await expect(page.locator('input[type="datetime-local"]')).toHaveCount(0);
-  const start = popover.locator("#cycle-endpoint-start");
+  const start = page.locator("#cycle-card-range");
   await expect(start).toHaveValue(/\d{1,2} [A-Z][a-z]{2} \d{4} · \d{2}:\d{2}/);
-  await popover.getByRole("button", { name: "Close" }).click();
-  await expect(popover).toBeHidden();
+  await expect(page.locator('input[type="datetime-local"]')).toHaveCount(0);
+  await page.locator("#cycle-card-close").click();
+  await expect(page.locator("#cycle-card")).toBeHidden();
+  await page.locator("#backlog-tray").click({ position: { x: 24, y: 24 } });
 
   const board = page.locator("#plan-board");
   await expect(board).toHaveAttribute("data-occupant-x", /\d+/);
@@ -109,7 +107,10 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
   const trayBox = await tray.boundingBox();
   expect(trayBox).not.toBeNull();
   if (trayBox === null) return;
-  await page.mouse.move(box.x + occupantX, box.y + occupantY);
+  const canvasBox = await canvas.boundingBox();
+  expect(canvasBox).not.toBeNull();
+  if (canvasBox === null) return;
+  await page.mouse.move(canvasBox.x + occupantX, canvasBox.y + occupantY);
   await page.mouse.down();
   await page.mouse.move(
     trayBox.x + trayBox.width / 2,
@@ -149,7 +150,7 @@ test("outside click dismisses the endpoint popover without creating a cycle", as
 }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Ship notes", "");
@@ -167,14 +168,13 @@ test("outside click dismisses the endpoint popover without creating a cycle", as
 
   await clickCycleBody(page);
   await expect(page.locator("#cycle-card")).toBeVisible();
-  await page.locator("#cycle-card-range").click();
-  const popover = page.locator("#cycle-endpoint-popover");
-  await expect(popover).toBeVisible();
-  await expect(popover.getByText("e.g. 23 Dec 2026 · 23:59")).toBeVisible();
+  await expect(page.locator("#cycle-card-range")).toBeVisible();
 
   const beforeDismiss = await version(page);
-  await page.mouse.click(box.x + box.width / 2, box.y + 36);
-  await expect(popover).toBeHidden();
+  await page.waitForTimeout(400);
+  await page
+    .locator(".wt-modal-layer .wt-modal-scrim")
+    .click({ position: { x: 8, y: 8 } });
   await expect(page.locator("#cycle-card")).toBeHidden();
   await page.waitForTimeout(400);
   await expect.poll(async () => version(page)).toBe(beforeDismiss);

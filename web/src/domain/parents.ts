@@ -29,6 +29,36 @@ export function sameParentLink(left: ParentLink, right: ParentLink): boolean {
   return left.child === right.child && left.parent === right.parent;
 }
 
+export function siblingIds(
+  goal: string,
+  parents: readonly ParentLink[],
+  goals: ReadonlyMap<string, unknown>,
+): readonly string[] {
+  const parent = parentOf(goal, parents);
+  const siblings: string[] = [];
+  if (parent === null) {
+    for (const id of goals.keys()) {
+      if (parentOf(id, parents) === null) siblings.push(id);
+    }
+    return siblings;
+  }
+  for (const link of parents) {
+    if (link.parent === parent) siblings.push(link.child);
+  }
+  return siblings;
+}
+
+export function childIds(
+  goal: string,
+  parents: readonly ParentLink[],
+): readonly string[] {
+  const children: string[] = [];
+  for (const link of parents) {
+    if (link.parent === goal) children.push(link.child);
+  }
+  return children;
+}
+
 export function parentOf(
   goal: string,
   parents: readonly ParentLink[],

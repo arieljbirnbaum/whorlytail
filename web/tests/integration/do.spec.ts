@@ -5,6 +5,7 @@ import {
   captureNewGoalFromFab,
   focusSurface,
   markTrigger,
+  plansTrigger,
   resetHarness,
 } from "../helpers/harness.ts";
 
@@ -232,9 +233,16 @@ test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {
     "calendar",
   );
   await expect(page.locator("#add-goal-fab")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add track" })).toBeVisible();
-  await page.getByRole("button", { name: "Add track" }).click();
-  await expect(page.getByRole("button", { name: "Add track" })).toBeHidden();
+  await expect(page.locator("#add-track")).toHaveCount(0);
+  await plansTrigger(page).click();
+  await page.locator("#show-tracks").click();
+  const tracksPanel = page.locator("#tracks-panel");
+  await expect(tracksPanel).toBeVisible();
+  await tracksPanel.locator("#tracks-add-track").click();
+  await expect(tracksPanel.locator(".tracks-row")).toHaveCount(1);
+  await tracksPanel.getByRole("button", { name: "Close" }).click();
+  await expect(tracksPanel).toBeHidden();
+  await expect(page.locator("#board-empty")).toBeHidden();
   const board = page.locator("#plan-board");
   const canvas = board.locator("canvas.plan-board-canvas");
   await expect(canvas).toBeVisible();

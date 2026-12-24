@@ -101,6 +101,20 @@ export function goalOutcomeRows(
   }));
 }
 
+export function lastRemarkIndex(
+  remarks: readonly CycleRemark[],
+  previous: CycleRemark,
+): number {
+  for (let at = remarks.length - 1; at >= 0; at -= 1) {
+    const current = remarks[at];
+    if (current === undefined) continue;
+    if (current.atMs === previous.atMs && current.text === previous.text) {
+      return at;
+    }
+  }
+  return -1;
+}
+
 export function replaceRemarkInList(input: {
   readonly remarks: readonly CycleRemark[];
   readonly previous: CycleRemark;
@@ -108,18 +122,7 @@ export function replaceRemarkInList(input: {
 }): readonly CycleRemark[] | null {
   const trimmed = input.text.trim();
   if (trimmed.length === 0) return null;
-  let index = -1;
-  for (let at = input.remarks.length - 1; at >= 0; at -= 1) {
-    const current = input.remarks[at];
-    if (current === undefined) continue;
-    if (
-      current.atMs === input.previous.atMs &&
-      current.text === input.previous.text
-    ) {
-      index = at;
-      break;
-    }
-  }
+  const index = lastRemarkIndex(input.remarks, input.previous);
   if (index < 0) return null;
   return input.remarks.map((remark, at) =>
     at === index ? { atMs: input.previous.atMs, text: trimmed } : remark,
@@ -251,20 +254,6 @@ export function withRemarkRemoved(
     finished: prior.finished,
   });
   return { cycles, goalOutcomes: notes.goalOutcomes };
-}
-
-function lastRemarkIndex(
-  remarks: readonly CycleRemark[],
-  remark: CycleRemark,
-): number {
-  for (let index = remarks.length - 1; index >= 0; index -= 1) {
-    const current = remarks[index];
-    if (current === undefined) continue;
-    if (current.atMs === remark.atMs && current.text === remark.text) {
-      return index;
-    }
-  }
-  return -1;
 }
 
 export function finishedCycleIds(notes: ReviewPlanNotes): ReadonlySet<string> {

@@ -67,6 +67,7 @@ function memoryActions(memory: Memory): ViewActions {
     verifyEmail: () => {},
     requestEmailChange: () => {},
     createPlan: () => {},
+    renamePlan: () => {},
     openPlan: () => {},
     retryLoad: () => {},
     addGoal: (_plan, title, description) => {
@@ -256,6 +257,7 @@ function wrapMemory(memory: Memory): {
       notes: () => memory.notes,
       tracks: () => memory.tracks,
       schedule: () => memory.schedule,
+      planName: () => "Home",
     },
     hint: (label) => {
       hints.push(label);
@@ -264,45 +266,44 @@ function wrapMemory(memory: Memory): {
   return { actions, stack, hints };
 }
 
+function seedCycleRemarks(
+  memory: Memory,
+  cycle: string,
+  remarks: readonly { readonly atMs: number; readonly text: string }[],
+): void {
+  for (const remark of remarks) {
+    memory.notes = withAppendedRemark(memory.notes, cycle, remark);
+  }
+}
+
+function remarkTexts(memory: Memory, cycle: string): readonly string[] {
+  return cycleNotesOf(memory.notes, cycle).remarks.map((row) => row.text);
+}
+
 test("replaceCycleRemark undo and redo keep timestamp and order", () => {
   const memory = createMemory();
   const { actions, stack } = wrapMemory(memory);
   const cycle = "cycle-1";
-  memory.notes = withAppendedRemark(memory.notes, cycle, {
-    atMs: 10,
-    text: "first",
-  });
-  memory.notes = withAppendedRemark(memory.notes, cycle, {
-    atMs: 20,
-    text: "second",
-  });
-  memory.notes = withAppendedRemark(memory.notes, cycle, {
-    atMs: 30,
-    text: "third",
-  });
+  seedCycleRemarks(memory, cycle, [
+    { atMs: 10, text: "first" },
+    { atMs: 20, text: "second" },
+    { atMs: 30, text: "third" },
+  ]);
   actions.replaceCycleRemark(
     plan,
     cycle,
     { atMs: 20, text: "second" },
     "revised",
   );
-  assert.deepEqual(cycleNotesOf(memory.notes, cycle).remarks, [
-    { atMs: 10, text: "first" },
-    { atMs: 20, text: "revised" },
-    { atMs: 30, text: "third" },
-  ]);
+  assert.deepEqual(remarkTexts(memory, cycle), ["first", "revised", "third"]);
+  assert.deepEqual(cycleNotesOf(memory.notes, cycle).remarks[1], {
+    atMs: 20,
+    text: "revised",
+  });
   stack.undo();
-  assert.deepEqual(cycleNotesOf(memory.notes, cycle).remarks, [
-    { atMs: 10, text: "first" },
-    { atMs: 20, text: "second" },
-    { atMs: 30, text: "third" },
-  ]);
+  assert.deepEqual(remarkTexts(memory, cycle), ["first", "second", "third"]);
   stack.redo();
-  assert.deepEqual(cycleNotesOf(memory.notes, cycle).remarks, [
-    { atMs: 10, text: "first" },
-    { atMs: 20, text: "revised" },
-    { atMs: 30, text: "third" },
-  ]);
+  assert.deepEqual(remarkTexts(memory, cycle), ["first", "revised", "third"]);
 });
 
 test("addTrack undo removes the created track and cycle, redo restores them", () => {

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  addFirstTrack,
   calendarSurface,
   chooseAddGoalFromFab,
   focusSurface,
@@ -73,16 +74,22 @@ test("plans landing uses plain language and first goal is title-first", async ({
   await expect(page.getByText("calendar scene")).toHaveCount(0);
 
   await createPlan(page, "Home");
+  await expect(page.locator(".wt-topbar .wt-beacon")).toBeVisible();
   await chooseAddGoalFromFab(page);
-  await expect(page.locator("#first-goal-prompt")).toBeVisible();
-  await expect(page.locator("#goal-edit-modal")).toHaveCount(0);
-  await page.locator("#first-goal-prompt").click({ position: { x: 8, y: 8 } });
-  await expect(page.locator("#first-goal-prompt")).toBeHidden();
+  await expect(page.locator("#goal-edit-modal")).toBeVisible();
+  await page
+    .locator(".wt-modal-layer .wt-modal-scrim")
+    .click({ position: { x: 8, y: 8 } });
+  await expect(page.locator("#goal-edit-modal")).toBeHidden();
   await chooseAddGoalFromFab(page);
-  await expect(page.locator("#first-goal-prompt")).toBeVisible();
-  await page.locator("#first-goal-title-input").fill("Ship the draft");
+  await expect(page.locator("#goal-edit-modal")).toBeVisible();
+  await page.locator("#goal-edit-title-input").fill("Ship the draft");
   await page.keyboard.press("Enter");
-  await expect(page.locator("#first-goal-prompt")).toBeHidden();
+  await page
+    .locator("#goal-edit-modal")
+    .getByRole("button", { name: "Close" })
+    .click();
+  await expect(page.locator("#goal-edit-modal")).toBeHidden();
   await expect(page.locator("#plan-detail")).toHaveAttribute(
     "data-backlog-version",
     "1",
@@ -103,13 +110,13 @@ test("empty Focus offers a path back to Plan", async ({ page }) => {
   await expect(page.locator(".wt-topbar-center .wt-beacon")).toBeVisible();
   await calendarSurface(page).click();
   await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#add-track")).toBeVisible();
+  await expect(page.locator("#board-empty")).toBeVisible();
 });
 
 test("an empty track does not cover populated tracks", async ({ page }) => {
   await signUp(page, "ada");
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
 
   await plansTrigger(page).click();
@@ -127,7 +134,9 @@ test("an empty track does not cover populated tracks", async ({ page }) => {
   await expect(page.locator("#plan-board")).toBeVisible();
   const hint = page.locator(".empty-track-hint");
   await expect(hint).toBeVisible();
-  await expect(hint.getByRole("button", { name: "+ Add cycle" })).toBeVisible();
+  await expect(hint.getByRole("button", { name: "+ Add cycle" })).toHaveCount(
+    0,
+  );
   const populated = await page.locator("#plan-board").boundingBox();
   const hintBox = await hint.boundingBox();
   expect(populated).not.toBeNull();

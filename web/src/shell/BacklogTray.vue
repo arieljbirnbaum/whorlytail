@@ -52,6 +52,7 @@ const props = defineProps<{
   mobile: boolean;
   open: boolean;
   beaconPlus: boolean;
+  queuedGoals: ReadonlySet<string>;
   selectedGoal: string | null;
 }>();
 
@@ -420,6 +421,12 @@ defineExpose({
           >
             {{ goal.title }}
           </button>
+          <span
+            v-if="queuedGoals.has(goal.id)"
+            class="wt-queued"
+          >
+            Queued locally
+          </span>
         </div>
       </article>
       <svg v-if="arcs.length > 0" class="wt-blocks" aria-hidden="true">

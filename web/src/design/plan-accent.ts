@@ -1,3 +1,4 @@
+import { storedPlanAccent } from "../persist/plan-accent.ts";
 import type { PlanAccentId } from "./tokens.ts";
 
 export const PLAN_ACCENT_IDS: readonly PlanAccentId[] = [
@@ -12,6 +13,8 @@ export const PLAN_ACCENT_IDS: readonly PlanAccentId[] = [
 ];
 
 export function planAccentId(planId: string): PlanAccentId {
+  const stored = storedPlanAccent(planId);
+  if (stored !== null) return stored;
   let hash = 2166136261;
   for (let index = 0; index < planId.length; index += 1) {
     hash ^= planId.charCodeAt(index);

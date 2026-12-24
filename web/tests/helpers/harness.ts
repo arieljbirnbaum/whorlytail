@@ -150,6 +150,18 @@ export async function openTracks(page: Page): Promise<void> {
   await expect(page.locator("#tracks-panel")).toBeVisible();
 }
 
+export async function addFirstTrack(page: Page): Promise<void> {
+  await closeFocusForPlanning(page);
+  await openTracks(page);
+  const panel = page.locator("#tracks-panel");
+  if ((await panel.locator(".tracks-row").count()) === 0) {
+    await panel.locator("#tracks-add-track").click();
+    await expect(panel.locator(".tracks-row")).toHaveCount(1);
+  }
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toBeHidden();
+}
+
 export async function openNamedPlan(page: Page, name: string): Promise<void> {
   if (await page.locator("#plan-detail").isVisible()) return;
   await openPlansMenu(page);
@@ -301,17 +313,7 @@ export async function captureNewGoalFromFab(
   description: string,
 ): Promise<void> {
   await chooseAddGoalFromFab(page);
-  const firstGoal = page.locator("#first-goal-prompt");
   const modal = page.locator("#goal-edit-modal");
-  await expect(firstGoal.or(modal)).toBeVisible();
-  if (await firstGoal.isVisible()) {
-    await firstGoal.getByLabel("Goal title").fill(title);
-    await firstGoal.getByRole("button", { name: "Add goal" }).click();
-    await expect(firstGoal).toBeHidden();
-    await writeGoalDescription(page, title, description);
-    await waitForGoalDescription(page, title, description);
-    return;
-  }
   await expect(modal).toBeVisible();
   await modal.getByLabel("Goal title").fill(title);
   if (description.length > 0) {
@@ -320,6 +322,7 @@ export async function captureNewGoalFromFab(
   }
   await modal.getByRole("button", { name: "Close" }).click();
   await expect(modal).toBeHidden();
+  await writeGoalDescription(page, title, description);
   await waitForGoalDescription(page, title, description);
 }
 

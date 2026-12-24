@@ -52,6 +52,7 @@ function openParent(): void {
     v-if="goal !== null"
     :title="goal.title"
     :removable="true"
+    dialog-id="story-goal-detail"
     @close="store.modal = 'none'"
     @remove="deleteGoal(store, goal.id)"
   >

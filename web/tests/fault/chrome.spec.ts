@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  addFirstTrack,
   calendarSurface,
   createPlan,
   deleteDatabase,
@@ -162,7 +163,7 @@ test("PlansMenu Show Dim Hide updates the open plan", async ({ page }) => {
 test("toast and banner dismiss clear the notice", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   const toast = page.getByRole("status");
   await expect(toast).toContainText("Added");
   await toast.getByRole("button", { name: "Dismiss" }).click();

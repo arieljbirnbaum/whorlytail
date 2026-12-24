@@ -1,4 +1,5 @@
 import { match } from "ts-pattern";
+import { queuedGoalIdsFromMutations } from "../domain/queued.ts";
 import { emptyReviewPlanNotes } from "../domain/review.ts";
 import { sweepServerCaches } from "../persist.ts";
 import type { Profile } from "../protocol/index.ts";
@@ -76,6 +77,9 @@ export class ClientApp {
       },
       createPlan: (name) => {
         this.workspace.createPlan(name);
+      },
+      renamePlan: (plan, name) => {
+        this.workspace.renamePlan(plan, name);
       },
       openPlan: (plan) => {
         this.workspace.openPlan(plan);
@@ -606,6 +610,8 @@ export class ClientApp {
     if (session === null) {
       this.view.setPlansVersion(0);
       this.view.setBacklogVersion(null);
+      this.view.setQueuedWrites(0);
+      this.view.setQueuedGoals(new Set());
       this.view.paintPlans([], null);
       this.view.showPlan(null, "ready");
       this.view.paintGoals(
@@ -625,6 +631,14 @@ export class ClientApp {
     this.view.setBacklogVersion(
       session.loaded === null ? null : session.loaded.backlog.version,
     );
+    const backlogPending =
+      session.loaded === null ? 0 : session.loaded.backlog.pending.length;
+    this.view.setQueuedWrites(session.plans.pending.length + backlogPending);
+    const pendingMutations =
+      session.loaded === null
+        ? []
+        : session.loaded.backlog.pending.map((command) => command.mutation);
+    this.view.setQueuedGoals(queuedGoalIdsFromMutations(pendingMutations));
     const plans = paintedPlans(session);
     this.view.paintPlans(plans, selected);
     const open =

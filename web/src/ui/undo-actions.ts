@@ -24,6 +24,7 @@ export type UndoSnapshot = {
   readonly notes: () => ReviewPlanNotes;
   readonly tracks: () => readonly WireTrackRow[];
   readonly schedule: () => readonly SchedulePlacement[];
+  readonly planName: (plan: string) => string | null;
 };
 
 export type UndoHint = (label: string) => void;
@@ -125,6 +126,20 @@ export function wrapViewActionsForUndo(input: {
       stack.clear();
       actions.createPlan(name);
     },
+    renamePlan: (plan, name) => {
+      const before = snapshot.planName(plan);
+      actions.renamePlan(plan, name);
+      if (before === null || before === name) return;
+      pushCoalesced(`renamePlan:${plan}`, {
+        label: "Rename plan",
+        undo: () => {
+          actions.renamePlan(plan, before);
+        },
+        redo: () => {
+          actions.renamePlan(plan, name);
+        },
+      });
+    },
     openPlan: (plan) => {
       stack.clear();
       actions.openPlan(plan);
@@ -204,7 +219,7 @@ export function wrapViewActionsForUndo(input: {
           actions.removeGoal(plan, goal);
         },
       });
-      hint("Removed");
+      hint(`Deleted "${prior.title}"`);
     },
     addRequirement: (plan, blocker, blocked) => {
       actions.addRequirement(plan, blocker, blocked);
@@ -671,6 +686,7 @@ export function undoSnapshotFromMaps(input: {
     notes: () => input.notes,
     tracks: () => input.tracks,
     schedule: () => input.schedule,
+    planName: () => null,
   };
 }
 

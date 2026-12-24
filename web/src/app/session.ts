@@ -5,6 +5,7 @@ import type { GoalState } from "../domain/goals.ts";
 import {
   type CycleRemark,
   cycleNotesOf,
+  lastRemarkIndex,
   replaceRemarkInList,
 } from "../domain/review.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
@@ -187,6 +188,31 @@ export async function hydrateSession(
   const loaded = session.loaded;
   if (loaded === null) return;
   await pullBacklog(session, sink, loaded, loaded.backlog.version);
+}
+
+export function enqueuePlanRename(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  name: string,
+): void {
+  const trimmed = name.trim();
+  if (trimmed.length === 0) return;
+  session.plans = {
+    version: session.plans.version,
+    plans: session.plans.plans,
+    pending: [
+      ...session.plans.pending,
+      {
+        kind: "renamePlan",
+        idempotencyKey: newId(),
+        plan,
+        name: trimmed,
+      },
+    ],
+  };
+  sink.changed();
+  kickPlans(session, sink);
 }
 
 export function enqueuePlanCreation(
@@ -714,15 +740,7 @@ export function replaceCycleRemark(
   const remarks = cycleNotesOf(visibleNotes(loaded.backlog), cycle).remarks;
   const next = replaceRemarkInList({ remarks, previous, text });
   if (next === null) return;
-  let index = -1;
-  for (let at = remarks.length - 1; at >= 0; at -= 1) {
-    const current = remarks[at];
-    if (current === undefined) continue;
-    if (current.atMs === previous.atMs && current.text === previous.text) {
-      index = at;
-      break;
-    }
-  }
+  const index = lastRemarkIndex(remarks, previous);
   if (index < 0) return;
   const after = remarks.slice(index + 1);
   const replacement = next[index];

@@ -48,6 +48,9 @@ export type UiModel = {
   readonly plan: Ref<PlanRecord | null>;
   readonly planPhase: Ref<PlanPhase | null>;
   readonly backlogVersion: Ref<number | null>;
+  readonly queuedWrites: Ref<number>;
+  readonly queuedGoals: Ref<ReadonlySet<string>>;
+  readonly accentEpoch: Ref<number>;
   readonly focusOpen: Ref<boolean>;
   readonly reviewCycle: Ref<string | null>;
   readonly reviewNotes: Ref<ReviewPlanNotes>;
@@ -93,6 +96,7 @@ export type UiModel = {
   redo(): void;
   clearUndoHistory(): void;
   flashUndoHint(label: string): void;
+  flashInfo(text: string): void;
   clearNotice(): void;
 };
 
@@ -113,6 +117,9 @@ export function createUiModel(): UiModel {
   const plan = ref<PlanRecord | null>(null);
   const planPhase = ref<PlanPhase | null>(null);
   const backlogVersion = ref<number | null>(null);
+  const queuedWrites = ref(0);
+  const queuedGoals = ref<ReadonlySet<string>>(new Set());
+  const accentEpoch = ref(0);
   const focusOpen = ref(false);
   const reviewCycle = ref<string | null>(null);
   const reviewNotes = ref<ReviewPlanNotes>(emptyReviewPlanNotes());
@@ -188,6 +195,7 @@ export function createUiModel(): UiModel {
     );
     const openPlan = plan.value;
     if (openPlan === null) return null;
+    void accentEpoch.value;
     return {
       planId: openPlan.plan,
       goals: goals.value,
@@ -236,8 +244,8 @@ export function createUiModel(): UiModel {
   );
 
   const boardEmptyCopy = computed((): string => {
-    if (tracks.value.length === 0) return "Add a track to open the calendar.";
-    return "Add a cycle on this track so goals can be scheduled.";
+    if (tracks.value.length === 0) return "No tracks on this calendar yet.";
+    return "No cycles on this track yet.";
   });
 
   const reviewHeading = computed((): string => {
@@ -306,12 +314,7 @@ export function createUiModel(): UiModel {
 
   function openGoalEdit(goal: string | null): void {
     if (goal === null) {
-      if (goals.value.size === 0) {
-        firstGoalOpen.value = true;
-        goalEdit.value = null;
-        selectedGoal.value = null;
-        return;
-      }
+      firstGoalOpen.value = false;
       goalEdit.value = { kind: "create" };
       selectedGoal.value = null;
       return;
@@ -366,6 +369,19 @@ export function createUiModel(): UiModel {
     }, 2800);
   }
 
+  function flashInfo(text: string): void {
+    noticeText.value = text;
+    noticeTone.value = "info";
+    noticeUndo.value = false;
+    if (hintTimer !== null) clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => {
+      hintTimer = null;
+      if (!noticeUndo.value && noticeText.value === text) {
+        clearNotice();
+      }
+    }, 2800);
+  }
+
   return {
     mode,
     retryVisible,
@@ -383,6 +399,9 @@ export function createUiModel(): UiModel {
     plan,
     planPhase,
     backlogVersion,
+    queuedWrites,
+    queuedGoals,
+    accentEpoch,
     focusOpen,
     reviewCycle,
     reviewNotes,
@@ -428,6 +447,7 @@ export function createUiModel(): UiModel {
     redo,
     clearUndoHistory,
     flashUndoHint,
+    flashInfo,
     clearNotice,
   };
 }

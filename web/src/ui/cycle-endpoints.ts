@@ -128,6 +128,65 @@ export function intervalFromEndpointText(input: {
   return { startTime, endTime };
 }
 
+export type WallInstantChoice = {
+  readonly instantMs: number;
+  readonly label: string;
+};
+
+export function wallInstantsForEndpoint(
+  text: string,
+  timeZone: string,
+): readonly WallInstantChoice[] {
+  const parsed = parseCycleEndpoint(text, timeZone);
+  if (parsed === null) return [];
+  const parts = localPartsInZone(parsed, timeZone);
+  if (parts === null) return [];
+  const found: WallInstantChoice[] = [];
+  const seen = new Set<number>();
+  for (let deltaHours = -3; deltaHours <= 3; deltaHours += 1) {
+    const candidate = parsed + deltaHours * 60 * 60 * 1000;
+    const local = localPartsInZone(candidate, timeZone);
+    if (local === null) continue;
+    if (
+      local.year !== parts.year ||
+      local.month !== parts.month ||
+      local.day !== parts.day ||
+      local.hour !== parts.hour ||
+      local.minute !== parts.minute
+    ) {
+      continue;
+    }
+    if (seen.has(candidate)) continue;
+    seen.add(candidate);
+    const offsetMin = Math.round(
+      (Date.UTC(
+        local.year,
+        local.month - 1,
+        local.day,
+        local.hour,
+        local.minute,
+        0,
+      ) -
+        candidate) /
+        60000,
+    );
+    const sign = offsetMin >= 0 ? "+" : "-";
+    const abs = Math.abs(offsetMin);
+    const hours = Math.floor(abs / 60);
+    const minutes = abs % 60;
+    const ordinal = found.length === 0 ? "1st" : "2nd";
+    found.push({
+      instantMs: candidate,
+      label: `UTC${sign}${String(hours)}${minutes === 0 ? "" : `:${pad2(minutes)}`} ${ordinal}`,
+    });
+  }
+  found.sort((left, right) => left.instantMs - right.instantMs);
+  return found.map((choice, index) => ({
+    instantMs: choice.instantMs,
+    label: choice.label.replace(/1st|2nd/, index === 0 ? "1st" : "2nd"),
+  }));
+}
+
 export function endpointDraftsFromInterval(
   interval: CycleInterval,
   timeZone: string,

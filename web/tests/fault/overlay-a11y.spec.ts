@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  addFirstTrack,
   addGoal,
   clickCycleBody,
   createPlan,
@@ -33,7 +34,7 @@ test("cycle card and endpoint popover dismiss with Escape, outside click, Tab tr
 }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
 
@@ -45,12 +46,14 @@ test("cycle card and endpoint popover dismiss with Escape, outside click, Tab tr
   await page.keyboard.press("Enter");
   const card = page.locator("#cycle-card");
   await expect(card).toBeVisible();
-  await expect(page.locator("#cycle-card-close")).toBeFocused();
+  await expect(
+    page.locator("#cycle-card").getByRole("button", { name: "Review cycle" }),
+  ).toBeFocused();
 
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#cycle-card-close")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.locator("#cycle-card-range")).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(page.locator("#cycle-card-close")).toBeFocused();
 
   await page.keyboard.press("Escape");
   await expect(card).toBeHidden();
@@ -65,20 +68,17 @@ test("cycle card and endpoint popover dismiss with Escape, outside click, Tab tr
   await page.keyboard.press("Enter");
   await expect(card).toBeVisible();
   await page.locator("#cycle-card-range").click();
-  const popover = page.locator("#cycle-endpoint-popover");
-  await expect(popover).toBeVisible();
-  await expect(card).toBeHidden();
+  await expect(page.locator("#cycle-card-range")).toBeFocused();
+  await expect(card).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(popover).toBeHidden();
+  await expect(card).toBeHidden();
   await expect(canvas).toBeFocused();
 
   await canvas.focus();
   await page.keyboard.press("Enter");
   await expect(card).toBeVisible();
   await page.locator("#cycle-card-range").click();
-  await expect(popover).toBeVisible();
   await markTrigger(page).click();
-  await expect(popover).toBeHidden();
   await expect(card).toBeHidden();
 });
 
@@ -87,7 +87,7 @@ test("goal edit Escape closes an inner picker without dismissing the cycle card 
 }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Ship notes", "");
@@ -115,7 +115,7 @@ test("clicks inside the teleported goal card do not dismiss tracks", async ({
 }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Ship notes", "");

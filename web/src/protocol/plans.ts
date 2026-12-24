@@ -1,5 +1,6 @@
 import {
   confirmCreate,
+  confirmRename,
   type PlanRecord,
   planListSchema,
   recordFromCreate,
@@ -29,10 +30,19 @@ export interface CreatePlanCommand {
   readonly effectiveTimeZone: string;
 }
 
+export interface RenamePlanCommand {
+  readonly kind: "renamePlan";
+  readonly idempotencyKey: string;
+  readonly plan: string;
+  readonly name: string;
+}
+
+export type PlanCommand = CreatePlanCommand | RenamePlanCommand;
+
 export interface PlanSync {
   readonly version: number;
   readonly plans: readonly PlanRecord[];
-  readonly pending: readonly CreatePlanCommand[];
+  readonly pending: readonly PlanCommand[];
 }
 
 export function emptyPlans(): PlanSync {
@@ -44,6 +54,19 @@ export function visiblePlans(sync: PlanSync): readonly PlanRecord[] {
   const byId = new Map<string, PlanRecord>();
   for (const plan of sync.plans) byId.set(plan.plan, plan);
   for (const command of sync.pending) {
+    if (command.kind === "renamePlan") {
+      const existing = byId.get(command.plan);
+      if (existing === undefined) continue;
+      if (existing.name === command.name) continue;
+      byId.set(command.plan, {
+        plan: existing.plan,
+        name: command.name,
+        createdAt: existing.createdAt,
+        timeZone: existing.timeZone,
+        effectiveTimeZone: existing.effectiveTimeZone,
+      });
+      continue;
+    }
     const record = recordFromCreate(command, byId.get(command.plan));
     const existing = byId.get(command.plan);
     if (existing !== undefined && samePlan(existing, record)) continue;
@@ -64,9 +87,13 @@ export function takePlan(sync: PlanSync, version: number): PlanSync {
   const command = sync.pending[0];
   if (command === undefined)
     return { version, plans: sync.plans, pending: sync.pending };
+  const plans =
+    command.kind === "renamePlan"
+      ? confirmRename(sync.plans, command.plan, command.name)
+      : confirmCreate(sync.plans, command);
   return {
     version,
-    plans: confirmCreate(sync.plans, command),
+    plans,
     pending: sync.pending.slice(1),
   };
 }
@@ -139,6 +166,23 @@ export function createPlanBody(input: {
   };
 }
 
+export function renamePlanBody(input: {
+  readonly plan: string;
+  readonly name: string;
+  readonly idempotencyKey: string;
+  readonly version: number;
+}): unknown {
+  return {
+    plans: {
+      command: "renamePlan",
+      plan: input.plan,
+      name: input.name,
+      idempotencyKey: input.idempotencyKey,
+      version: input.version,
+    },
+  };
+}
+
 export async function queryPlans(
   apiOrigin: string,
   version: number | null,
@@ -161,6 +205,22 @@ export async function createPlanRpc(
 ): Promise<WriteRpcResult> {
   return decodeTransport(
     await postJson(apiOrigin, "/rpc", createPlanBody(input)),
+    parseWriteAccepted,
+    asFailure,
+  );
+}
+
+export async function renamePlanRpc(
+  apiOrigin: string,
+  input: {
+    readonly plan: string;
+    readonly name: string;
+    readonly idempotencyKey: string;
+    readonly version: number;
+  },
+): Promise<WriteRpcResult> {
+  return decodeTransport(
+    await postJson(apiOrigin, "/rpc", renamePlanBody(input)),
     parseWriteAccepted,
     asFailure,
   );

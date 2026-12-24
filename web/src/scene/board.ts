@@ -1263,7 +1263,7 @@ export class PlanBoard {
 
   private eventTargetsCycleChromeBackdrop(target: EventTarget | null): boolean {
     if (!(target instanceof Element)) return false;
-    return target.closest(".cycle-chrome-backdrop") !== null;
+    return target.closest(".wt-modal-scrim") !== null;
   }
 
   private eventTargetsFollowupSurface(target: EventTarget | null): boolean {

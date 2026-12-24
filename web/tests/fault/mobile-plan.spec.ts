@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  addFirstTrack,
   addGoal,
   calendarSurface,
   closeFocusForPlanning,
@@ -116,7 +117,7 @@ test("mobile Plan keeps a single-row header, readable tracks, and Calendar Focus
 test("mobile Plan touch tap opens the cycle card", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Alpha");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
 
   const canvas = page.locator(".plan-board-canvas");
@@ -138,7 +139,7 @@ test("mobile Plan page.tap keeps the cycle card open until a later outside tap",
 }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Alpha");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
 
   const canvas = page.locator(".plan-board-canvas");
@@ -157,8 +158,8 @@ test("mobile Plan page.tap keeps the cycle card open until a later outside tap",
   await page.waitForTimeout(400);
   await expect(card).toBeVisible();
 
-  await expect(page.locator(".cycle-chrome-backdrop")).toBeVisible();
-  await page.tap(".cycle-chrome-backdrop", {
+  await expect(page.locator(".wt-modal-layer .wt-modal-scrim")).toBeVisible();
+  await page.tap(".wt-modal-layer .wt-modal-scrim", {
     position: {
       x: 16,
       y: 16,
@@ -368,7 +369,7 @@ async function expectFirstLoadFourTrackFrame(
 }
 
 async function addFourScaleTracks(page: Page): Promise<void> {
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await openTracks(page);
   const panel = page.locator("#tracks-panel");
@@ -433,11 +434,11 @@ async function setTrackInterval(
   const cycle = row.locator(".cycle-row").first();
   await cycle.getByLabel(/Cycle start/).fill(humanEndpoint(start));
   await cycle.getByLabel(/Cycle end/).fill(humanEndpoint(end));
-  await cycle.getByRole("button", { name: "Apply interval" }).click();
+  await cycle.getByLabel(/Cycle end/).blur();
 }
 
 async function addThreeTracks(page: Page): Promise<void> {
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await openTracks(page);
   const panel = page.locator("#tracks-panel");

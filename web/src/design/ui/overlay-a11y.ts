@@ -80,7 +80,9 @@ export function topModalHoldsPointer(target: Node): boolean {
   return (
     pointerInsideId("goal-edit-modal", target) ||
     pointerInsideId("focus-depth-dialog", target) ||
-    pointerInsideId("first-goal-prompt", target)
+    pointerInsideId("cycle-card", target) ||
+    pointerInsideId("tracks-panel", target) ||
+    pointerInsideId("settings-modal", target)
   );
 }
 
@@ -88,6 +90,8 @@ export function topModalOpen(): boolean {
   return (
     document.getElementById("goal-edit-modal") !== null ||
     document.getElementById("focus-depth-dialog") !== null ||
-    document.getElementById("first-goal-prompt") !== null
+    document.getElementById("cycle-card") !== null ||
+    document.getElementById("tracks-panel") !== null ||
+    document.getElementById("settings-modal") !== null
   );
 }

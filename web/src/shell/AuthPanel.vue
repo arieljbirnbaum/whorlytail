@@ -244,7 +244,7 @@ function onAuthTabsKeydown(event: KeyboardEvent): void {
           :aria-expanded="showResetRequest ? 'true' : 'false'"
           @click="showResetRequest = !showResetRequest"
         >
-          Forgot password
+          Forgot password?
         </button>
         <div
           v-if="showResetRequest"

@@ -132,6 +132,7 @@ function planFg(id: PlanAccentId): string {
       v-if="modalOpen"
       title="Ship Alpha 1 RC"
       :removable="true"
+      dialog-id="story-goal-modal"
       @close="modalOpen = false"
       @remove="
         modalOpen = false;
