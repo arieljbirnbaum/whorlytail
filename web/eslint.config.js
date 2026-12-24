@@ -55,11 +55,10 @@ export default defineConfig(
       "node_modules/**",
       "package-lock.json",
       "storybook-static/**",
-      "src/design/**",
     ],
   },
   {
-    files: ["**/*.{ts,mts,cts}"],
+    files: ["**/*.{ts,tsx,mts,cts}"],
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {

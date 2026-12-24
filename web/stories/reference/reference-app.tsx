@@ -1,5 +1,7 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
+  applyTheme,
+  DEFAULT_THEME,
   type PlanAccentId,
   THEMES,
   type ThemeId,
@@ -33,13 +35,36 @@ const PLAN_IDS: ReadonlyArray<PlanAccentId> = [
   "slate",
 ];
 
+function readDocumentTheme(): ThemeId {
+  const value = document.documentElement.getAttribute("data-theme");
+  if (value === "bamboo" || value === "cobalt" || value === "peacock") {
+    return value;
+  }
+  return DEFAULT_THEME;
+}
+
+function subscribeDocumentTheme(onStoreChange: () => void): () => void {
+  const observer = new MutationObserver(onStoreChange);
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme"],
+  });
+  return () => {
+    observer.disconnect();
+  };
+}
+
 export function ReferenceApp(props: { scenario: ScenarioId; mobile: boolean }) {
   const mobile = props.mobile;
   const scenario = props.scenario;
   const calendarRef = useRef<HTMLDivElement>(null);
   const nowOffset = 520;
 
-  const [theme, setTheme] = useState<ThemeId>("peacock");
+  const theme = useSyncExternalStore(
+    subscribeDocumentTheme,
+    readDocumentTheme,
+    readDocumentTheme,
+  );
   const [surface, setSurface] = useState<Surface>(
     scenario === "s04" || scenario === "s05" || scenario === "s09"
       ? scenario === "s04"
@@ -96,7 +121,7 @@ export function ReferenceApp(props: { scenario: ScenarioId; mobile: boolean }) {
     "Clean up calendar track proportions, modal language consistency, and tray sequence stacking.",
   );
   const [outcome, setOutcome] = useState(
-    "Locked unified auto-save modal grammar and Batch 2 v4 mockups.",
+    "Locked unified auto-save modal grammar and locked mockups.",
   );
   const [wrapup, setWrapup] = useState(
     "Design system finally feels cohesive. Ready to plan the next cycle with the verification follow-up already seeded.",
@@ -198,7 +223,7 @@ export function ReferenceApp(props: { scenario: ScenarioId; mobile: boolean }) {
   const appClass = mobile ? "wt-app wt-mobile" : "wt-app";
 
   return (
-    <div className={appClass} data-theme={theme} data-scenario={scenario}>
+    <div className={appClass} data-scenario={scenario}>
       <header className="wt-topbar">
         <div className="wt-topbar-left">
           <button
@@ -285,7 +310,7 @@ export function ReferenceApp(props: { scenario: ScenarioId; mobile: boolean }) {
                 aria-label={entry.label}
                 data-theme={entry.id}
                 style={{ background: "var(--wt-primary)" }}
-                onClick={() => setTheme(entry.id)}
+                onClick={() => applyTheme(document.documentElement, entry.id)}
               />
             ))}
           </div>
@@ -1001,7 +1026,7 @@ export function ReferenceApp(props: { scenario: ScenarioId; mobile: boolean }) {
                   className="wt-theme-card"
                   data-theme={entry.id}
                   aria-pressed={theme === entry.id}
-                  onClick={() => setTheme(entry.id)}
+                  onClick={() => applyTheme(document.documentElement, entry.id)}
                 >
                   <strong>{entry.label}</strong>
                 </button>

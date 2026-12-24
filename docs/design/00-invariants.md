@@ -1,6 +1,6 @@
 # 00 · Hard Invariants (MUST / NEVER)
 
-Every coding agent, reviewer (`@Loupe`, `@Caliper`), and CI check enforces these non-negotiable laws across Whorlytail Alpha 1.
+Every contributor and CI check enforces these non-negotiable laws across Whorlytail Alpha 1.
 
 ## Spelling & Brand
 - **MUST** always spell **Whorlytail** as one word.

@@ -12,8 +12,7 @@
       "!**/package-lock.json",
       "!**/dist",
       "!**/.vscode",
-      "!**/storybook-static",
-      "!**/src/design"
+      "!**/storybook-static"
     ]
   },
   "overrides": [
@@ -25,6 +24,19 @@
             "useHookAtTopLevel": "off"
           }
         }
+      }
+    },
+    {
+      "includes": [
+        "**/src/design/tokens.css",
+        "**/src/design/tokens.json",
+        "**/src/design/icons.svg"
+      ],
+      "formatter": {
+        "enabled": false
+      },
+      "linter": {
+        "enabled": false
       }
     }
   ],

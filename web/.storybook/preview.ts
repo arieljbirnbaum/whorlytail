@@ -1,6 +1,6 @@
 import type { Preview } from "@storybook/react-vite";
 import iconsSprite from "../src/design/icons.svg?raw";
-import { DEFAULT_THEME, type ThemeId } from "../src/design/tokens";
+import { applyTheme, DEFAULT_THEME, type ThemeId } from "../src/design/tokens";
 import "./preview.css";
 
 function mountIconSprite(): void {
@@ -88,7 +88,7 @@ const preview: Preview = {
       const theme = readTheme(context.globals.theme);
       const reducedMotion = readReducedMotion(context.globals.reducedMotion);
       const root = document.documentElement;
-      root.setAttribute("data-theme", theme);
+      applyTheme(root, theme);
       root.setAttribute("data-reduced-motion", reducedMotion);
       mountIconSprite();
       return Story();
