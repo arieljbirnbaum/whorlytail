@@ -128,6 +128,34 @@ export function intervalFromEndpointText(input: {
   return { startTime, endTime };
 }
 
+export function intervalFromInstants(input: {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly timeZone: string;
+}): CycleInterval | null {
+  if (!(input.startMs < input.endMs)) return null;
+  const startTime = wallDateTimeFromMs(input.startMs, input.timeZone);
+  const endTime = wallDateTimeFromMs(input.endMs, input.timeZone);
+  if (startTime === null || endTime === null) return null;
+  return { startTime, endTime };
+}
+
+export function exclusiveEndFromStartStyleInstant(
+  instantMs: number,
+  timeZone: string,
+): number | null {
+  const parts = localPartsInZone(instantMs, timeZone);
+  if (parts === null) return null;
+  if (parts.hour === 23 && parts.minute === 59) {
+    return addLocalMinutesMs({
+      instantMs,
+      minutes: 1,
+      timeZone,
+    });
+  }
+  return instantMs;
+}
+
 export type WallInstantChoice = {
   readonly instantMs: number;
   readonly label: string;
@@ -141,10 +169,11 @@ export function wallInstantsForEndpoint(
   if (parsed === null) return [];
   const parts = localPartsInZone(parsed, timeZone);
   if (parts === null) return [];
-  const found: WallInstantChoice[] = [];
+  const found: { readonly instantMs: number; readonly offsetLabel: string }[] =
+    [];
   const seen = new Set<number>();
-  for (let deltaHours = -3; deltaHours <= 3; deltaHours += 1) {
-    const candidate = parsed + deltaHours * 60 * 60 * 1000;
+  for (let deltaMinutes = -180; deltaMinutes <= 180; deltaMinutes += 30) {
+    const candidate = parsed + deltaMinutes * 60 * 1000;
     const local = localPartsInZone(candidate, timeZone);
     if (local === null) continue;
     if (
@@ -174,16 +203,15 @@ export function wallInstantsForEndpoint(
     const abs = Math.abs(offsetMin);
     const hours = Math.floor(abs / 60);
     const minutes = abs % 60;
-    const ordinal = found.length === 0 ? "1st" : "2nd";
     found.push({
       instantMs: candidate,
-      label: `UTC${sign}${String(hours)}${minutes === 0 ? "" : `:${pad2(minutes)}`} ${ordinal}`,
+      offsetLabel: `UTC${sign}${String(hours)}${minutes === 0 ? "" : `:${pad2(minutes)}`}`,
     });
   }
   found.sort((left, right) => left.instantMs - right.instantMs);
   return found.map((choice, index) => ({
     instantMs: choice.instantMs,
-    label: choice.label.replace(/1st|2nd/, index === 0 ? "1st" : "2nd"),
+    label: `${choice.offsetLabel} ${index === 0 ? "1st" : "2nd"}`,
   }));
 }
 

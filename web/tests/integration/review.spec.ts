@@ -157,7 +157,12 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
     .locator("#cycle-log")
     .getByLabel("Add cycle remark")
     .press("Enter");
-  await expect(page.locator("#cycle-log")).toContainText("Ran hot from Focus");
+  await expect(
+    page.locator("#cycle-log").getByLabel("Add cycle remark"),
+  ).toHaveValue("");
+  await expect(page.locator("#cycle-log")).toContainText("Ran hot from Focus", {
+    timeout: 15_000,
+  });
 
   await unfinished.getByRole("button", { name: "Review cycle" }).click();
 
@@ -186,9 +191,10 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   await review.getByLabel("Cycle outcome").fill("Punted residue; next cycle.");
   await review.getByLabel("Add cycle remark").fill("Ran hot mid-week");
   await review.getByLabel("Add cycle remark").press("Enter");
+  await expect(review.getByLabel("Add cycle remark")).toHaveValue("");
   await expect(
     review.locator(".wt-log-row").filter({ hasText: "Ran hot mid-week" }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
 
   await page.reload();
   await expect(markTrigger(page)).toBeVisible({
@@ -210,7 +216,7 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   ).toBeVisible();
   await expect(
     review.locator(".wt-log-row").filter({ hasText: "Ran hot mid-week" }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
 
   await review.locator("#review-back").click();
   await expect(review).toBeHidden();

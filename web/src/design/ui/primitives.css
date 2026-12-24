@@ -609,8 +609,22 @@
     padding-bottom: 6px;
   }
 
+  .wt-meta-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .wt-meta-row .wt-chip {
+    width: 100%;
+  }
+
   .wt-toast {
     bottom: calc(16px + 52px);
+    max-width: min(28rem, calc(100% - 2rem));
+  }
+
+  .wt-toast-label {
+    white-space: nowrap;
   }
 
   .wt-offline-inline {

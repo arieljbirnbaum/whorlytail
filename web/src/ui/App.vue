@@ -9,7 +9,8 @@ import {
   watch,
 } from "vue";
 import { persistAndApplyTheme } from "../design/mount.ts";
-import { THEMES, type ThemeId } from "../design/tokens.ts";
+import { planAccentOverride } from "../design/plan-accent.ts";
+import { type PlanAccentId, THEMES, type ThemeId } from "../design/tokens.ts";
 import {
   pointerInsideId,
   rememberFocus,
@@ -41,10 +42,6 @@ import {
   browserBeaconStorage,
   dismissBeacon,
 } from "../persist/beacon.ts";
-import {
-  browserPlanAccentStorage,
-  hydratePlanAccent,
-} from "../persist/plan-accent.ts";
 import {
   browserPlanVisibilityStorage,
   loadPlanVisibility,
@@ -186,8 +183,6 @@ const tracksOpen = ref(false);
 const online = ref(typeof navigator === "undefined" ? true : navigator.onLine);
 const beaconEpoch = ref(0);
 const beaconStorage = browserBeaconStorage();
-const planAccentStorage = browserPlanAccentStorage();
-
 const actions = computed(() => actionsRef.value);
 const planId = computed(() => plan.value?.plan ?? null);
 const planName = computed(() => plan.value?.name ?? "");
@@ -318,11 +313,6 @@ const showTracksPanel = computed(
     zone.value !== null,
 );
 
-watch(planId, (id) => {
-  if (id === null) return;
-  hydratePlanAccent(id, planAccentStorage);
-  model.accentEpoch.value += 1;
-});
 
 watch(planVisible, (visible) => {
   if (!visible) {
@@ -442,8 +432,13 @@ function onEmailSubmit(email: string): void {
 
 function onOpenPlan(next: string): void {
   plansDrawerOpen.value = false;
-  hydratePlanAccent(next, planAccentStorage);
   actions.value?.openPlan(next);
+}
+
+function onPlanAccentChanged(accent: PlanAccentId): void {
+  const open = planId.value;
+  if (open === null) return;
+  model.setPlanAccent(open, accent);
 }
 
 function onCreatePlan(name: string): void {
@@ -595,8 +590,10 @@ function onBarPointer(event: PointerEvent): void {
   const target = event.target;
   if (!(target instanceof Node)) return;
   if (topModalHoldsPointer(target)) return;
-  if (target instanceof Element && target.closest(".wt-modal-scrim") !== null) {
-    return;
+  if (target instanceof Element) {
+    if (target.closest(".wt-modal-scrim") !== null) return;
+    if (target.closest(".wt-topbar") !== null) return;
+    if (target.closest(".wt-toast") !== null) return;
   }
   if (tracksOpen.value) {
     const panel = document.getElementById("tracks-panel");
@@ -1094,6 +1091,7 @@ function onReviewPunt(goal: string): void {
         :visibility-of="visibilityOf"
         :tracks-available="tracksAvailable"
         :trigger="plansTrigger"
+        :plan-accents="model.planAccents.value"
         @update:menu-open="onPlansMenu"
         @open-plan="onOpenPlan"
         @create-plan="onCreatePlan"
@@ -1187,6 +1185,7 @@ function onReviewPunt(goal: string): void {
               :now-ms="nowMs"
               :time-zone="zone"
               :plan-id="planId"
+              :plan-accents="model.planAccents.value"
               :mobile="mobilePlan"
               :pulled="chronoPulled"
               :peek="chronoPeek"
@@ -1234,6 +1233,7 @@ function onReviewPunt(goal: string): void {
                 :tracks="tracks"
                 :time-zone="zone"
                 :plan-id="planId"
+                :plan-accents="model.planAccents.value"
                 :now-offscreen="boardHud.nowOffscreen"
                 :now-direction="boardHud.nowDirection"
                 :now-ms="nowMs"
@@ -1272,6 +1272,7 @@ function onReviewPunt(goal: string): void {
               :plans="plans"
               :open-plan-id="openPlanId"
               :open="plansDrawerOpen"
+              :plan-accents="model.planAccents.value"
               @open-plan="onOpenPlan"
             />
 
@@ -1284,11 +1285,11 @@ function onReviewPunt(goal: string): void {
             />
 
             <WtDrawerHandle
-              v-if="mobilePlan && showTrayChrome"
+              v-if="mobilePlan && showTrayChrome && plansDrawerOpen"
               id="plans-drawer-handle"
               side="left"
               :open="plansDrawerOpen"
-              :label="plansDrawerOpen ? 'Close plans drawer' : 'Open plans drawer'"
+              label="Close plans drawer"
               :unfinished="false"
               @toggle="onTogglePlansDrawer"
             />
@@ -1413,8 +1414,13 @@ function onReviewPunt(goal: string): void {
         :time-zone="zone"
         :tracks="tracks"
         :actions="actions"
+        :plan-accent="
+          planId === null
+            ? null
+            : planAccentOverride(planId, model.planAccents.value)
+        "
         @close="onCloseTracks"
-        @accent-changed="model.accentEpoch.value += 1"
+        @accent-changed="onPlanAccentChanged"
       />
     </div>
 

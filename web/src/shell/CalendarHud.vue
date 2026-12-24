@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { planAccentSolidVar } from "../design/plan-accent.ts";
+import {
+  planAccentOverride,
+  planAccentSolidVar,
+} from "../design/plan-accent.ts";
+import type { PlanAccentId } from "../design/tokens.ts";
 import WtNowHud from "../design/ui/WtNowHud.vue";
 import WtTrackHeaders, {
   type TrackHeader,
@@ -19,6 +23,7 @@ const props = defineProps<{
   tracks: readonly WireTrackRow[];
   timeZone: string | null;
   planId: string | null;
+  planAccents: ReadonlyMap<string, PlanAccentId>;
   nowOffscreen: boolean;
   nowDirection: "up" | "down";
   nowMs: number;
@@ -29,7 +34,10 @@ const headers = computed((): readonly TrackHeader[] => {
   const zone = props.timeZone;
   const plan = props.planId;
   if (zone === null || plan === null) return [];
-  const accent = planAccentSolidVar(plan);
+  const accent = planAccentSolidVar(
+    plan,
+    planAccentOverride(plan, props.planAccents),
+  );
   const byTrack = new Map(props.tracks.map((row) => [row.track, row]));
   return props.columns.map((column) => {
     const track = byTrack.get(column.track);

@@ -108,7 +108,6 @@ const editor = shallowRef<Editor | null>(null);
 const title = ref("");
 const outcome = ref("");
 const popover = ref<CardPopover | null>(null);
-const parentMenu = ref(false);
 const popoverStyle = ref({ top: "4.6rem", left: "1.1rem", right: "1.1rem" });
 const previousFocus = rememberFocus();
 const cardPanel = useTemplateRef<HTMLElement>("cardPanel");
@@ -324,7 +323,6 @@ watch(
     discarded = false;
     draftGoalId.value = null;
     outcome.value = "";
-    parentMenu.value = false;
     closePopovers();
     const generation = loadGeneration + 1;
     loadGeneration = generation;
@@ -479,6 +477,7 @@ function flushPersist(): void {
   }
   if (discarded) return;
   persistText();
+  persistOutcome();
 }
 
 function onTitleInput(): void {
@@ -674,6 +673,11 @@ function ensurePersistedGoal(): string | null {
   flushPersist();
   const existing = editingGoalId.value;
   if (existing !== null) return existing;
+  return createDraftGoal();
+}
+
+function createDraftGoal(): string | null {
+  if (props.actions === null) return null;
   const nextTitle = title.value;
   const body = editor.value?.getText({ blockSeparator: "\n" }) ?? description;
   const created = props.actions.addGoal(props.plan, nextTitle, body);
@@ -707,7 +711,6 @@ function descriptionDocument(text: string): JSONContent {
 
 function closePopovers(): void {
   popover.value = null;
-  parentMenu.value = false;
 }
 
 function placePopover(trigger: EventTarget | null): void {
@@ -798,14 +801,23 @@ function stripLinkQuery(): void {
 }
 
 function onModalKey(event: KeyboardEvent): void {
-  if (popover.value === null && !parentMenu.value) return;
+  if (popover.value === null) return;
   if (!consumeEscape(event)) return;
   closePopovers();
 }
 
 function persistOutcome(): void {
-  const id = editingGoalId.value;
-  if (id === null || props.actions === null) return;
+  if (discarded || props.actions === null) return;
+  let id = editingGoalId.value;
+  if (id === null) {
+    persistText();
+    id = editingGoalId.value;
+  }
+  if (id === null) {
+    if (outcome.value.trim().length === 0) return;
+    id = createDraftGoal();
+  }
+  if (id === null) return;
   props.actions.setGoalOutcome(props.plan, id, outcome.value);
 }
 
@@ -822,9 +834,7 @@ function openParentGoal(): void {
 }
 
 function toggleParentMenu(): void {
-  parentMenu.value = !parentMenu.value;
-  if (parentMenu.value) popover.value = "parent";
-  else if (popover.value === "parent") popover.value = null;
+  popover.value = popover.value === "parent" ? null : "parent";
 }
 
 async function focusTitle(): Promise<void> {
@@ -949,7 +959,7 @@ function linkBlocksDisabled(goal: string): boolean {
       @keydown="onModalKey"
     >
       <div
-        v-if="popover === 'parent' || parentMenu"
+        v-if="popover === 'parent'"
         class="goal-card-popover"
         role="listbox"
         aria-label="Choose parent"
@@ -1127,7 +1137,7 @@ function linkBlocksDisabled(goal: string): boolean {
         </div>
       </div>
 
-      <section class="wt-chip-block">
+      <section v-if="subgoals.length > 0" class="wt-chip-block">
         <h3>Subgoals</h3>
         <div v-for="child in subgoals" :key="child.id" class="wt-rel-row">
           <button

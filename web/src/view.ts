@@ -107,6 +107,7 @@ export function createView(document: Document): View {
     },
     setMode(mode) {
       model.mode.value = mode;
+      if (mode !== "workspace") model.clearPlanAccents();
     },
     setRetryVisible(visible) {
       model.retryVisible.value = visible;
@@ -144,6 +145,7 @@ export function createView(document: Document): View {
     paintPlans(listed, openPlan) {
       model.plans.value = listed;
       model.openPlanId.value = openPlan;
+      model.hydratePlanAccents(listed);
     },
     showPlan(plan, phase) {
       if (plan === null) {

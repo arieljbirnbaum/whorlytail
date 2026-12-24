@@ -6,12 +6,16 @@ import {
   chooseAddGoalFromFab,
   createPlan,
   deleteDatabase,
+  dragTrayGoalToCanvasCenter,
   focusSurface,
   openFocus,
   openGoalEdit,
   openSettings,
   openTracks,
+  queryGoals,
+  redoButton,
   resetHarness,
+  retryLoad,
   signUp,
   undoButton,
   waitForSignedOutShell,
@@ -46,6 +50,7 @@ test("empty calendar beacons Plans and extinguishes on first open", async ({
   await createPlan(page, "Home");
   await expect(page.locator("#board-empty")).toBeVisible();
   await expect(page.locator("#add-track")).toHaveCount(0);
+  await expect(page.locator("#plans-drawer-handle")).toHaveCount(0);
   await expect(page.locator(".wt-topbar .wt-beacon")).toBeVisible();
   await page.getByRole("button", { name: "Plans", exact: true }).click();
   await expect(page.locator(".wt-topbar .wt-beacon")).toHaveCount(0);
@@ -96,6 +101,15 @@ test("plan editor, settings themes, and cycle editor use the shared shell", asyn
     planModal.getByRole("button", { name: "Peacock Teal" }),
   ).toBeVisible();
   await planModal.getByRole("button", { name: "Close" }).click();
+  await openTracks(page);
+  await undoButton(page).click();
+  await expect(page.locator("#tracks-panel")).toBeVisible();
+  await redoButton(page).click();
+  await expect(page.locator("#tracks-panel")).toBeVisible();
+  await page
+    .locator("#tracks-panel")
+    .getByRole("button", { name: "Close" })
+    .click();
 
   await openSettings(page);
   await expect(page.locator("#settings-modal")).toBeVisible();
@@ -138,6 +152,17 @@ test("focus review path keeps Create follow-up and empty Focus beacons Calendar"
   await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await addFirstTrack(page);
   await addGoal(page, "Ship notes", "");
+  await dragTrayGoalToCanvasCenter(page, "Ship notes");
+  await page.locator("canvas.plan-board-canvas").focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await page
+    .locator("#cycle-card")
+    .getByRole("button", { name: "Review cycle" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Create follow-up…" }),
+  ).toBeVisible();
   await openFocus(page);
   await expect(focusSurface(page)).toHaveAttribute("aria-pressed", "true");
 });
@@ -150,9 +175,135 @@ test("offline pill and retry banner appear over live workspace state", async ({
   await createPlan(page, "Home");
   await addFirstTrack(page);
   await page.context().setOffline(true);
-  await expect(page.locator(".wt-offline").first()).toContainText("Offline");
+  await expect(page.locator(".wt-offline").first()).toContainText(
+    "Offline · 0 queued",
+  );
   await page.context().setOffline(false);
   await expect(page.locator("#plan-detail")).toBeVisible();
+
+  await page.route("**/query", (route) => route.abort());
+  await page.getByRole("button", { name: "Plans", exact: true }).click();
+  await page.getByRole("button", { name: "Home" }).click();
+  await expect(page.locator("#plan-detail")).toBeVisible();
+  await expect(retryLoad(page)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".wt-topbar")).toBeVisible();
+  await page.unroute("**/query");
+  await retryLoad(page).click();
+  await expect(retryLoad(page)).toHaveCount(0);
+});
+
+test("plan rename, accent, track delete confirm, cycle resize, and goal outcome persist", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Home");
+  await addFirstTrack(page);
+  await openTracks(page);
+  const planModal = page.locator("#tracks-panel");
+  await planModal.getByLabel("Plan title").fill("Studio");
+  await planModal.getByLabel("Plan title").blur();
+  await planModal.getByRole("button", { name: "Bamboo Green" }).click();
+  await expect(
+    planModal.getByRole("button", { name: "Bamboo Green" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await planModal.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Plans", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Studio" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await openTracks(page);
+  await expect(
+    page.locator("#tracks-panel").getByRole("button", { name: "Bamboo Green" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page
+    .locator("#tracks-panel")
+    .getByRole("button", { name: "Close" })
+    .click();
+
+  await openTracks(page);
+  await page
+    .locator("#tracks-panel")
+    .getByRole("button", { name: /Remove/ })
+    .first()
+    .click();
+  await expect(page.locator("#confirm-delete")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#confirm-delete")).toHaveCount(0);
+  await expect(page.locator("#tracks-panel")).toBeVisible();
+  await page
+    .locator("#tracks-panel")
+    .getByRole("button", { name: /Remove/ })
+    .first()
+    .click();
+  await page
+    .locator("#confirm-delete")
+    .getByRole("button", { name: "Delete track" })
+    .click();
+  await expect(page.locator("#confirm-delete")).toHaveCount(0);
+  await expect(page.locator("#tracks-panel")).toBeVisible();
+  await expect(page.locator("#tracks-panel .tracks-row")).toHaveCount(0);
+  await page
+    .locator("#tracks-panel")
+    .getByRole("button", { name: "Close" })
+    .click();
+
+  await addFirstTrack(page);
+  await page.locator("canvas.plan-board-canvas").focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  const cycle = page.locator("#cycle-card");
+  const start = cycle.getByLabel("Cycle start");
+  const before = await start.inputValue();
+  await start.blur();
+  await expect(page.getByText("Resized cycle")).toHaveCount(0);
+  await start.fill(before);
+  await start.fill("25 Oct 2026 · 02:30");
+  await start.blur();
+  await expect(cycle.getByRole("button", { name: /1st$/ })).toBeVisible();
+  await expect(cycle.getByRole("button", { name: /2nd$/ })).toBeVisible();
+  await cycle.getByRole("button", { name: /2nd$/ }).click();
+  await expect(start).toHaveValue("25 Oct 2026 · 02:30");
+  const duration = cycle.getByLabel("Cycle duration");
+  await duration.click();
+  await duration.press("ControlOrMeta+A");
+  await duration.pressSequentially("2 days");
+  await duration.blur();
+  await expect(cycle.getByLabel("Cycle end")).toHaveValue(
+    "27 Oct 2026 · 02:30",
+  );
+  await expect(undoButton(page)).toBeEnabled();
+  await cycle.getByRole("button", { name: "Close" }).click();
+
+  await chooseAddGoalFromFab(page);
+  const draft = page.locator("#goal-edit-modal");
+  await draft.getByLabel("Goal outcome").fill("Ship the draft.");
+  await draft.getByRole("button", { name: "Close" }).click();
+  await expect(draft).toBeHidden();
+  await expect
+    .poll(async () => {
+      const listed = await queryGoals(page);
+      return listed.some((goal) => goal.title.trim().length === 0);
+    })
+    .toBe(true);
+  await openGoalEdit(page, "");
+  await expect(
+    page.locator("#goal-edit-modal").getByLabel("Goal outcome"),
+  ).toHaveValue("Ship the draft.");
+  await page
+    .locator("#goal-edit-modal")
+    .getByRole("button", { name: "Close" })
+    .click();
+
+  await addGoal(page, "Write brief", "");
+  await openGoalEdit(page, "Write brief");
+  const modal = page.locator("#goal-edit-modal");
+  await modal.getByLabel("Goal outcome").fill("Ship the brief.");
+  await modal.getByRole("button", { name: "Close" }).click();
+  await expect(modal).toBeHidden();
+  await openGoalEdit(page, "Write brief");
+  await expect(
+    page.locator("#goal-edit-modal").getByLabel("Goal outcome"),
+  ).toHaveValue("Ship the brief.");
 });
 
 test("mobile auth and empty board keep the same guidance grammar", async ({
@@ -163,6 +314,8 @@ test("mobile auth and empty board keep the same guidance grammar", async ({
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
   await expect(page.locator("#board-empty")).toBeVisible();
+  await expect(page.locator("#plans-drawer-handle")).toHaveCount(0);
+  await expect(page.locator("#tray-drawer-handle")).toBeVisible();
   await chooseAddGoalFromFab(page);
   await expect(page.locator("#goal-edit-modal")).toBeVisible();
   await page

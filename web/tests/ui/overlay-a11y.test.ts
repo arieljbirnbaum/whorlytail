@@ -144,6 +144,8 @@ test("top modal helpers detect teleported dialogs", () => {
   doc.body.replaceChildren();
   const modal = doc.createElement("div");
   modal.id = "goal-edit-modal";
+  modal.className = "wt-modal";
+  modal.setAttribute("aria-modal", "true");
   const inner = doc.createElement("button");
   modal.append(inner);
   doc.body.append(modal);
@@ -151,4 +153,15 @@ test("top modal helpers detect teleported dialogs", () => {
   assert.equal(topModalHoldsPointer(inner), true);
   assert.equal(pointerInsideId("goal-edit-modal", inner), true);
   assert.equal(pointerInsideId("review-panel", inner), false);
+
+  doc.body.replaceChildren();
+  const confirm = doc.createElement("div");
+  confirm.id = "confirm-delete";
+  confirm.className = "wt-modal";
+  confirm.setAttribute("aria-modal", "true");
+  const confirmInner = doc.createElement("button");
+  confirm.append(confirmInner);
+  doc.body.append(confirm);
+  assert.equal(topModalOpen(), true);
+  assert.equal(topModalHoldsPointer(confirmInner), true);
 });

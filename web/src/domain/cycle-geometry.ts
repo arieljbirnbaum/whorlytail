@@ -53,6 +53,21 @@ export function cycleIntervalMs(interval: CycleInterval): MsInterval | null {
   return { startMs, endMs };
 }
 
+export function sameIntervalMinutes(
+  left: CycleInterval,
+  right: CycleInterval,
+): boolean {
+  const leftMs = cycleIntervalMs(left);
+  const rightMs = cycleIntervalMs(right);
+  if (leftMs === null || rightMs === null) return false;
+  return (
+    Math.floor(leftMs.startMs / MS_PER_MINUTE) ===
+      Math.floor(rightMs.startMs / MS_PER_MINUTE) &&
+    Math.floor(leftMs.endMs / MS_PER_MINUTE) ===
+      Math.floor(rightMs.endMs / MS_PER_MINUTE)
+  );
+}
+
 export function placementsOnTrack(
   track: WireTrackRow,
 ): readonly CyclePlacement[] {

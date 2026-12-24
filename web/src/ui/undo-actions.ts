@@ -1,3 +1,4 @@
+import { sameIntervalMinutes } from "../domain/cycle-geometry.ts";
 import type { WireDateTime } from "../domain/datetime.ts";
 import type { DependencyEdge } from "../domain/dependencies.ts";
 import type { GoalRecord, GoalState } from "../domain/goals.ts";
@@ -437,17 +438,36 @@ export function wrapViewActionsForUndo(input: {
     removeTrack: (plan, track) => {
       const rows = snapshot.tracks();
       const index = rows.findIndex((row) => row.track === track);
+      const row = index < 0 ? undefined : rows[index];
+      const cycles = row === undefined ? [] : [...row.cycles];
+      const cycleIds = new Set(cycles.map((item) => item.cycle));
+      const occupants = snapshot
+        .schedule()
+        .filter((item) => cycleIds.has(item.cycle));
+      for (const cycle of cycles) {
+        actions.removeCycle(plan, cycle.cycle);
+      }
       actions.removeTrack(plan, track);
       if (index < 0) return;
       push({
         label: "Remove track",
         undo: () => {
           actions.putTrack(plan, track, index);
+          for (const cycle of cycles) {
+            actions.putCycle(plan, track, cycle.cycle, cycle.interval);
+          }
+          for (const item of occupants) {
+            actions.setSchedule(plan, item.goal, item.cycle);
+          }
         },
         redo: () => {
+          for (const cycle of cycles) {
+            actions.removeCycle(plan, cycle.cycle);
+          }
           actions.removeTrack(plan, track);
         },
       });
+      hint("Removed track");
     },
     moveTrack: (plan, track, index) => {
       const before = snapshot.tracks().findIndex((row) => row.track === track);
@@ -523,6 +543,7 @@ export function wrapViewActionsForUndo(input: {
     },
     setCycleInterval: (plan, cycle, interval) => {
       const before = cycleIntervalOnTracks(snapshot.tracks(), cycle);
+      if (before !== null && sameIntervalMinutes(before, interval)) return;
       actions.setCycleInterval(plan, cycle, interval);
       if (before === null) return;
       push({

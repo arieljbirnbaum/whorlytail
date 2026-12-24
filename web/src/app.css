@@ -593,10 +593,6 @@ body:has(#goal-edit-modal) .plan-board-canvas,
   pointer-events: none;
 }
 
-.empty-track-hint .add-cycle-local {
-  pointer-events: auto;
-}
-
 .empty-track-copy,
 .empty-track-quiet {
   margin: 0;

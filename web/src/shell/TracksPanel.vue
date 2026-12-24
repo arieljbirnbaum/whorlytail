@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import { PLAN_ACCENT_IDS, planAccentId } from "../design/plan-accent.ts";
-import { PLAN_ACCENTS } from "../design/tokens.ts";
+import { PLAN_ACCENTS, type PlanAccentId } from "../design/tokens.ts";
 import WtModalShell from "../design/ui/WtModalShell.vue";
 import {
   cycleIntervalMs,
+  sameIntervalMinutes,
   trackOverlapsInterval,
 } from "../domain/cycle-geometry.ts";
 import { resolveInstantMs } from "../domain/datetime.ts";
@@ -27,11 +28,12 @@ const props = defineProps<{
   timeZone: string;
   tracks: readonly WireTrackRow[];
   actions: ViewActions | null;
+  planAccent: PlanAccentId | null;
 }>();
 
 const emit = defineEmits<{
   close: [];
-  accentChanged: [];
+  accentChanged: [accent: PlanAccentId];
 }>();
 
 type IntervalDraft = {
@@ -40,7 +42,6 @@ type IntervalDraft = {
 };
 
 const title = ref(props.planName);
-const accentEpoch = ref(0);
 const intervalDrafts = reactive<Record<string, IntervalDraft>>({});
 const intervalErrors = reactive<Record<string, string>>({});
 const moveTargets = reactive<Record<string, string>>({});
@@ -61,10 +62,9 @@ const trackOptions = computed(() =>
   }),
 );
 const singleTrack = computed(() => props.tracks.length < 2);
-const selectedAccent = computed(() => {
-  void accentEpoch.value;
-  return planAccentId(props.plan);
-});
+const selectedAccent = computed(() =>
+  planAccentId(props.plan, props.planAccent),
+);
 const confirmSummary = computed(() => {
   const track = confirmTrack.value;
   if (track === null) return "";
@@ -121,8 +121,7 @@ function persistTitle(): void {
 
 function chooseAccent(accent: (typeof PLAN_ACCENT_IDS)[number]): void {
   savePlanAccent(props.plan, accent, browserPlanAccentStorage());
-  accentEpoch.value += 1;
-  emit("accentChanged");
+  emit("accentChanged", accent);
 }
 
 function accentLabel(accent: (typeof PLAN_ACCENT_IDS)[number]): string {
@@ -151,11 +150,6 @@ function confirmRemoveTrack(): void {
   const track = confirmTrack.value;
   confirmTrack.value = null;
   if (track === null) return;
-  const row = props.tracks.find((item) => item.track === track);
-  if (row === undefined) return;
-  for (const cycle of row.cycles) {
-    props.actions?.removeCycle(props.plan, cycle.cycle);
-  }
   props.actions?.removeTrack(props.plan, track);
 }
 
@@ -202,6 +196,14 @@ function persistInterval(cycle: string): void {
     })
   ) {
     intervalErrors[cycle] = "Those dates overlap another cycle on this track.";
+    return;
+  }
+  const current = trackRow.cycles.find((item) => item.cycle === cycle);
+  if (
+    current !== undefined &&
+    sameIntervalMinutes(current.interval, interval)
+  ) {
+    intervalErrors[cycle] = "";
     return;
   }
   intervalErrors[cycle] = "";
@@ -261,7 +263,6 @@ function onMoveTargetChange(cycle: string, event: Event): void {
     :removable="false"
     dialog-id="tracks-panel"
     @close="emit('close')"
-    @remove="emit('close')"
   >
     <label class="wt-stack">
       Plan title

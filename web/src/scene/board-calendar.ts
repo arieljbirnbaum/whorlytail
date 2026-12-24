@@ -184,7 +184,7 @@ export function paintCalendarLayer(input: {
       mobileChrome > 0 &&
       index !== focusIndex &&
       visibleRight - visibleLeft < 72;
-    const tint = planTintForTrack(paint.planId, index);
+    const tint = planTintForTrack(paint.planId, index, paint.planAccent);
     const well = new pixi.Graphics()
       .roundRect(
         column.x,

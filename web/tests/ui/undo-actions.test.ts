@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultCycleInterval } from "../../src/app/default-cycle.ts";
+import {
+  resolveInstantMs,
+  wallDateTimeFromMs,
+} from "../../src/domain/datetime.ts";
 import type { GoalRecord } from "../../src/domain/goals.ts";
 import {
   cycleNotesOf,
@@ -360,6 +364,56 @@ test("removeCycle undo restores the cycle and its occupants", () => {
   stack.undo();
   assert.equal(memory.tracks[0]?.cycles[0]?.cycle, added.cycle);
   assert.deepEqual(memory.schedule, [{ goal, cycle: added.cycle }]);
+});
+
+test("setCycleInterval ignores an unchanged interval", () => {
+  const memory = createMemory();
+  const { actions, stack, hints } = wrapMemory(memory);
+  const first = actions.addTrack(plan);
+  assert.notEqual(first, null);
+  if (first === null) return;
+  stack.clear();
+  hints.length = 0;
+  actions.setCycleInterval(plan, first.cycle, first.interval);
+  assert.deepEqual(hints, []);
+  assert.equal(stack.canUndo(), false);
+  const startMs = resolveInstantMs(first.interval.startTime);
+  const endMs = resolveInstantMs(first.interval.endTime);
+  assert.notEqual(startMs, null);
+  assert.notEqual(endMs, null);
+  if (startMs === null || endMs === null) return;
+  const startWall = wallDateTimeFromMs(startMs, zone);
+  const endWall = wallDateTimeFromMs(endMs, zone);
+  assert.notEqual(startWall, null);
+  assert.notEqual(endWall, null);
+  if (startWall === null || endWall === null) return;
+  actions.setCycleInterval(plan, first.cycle, {
+    startTime: startWall,
+    endTime: endWall,
+  });
+  assert.deepEqual(hints, []);
+  assert.equal(stack.canUndo(), false);
+});
+
+test("removeTrack undoes cycles and the track together", () => {
+  const memory = createMemory();
+  const { actions, stack, hints } = wrapMemory(memory);
+  const first = actions.addTrack(plan);
+  assert.notEqual(first, null);
+  if (first === null) return;
+  const goal = actions.addGoal(plan, "Ship notes", "");
+  actions.setSchedule(plan, goal, first.cycle);
+  stack.clear();
+  hints.length = 0;
+  actions.removeTrack(plan, first.track);
+  assert.equal(memory.tracks.length, 0);
+  assert.equal(memory.schedule.length, 0);
+  assert.deepEqual(hints, ["Removed track"]);
+  assert.equal(stack.canUndo(), true);
+  stack.undo();
+  assert.equal(memory.tracks[0]?.track, first.track);
+  assert.equal(memory.tracks[0]?.cycles[0]?.cycle, first.cycle);
+  assert.deepEqual(memory.schedule, [{ goal, cycle: first.cycle }]);
 });
 
 test("setCycleInterval and moveCycle undo restore the prior placement", () => {

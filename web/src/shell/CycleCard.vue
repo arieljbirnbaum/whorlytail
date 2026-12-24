@@ -6,18 +6,24 @@ import {
   findCyclePlacement,
   findTrackRow,
   type MsInterval,
+  sameIntervalMinutes,
   trackOverlapsInterval,
 } from "../domain/cycle-geometry.ts";
-import { resolveInstantMs } from "../domain/datetime.ts";
+import { addLocalMinutesMs, resolveInstantMs } from "../domain/datetime.ts";
 import type { GoalRecord } from "../domain/goals.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
-import type { CycleInterval, WireTrackRow } from "../domain/tracks.ts";
+import type {
+  CycleInterval,
+  WireTrackRow,
+} from "../domain/tracks.ts";
 import type { ViewActions } from "../ui/contract.ts";
 import {
   endpointDraftsFromInterval,
-  formatCycleEndEndpoint,
-  formatCycleEndpoint,
+  exclusiveEndFromStartStyleInstant,
   intervalFromEndpointText,
+  intervalFromInstants,
+  parseCycleEndEndpoint,
+  parseCycleEndpoint,
   wallInstantsForEndpoint,
 } from "../ui/cycle-endpoints.ts";
 import {
@@ -167,13 +173,18 @@ function intervalFromDuration(
   const amount = Number(match[1]);
   const unit = match[2];
   if (!Number.isInteger(amount) || amount < 1 || unit === undefined) return null;
-  const hours = unit.toLowerCase().startsWith("day") ? amount * 24 : amount;
-  const endMs = startMs + hours * 3_600_000;
-  const endDraft = formatCycleEndEndpoint(endMs, props.timeZone);
-  endText.value = endDraft;
-  return intervalFromEndpointText({
-    startText: startText.value,
-    endText: endDraft,
+  const minutes = unit.toLowerCase().startsWith("day")
+    ? amount * 24 * 60
+    : amount * 60;
+  const endMs = addLocalMinutesMs({
+    instantMs: startMs,
+    minutes,
+    timeZone: props.timeZone,
+  });
+  if (endMs === null) return null;
+  return intervalFromInstants({
+    startMs,
+    endMs,
     timeZone: props.timeZone,
   });
 }
@@ -197,6 +208,13 @@ function commitInterval(
     error.value = "Those dates overlap another cycle on this track.";
     return;
   }
+  const current = cycleInterval();
+  if (current !== null && sameIntervalMinutes(current, interval)) {
+    error.value = "";
+    dstChoices.value = [];
+    dstField.value = "";
+    return;
+  }
   error.value = "";
   dstChoices.value = [];
   dstField.value = "";
@@ -207,12 +225,30 @@ function commitInterval(
 function pickDst(instantMs: number): void {
   const field = dstField.value;
   if (field === "") return;
-  const label = formatCycleEndpoint(instantMs, props.timeZone);
-  if (field === "start") startText.value = label;
-  else endText.value = formatCycleEndEndpoint(instantMs, props.timeZone);
   dstChoices.value = [];
   dstField.value = "";
-  applyDraft(field);
+  const startMs =
+    field === "start"
+      ? instantMs
+      : parseCycleEndpoint(startText.value, props.timeZone);
+  const endChoice =
+    field === "end"
+      ? exclusiveEndFromStartStyleInstant(instantMs, props.timeZone)
+      : parseCycleEndEndpoint(endText.value, props.timeZone);
+  if (startMs === null || endChoice === null) {
+    error.value = "Use dates like 15 Dec 2026 · 09:00.";
+    return;
+  }
+  const interval = intervalFromInstants({
+    startMs,
+    endMs: endChoice,
+    timeZone: props.timeZone,
+  });
+  if (interval === null) {
+    error.value = "Use dates like 15 Dec 2026 · 09:00.";
+    return;
+  }
+  commitInterval(interval, field);
 }
 
 function onRemove(): void {

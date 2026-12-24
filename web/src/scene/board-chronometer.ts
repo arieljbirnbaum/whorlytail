@@ -61,6 +61,7 @@ export function paintChronometerLayer(input: {
       quiet,
       surface,
       planId: paint.planId,
+      planAccent: paint.planAccent,
     });
     return;
   }
@@ -74,6 +75,7 @@ export function paintChronometerLayer(input: {
     quiet,
     surface,
     planId: paint.planId,
+    planAccent: paint.planAccent,
   });
 }
 
@@ -87,9 +89,20 @@ function paintVertical(input: {
   readonly quiet: number;
   readonly surface: number;
   readonly planId: string;
+  readonly planAccent: BoardPaintInput["planAccent"];
 }): void {
-  const { pixi, world, layout, height, ink, marigold, quiet, surface, planId } =
-    input;
+  const {
+    pixi,
+    world,
+    layout,
+    height,
+    ink,
+    marigold,
+    quiet,
+    surface,
+    planId,
+    planAccent,
+  } = input;
   const caption = new pixi.Text({
     text: "Coarser → finer",
     style: {
@@ -113,6 +126,7 @@ function paintVertical(input: {
       quiet,
       surface,
       planId,
+      planAccent,
       trackIndex: index,
     });
   }
@@ -135,6 +149,7 @@ function paintVerticalTrack(input: {
   readonly quiet: number;
   readonly surface: number;
   readonly planId: string;
+  readonly planAccent: BoardPaintInput["planAccent"];
   readonly trackIndex: number;
 }): void {
   const {
@@ -147,9 +162,10 @@ function paintVerticalTrack(input: {
     quiet,
     surface,
     planId,
+    planAccent,
     trackIndex,
   } = input;
-  const tint = planTintForTrack(planId, trackIndex);
+  const tint = planTintForTrack(planId, trackIndex, planAccent);
   const heading = new pixi.Text({
     text: fitLine(track.heading, track.width),
     style: {
@@ -279,9 +295,20 @@ function paintHorizontal(input: {
   readonly quiet: number;
   readonly surface: number;
   readonly planId: string;
+  readonly planAccent: BoardPaintInput["planAccent"];
 }): void {
-  const { pixi, world, layout, width, ink, marigold, quiet, surface, planId } =
-    input;
+  const {
+    pixi,
+    world,
+    layout,
+    width,
+    ink,
+    marigold,
+    quiet,
+    surface,
+    planId,
+    planAccent,
+  } = input;
   const caption = new pixi.Text({
     text: "Coarser → finer",
     style: {
@@ -297,7 +324,7 @@ function paintHorizontal(input: {
 
   const metrics = horizontalBarMetrics({ width });
   for (const [index, track] of layout.tracks.entries()) {
-    const tint = planTintForTrack(planId, index);
+    const tint = planTintForTrack(planId, index, planAccent);
     const heading = new pixi.Text({
       text: fitLine(track.heading, metrics.barLeft - 12),
       style: {

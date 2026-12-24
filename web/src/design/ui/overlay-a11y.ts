@@ -76,22 +76,23 @@ export function pointerInsideId(id: string, target: Node): boolean {
   return node.contains(target);
 }
 
+function openModals(): readonly HTMLElement[] {
+  const found: HTMLElement[] = [];
+  for (const node of document.querySelectorAll(
+    '.wt-modal[aria-modal="true"], #focus-depth-dialog',
+  )) {
+    if (node instanceof HTMLElement) found.push(node);
+  }
+  return found;
+}
+
 export function topModalHoldsPointer(target: Node): boolean {
-  return (
-    pointerInsideId("goal-edit-modal", target) ||
-    pointerInsideId("focus-depth-dialog", target) ||
-    pointerInsideId("cycle-card", target) ||
-    pointerInsideId("tracks-panel", target) ||
-    pointerInsideId("settings-modal", target)
-  );
+  for (const modal of openModals()) {
+    if (modal.contains(target)) return true;
+  }
+  return false;
 }
 
 export function topModalOpen(): boolean {
-  return (
-    document.getElementById("goal-edit-modal") !== null ||
-    document.getElementById("focus-depth-dialog") !== null ||
-    document.getElementById("cycle-card") !== null ||
-    document.getElementById("tracks-panel") !== null ||
-    document.getElementById("settings-modal") !== null
-  );
+  return openModals().length > 0;
 }

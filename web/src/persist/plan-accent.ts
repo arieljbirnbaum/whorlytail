@@ -9,26 +9,22 @@ import {
 export type PlanAccentStorage = KeyValueStorage;
 
 const prefix = "whorlytail.planAccent.";
-const overrides = new Map<string, PlanAccentId>();
 
 export function browserPlanAccentStorage(): PlanAccentStorage | null {
   return browserKeyValueStorage();
 }
 
 export function isPlanAccentId(value: string): value is PlanAccentId {
-  return value in PLAN_ACCENTS;
+  return Object.hasOwn(PLAN_ACCENTS, value);
 }
 
-export function hydratePlanAccent(
+export function loadPlanAccent(
   plan: string,
   storage: PlanAccentStorage | null,
-): void {
+): PlanAccentId | null {
   const raw = readStoredValue(storage, prefix + plan);
-  if (raw !== null && isPlanAccentId(raw)) {
-    overrides.set(plan, raw);
-    return;
-  }
-  overrides.delete(plan);
+  if (raw !== null && isPlanAccentId(raw)) return raw;
+  return null;
 }
 
 export function savePlanAccent(
@@ -36,11 +32,5 @@ export function savePlanAccent(
   accent: PlanAccentId,
   storage: PlanAccentStorage | null,
 ): void {
-  overrides.set(plan, accent);
   writeStoredValue(storage, prefix + plan, accent);
-}
-
-export function storedPlanAccent(plan: string): PlanAccentId | null {
-  const found = overrides.get(plan);
-  return found === undefined ? null : found;
 }

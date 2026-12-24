@@ -1,11 +1,16 @@
 <script setup lang="ts">
-import { planAccentSolidVar } from "../design/plan-accent.ts";
+import {
+  planAccentOverride,
+  planAccentSolidVar,
+} from "../design/plan-accent.ts";
+import type { PlanAccentId } from "../design/tokens.ts";
 import type { PlanRecord } from "../domain/plans.ts";
 
 defineProps<{
   plans: readonly PlanRecord[];
   openPlanId: string | null;
   open: boolean;
+  planAccents: ReadonlyMap<string, PlanAccentId>;
 }>();
 
 const emit = defineEmits<{
@@ -33,7 +38,12 @@ const emit = defineEmits<{
       >
         <span
           class="wt-dot"
-          :style="{ background: planAccentSolidVar(plan.plan) }"
+          :style="{
+            background: planAccentSolidVar(
+              plan.plan,
+              planAccentOverride(plan.plan, planAccents),
+            ),
+          }"
         />
         {{ plan.name }}
       </button>

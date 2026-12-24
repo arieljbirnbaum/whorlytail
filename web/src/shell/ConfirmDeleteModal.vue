@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import WtButton from "../design/ui/WtButton.vue";
+import WtModalShell from "../design/ui/WtModalShell.vue";
 
 defineProps<{
   title: string;
@@ -14,32 +15,32 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <button
-    type="button"
-    class="wt-modal-scrim"
-    aria-label="Close"
-    @click="emit('cancel')"
-  />
-  <div class="wt-confirm" role="dialog" :aria-label="title">
-    <h2>{{ title }}</h2>
+  <WtModalShell
+    :title="title"
+    :removable="false"
+    dialog-id="confirm-delete"
+    @close="emit('cancel')"
+  >
     <p>{{ summary }}</p>
-    <div class="wt-confirm-actions">
-      <WtButton
-        kind="ghost"
-        :disabled="false"
-        label="Cancel"
-        @click="emit('cancel')"
-      >
-        Cancel
-      </WtButton>
-      <WtButton
-        kind="danger"
-        :disabled="false"
-        :label="confirmLabel"
-        @click="emit('confirm')"
-      >
-        {{ confirmLabel }}
-      </WtButton>
-    </div>
-  </div>
+    <template #footer>
+      <div class="wt-confirm-actions">
+        <WtButton
+          kind="ghost"
+          :disabled="false"
+          label="Cancel"
+          @click="emit('cancel')"
+        >
+          Cancel
+        </WtButton>
+        <WtButton
+          kind="danger"
+          :disabled="false"
+          :label="confirmLabel"
+          @click="emit('confirm')"
+        >
+          {{ confirmLabel }}
+        </WtButton>
+      </div>
+    </template>
+  </WtModalShell>
 </template>
