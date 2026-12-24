@@ -51,6 +51,7 @@ test("Enter on focused notice Undo reverses the last mutation", async ({
   await page.mouse.move(cycleX, cycleY, { steps: 12 });
   await page.mouse.up();
   await expect.poll(async () => version(page)).toBeGreaterThan(beforeSchedule);
+  await waitForBacklogSettled(page);
   await expect(page.locator("#notice")).toContainText("Scheduled");
 
   const undo = page.locator("#notice-undo");
@@ -92,6 +93,7 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
   await page.mouse.move(cycleX, cycleY, { steps: 12 });
   await page.mouse.up();
   await expect.poll(async () => version(page)).toBeGreaterThan(beforeSchedule);
+  await waitForBacklogSettled(page);
   await expect(page.locator("#notice")).toContainText("Scheduled");
   await page.locator("#notice-undo").click();
   await waitForBacklogSettled(page);

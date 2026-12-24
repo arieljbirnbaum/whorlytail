@@ -34,6 +34,11 @@ const children = computed(() => {
   if (current === null) return [];
   return store.goals.filter((entry) => entry.parentId === current.id);
 });
+const blockedGoal = computed(() => {
+  const match = store.goals.find((entry) => entry.id === "g7");
+  if (match === undefined) return null;
+  return match;
+});
 
 function openParent(): void {
   const current = parent.value;
@@ -145,14 +150,17 @@ function openParent(): void {
       </section>
       <section class="wt-chip-block">
         <h3>Blocks</h3>
-        <div class="wt-rel-row">
-          <WtStateGlyph state="todo" @toggle="cycleGoalState(store, 'g2')" />
+        <div v-if="blockedGoal !== null" class="wt-rel-row">
+          <WtStateGlyph
+            :state="blockedGoal.state"
+            @toggle="cycleGoalState(store, blockedGoal.id)"
+          />
           <button
             type="button"
             class="wt-goal-open"
-            @click="store.selectedGoalId = 'g7'"
+            @click="store.selectedGoalId = blockedGoal.id"
           >
-            Publish Alpha 1 UX spec
+            {{ blockedGoal.title }}
           </button>
         </div>
       </section>

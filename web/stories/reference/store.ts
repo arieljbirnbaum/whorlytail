@@ -1,4 +1,4 @@
-import { computed, type InjectionKey, inject, reactive } from "vue";
+import { type InjectionKey, inject, reactive } from "vue";
 import {
   applyTheme,
   DEFAULT_THEME,
@@ -27,7 +27,6 @@ export type ReferenceSnapshot = {
   plans: ReadonlyArray<PlanFixture>;
   goals: ReadonlyArray<GoalFixture>;
   logs: ReadonlyArray<LogEntry>;
-  deletedGoalIds: ReadonlyArray<string>;
 };
 
 export type ReferenceStore = {
@@ -82,7 +81,6 @@ function snapshotOf(store: ReferenceStore): ReferenceSnapshot {
     plans: clonePlans(store.plans),
     goals: cloneGoals(store.goals),
     logs: cloneLogs(store.logs),
-    deletedGoalIds: [],
   };
 }
 
@@ -244,14 +242,6 @@ export function filteredTracks(store: ReferenceStore): TrackFixture[] {
     if (plan === null) return false;
     return plan.visibility !== "hide";
   });
-}
-
-export function useCanUndo(store: ReferenceStore) {
-  return computed(() => store.undoStack.length > 0);
-}
-
-export function useCanRedo(store: ReferenceStore) {
-  return computed(() => store.redoStack.length > 0);
 }
 
 export function setGoalField(
