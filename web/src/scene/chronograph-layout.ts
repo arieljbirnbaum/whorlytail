@@ -3,7 +3,11 @@ import type { GoalRecord } from "../domain/goals.ts";
 import { isFinished } from "../domain/goals.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { WireCycleRow, WireTrackRow } from "../domain/tracks.ts";
-import { cycleSpanLabel, remainingTimeLabel } from "../ui/labels.ts";
+import {
+  cycleSpanLabel,
+  formatShortInstant,
+  remainingTimeLabel,
+} from "../ui/labels.ts";
 import {
   cycleBoundsMs,
   trackRhythmMs,
@@ -50,7 +54,14 @@ export type ChronographLayout = {
 };
 
 export function chronographPeekFromDelta(deltaPx: number): number {
-  const next = deltaPx / 180;
+  return chronographPeekFromDrag({ startPeek: 0, deltaPx });
+}
+
+export function chronographPeekFromDrag(input: {
+  readonly startPeek: number;
+  readonly deltaPx: number;
+}): number {
+  const next = input.startPeek + input.deltaPx / 180;
   if (next < 0) return 0;
   if (next > 1) return 1;
   return next;
@@ -210,11 +221,7 @@ function chronographCycleView(input: {
       endMs: bounds.endMs,
       timeZone: input.timeZone,
     }),
-    when: cycleSpanLabel({
-      startMs: bounds.startMs,
-      endMs: bounds.endMs,
-      timeZone: input.timeZone,
-    }),
+    when: `${formatShortInstant(bounds.startMs, input.timeZone)} → ${formatShortInstant(bounds.endMs, input.timeZone)}`,
     remaining:
       phase === "present"
         ? remainingTimeLabel({ endMs: bounds.endMs, nowMs: input.nowMs })

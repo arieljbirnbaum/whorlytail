@@ -2,7 +2,7 @@ import { match } from "ts-pattern";
 import type { BacklogMutation } from "../domain/backlog.ts";
 import type { WireDateTime } from "../domain/datetime.ts";
 import type { GoalState } from "../domain/goals.ts";
-import type { CycleRemark } from "../domain/review.ts";
+import { type CycleRemark, cycleNotesOf } from "../domain/review.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { CycleInterval } from "../domain/tracks.ts";
 import { cycleUri, goalUri, newId, planUri, trackUri } from "../ids.ts";
@@ -695,6 +695,47 @@ export function removeCycleRemark(
       remark,
     },
   });
+}
+
+export function replaceCycleRemark(
+  session: Session,
+  sink: SessionSink,
+  plan: string,
+  cycle: string,
+  previous: CycleRemark,
+  text: string,
+): void {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return;
+  const loaded = loadedFor(session, plan);
+  if (loaded === null) return;
+  const remarks = cycleNotesOf(visibleNotes(loaded.backlog), cycle).remarks;
+  let index = -1;
+  for (let at = remarks.length - 1; at >= 0; at -= 1) {
+    const current = remarks[at];
+    if (current === undefined) continue;
+    if (current.atMs === previous.atMs && current.text === previous.text) {
+      index = at;
+      break;
+    }
+  }
+  if (index < 0) return;
+  const after = remarks.slice(index + 1);
+  const commands: BacklogMutation[] = [
+    { kind: "removeCycleRemark", cycle, remark: previous },
+  ];
+  for (const remark of after) {
+    commands.push({ kind: "removeCycleRemark", cycle, remark });
+  }
+  commands.push({
+    kind: "appendCycleRemark",
+    cycle,
+    remark: { atMs: previous.atMs, text: trimmed },
+  });
+  for (const remark of after) {
+    commands.push({ kind: "appendCycleRemark", cycle, remark });
+  }
+  enqueueBulk(session, sink, plan, commands);
 }
 
 export function finishCycle(

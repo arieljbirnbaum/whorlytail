@@ -13,6 +13,7 @@ import {
   occupantsForCycle,
   type ReviewPlanNotes,
   reviewBuckets,
+  reviewOccupantLines,
   unfinishedCount,
 } from "../domain/review.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
@@ -37,7 +38,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   "update:cycleOutcome": [cycle: string, outcome: string];
-  "update:goalOutcome": [goal: string, outcome: string];
   appendRemark: [cycle: string, text: string];
   removeRemark: [cycle: string, remark: CycleRemark];
   replaceRemark: [cycle: string, previous: CycleRemark, text: string];
@@ -68,13 +68,12 @@ const occupants = computed((): readonly GoalRecord[] =>
 
 const buckets = computed(() => reviewBuckets(occupants.value));
 
-const roots = computed(() => {
-  const occupantIds = new Set(occupants.value.map((goal) => goal.id));
-  return occupants.value.filter((goal) => {
-    const parent = props.parents.find((link) => link.child === goal.id);
-    return parent === undefined || !occupantIds.has(parent.parent);
-  });
-});
+const occupantLines = computed(() =>
+  reviewOccupantLines({
+    occupants: occupants.value,
+    parents: props.parents,
+  }),
+);
 
 const openCount = computed(() => unfinishedCount(occupants.value));
 
@@ -103,15 +102,6 @@ watch(
     editDraft.value = "";
   },
 );
-
-function childrenOf(goalId: string): readonly GoalRecord[] {
-  const ids = new Set(
-    props.parents
-      .filter((link) => link.parent === goalId)
-      .map((link) => link.child),
-  );
-  return occupants.value.filter((goal) => ids.has(goal.id));
-}
 
 function remarkTime(ms: number): string {
   const zone = props.timeZone;
@@ -162,8 +152,19 @@ function onFinish(): void {
 }
 
 function onPlanNext(): void {
-  if (finishReady.value) emit("finish", props.cycle);
+  if (!finishReady.value) return;
   emit("planNext", props.cycle);
+}
+
+function cancelEdit(): void {
+  editing.value = null;
+  editDraft.value = "";
+}
+
+function onEditKey(event: KeyboardEvent): void {
+  if (event.key !== "Escape") return;
+  event.stopPropagation();
+  cancelEdit();
 }
 </script>
 
@@ -195,43 +196,29 @@ function onPlanNext(): void {
     <div class="wt-review-grid">
       <div class="wt-review-goals">
         <article class="wt-review-card">
-          <div v-for="goal in roots" :key="goal.id" class="wt-review-group">
-            <div class="wt-review-goal" :data-goal="goal.id">
-              <WtStateGlyph
-                :state="goalGlyphState({ record: goal, dues, nowMs })"
-                @toggle="toggleGoal(goal)"
-              />
-              <span>{{ goalTitleLabel(goal.title) }}</span>
-              <button
-                v-if="!isFinished(goal.state) && !cycleNotes.finished"
-                type="button"
-                class="wt-follow"
-                @click="emit('followUp', goal.id)"
-              >
-                Create follow-up…
-              </button>
-            </div>
-            <div
-              v-for="child in childrenOf(goal.id)"
-              :key="child.id"
-              class="wt-review-goal"
-              data-child="true"
-              :data-goal="child.id"
+          <div
+            v-for="line in occupantLines"
+            :key="line.goal.id"
+            class="wt-review-goal"
+            :data-child="line.depth > 0 ? 'true' : 'false'"
+            :data-goal="line.goal.id"
+            :style="{
+              paddingLeft: line.depth > 0 ? `${12 + line.depth * 14}px` : '0px',
+            }"
+          >
+            <WtStateGlyph
+              :state="goalGlyphState({ record: line.goal, dues, nowMs })"
+              @toggle="toggleGoal(line.goal)"
+            />
+            <span>{{ goalTitleLabel(line.goal.title) }}</span>
+            <button
+              v-if="!isFinished(line.goal.state) && !cycleNotes.finished"
+              type="button"
+              class="wt-follow"
+              @click="emit('followUp', line.goal.id)"
             >
-              <WtStateGlyph
-                :state="goalGlyphState({ record: child, dues, nowMs })"
-                @toggle="toggleGoal(child)"
-              />
-              <span>{{ goalTitleLabel(child.title) }}</span>
-              <button
-                v-if="!isFinished(child.state) && !cycleNotes.finished"
-                type="button"
-                class="wt-follow"
-                @click="emit('followUp', child.id)"
-              >
-                Create follow-up…
-              </button>
-            </div>
+              Create follow-up…
+            </button>
           </div>
           <p v-if="occupants.length === 0" class="empty">No goals in this cycle.</p>
         </article>
@@ -267,7 +254,12 @@ function onPlanNext(): void {
             v-if="isEditing(entry)"
             @submit.prevent="saveEdit"
           >
-            <input v-model="editDraft" class="wt-log-input" type="text" />
+            <input
+              v-model="editDraft"
+              class="wt-log-input"
+              type="text"
+              @keydown="onEditKey"
+            />
           </form>
           <p v-else>{{ entry.text }}</p>
         </article>
@@ -311,6 +303,7 @@ function onPlanNext(): void {
           class="wt-btn"
           data-kind="primary"
           id="review-plan-next"
+          :disabled="!finishReady"
           @click="onPlanNext"
         >
           Close & plan next

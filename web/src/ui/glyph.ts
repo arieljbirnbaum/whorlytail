@@ -1,7 +1,6 @@
 import type { GoalState as GlyphState } from "../design/ui/state.ts";
 import { resolveInstantMs } from "../domain/datetime.ts";
 import type { GoalRecord, GoalState } from "../domain/goals.ts";
-import { isFinished } from "../domain/goals.ts";
 import type { DueRow } from "../domain/schedule.ts";
 
 export function goalGlyphState(input: {
@@ -14,11 +13,7 @@ export function goalGlyphState(input: {
   for (const row of input.dues) {
     if (row.goal !== input.record.id) continue;
     const dueMs = resolveInstantMs(row.due);
-    if (
-      dueMs !== null &&
-      dueMs < input.nowMs &&
-      !isFinished(input.record.state)
-    ) {
+    if (dueMs !== null && dueMs < input.nowMs) {
       return "unfinished";
     }
   }

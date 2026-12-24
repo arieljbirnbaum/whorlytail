@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import WtIcon from "../design/ui/WtIcon.vue";
 import {
   type CycleRemark,
@@ -34,6 +34,15 @@ const notesForCycle = computed(() => {
   return cycleNotesOf(props.notes, cycle);
 });
 
+watch(
+  () => props.cycle,
+  () => {
+    draft.value = "";
+    editing.value = null;
+    editDraft.value = "";
+  },
+);
+
 function stamp(ms: number): string {
   const zone = props.timeZone;
   if (zone === null) return new Date(ms).toISOString();
@@ -51,6 +60,17 @@ function submit(): void {
 function startEdit(remark: CycleRemark): void {
   editing.value = remark;
   editDraft.value = remark.text;
+}
+
+function cancelEdit(): void {
+  editing.value = null;
+  editDraft.value = "";
+}
+
+function onEditKey(event: KeyboardEvent): void {
+  if (event.key !== "Escape") return;
+  event.stopPropagation();
+  cancelEdit();
 }
 
 function saveEdit(): void {
@@ -94,43 +114,50 @@ function isEditing(entry: CycleRemark): boolean {
         <WtIcon name="chevron" :size-px="12" class="wt-chevron" />
       </button>
     </header>
-    <p v-if="cycle === null" class="wt-empty-rail">No active cycle</p>
-    <p v-else-if="notesForCycle.remarks.length === 0" class="wt-empty-rail">
-      No notes yet
-    </p>
-    <article
-      v-for="entry in notesForCycle.remarks"
-      :key="`${entry.atMs}-${entry.text}`"
-      class="wt-log-entry"
-    >
-      <header>
-        <span>{{ stamp(entry.atMs) }}</span>
-        <span class="wt-log-actions">
-          <button
-            type="button"
-            class="wt-review-link"
-            @click="startEdit(entry)"
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            class="wt-review-link"
-            aria-label="Delete log entry"
-            @click="removeEntry(entry)"
-          >
-            Remove
-          </button>
-        </span>
-      </header>
-      <form
-        v-if="isEditing(entry)"
-        @submit.prevent="saveEdit"
+    <div class="wt-log-list">
+      <p v-if="cycle === null" class="wt-empty-rail">No active cycle</p>
+      <p v-else-if="notesForCycle.remarks.length === 0" class="wt-empty-rail">
+        No notes yet
+      </p>
+      <article
+        v-for="entry in notesForCycle.remarks"
+        :key="`${entry.atMs}-${entry.text}`"
+        class="wt-log-entry"
       >
-        <input v-model="editDraft" class="wt-log-input" type="text" />
-      </form>
-      <p v-else>{{ entry.text }}</p>
-    </article>
+        <header>
+          <span>{{ stamp(entry.atMs) }}</span>
+          <span class="wt-log-actions">
+            <button
+              type="button"
+              class="wt-review-link"
+              @click="startEdit(entry)"
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              class="wt-review-link"
+              aria-label="Delete log entry"
+              @click="removeEntry(entry)"
+            >
+              Remove
+            </button>
+          </span>
+        </header>
+        <form
+          v-if="isEditing(entry)"
+          @submit.prevent="saveEdit"
+        >
+          <input
+            v-model="editDraft"
+            class="wt-log-input"
+            type="text"
+            @keydown="onEditKey"
+          />
+        </form>
+        <p v-else>{{ entry.text }}</p>
+      </article>
+    </div>
     <form v-if="cycle !== null" class="wt-log-form" @submit.prevent="submit">
       <input
         v-model="draft"

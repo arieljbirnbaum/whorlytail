@@ -61,6 +61,12 @@ export type ViewActions = {
   setGoalOutcome(plan: string, goal: string, outcome: string): void;
   appendCycleRemark(plan: string, cycle: string, remark: CycleRemark): void;
   removeCycleRemark(plan: string, cycle: string, remark: CycleRemark): void;
+  replaceCycleRemark(
+    plan: string,
+    cycle: string,
+    previous: CycleRemark,
+    text: string,
+  ): void;
   finishCycle(plan: string, cycle: string): void;
   unfinishCycle(plan: string, cycle: string): void;
   addTrack(plan: string): AddedTrack | null;

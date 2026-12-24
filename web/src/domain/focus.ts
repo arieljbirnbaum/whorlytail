@@ -82,15 +82,7 @@ export function overduePlacements(layout: DoLayout): readonly DoPlacement[] {
       if (row.overdue) found.push(row);
     }
   }
-  found.sort((left, right) => {
-    if (
-      left.dueMs !== null &&
-      right.dueMs !== null &&
-      left.dueMs !== right.dueMs
-    )
-      return left.dueMs - right.dueMs;
-    return left.goal.localeCompare(right.goal);
-  });
+  found.sort(compareFocusRows);
   return found;
 }
 
@@ -123,29 +115,29 @@ export function layoutFocusLanes(input: {
   readonly layout: DoLayout;
   readonly unfinishedCycles: readonly ReviewableCycle[];
 }): FocusLaneLayout {
-  const overdue = overduePlacements(input.layout);
-  const focused = layoutFocusBands(input.layout);
-  const placements = allFocusPlacements(focused);
-  const overdueIds = new Set(overdue.map((row) => row.goal));
+  const placements = allFocusPlacements(input.layout);
+  const focused = allFocusPlacements(layoutFocusBands(input.layout));
   const finished: DoPlacement[] = [];
-  const unfinished: DoPlacement[] = [...overdue];
+  const unfinished: DoPlacement[] = [];
   const now: DoPlacement[] = [];
   const next: DoPlacement[] = [];
   const later: DoPlacement[] = [];
-  const seenUnfinished = new Set(overdueIds);
+  const parked = new Set<string>();
 
   for (const row of placements) {
     if (isFinished(row.state)) {
       finished.push(row);
+      parked.add(row.goal);
       continue;
     }
     if (row.overdue || row.onEndedCycle) {
-      if (!seenUnfinished.has(row.goal)) {
-        unfinished.push(row);
-        seenUnfinished.add(row.goal);
-      }
-      continue;
+      unfinished.push(row);
+      parked.add(row.goal);
     }
+  }
+
+  for (const row of focused) {
+    if (parked.has(row.goal)) continue;
     if (row.band.kind === "now") {
       now.push(row);
       continue;
@@ -436,12 +428,12 @@ function allFocusPlacements(layout: DoLayout): readonly DoPlacement[] {
 }
 
 function compareFocusRows(left: DoPlacement, right: DoPlacement): number {
-  if (
-    left.dueMs !== null &&
-    right.dueMs !== null &&
-    left.dueMs !== right.dueMs
-  ) {
-    return left.dueMs - right.dueMs;
+  const leftDue = left.dueMs;
+  const rightDue = right.dueMs;
+  if (leftDue !== null && rightDue === null) return -1;
+  if (leftDue === null && rightDue !== null) return 1;
+  if (leftDue !== null && rightDue !== null && leftDue !== rightDue) {
+    return leftDue - rightDue;
   }
   return left.goal.localeCompare(right.goal);
 }

@@ -23,7 +23,6 @@ import FocusCycleRow from "./FocusCycleRow.vue";
 import FocusDepthDialog from "./FocusDepthDialog.vue";
 import FocusGoalRow from "./FocusGoalRow.vue";
 
-const CLOCK_TICK_MS = 30_000;
 const ROW_HEIGHT_PX = 72;
 const SHORT_PAST_COUNT = 5;
 const NEIGHBOR_BACK_CAP = 32;
@@ -44,6 +43,7 @@ const props = defineProps<{
   notes: ReviewPlanNotes;
   bus: IntentBus;
   actions: ViewActions | null;
+  nowMs: number;
 }>();
 
 const emit = defineEmits<{
@@ -56,8 +56,6 @@ const menuGoal = ref<string | null>(null);
 const depthOpen = ref(false);
 const neighborBack = ref<string[]>([]);
 let stopJump: (() => void) | null = null;
-let clockTimer: ReturnType<typeof setInterval> | undefined;
-const nowMs = ref(Date.now());
 
 const layout = computed(() => {
   if (props.timeZone === null || props.goals.size === 0) return null;
@@ -68,7 +66,7 @@ const layout = computed(() => {
     tracks: props.tracks,
     schedule: props.schedule,
     dues: props.dues,
-    nowMs: nowMs.value,
+    nowMs: props.nowMs,
     timeZone: props.timeZone,
     viewportHeightPx: 900,
     rowHeightPx: ROW_HEIGHT_PX,
@@ -83,7 +81,7 @@ const unfinishedCycles = computed((): readonly ReviewableCycle[] =>
     tracks: props.tracks,
     schedule: props.schedule,
     goals: props.goals,
-    nowMs: nowMs.value,
+    nowMs: props.nowMs,
     finishedCycles: props.finishedCycles,
   }),
 );
@@ -115,10 +113,8 @@ watch(
     if (!open) {
       depthOpen.value = false;
       menuGoal.value = null;
-      stopClock();
       return;
     }
-    startClock();
     void scrollToAnchor();
   },
 );
@@ -139,30 +135,13 @@ onMounted(() => {
     },
   });
   if (props.open) {
-    startClock();
     void scrollToAnchor();
   }
 });
 
 onUnmounted(() => {
-  stopClock();
   stopJump?.();
 });
-
-function stopClock(): void {
-  if (clockTimer !== undefined) {
-    clearInterval(clockTimer);
-    clockTimer = undefined;
-  }
-}
-
-function startClock(): void {
-  stopClock();
-  nowMs.value = Date.now();
-  clockTimer = setInterval(() => {
-    nowMs.value = Date.now();
-  }, CLOCK_TICK_MS);
-}
 
 async function scrollToAnchor(): Promise<void> {
   await nextTick();
@@ -256,7 +235,7 @@ function onPunt(goal: string): void {
   const fromCycle = scheduled === undefined ? null : scheduled.cycle;
   const cycle = nextCycleForPunt({
     tracks: props.tracks,
-    nowMs: nowMs.value,
+    nowMs: props.nowMs,
     fromCycle,
   });
   props.actions.puntGoal(props.plan, {
@@ -318,7 +297,7 @@ function dueTetherOf(placement: DoPlacement): string | null {
   }
   return dueTetherLabel({
     dueMs: placement.dueMs,
-    nowMs: nowMs.value,
+    nowMs: props.nowMs,
     timeZone: zone,
   });
 }

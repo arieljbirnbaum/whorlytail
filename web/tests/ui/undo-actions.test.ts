@@ -101,6 +101,7 @@ function memoryActions(memory: Memory): ViewActions {
     setGoalOutcome: () => {},
     appendCycleRemark: () => {},
     removeCycleRemark: () => {},
+    replaceCycleRemark: () => {},
     finishCycle: () => {},
     unfinishCycle: () => {},
     addTrack: () => {

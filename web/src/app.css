@@ -1455,6 +1455,17 @@ body:has(#goal-edit-modal) .plan-board-canvas,
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
+@media (max-width: 767px) {
+  .focus-cycle-row .focus-row-main {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .focus-cycle-row .primary-act {
+    justify-self: start;
+  }
+}
+
 .focus-row-state {
   margin: 0;
 }

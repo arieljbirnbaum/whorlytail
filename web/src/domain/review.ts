@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { resolveInstantMs } from "./datetime.ts";
 import { type GoalRecord, type GoalState, isFinished } from "./goals.ts";
+import type { ParentLink } from "./parents.ts";
 import type { SchedulePlacement } from "./schedule.ts";
 import type { WireCycleRow, WireTrackRow } from "./tracks.ts";
 
@@ -261,6 +262,39 @@ export function occupantsForCycle(input: {
     if (goal !== undefined) rows.push(goal);
   }
   return rows;
+}
+
+export type ReviewOccupantLine = {
+  readonly goal: GoalRecord;
+  readonly depth: number;
+};
+
+export function reviewOccupantLines(input: {
+  readonly occupants: readonly GoalRecord[];
+  readonly parents: readonly ParentLink[];
+}): readonly ReviewOccupantLine[] {
+  const occupantIds = new Set(input.occupants.map((goal) => goal.id));
+  const children = new Map<string, GoalRecord[]>();
+  for (const goal of input.occupants) {
+    const parent = input.parents.find((link) => link.child === goal.id);
+    if (parent === undefined || !occupantIds.has(parent.parent)) continue;
+    const siblings = children.get(parent.parent);
+    if (siblings === undefined) children.set(parent.parent, [goal]);
+    else siblings.push(goal);
+  }
+  const roots = input.occupants.filter((goal) => {
+    const parent = input.parents.find((link) => link.child === goal.id);
+    return parent === undefined || !occupantIds.has(parent.parent);
+  });
+  const lines: ReviewOccupantLine[] = [];
+  const visit = (goal: GoalRecord, depth: number): void => {
+    lines.push({ goal, depth });
+    const nested = children.get(goal.id);
+    if (nested === undefined) return;
+    for (const child of nested) visit(child, depth + 1);
+  };
+  for (const root of roots) visit(root, 0);
+  return lines;
 }
 
 export function reviewBuckets(occupants: readonly GoalRecord[]): {

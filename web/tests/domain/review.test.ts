@@ -6,6 +6,7 @@ import {
   cycleNotesOf,
   emptyReviewPlanNotes,
   reviewBuckets,
+  reviewOccupantLines,
   withCycleOutcome,
   withFinishedCycle,
 } from "../../src/domain/review.ts";
@@ -25,6 +26,29 @@ test("reviewBuckets orders unfinished then finished completed before cancelled",
   assert.deepEqual(
     buckets.finished.map((goal) => goal.id),
     ["b", "c"],
+  );
+});
+
+test("reviewOccupantLines keeps grandchildren under occupant parents", () => {
+  const occupants: readonly GoalRecord[] = [
+    { id: "root", title: "Root", description: "", state: "needsAction" },
+    { id: "child", title: "Child", description: "", state: "needsAction" },
+    { id: "grand", title: "Grand", description: "", state: "needsAction" },
+  ];
+  const lines = reviewOccupantLines({
+    occupants,
+    parents: [
+      { child: "child", parent: "root" },
+      { child: "grand", parent: "child" },
+    ],
+  });
+  assert.deepEqual(
+    lines.map((line) => [line.goal.id, line.depth]),
+    [
+      ["root", 0],
+      ["child", 1],
+      ["grand", 2],
+    ],
   );
 });
 

@@ -159,6 +159,9 @@ const boardHud = ref<BoardHudState>({
   nowDirection: "up",
   nowMs: Date.now(),
 });
+const nowMs = ref(Date.now());
+const CLOCK_TICK_MS = 30_000;
+let clockTimer: ReturnType<typeof setInterval> | undefined;
 const topBar = useTemplateRef<{
   markTrigger: HTMLButtonElement | null;
   plansTrigger: HTMLButtonElement | null;
@@ -194,15 +197,15 @@ const logVisible = computed(() => {
   return logOpen.value;
 });
 const logCycle = computed((): string | null => {
-  const nowMs = boardHud.value.nowMs;
-  const current = findCurrentCycles(tracks.value, nowMs);
+  const instant = nowMs.value;
+  const current = findCurrentCycles(tracks.value, instant);
   const firstCurrent = current[0];
   if (firstCurrent !== undefined) return firstCurrent.cycle;
   const reviewable = reviewableCycles({
     tracks: tracks.value,
     schedule: schedule.value,
     goals: goals.value,
-    nowMs,
+    nowMs: instant,
     finishedCycles: finishedCycles.value,
   });
   const firstReviewable = reviewable[0];
@@ -259,14 +262,14 @@ const trayVisible = computed(
   () => showTrayChrome.value && (!mobilePlan.value || trayOpen.value),
 );
 const unfinishedPip = computed(() => {
-  const nowMs = boardHud.value.nowMs;
+  const instant = nowMs.value;
   const scheduled = new Set(schedule.value.map((row) => row.goal));
   for (const row of dues.value) {
     if (scheduled.has(row.goal)) continue;
     const record = goals.value.get(row.goal);
     if (record === undefined || isFinished(record.state)) continue;
     const dueMs = resolveInstantMs(row.due);
-    if (dueMs !== null && dueMs < nowMs) return true;
+    if (dueMs !== null && dueMs < instant) return true;
   }
   return false;
 });
@@ -577,6 +580,10 @@ function onBarPointer(event: PointerEvent): void {
 
 onMounted(() => {
   syncMobilePlan();
+  nowMs.value = Date.now();
+  clockTimer = setInterval(() => {
+    nowMs.value = Date.now();
+  }, CLOCK_TICK_MS);
   window.addEventListener("resize", syncMobilePlan);
   window.addEventListener("keydown", onHistoryKey);
   window.addEventListener("pointerdown", onBarPointer);
@@ -631,6 +638,10 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (clockTimer !== undefined) {
+    clearInterval(clockTimer);
+    clockTimer = undefined;
+  }
   window.removeEventListener("resize", syncMobilePlan);
   window.removeEventListener("keydown", onHistoryKey);
   window.removeEventListener("pointerdown", onBarPointer);
@@ -854,6 +865,7 @@ function onBoardColumns(columns: readonly BoardColumnRect[]): void {
 
 function onBoardHud(hud: BoardHudState): void {
   boardHud.value = hud;
+  nowMs.value = hud.nowMs;
 }
 
 function onDropTrayGoal(goal: string, clientX: number, clientY: number): void {
@@ -926,11 +938,7 @@ function onReplaceRemark(
 ): void {
   const open = planId.value;
   if (open === null || actions.value === null) return;
-  actions.value.removeCycleRemark(open, cycle, previous);
-  actions.value.appendCycleRemark(open, cycle, {
-    atMs: Date.now(),
-    text,
-  });
+  actions.value.replaceCycleRemark(open, cycle, previous, text);
 }
 
 function onEditCycle(cycle: string): void {
@@ -938,6 +946,9 @@ function onEditCycle(cycle: string): void {
 }
 
 function onPlanNext(cycle: string): void {
+  const open = planId.value;
+  if (open === null || actions.value === null) return;
+  actions.value.finishCycle(open, cycle);
   bus.publish({ kind: "closeReview" });
   bus.publish({ kind: "setFocus", open: false });
   bus.publish({ kind: "jumpToCycle", cycle });
@@ -964,12 +975,6 @@ function onCycleOutcome(cycle: string, outcome: string): void {
   const open = planId.value;
   if (open === null || actions.value === null) return;
   actions.value.setCycleOutcome(open, cycle, outcome);
-}
-
-function onGoalOutcome(goal: string, outcome: string): void {
-  const open = planId.value;
-  if (open === null || actions.value === null) return;
-  actions.value.setGoalOutcome(open, goal, outcome);
 }
 
 function onAppendRemark(cycle: string, text: string): void {
@@ -1011,7 +1016,7 @@ function onReviewPunt(goal: string): void {
   const fromCycle = scheduled === undefined ? null : scheduled.cycle;
   const cycle = nextCycleForPunt({
     tracks: tracks.value,
-    nowMs: Date.now(),
+    nowMs: nowMs.value,
     fromCycle,
   });
   actions.value.puntGoal(open, {
@@ -1033,6 +1038,7 @@ function onReviewPunt(goal: string): void {
     :data-focus="focusOpen ? 'open' : 'closed'"
     :data-surface="surface"
     :data-log="logVisible ? 'open' : 'closed'"
+    :data-chrono-peek="chronoPeek > 0 || chronoPulled ? 'true' : 'false'"
     :style="{ '--focus-chrono-tracks': String(Math.max(tracks.length, 1)) }"
   >
     <div v-if="mode === 'workspace'" class="bar-slot">
@@ -1197,7 +1203,7 @@ function onReviewPunt(goal: string): void {
               :tracks="tracks"
               :schedule="schedule"
               :goals="goals"
-              :now-ms="boardHud.nowMs"
+              :now-ms="nowMs"
               :time-zone="zone"
               :plan-id="planId"
               :mobile="mobilePlan"
@@ -1276,7 +1282,7 @@ function onReviewPunt(goal: string): void {
                 :plan-id="planId"
                 :now-offscreen="boardHud.nowOffscreen"
                 :now-direction="boardHud.nowDirection"
-                :now-ms="boardHud.nowMs"
+                :now-ms="nowMs"
                 :bus="bus"
               />
             </div>
@@ -1292,7 +1298,7 @@ function onReviewPunt(goal: string): void {
               :search-query="searchQuery"
               :search-matches="searchMatches"
               :search-open="searchOpen"
-              :now-ms="boardHud.nowMs"
+              :now-ms="nowMs"
               :mobile="mobilePlan"
               :open="trayVisible"
               :beacon-plus="goals.size === 0"
@@ -1379,6 +1385,7 @@ function onReviewPunt(goal: string): void {
               :selected-goal="selectedGoal"
               :finished-cycles="finishedCycles"
               :notes="reviewNotes"
+              :now-ms="nowMs"
               :bus="bus"
               :actions="actions"
               @update:selected-goal="selectedGoal = $event"
@@ -1417,6 +1424,15 @@ function onReviewPunt(goal: string): void {
               :unfinished="false"
               @toggle="onToggleLogDrawer"
             />
+            <WtDrawerHandle
+              v-if="!mobilePlan && showFocusChrome && !logOpen"
+              id="log-reopen-handle"
+              side="right"
+              :open="false"
+              label="Open Cycle Log"
+              :unfinished="false"
+              @toggle="logOpen = true"
+            />
             <button
               v-if="mobilePlan && (chronoPulled || logDrawer) && showFocusChrome"
               type="button"
@@ -1437,10 +1453,9 @@ function onReviewPunt(goal: string): void {
               :tracks="tracks"
               :notes="reviewNotes"
               :time-zone="zone"
-              :now-ms="boardHud.nowMs"
+              :now-ms="nowMs"
               @close="onCloseReview"
               @update:cycle-outcome="onCycleOutcome"
-              @update:goal-outcome="onGoalOutcome"
               @append-remark="onAppendRemark"
               @remove-remark="onRemoveRemark"
               @replace-remark="onReplaceRemark"

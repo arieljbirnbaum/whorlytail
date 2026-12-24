@@ -6,6 +6,7 @@ import {
   CHRONOGRAPH_MOBILE_INNER_PX,
   CHRONOGRAPH_MOBILE_OUTER_PX,
   chronographPeekFromDelta,
+  chronographPeekFromDrag,
   chronographTrackWidth,
   layoutChronograph,
 } from "../../src/scene/chronograph-layout.ts";
@@ -131,6 +132,12 @@ test("peek drag clamps to the unit interval", () => {
   assert.equal(chronographPeekFromDelta(-40), 0);
   assert.equal(chronographPeekFromDelta(90), 0.5);
   assert.equal(chronographPeekFromDelta(400), 1);
+});
+
+test("peek drag stays relative to the peek at pointer down", () => {
+  assert.equal(chronographPeekFromDrag({ startPeek: 1, deltaPx: -90 }), 0.5);
+  assert.equal(chronographPeekFromDrag({ startPeek: 1, deltaPx: 40 }), 1);
+  assert.equal(chronographPeekFromDrag({ startPeek: 0.2, deltaPx: -80 }), 0);
 });
 
 test("present cycles drain fluid below Now and show remaining time", () => {

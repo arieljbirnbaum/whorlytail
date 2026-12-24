@@ -363,6 +363,22 @@ export function wrapViewActionsForUndo(input: {
     removeCycleRemark: (plan, cycle, remark) => {
       actions.removeCycleRemark(plan, cycle, remark);
     },
+    replaceCycleRemark: (plan, cycle, previous, text) => {
+      const trimmed = text.trim();
+      if (trimmed.length === 0 || trimmed === previous.text) return;
+      const replaced = { atMs: previous.atMs, text: trimmed };
+      actions.replaceCycleRemark(plan, cycle, previous, trimmed);
+      push({
+        label: "Cycle remark",
+        undo: () => {
+          actions.replaceCycleRemark(plan, cycle, replaced, previous.text);
+        },
+        redo: () => {
+          actions.replaceCycleRemark(plan, cycle, previous, trimmed);
+        },
+      });
+      hint("Cycle remark");
+    },
     finishCycle: (plan, cycle) => {
       if (cycleNotesOf(snapshot.notes(), cycle).finished) return;
       actions.finishCycle(plan, cycle);

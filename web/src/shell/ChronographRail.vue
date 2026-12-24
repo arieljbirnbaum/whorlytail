@@ -5,7 +5,7 @@ import type { GoalRecord } from "../domain/goals.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import {
-  chronographPeekFromDelta,
+  chronographPeekFromDrag,
   layoutChronograph,
 } from "../scene/chronograph-layout.ts";
 
@@ -27,6 +27,8 @@ const emit = defineEmits<{
 
 const rail = ref<HTMLElement | null>(null);
 const peekOrigin = ref<number | null>(null);
+const peekStart = ref(0);
+const peekPointer = ref<number | null>(null);
 const headerOffset = ref(30);
 
 const layout = computed(() => {
@@ -67,31 +69,63 @@ function measureHeaderOffset(): void {
     canvas.getBoundingClientRect().top - tracksNode.getBoundingClientRect().top;
 }
 
-function onPeekStart(event: PointerEvent): void {
-  peekOrigin.value = event.clientX;
-}
-
-function onPeekMove(event: PointerEvent): void {
-  const origin = peekOrigin.value;
-  if (origin === null) return;
-  emit("update:peek", chronographPeekFromDelta(event.clientX - origin));
-}
-
-function onPeekEnd(): void {
-  peekOrigin.value = null;
-  if (props.peek < 0.45) emit("update:peek", 0);
-  else emit("update:peek", 1);
-}
-
-onMounted(async () => {
-  await nextTick();
-  measureHeaderOffset();
+function scrollNowIntoView(): void {
   const node = rail.value;
   if (node === null) return;
   node.scrollTop = Math.max(
     0,
     layout.value.nowTopPx + headerOffset.value - node.clientHeight / 2,
   );
+}
+
+function releasePeekPointer(): void {
+  const node = rail.value;
+  const pointer = peekPointer.value;
+  peekOrigin.value = null;
+  peekPointer.value = null;
+  if (node === null || pointer === null) return;
+  if (node.hasPointerCapture(pointer)) node.releasePointerCapture(pointer);
+}
+
+function onPeekStart(event: PointerEvent): void {
+  const node = rail.value;
+  if (node === null) return;
+  node.setPointerCapture(event.pointerId);
+  peekPointer.value = event.pointerId;
+  peekOrigin.value = event.clientX;
+  peekStart.value = props.peek;
+}
+
+function onPeekMove(event: PointerEvent): void {
+  const origin = peekOrigin.value;
+  if (origin === null) return;
+  emit(
+    "update:peek",
+    chronographPeekFromDrag({
+      startPeek: peekStart.value,
+      deltaPx: event.clientX - origin,
+    }),
+  );
+}
+
+function onPeekEnd(): void {
+  if (peekOrigin.value === null) return;
+  releasePeekPointer();
+  if (props.peek < 0.45) emit("update:peek", 0);
+  else emit("update:peek", 1);
+}
+
+function onPeekCancel(): void {
+  if (peekOrigin.value === null) return;
+  const start = peekStart.value;
+  releasePeekPointer();
+  emit("update:peek", start);
+}
+
+onMounted(async () => {
+  await nextTick();
+  measureHeaderOffset();
+  scrollNowIntoView();
 });
 
 watch(
@@ -99,6 +133,7 @@ watch(
   async () => {
     await nextTick();
     measureHeaderOffset();
+    if (props.pulled) scrollNowIntoView();
   },
 );
 </script>
@@ -111,10 +146,11 @@ watch(
     :data-empty="layout.empty ? 'true' : 'false'"
     :data-pulled="pulled ? 'true' : 'false'"
     :data-mobile="mobile ? 'true' : 'false'"
+    :data-peeked="peek > 0 ? 'true' : 'false'"
     @pointerdown="onPeekStart"
     @pointermove="onPeekMove"
     @pointerup="onPeekEnd"
-    @pointercancel="onPeekEnd"
+    @pointercancel="onPeekCancel"
   >
     <div class="wt-chrono-tracks">
       <article
@@ -140,8 +176,7 @@ watch(
             :style="{
               top: `${cycle.topPx}px`,
               height: `${cycle.heightPx}px`,
-              borderColor: accent,
-              '--fill': `${cycle.fillPercent}%`,
+              borderColor: cycle.unfinished ? 'var(--wt-danger)' : accent,
             }"
           >
             <span class="wt-vessel-title">{{ cycle.title }}</span>
