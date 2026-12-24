@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Post or replace the sticky preview comment on one pull request.
+#   deploy/preview/pr-comment.sh REPOSITORY PR_NUMBER SLUG COMMIT SERVER_ACTION DATASET
+# SERVER_ACTION is updated or reused. DATASET is a non-secret seed summary.
+# The comment never includes a password or other secret.
+set -euo pipefail
+
+if [ "$#" -ne 6 ]; then
+  echo "usage: pr-comment.sh REPOSITORY PR_NUMBER SLUG COMMIT SERVER_ACTION DATASET" >&2
+  exit 2
+fi
+
+repository=$1
+pr_number=$2
+slug=$3
+commit=$4
+server_action=$5
+dataset=$6
+marker='<!-- whorlytail-preview -->'
+
+if [ -z "$repository" ] || [ -z "$pr_number" ] || [ -z "$slug" ] || [ -z "$commit" ] || [ -z "$server_action" ] || [ -z "$dataset" ]; then
+  echo "pr-comment.sh: every argument must be non-empty" >&2
+  exit 2
+fi
+if [[ ! $pr_number =~ ^[1-9][0-9]*$ ]]; then
+  echo "pr-comment.sh: PR_NUMBER must be a positive integer" >&2
+  exit 2
+fi
+if [[ ! $slug =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] && [[ ! $slug =~ ^[a-z0-9]$ ]]; then
+  echo "pr-comment.sh: SLUG must be a lowercase DNS-ish label" >&2
+  exit 2
+fi
+if [[ ! $commit =~ ^[0-9a-f]{40}$ ]]; then
+  echo "pr-comment.sh: COMMIT must be 40 lowercase hex digits" >&2
+  exit 2
+fi
+case $server_action in
+  updated|reused) ;;
+  *)
+    echo "pr-comment.sh: SERVER_ACTION must be updated or reused" >&2
+    exit 2
+    ;;
+esac
+case $dataset in
+  *$'\n'*|*[Pp]assword*|*[Ii]nvite*)
+    echo "pr-comment.sh: DATASET must be a single non-secret line" >&2
+    exit 2
+    ;;
+esac
+
+preview_url="https://whorlytail-preview.ailurid.app/r/${slug}/app/"
+body=$(cat <<EOF
+${marker}
+Preview: ${preview_url}
+
+Commit: \`${commit}\`
+
+Preview server binary: ${server_action}
+
+Demo account: \`demo\`. ${dataset} Log in with the known preview demo password. The password is not posted here.
+EOF
+)
+
+if ! comments_json=$(gh api "repos/${repository}/issues/${pr_number}/comments?per_page=100"); then
+  echo "pr-comment.sh: could not list comments on pull request ${pr_number}" >&2
+  exit 1
+fi
+
+comment_id=$(printf '%s\n' "$comments_json" | jq -r --arg marker "$marker" '
+  map(select(.body | contains($marker)))
+  | if length == 0 then empty else .[0].id end
+')
+
+payload=$(jq -n --arg body "$body" '{body: $body}')
+if [ -n "$comment_id" ]; then
+  printf '%s\n' "$payload" | gh api --method PATCH "repos/${repository}/issues/comments/${comment_id}" --input - >/dev/null
+  echo "updated preview comment ${comment_id} on pull request ${pr_number}"
+else
+  printf '%s\n' "$payload" | gh api --method POST "repos/${repository}/issues/${pr_number}/comments" --input - >/dev/null
+  echo "posted preview comment on pull request ${pr_number}"
+fi

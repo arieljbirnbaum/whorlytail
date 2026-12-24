@@ -41,7 +41,24 @@ loopback_api=http://127.0.0.1:8711
 username=demo
 time_zone=Europe/Berlin
 
-python3 -c 'import secrets; print(secrets.token_urlsafe(24), end="")' > "$password_file"
+if [ -n "${DEMO_PASSWORD-}" ]; then
+  password=$DEMO_PASSWORD
+  unset DEMO_PASSWORD
+  case $password in
+    ''|*$'\n'*)
+      echo "ci-verify.sh: DEMO_PASSWORD must be a single non-empty line" >&2
+      exit 2
+      ;;
+  esac
+  password_length=${#password}
+  if [ "$password_length" -lt 8 ] || [ "$password_length" -gt 255 ]; then
+    echo "ci-verify.sh: DEMO_PASSWORD must be 8 to 255 characters" >&2
+    exit 2
+  fi
+  printf '%s' "$password" > "$password_file"
+else
+  python3 -c 'import secrets; print(secrets.token_urlsafe(24), end="")' > "$password_file"
+fi
 cp "$password_file" "$secret_dir/demo.password"
 chmod 600 "$secret_dir/demo.password"
 

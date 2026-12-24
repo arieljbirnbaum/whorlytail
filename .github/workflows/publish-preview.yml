@@ -12,7 +12,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: publish-site-preview
+  group: whorlytail-preview
   cancel-in-progress: false
 
 jobs:

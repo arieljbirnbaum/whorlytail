@@ -26,6 +26,11 @@ test -x deploy/preview/slugify-ref.sh
 test -f deploy/preview/verify-cookie-login.mjs
 test -x deploy/preview/verify-cookie-localhost.py
 test -x deploy/preview/ci-verify.sh
+test -x deploy/preview/classify-server-paths.sh
+test -x deploy/preview/check-classify-server-paths.sh
+test -x deploy/preview/ensure-demo.sh
+test -x deploy/preview/pr-comment.sh
+test -x deploy/preview/resolve-pr.sh
 test -f deploy/preview/config.yaml
 grep -q 'kind: log' deploy/preview/config.yaml
 grep -q 'https://whorlytail-preview.ailurid.app' deploy/preview/config.yaml
@@ -92,6 +97,66 @@ must_fail "verify-cookie-localhost without args" \
 must_fail "seed-demo-on-host without args" deploy/preview/seed-demo-on-host.sh
 
 must_fail "ci-verify without args" deploy/preview/ci-verify.sh
+must_fail "ensure-demo without args" deploy/preview/ensure-demo.sh
+must_fail "pr-comment without args" deploy/preview/pr-comment.sh
+must_fail "resolve-pr without args" deploy/preview/resolve-pr.sh
+must_fail "classify-server-paths without args" deploy/preview/classify-server-paths.sh
+must_fail "resolve-pr of a fork head" \
+  deploy/preview/resolve-pr.sh \
+  arieljbirnbaum/whorlytail \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  someone/whorlytail
+must_fail "pr-comment with a bad server action" \
+  deploy/preview/pr-comment.sh \
+  arieljbirnbaum/whorlytail \
+  1 \
+  pr-1 \
+  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+  maybe \
+  "3 plans"
+must_fail "ensure-demo with a short DEMO_PASSWORD" \
+  env DEMO_PASSWORD=short \
+  deploy/preview/ensure-demo.sh \
+  whorlytail-preview.ailurid.app \
+  demo \
+  Europe/Berlin
+unset DEMO_PASSWORD
+deploy/preview/ensure-demo.sh \
+  whorlytail-preview.ailurid.app \
+  demo \
+  Europe/Berlin
+deploy/preview/check-classify-server-paths.sh
+python3 - <<'PY'
+import importlib.machinery
+import importlib.util
+from datetime import datetime, timezone
+
+loader = importlib.machinery.SourceFileLoader(
+    "seed_fixtures", "deploy/preview/seed-fixtures.py"
+)
+spec = importlib.util.spec_from_loader(loader.name, loader)
+module = importlib.util.module_from_spec(spec)
+loader.exec_module(module)
+dataset = module.build_dataset(
+    datetime(2026, 12, 24, 18, 0, tzinfo=timezone.utc),
+    "Europe/Berlin",
+)
+if len(dataset.plans) != 3:
+    raise SystemExit("seed dataset must contain 3 plans")
+if not 6 <= dataset.track_count <= 8:
+    raise SystemExit("seed dataset must contain 6 to 8 tracks")
+if not 60 <= dataset.cycle_count <= 80:
+    raise SystemExit("seed dataset must contain 60 to 80 cycles")
+if dataset.goal_count < 100:
+    raise SystemExit("seed dataset must contain at least 100 goals")
+if dataset.backlog_count < 10:
+    raise SystemExit("seed dataset must contain at least 10 backlog items")
+if dataset.unfinished_past_cycles < 2:
+    raise SystemExit("seed dataset must contain at least 2 unfinished past cycles")
+if dataset.dependency_count < 1 or dataset.parent_count < 1 or dataset.due_count < 1:
+    raise SystemExit("seed dataset must contain dependencies, parents, and dues")
+print("seed dataset ok")
+PY
 
 # Refusals above must not have needed the network; a blackhole proxy catches slips.
 export https_proxy=http://127.0.0.1:9

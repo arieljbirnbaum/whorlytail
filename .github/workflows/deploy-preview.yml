@@ -24,7 +24,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: deploy-preview-server
+  group: whorlytail-preview
   cancel-in-progress: false
 
 jobs:
@@ -130,7 +130,7 @@ jobs:
     name: seed and cookie login
     if: inputs.mode == 'verify'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     environment: preview
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -145,6 +145,7 @@ jobs:
           SERVICE_USER: ${{ vars.SERVICE_USER }}
           ENV_FILE: ${{ vars.ENV_FILE }}
           BINARY_PATH: ${{ vars.BINARY_PATH }}
+          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
         run: |
           set -euo pipefail
           umask 077

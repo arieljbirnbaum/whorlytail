@@ -1,0 +1,341 @@
+name: Preview pull request
+
+# A successful same-repo pull request CI run publishes that head as the shared
+# Pages preview. Fork heads never enter this job, so preview secrets stay
+# unavailable to them. Production hosts and the production tag are not touched.
+# Manual dispatch of Publish site preview and Deploy preview server remains
+# the operator fallback.
+on:
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - completed
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+
+concurrency:
+  group: whorlytail-preview
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    name: publish pull request preview
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: preview
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: ops
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          path: pr-src
+          fetch-depth: 0
+
+      - name: Resolve the same-repo pull request
+        id: pull
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ops/deploy/preview/resolve-pr.sh \
+            "$GITHUB_REPOSITORY" \
+            "${{ github.event.workflow_run.head_sha }}" \
+            "${{ github.event.workflow_run.head_repository.full_name }}" \
+            >> "$GITHUB_OUTPUT"
+
+      - name: Require green checks for this commit
+        if: steps.pull.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ops/deploy/preview-green-checks-run.sh \
+            "$GITHUB_REPOSITORY" \
+            "${{ steps.pull.outputs.head }}" \
+            "nothing was published"
+
+      - name: Classify server paths
+        if: steps.pull.outputs.skip != 'true'
+        id: paths
+        run: |
+          set -euo pipefail
+          git -C pr-src fetch origin "${{ steps.pull.outputs.base }}"
+          (
+            cd pr-src
+            ops_classify="$GITHUB_WORKSPACE/ops/deploy/preview/classify-server-paths.sh"
+            "$ops_classify" pull_request "${{ steps.pull.outputs.base }}" "${{ steps.pull.outputs.head }}"
+          ) | tee /tmp/classify-server-paths
+          server=$(awk -F= '$1 == "server" { print $2; exit }' /tmp/classify-server-paths)
+          echo "server=$server" >> "$GITHUB_OUTPUT"
+
+      - name: Download the server built for this commit
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.server == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ops/deploy/server/download-built-server.sh \
+            "$GITHUB_REPOSITORY" \
+            "${{ steps.pull.outputs.head }}" \
+            artifact
+
+      - name: Check glibc
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.server == 'true'
+        env:
+          SERVER_GLIBC: ${{ vars.SERVER_GLIBC }}
+        run: |
+          set -euo pipefail
+          if [ -z "$SERVER_GLIBC" ]; then
+            echo "SERVER_GLIBC is unset. Set the repository variable to the highest glibc version on the host that runs this binary." >&2
+            exit 1
+          fi
+          if [[ ! $SERVER_GLIBC =~ ^[0-9]+([.][0-9]+)*$ ]]; then
+            echo "SERVER_GLIBC must be digits separated by dots." >&2
+            exit 1
+          fi
+          if [ ! -f artifact/whorlytail-server ]; then
+            echo "the CI artifact has no whorlytail-server binary; nothing was installed" >&2
+            find artifact -maxdepth 3 -type f >&2 || true
+            exit 1
+          fi
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y binutils-aarch64-linux-gnu
+          ops/deploy/server/check-glibc.sh aarch64-linux-gnu-objdump artifact/whorlytail-server "$SERVER_GLIBC"
+
+      - name: Deploy preview server
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.server == 'true'
+        env:
+          SSH_HOST: ${{ vars.SSH_HOST }}
+          SSH_USER: ${{ vars.SSH_USER }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SERVICE_USER: ${{ vars.SERVICE_USER }}
+          SERVICE_GROUP: ${{ vars.SERVICE_GROUP }}
+          SERVICE_NAME: ${{ vars.SERVICE_NAME }}
+          APP_DIR: ${{ vars.APP_DIR }}
+          BIN_DIR: ${{ vars.BIN_DIR }}
+          BINARY_PATH: ${{ vars.BINARY_PATH }}
+          ENV_DIR: ${{ vars.ENV_DIR }}
+          ENV_FILE: ${{ vars.ENV_FILE }}
+          SYSTEMD_UNIT: ${{ vars.SYSTEMD_UNIT }}
+          SERVICE_REQUIRES: ${{ vars.SERVICE_REQUIRES }}
+          SERVICE_AFTER: ${{ vars.SERVICE_AFTER }}
+          SERVICE_REQUIRES_MOUNTS: ${{ vars.SERVICE_REQUIRES_MOUNTS }}
+          SERVICE_READ_WRITE_PATHS: ${{ vars.SERVICE_READ_WRITE_PATHS }}
+          WHORLYTAIL_PORT: ${{ vars.WHORLYTAIL_PORT }}
+          WHORLYTAIL_ACCOUNTS_DB: ${{ vars.WHORLYTAIL_ACCOUNTS_DB }}
+          WHORLYTAIL_TENANTS_DIR: ${{ vars.WHORLYTAIL_TENANTS_DIR }}
+          WHORLYTAIL_SERVER_NAME: ${{ vars.WHORLYTAIL_SERVER_NAME }}
+          WHORLYTAIL_ALLOWED_ORIGIN: ${{ vars.WHORLYTAIL_ALLOWED_ORIGIN }}
+          WHORLYTAIL_CONFIG: ${{ vars.WHORLYTAIL_CONFIG }}
+          WHORLYTAIL_CONFIG_SOURCE: pr-src/deploy/preview/config.yaml
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp)
+          known=$(mktemp)
+          trap 'rm -f "$key" "$known"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known"
+          unset SSH_PRIVATE_KEY
+          chmod 600 "$key" "$known"
+          hash_file=artifact/whorlytail-server.sha256
+          if [ ! -f "$hash_file" ]; then
+            echo "the CI artifact has no checksum file; nothing was installed" >&2
+            exit 1
+          fi
+          hash=$(awk 'NR == 1 { print $1; exit }' "$hash_file")
+          name=$(awk 'NR == 1 { print $2; exit }' "$hash_file")
+          if [ "$name" != "whorlytail-server" ]; then
+            echo "the checksum file does not name whorlytail-server; nothing was installed" >&2
+            exit 1
+          fi
+          export SSH_IDENTITY_FILE=$key
+          export SSH_KNOWN_HOSTS_FILE=$known
+          ops/deploy/server/deploy.sh artifact/whorlytail-server "$hash"
+
+      - name: Reseed demo when DEMO_PASSWORD is set
+        if: steps.pull.outputs.skip != 'true'
+        id: seed
+        env:
+          SSH_HOST: ${{ vars.SSH_HOST }}
+          SSH_USER: ${{ vars.SSH_USER }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SERVICE_USER: ${{ vars.SERVICE_USER }}
+          ENV_FILE: ${{ vars.ENV_FILE }}
+          BINARY_PATH: ${{ vars.BINARY_PATH }}
+          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp)
+          known=$(mktemp)
+          trap 'rm -f "$key" "$known"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known"
+          unset SSH_PRIVATE_KEY
+          chmod 600 "$key" "$known"
+          export SSH_IDENTITY_FILE=$key
+          export SSH_KNOWN_HOSTS_FILE=$known
+          seed_log=$(mktemp)
+          ops/deploy/preview/ensure-demo.sh \
+            whorlytail-preview.ailurid.app \
+            demo \
+            Europe/Berlin | tee "$seed_log"
+          if grep -q '^plans=' "$seed_log"; then
+            dataset=$(awk -F= '
+              $1 == "plans" { plans=$2 }
+              $1 == "tracks" { tracks=$2 }
+              $1 == "cycles" { cycles=$2 }
+              $1 == "goals" { goals=$2 }
+              $1 == "backlog" { backlog=$2 }
+              END { printf "%s plans, %s tracks, %s cycles, %s goals, %s backlog items.", plans, tracks, cycles, goals, backlog }
+            ' "$seed_log")
+          else
+            dataset="Existing demo dataset left intact."
+          fi
+          echo "dataset=$dataset" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.pull.outputs.skip != 'true'
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: pr-src/web/package-lock.json
+
+      - name: Require the host settings
+        if: steps.pull.outputs.skip != 'true'
+        working-directory: pr-src/web
+        env:
+          WHORLYTAIL_API_ORIGIN: ${{ vars.WHORLYTAIL_API_ORIGIN }}
+          WHORLYTAIL_SERVER_NAME: ${{ vars.WHORLYTAIL_SERVER_NAME }}
+        run: |
+          set -euo pipefail
+          ./write-config.sh /tmp/whorlytail-web-config.json
+          rm -f /tmp/whorlytail-web-config.json
+
+      - name: Require the Pages settings
+        if: steps.pull.outputs.skip != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+          CLOUDFLARE_PAGES_PREVIEW_BRANCH: ${{ vars.CLOUDFLARE_PAGES_PREVIEW_BRANCH }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN is unset. Add it as a secret on the preview environment: an API token with Account, Cloudflare Pages, Edit." >&2
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "CLOUDFLARE_ACCOUNT_ID is unset. Set it as a variable on the preview environment. It is the account id, not a credential." >&2
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_PAGES_PROJECT" ]; then
+            echo "CLOUDFLARE_PAGES_PROJECT is unset. Set it as a variable on the preview environment: the Pages project name." >&2
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_PAGES_PREVIEW_BRANCH" ]; then
+            echo "CLOUDFLARE_PAGES_PREVIEW_BRANCH is unset. Set it as a variable on the preview environment: the Pages branch name for the preview custom domain (not the production branch)." >&2
+            exit 1
+          fi
+          case $CLOUDFLARE_PAGES_PREVIEW_BRANCH in
+            ''|-*|*[[:space:]]*|*[![:print:]]*|*'..'*)
+              echo "CLOUDFLARE_PAGES_PREVIEW_BRANCH is not a branch name" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Install
+        if: steps.pull.outputs.skip != 'true'
+        working-directory: pr-src/web
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+
+      - name: Build
+        if: steps.pull.outputs.skip != 'true'
+        working-directory: pr-src/web
+        env:
+          WHORLYTAIL_WEB_BASE: /r/${{ steps.pull.outputs.slug }}/app/
+        run: npm run build
+
+      - name: Write config.json
+        if: steps.pull.outputs.skip != 'true'
+        working-directory: pr-src/web
+        env:
+          WHORLYTAIL_API_ORIGIN: ${{ vars.WHORLYTAIL_API_ORIGIN }}
+          WHORLYTAIL_SERVER_NAME: ${{ vars.WHORLYTAIL_SERVER_NAME }}
+        run: ./write-config.sh dist/config.json
+
+      - name: Assemble the preview site
+        if: steps.pull.outputs.skip != 'true'
+        id: site
+        run: |
+          set -euo pipefail
+          parent=$(mktemp -d)
+          out=$parent/site
+          ops/deploy/site/assemble-preview.sh pr-src/web/dist "$out" "${{ steps.pull.outputs.slug }}"
+          echo "directory=$out" >> "$GITHUB_OUTPUT"
+
+      - name: Install Wrangler
+        if: steps.pull.outputs.skip != 'true'
+        working-directory: ops/deploy/site
+        run: npm ci
+
+      - name: Publish preview
+        if: steps.pull.outputs.skip != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+          CLOUDFLARE_PAGES_PREVIEW_BRANCH: ${{ vars.CLOUDFLARE_PAGES_PREVIEW_BRANCH }}
+          OUTPUT_DIR: ${{ steps.site.outputs.directory }}
+        run: |
+          set -euo pipefail
+          message=$(git -C pr-src log -1 --format=%s)
+          ops/deploy/site/publish.sh \
+            ops/deploy/site/node_modules/.bin/wrangler \
+            "$OUTPUT_DIR" \
+            "$CLOUDFLARE_PAGES_PREVIEW_BRANCH" \
+            "${{ steps.pull.outputs.head }}" \
+            "$message" \
+            preview
+
+      - name: Comment the preview URL
+        if: steps.pull.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pull.outputs.number }}
+          PR_SLUG: ${{ steps.pull.outputs.slug }}
+          PR_HEAD: ${{ steps.pull.outputs.head }}
+          SERVER_CHANGED: ${{ steps.paths.outputs.server }}
+          DATASET: ${{ steps.seed.outputs.dataset }}
+        run: |
+          set -euo pipefail
+          if [ "$SERVER_CHANGED" = "true" ]; then
+            server_action=updated
+          else
+            server_action=reused
+          fi
+          ops/deploy/preview/pr-comment.sh \
+            "$GITHUB_REPOSITORY" \
+            "$PR_NUMBER" \
+            "$PR_SLUG" \
+            "$PR_HEAD" \
+            "$server_action" \
+            "$DATASET"
