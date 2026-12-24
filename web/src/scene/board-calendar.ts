@@ -1,3 +1,4 @@
+import { BREAKPOINTS } from "../design/tokens.ts";
 import type { IntentBus } from "../intent/bus.ts";
 import {
   cycleSpanLabel,
@@ -543,6 +544,7 @@ export function paintCalendarLayer(input: {
     calendarHeight,
     ground,
     padLeft,
+    viewportWidth: width,
   });
   const tick = polyline.edgeTick;
   paintPlanSignals({
@@ -857,7 +859,10 @@ function paintPlanSignals(input: {
     if (dueY < input.viewportTop - 8 || dueY > input.viewportBottom + 8) {
       continue;
     }
-    const pinX = column.x + 8;
+    const pinX =
+      input.width <= BREAKPOINTS.mobileMax
+        ? Math.min(Math.max(column.x + 8, 40), Math.max(40, input.width - 44))
+        : column.x + 8;
     const pinColor = anchor.strain ? input.urgency : input.quiet;
     const pin = new input.pixi.Graphics()
       .moveTo(pinX, dueY - 5)
@@ -1048,6 +1053,7 @@ function paintNowPolyline(input: {
   readonly calendarHeight: number;
   readonly ground: number;
   readonly padLeft: number;
+  readonly viewportWidth: number;
 }): void {
   const first = input.polyline.points[0];
   if (first !== undefined) {
@@ -1073,7 +1079,7 @@ function paintNowPolyline(input: {
   input.world.addChild(cover);
 
   const labelAt = input.polyline.labelAt;
-  if (labelAt !== null) {
+  if (labelAt !== null && input.viewportWidth > BREAKPOINTS.mobileMax) {
     const text = formatNowLabel({
       instantMs: input.nowMs,
       timeZone: input.timeZone,

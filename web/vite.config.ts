@@ -126,6 +126,26 @@ export default defineConfig(({ command }) => {
                 test: /node_modules[\\/](pixi\.js|@pixi)[\\/]/,
                 priority: 10,
               },
+              {
+                name: "vendor-vue",
+                test: /node_modules[\\/](@vue|vue)[\\/]/,
+                priority: 8,
+              },
+              {
+                name: "vendor-editor",
+                test: /node_modules[\\/](@tiptap|prosemirror-[^\\/]+)[\\/]/,
+                priority: 8,
+              },
+              {
+                name: "vendor-zod",
+                test: /node_modules[\\/]zod[\\/]/,
+                priority: 8,
+              },
+              {
+                name: "vendor",
+                test: /node_modules[\\/]/,
+                priority: 5,
+              },
             ],
           },
         },

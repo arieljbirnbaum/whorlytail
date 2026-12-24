@@ -56,13 +56,6 @@ export function createView(document: Document): View {
       model.closeReview();
     },
   });
-  bus.subscribe({
-    kind: "trayDock",
-    listener: (intent) => {
-      model.setTrayDock(intent.dock);
-    },
-  });
-
   const root = document.createElement("div");
   root.id = "app-root";
   document.body.replaceChildren(root);

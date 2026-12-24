@@ -20,6 +20,7 @@ const emit = defineEmits<{
     :class="side === 'left' ? 'wt-drawer-left' : 'wt-drawer-right'"
     :data-open="open ? 'true' : 'false'"
     :aria-label="label"
+    :aria-expanded="open ? 'true' : 'false'"
     @click="emit('toggle')"
   >
     <WtIcon name="chevron" :size-px="12" />

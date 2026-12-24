@@ -53,7 +53,6 @@ export type UiModel = {
   readonly reviewNotes: Ref<ReviewPlanNotes>;
   readonly selectedGoal: Ref<string | null>;
   readonly goalEdit: Ref<GoalEditTarget | null>;
-  readonly trayDock: Ref<"top" | "bottom">;
   readonly searchQuery: Ref<string>;
   readonly searchFocusIndex: Ref<number>;
   readonly experiments: Ref<DoExperiments>;
@@ -89,9 +88,7 @@ export type UiModel = {
   openGoalEdit(goal: string | null): void;
   closeGoalEdit(): void;
   closeFirstGoal(): void;
-  setTrayDock(dock: "top" | "bottom"): void;
   setSearchQuery(query: string): void;
-  stepSearch(delta: number): void;
   undo(): void;
   redo(): void;
   clearUndoHistory(): void;
@@ -121,7 +118,6 @@ export function createUiModel(): UiModel {
   const reviewNotes = ref<ReviewPlanNotes>(emptyReviewPlanNotes());
   const selectedGoal = ref<string | null>(null);
   const goalEdit = ref<GoalEditTarget | null>(null);
-  const trayDock = ref<"top" | "bottom">("bottom");
   const searchQuery = ref("");
   const searchFocusIndex = ref(0);
   const experiments = ref<DoExperiments>(initialDoExperiments());
@@ -333,24 +329,9 @@ export function createUiModel(): UiModel {
     firstGoalOpen.value = false;
   }
 
-  function setTrayDock(dock: "top" | "bottom"): void {
-    trayDock.value = dock;
-  }
-
   function setSearchQuery(query: string): void {
     searchQuery.value = query;
     searchFocusIndex.value = 0;
-  }
-
-  function stepSearch(delta: number): void {
-    const matches = searchMatches.value;
-    if (matches.length === 0) {
-      searchFocusIndex.value = 0;
-      return;
-    }
-    searchFocusIndex.value =
-      (((searchFocusIndex.value + delta) % matches.length) + matches.length) %
-      matches.length;
   }
 
   function undo(): void {
@@ -407,7 +388,6 @@ export function createUiModel(): UiModel {
     reviewNotes,
     selectedGoal,
     goalEdit,
-    trayDock,
     searchQuery,
     searchFocusIndex,
     experiments,
@@ -443,9 +423,7 @@ export function createUiModel(): UiModel {
     openGoalEdit,
     closeGoalEdit,
     closeFirstGoal,
-    setTrayDock,
     setSearchQuery,
-    stepSearch,
     undo,
     redo,
     clearUndoHistory,

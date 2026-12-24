@@ -1,12 +1,3 @@
-.wt-calendar-wrap {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  display: flex;
-  flex: 1;
-}
-
 .wt-track-headers {
   position: absolute;
   top: 0;
@@ -55,6 +46,7 @@
 
 .wt-now-hud {
   position: absolute;
+  left: 12px;
   z-index: var(--wt-z-hud);
   display: inline-flex;
   align-items: center;
@@ -163,7 +155,10 @@
   position: relative;
 }
 
-.wt-plus {
+.wt-plus,
+.wt-plus:hover,
+.wt-plus:focus-visible,
+.wt-plus[aria-expanded="true"] {
   width: 32px;
   height: 32px;
   min-height: 32px;
@@ -176,6 +171,11 @@
   border: 0;
   cursor: pointer;
   padding: 0;
+}
+
+.wt-plus:hover,
+.wt-plus[aria-expanded="true"] {
+  background: var(--wt-primary-hover);
 }
 
 .wt-popover {
@@ -275,11 +275,11 @@
 .wt-drawer-handle {
   position: absolute;
   top: 42%;
-  z-index: calc(var(--wt-z-drawer) + 3);
+  z-index: var(--wt-z-drawer);
   width: var(--wt-drawer-handle-w);
   height: var(--wt-drawer-handle-h);
   min-height: var(--wt-drawer-handle-h);
-  display: inline-flex;
+  display: none;
   align-items: center;
   justify-content: center;
   border: 1px solid var(--wt-border);
@@ -322,11 +322,11 @@
   right: max(4px, env(safe-area-inset-right));
 }
 
-.wt-plans-drawer {
-  display: none;
+.wt-drawer-handle[data-open="true"] {
+  z-index: calc(var(--wt-z-drawer) + 3);
 }
 
-.wt-drawer-handle {
+.wt-plans-drawer {
   display: none;
 }
 

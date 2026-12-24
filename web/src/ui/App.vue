@@ -211,8 +211,10 @@ const trayVisible = computed(
   () => showTrayChrome.value && (!mobilePlan.value || trayOpen.value),
 );
 const unfinishedPip = computed(() => {
-  const nowMs = Date.now();
+  const nowMs = boardHud.value.nowMs;
+  const scheduled = new Set(schedule.value.map((row) => row.goal));
   for (const row of dues.value) {
+    if (scheduled.has(row.goal)) continue;
     const record = goals.value.get(row.goal);
     if (record === undefined || isFinished(record.state)) continue;
     const dueMs = resolveInstantMs(row.due);
@@ -350,6 +352,7 @@ function onEmailSubmit(email: string): void {
 }
 
 function onOpenPlan(next: string): void {
+  plansDrawerOpen.value = false;
   actions.value?.openPlan(next);
 }
 
@@ -455,7 +458,13 @@ function onHistoryKey(event: KeyboardEvent): void {
       return;
     }
     if (firstGoalOpen.value) {
+      pendingTrayAdd.value = null;
       model.closeFirstGoal();
+      return;
+    }
+    if (trayOpen.value || plansDrawerOpen.value) {
+      trayOpen.value = false;
+      plansDrawerOpen.value = false;
       return;
     }
   }
@@ -667,11 +676,41 @@ function onCycleGoal(goal: string): void {
   bus.publish({ kind: "openGoalEdit", goal });
 }
 
-function onAddGoalFab(): void {
+type TrayAddMode = "sequence" | "subgoal" | "standalone";
+
+const pendingTrayAdd = ref<{
+  readonly mode: TrayAddMode;
+  readonly anchor: string | null;
+} | null>(null);
+
+function onAddGoalFab(mode: TrayAddMode): void {
+  pendingTrayAdd.value = {
+    mode,
+    anchor: selectedGoal.value,
+  };
   bus.publish({ kind: "openGoalEdit", goal: null });
 }
 
+function applyPendingTrayAdd(created: string): void {
+  const pending = pendingTrayAdd.value;
+  pendingTrayAdd.value = null;
+  if (pending === null) return;
+  const open = planId.value;
+  const current = actions.value;
+  const anchor = pending.anchor;
+  if (open === null || current === null || anchor === null) return;
+  if (pending.mode === "subgoal") {
+    current.setParent(open, created, anchor);
+    return;
+  }
+  if (pending.mode !== "sequence") return;
+  const parent = parents.value.find((link) => link.child === anchor);
+  if (parent === undefined) return;
+  current.setParent(open, created, parent.parent);
+}
+
 function onCloseFirstGoal(): void {
+  pendingTrayAdd.value = null;
   model.closeFirstGoal();
 }
 
@@ -680,7 +719,10 @@ function onCreateFirstGoal(title: string): void {
   const current = actions.value;
   if (open === null || current === null) return;
   const goal = current.addGoal(open, title, "");
-  if (goal.length > 0) model.selectedGoal.value = goal;
+  if (goal.length > 0) {
+    model.selectedGoal.value = goal;
+    applyPendingTrayAdd(goal);
+  }
   model.closeFirstGoal();
 }
 
@@ -702,12 +744,14 @@ function onSearchQuery(value: string): void {
 }
 
 function onCloseGoalEdit(): void {
+  pendingTrayAdd.value = null;
   bus.publish({ kind: "closeGoalEdit" });
 }
 
 function onGoalCreated(goal: string): void {
   model.selectedGoal.value = goal;
   model.goalEdit.value = { kind: "edit", goal };
+  applyPendingTrayAdd(goal);
 }
 
 function onAddTrack(): void {
@@ -742,11 +786,15 @@ function onDropTrayGoal(goal: string, clientX: number, clientY: number): void {
 }
 
 function onToggleTrayDrawer(): void {
-  trayOpen.value = !trayOpen.value;
+  const next = !trayOpen.value;
+  trayOpen.value = next;
+  if (next) plansDrawerOpen.value = false;
 }
 
 function onTogglePlansDrawer(): void {
-  plansDrawerOpen.value = !plansDrawerOpen.value;
+  const next = !plansDrawerOpen.value;
+  plansDrawerOpen.value = next;
+  if (next) trayOpen.value = false;
 }
 
 function onTrayGoalState(goal: string, state: GoalState): void {
@@ -1103,6 +1151,7 @@ function onReviewPunt(goal: string): void {
               :mobile="mobilePlan"
               :open="trayVisible"
               :beacon-plus="goals.size === 0"
+              :selected-goal="selectedGoal"
               @open-search="onOpenSearch"
               @close-search="onCloseSearch"
               @update:search-query="onSearchQuery"
@@ -1133,7 +1182,7 @@ function onReviewPunt(goal: string): void {
               id="plans-drawer-handle"
               side="left"
               :open="plansDrawerOpen"
-              label="Open plans drawer"
+              :label="plansDrawerOpen ? 'Close plans drawer' : 'Open plans drawer'"
               :unfinished="false"
               @toggle="onTogglePlansDrawer"
             />
@@ -1142,7 +1191,7 @@ function onReviewPunt(goal: string): void {
               id="tray-drawer-handle"
               side="right"
               :open="trayOpen"
-              label="Open backlog drawer"
+              :label="trayOpen ? 'Close backlog drawer' : 'Open backlog drawer'"
               :unfinished="unfinishedPip"
               @toggle="onToggleTrayDrawer"
             />

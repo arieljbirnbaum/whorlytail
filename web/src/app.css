@@ -656,6 +656,8 @@ label {
   min-width: 0;
   min-height: 0;
   height: 100%;
+  display: flex;
+  flex: 1;
 }
 
 .shell[data-focus="open"] .wt-calendar-wrap {

@@ -70,7 +70,6 @@ function jumpToNow(): void {
     :visible="nowOffscreen"
     :direction="nowDirection"
     :label="nowLabel"
-    :left-px="12"
     @jump="jumpToNow"
   />
 </template>

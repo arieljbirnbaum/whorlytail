@@ -21,6 +21,9 @@ import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import { layoutTrayGraph } from "../scene/tray-layout.ts";
 import { goalTitleLabel } from "../ui/labels.ts";
+import { bindPopover } from "../ui/popover.ts";
+
+export type TrayAddMode = "sequence" | "subgoal" | "standalone";
 
 type TrayGoalView = {
   readonly id: string;
@@ -49,13 +52,14 @@ const props = defineProps<{
   mobile: boolean;
   open: boolean;
   beaconPlus: boolean;
+  selectedGoal: string | null;
 }>();
 
 const emit = defineEmits<{
   openSearch: [];
   closeSearch: [];
   "update:searchQuery": [value: string];
-  addGoal: [];
+  addGoal: [mode: TrayAddMode];
   openGoal: [goal: string];
   toggleState: [goal: string, state: GoalState];
   dropGoal: [goal: string, clientX: number, clientY: number];
@@ -63,9 +67,15 @@ const emit = defineEmits<{
 
 const searchInput = useTemplateRef<HTMLInputElement>("searchInput");
 const body = useTemplateRef<HTMLElement>("body");
+const plusWrap = useTemplateRef<HTMLElement>("plusWrap");
+const plusMenu = useTemplateRef<HTMLElement>("plusMenu");
+const plusButton = useTemplateRef<HTMLButtonElement>("plusButton");
 const plusOpen = ref(false);
 const arcs = ref<readonly TrayArc[]>([]);
 let resizeObserver: ResizeObserver | null = null;
+let stopPlusPopover: (() => void) | null = null;
+let arcFrame = 0;
+let suppressGoalClick = false;
 let drag: {
   readonly goal: string;
   readonly pointerId: number;
@@ -93,10 +103,6 @@ const trayGoals = computed((): readonly TrayGoalView[] => {
     blocks: props.blocks,
     schedule: props.schedule,
   });
-  const parentOf = new Map<string, string>();
-  for (const link of props.parents) {
-    parentOf.set(link.child, link.parent);
-  }
   const views: TrayGoalView[] = [];
   for (const component of layout.components) {
     const nodes = [...component.nodes].sort((left, right) => {
@@ -117,20 +123,7 @@ const trayGoals = computed((): readonly TrayGoalView[] => {
       });
     }
   }
-  if (views.length > 0) return views;
-  const fallback: TrayGoalView[] = [];
-  for (const record of props.goals.values()) {
-    if (scheduled.value.has(record.id)) continue;
-    fallback.push({
-      id: record.id,
-      title: goalTitleLabel(record.title),
-      state: glyphState(record),
-      domainState: record.state,
-      matched: matchSet.value.has(record.id),
-      indent: parentOf.has(record.id) ? 1 : 0,
-    });
-  }
-  return fallback;
+  return views;
 });
 
 function glyphState(record: GoalRecord): GlyphState {
@@ -178,6 +171,7 @@ function onGoalPointerDown(goal: string, event: PointerEvent): void {
   if (event.pointerType === "mouse" && event.button !== 0) return;
   const target = event.target;
   if (target instanceof Element && target.closest(".wt-glyph") !== null) return;
+  suppressGoalClick = false;
   drag = {
     goal,
     pointerId: event.pointerId,
@@ -200,12 +194,36 @@ function onWindowPointerUp(event: PointerEvent): void {
   if (session === null || session.pointerId !== event.pointerId) return;
   drag = null;
   if (!session.moved) return;
+  suppressGoalClick = true;
   emit("dropGoal", session.goal, event.clientX, event.clientY);
 }
 
-function chooseAdd(): void {
+function onWindowPointerCancel(event: PointerEvent): void {
+  const session = drag;
+  if (session === null || session.pointerId !== event.pointerId) return;
+  drag = null;
+  suppressGoalClick = session.moved;
+}
+
+function onGoalOpen(goal: string): void {
+  if (suppressGoalClick) {
+    suppressGoalClick = false;
+    return;
+  }
+  emit("openGoal", goal);
+}
+
+function chooseAdd(mode: TrayAddMode): void {
   plusOpen.value = false;
-  emit("addGoal");
+  emit("addGoal", mode);
+}
+
+function scheduleRefreshArcs(): void {
+  if (arcFrame !== 0) return;
+  arcFrame = requestAnimationFrame(() => {
+    arcFrame = 0;
+    refreshArcs();
+  });
 }
 
 function refreshArcs(): void {
@@ -274,23 +292,37 @@ watch(
 onMounted(() => {
   window.addEventListener("pointermove", onWindowPointerMove);
   window.addEventListener("pointerup", onWindowPointerUp);
-  window.addEventListener("pointercancel", onWindowPointerUp);
+  window.addEventListener("pointercancel", onWindowPointerCancel);
+  stopPlusPopover = bindPopover({
+    open: () => plusOpen.value,
+    panel: () => plusMenu.value,
+    trigger: () => plusButton.value ?? plusWrap.value,
+    close: () => {
+      plusOpen.value = false;
+    },
+  });
   const host = body.value;
   if (host === null) return;
   resizeObserver = new ResizeObserver(() => {
     refreshArcs();
   });
   resizeObserver.observe(host);
-  host.addEventListener("scroll", refreshArcs);
+  host.addEventListener("scroll", scheduleRefreshArcs, { passive: true });
   refreshArcs();
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener("pointermove", onWindowPointerMove);
   window.removeEventListener("pointerup", onWindowPointerUp);
-  window.removeEventListener("pointercancel", onWindowPointerUp);
+  window.removeEventListener("pointercancel", onWindowPointerCancel);
+  stopPlusPopover?.();
+  stopPlusPopover = null;
   const host = body.value;
-  host?.removeEventListener("scroll", refreshArcs);
+  host?.removeEventListener("scroll", scheduleRefreshArcs);
+  if (arcFrame !== 0) {
+    cancelAnimationFrame(arcFrame);
+    arcFrame = 0;
+  }
   resizeObserver?.disconnect();
   resizeObserver = null;
 });
@@ -335,26 +367,44 @@ defineExpose({
           @blur="onSearchBlur"
         />
       </label>
-      <div class="wt-plus-wrap">
+      <div ref="plusWrap" class="wt-plus-wrap">
         <WtSparkBeacon :active="beaconPlus">
           <button
+            ref="plusButton"
             type="button"
             class="wt-plus"
             id="add-goal-fab"
             aria-label="Add goal"
+            aria-haspopup="menu"
+            :aria-expanded="plusOpen ? 'true' : 'false'"
             @click="togglePlus"
           >
             <WtIcon name="plus" :size-px="16" />
           </button>
         </WtSparkBeacon>
-        <div v-if="plusOpen" class="wt-popover" role="menu">
-          <button type="button" role="menuitem" @click="chooseAdd">
+        <div
+          v-if="plusOpen"
+          ref="plusMenu"
+          class="wt-popover"
+          role="menu"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            :disabled="selectedGoal === null"
+            @click="chooseAdd('sequence')"
+          >
             Add next in sequence
           </button>
-          <button type="button" role="menuitem" @click="chooseAdd">
+          <button
+            type="button"
+            role="menuitem"
+            :disabled="selectedGoal === null"
+            @click="chooseAdd('subgoal')"
+          >
             Add subgoal
           </button>
-          <button type="button" role="menuitem" @click="chooseAdd">
+          <button type="button" role="menuitem" @click="chooseAdd('standalone')">
             Add standalone goal
           </button>
         </div>
@@ -382,7 +432,7 @@ defineExpose({
           <button
             type="button"
             class="wt-goal-open"
-            @click="emit('openGoal', goal.id)"
+            @click="onGoalOpen(goal.id)"
           >
             {{ goal.title }}
           </button>

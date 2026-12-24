@@ -14,7 +14,6 @@ export type Intent =
   | { readonly kind: "openCycleReview"; readonly cycle: string }
   | { readonly kind: "inspectCycle"; readonly cycle: string }
   | { readonly kind: "closeReview" }
-  | { readonly kind: "trayDock"; readonly dock: "top" | "bottom" }
   | {
       readonly kind: "scheduleGoal";
       readonly goal: string;
@@ -62,7 +61,6 @@ type InspectCycleListener = (
 type CloseReviewListener = (
   intent: Extract<Intent, { kind: "closeReview" }>,
 ) => void;
-type TrayDockListener = (intent: Extract<Intent, { kind: "trayDock" }>) => void;
 type ScheduleGoalListener = (
   intent: Extract<Intent, { kind: "scheduleGoal" }>,
 ) => void;
@@ -93,7 +91,6 @@ export type IntentSubscription =
     }
   | { readonly kind: "inspectCycle"; readonly listener: InspectCycleListener }
   | { readonly kind: "closeReview"; readonly listener: CloseReviewListener }
-  | { readonly kind: "trayDock"; readonly listener: TrayDockListener }
   | { readonly kind: "scheduleGoal"; readonly listener: ScheduleGoalListener }
   | {
       readonly kind: "unscheduleGoal";
@@ -117,7 +114,6 @@ export class IntentBus {
   private readonly openCycleReview = new Set<OpenCycleReviewListener>();
   private readonly inspectCycle = new Set<InspectCycleListener>();
   private readonly closeReview = new Set<CloseReviewListener>();
-  private readonly trayDock = new Set<TrayDockListener>();
   private readonly scheduleGoal = new Set<ScheduleGoalListener>();
   private readonly unscheduleGoal = new Set<UnscheduleGoalListener>();
   private readonly createCycle = new Set<CreateCycleListener>();
@@ -155,9 +151,6 @@ export class IntentBus {
       })
       .with({ kind: "closeReview" }, (narrowed) => {
         for (const listener of this.closeReview) listener(narrowed);
-      })
-      .with({ kind: "trayDock" }, (narrowed) => {
-        for (const listener of this.trayDock) listener(narrowed);
       })
       .with({ kind: "scheduleGoal" }, (narrowed) => {
         for (const listener of this.scheduleGoal) listener(narrowed);
@@ -208,9 +201,6 @@ export class IntentBus {
       )
       .with({ kind: "closeReview" }, ({ listener }) =>
         addListener(this.closeReview, listener),
-      )
-      .with({ kind: "trayDock" }, ({ listener }) =>
-        addListener(this.trayDock, listener),
       )
       .with({ kind: "scheduleGoal" }, ({ listener }) =>
         addListener(this.scheduleGoal, listener),
