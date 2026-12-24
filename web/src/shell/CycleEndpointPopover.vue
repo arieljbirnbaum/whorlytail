@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
+import { consumeEscape, focusFirst, trapTabKey } from "../design/ui/overlay-a11y.ts";
 import {
   cycleIntervalMs,
   findCyclePlacement,
@@ -12,7 +13,6 @@ import {
   endpointDraftsFromInterval,
   intervalFromEndpointText,
 } from "../ui/cycle-endpoints.ts";
-import { consumeEscape, focusFirst, trapTabKey } from "../ui/overlay-a11y.ts";
 
 const props = defineProps<{
   cycle: string;

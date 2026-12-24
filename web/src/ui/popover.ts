@@ -4,7 +4,7 @@ import {
   rememberFocus,
   restoreFocus,
   trapTabKey,
-} from "./overlay-a11y.ts";
+} from "../design/ui/overlay-a11y.ts";
 
 export type PopoverBinding = {
   readonly open: () => boolean;
@@ -49,7 +49,7 @@ export function rememberPopoverFocus(state: PopoverFocus): void {
   state.current = rememberFocus();
 }
 
-export async function focusPopover(panel: HTMLElement | null): Promise<void> {
+export function focusPopover(panel: HTMLElement | null): void {
   if (panel === null) return;
   focusFirst(panel);
 }

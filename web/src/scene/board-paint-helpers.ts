@@ -29,6 +29,7 @@ export const CALENDAR_PAD_X = 92;
 export const CALENDAR_PAD_X_NARROW = 68;
 export { CALENDAR_NARROW_VIEWPORT_PX };
 export const PAD_Y = 10;
+export const TRACK_HEADER_PX = 32;
 
 export function calendarPadLeft(viewportWidth: number): number {
   if (viewportWidth <= CALENDAR_NARROW_VIEWPORT_PX) {
@@ -37,45 +38,6 @@ export function calendarPadLeft(viewportWidth: number): number {
   return CALENDAR_PAD_X;
 }
 export const COLUMN_GAP = 6;
-export const TRAY_MIN_HEIGHT = 88;
-export const TRAY_COLLAPSED_HEIGHT = 28;
-export const TRAY_HANDLE_PAD = 28;
-export const TRAY_ADAPTIVE_MAX = 360;
-
-export type TrayBandInput = {
-  readonly dock: "top" | "bottom";
-  readonly viewportHeight: number;
-  readonly contentHeight: number;
-  readonly userHeight: number | null;
-  readonly collapsed: boolean;
-};
-
-export function trayBand(input: TrayBandInput): {
-  readonly top: number;
-  readonly height: number;
-} {
-  const maxOpen = Math.max(
-    TRAY_MIN_HEIGHT,
-    Math.floor(input.viewportHeight * 0.7),
-  );
-  let trayHeight = TRAY_COLLAPSED_HEIGHT;
-  if (!input.collapsed) {
-    const adaptiveCap = Math.min(
-      TRAY_ADAPTIVE_MAX,
-      Math.max(TRAY_MIN_HEIGHT, Math.floor(input.viewportHeight * 0.45)),
-    );
-    const adaptive = Math.min(
-      adaptiveCap,
-      Math.max(TRAY_MIN_HEIGHT, input.contentHeight + TRAY_HANDLE_PAD),
-    );
-    const requested = input.userHeight === null ? adaptive : input.userHeight;
-    trayHeight = Math.min(maxOpen, Math.max(TRAY_MIN_HEIGHT, requested));
-  }
-  return {
-    top: input.dock === "top" ? 0 : input.viewportHeight - trayHeight,
-    height: trayHeight,
-  };
-}
 
 export function cssHex(name: string): number {
   const raw = getComputedStyle(document.documentElement)

@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
   calendarSurface,
+  chooseAddGoalFromFab,
   focusSurface,
   markTrigger,
   plansTrigger,
@@ -72,12 +73,12 @@ test("plans landing uses plain language and first goal is title-first", async ({
   await expect(page.getByText("calendar scene")).toHaveCount(0);
 
   await createPlan(page, "Home");
-  await page.locator("#add-goal-fab").click();
+  await chooseAddGoalFromFab(page);
   await expect(page.locator("#first-goal-prompt")).toBeVisible();
   await expect(page.locator("#goal-edit-modal")).toHaveCount(0);
   await page.locator("#first-goal-prompt").click({ position: { x: 8, y: 8 } });
   await expect(page.locator("#first-goal-prompt")).toBeHidden();
-  await page.locator("#add-goal-fab").click();
+  await chooseAddGoalFromFab(page);
   await expect(page.locator("#first-goal-prompt")).toBeVisible();
   await page.locator("#first-goal-title-input").fill("Ship the draft");
   await page.keyboard.press("Enter");
@@ -87,7 +88,7 @@ test("plans landing uses plain language and first goal is title-first", async ({
     "1",
   );
 
-  await page.locator("#add-goal-fab").click();
+  await chooseAddGoalFromFab(page);
   await expect(page.locator("#goal-edit-modal")).toBeVisible();
 });
 
@@ -131,8 +132,9 @@ test("an empty track does not cover populated tracks", async ({ page }) => {
   expect(populated).not.toBeNull();
   expect(hintBox).not.toBeNull();
   if (populated === null || hintBox === null) return;
-  expect(hintBox.x).toBeGreaterThanOrEqual(
-    populated.x + populated.width / 2 - 8,
+  expect(hintBox.x).toBeGreaterThan(populated.x + 80);
+  expect(hintBox.x + hintBox.width).toBeLessThanOrEqual(
+    populated.x + populated.width + 1,
   );
 });
 

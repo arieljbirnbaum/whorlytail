@@ -11,6 +11,13 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
+import {
+  consumeEscape,
+  focusFirst,
+  rememberFocus,
+  restoreFocus,
+  trapTabKey,
+} from "../design/ui/overlay-a11y.ts";
 import { resolveInstantMs } from "../domain/datetime.ts";
 import {
   blockedByGoals,
@@ -59,13 +66,6 @@ import {
   UNTITLED_GOAL,
 } from "../ui/labels.ts";
 import type { GoalEditTarget } from "../ui/model.ts";
-import {
-  consumeEscape,
-  focusFirst,
-  rememberFocus,
-  restoreFocus,
-  trapTabKey,
-} from "../ui/overlay-a11y.ts";
 
 const DEFAULT_DUE_TIME: CivilTime = { hour: 9, minute: 0 };
 const PERSIST_DELAY_MS = 400;

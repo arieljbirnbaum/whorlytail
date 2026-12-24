@@ -41,7 +41,7 @@ test("signs up on a narrow screen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await expect(page.locator("#add-goal-fab")).toBeVisible();
+  await expect(page.locator("#tray-drawer-handle")).toBeVisible();
 });
 
 test("keeps the workspace after a fast sign-up during boot session cleanup", async ({

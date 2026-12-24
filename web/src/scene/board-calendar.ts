@@ -1,3 +1,4 @@
+import { BREAKPOINTS } from "../design/tokens.ts";
 import type { IntentBus } from "../intent/bus.ts";
 import {
   cycleSpanLabel,
@@ -62,7 +63,11 @@ export type CalendarPaintResult = {
   readonly cycleHits: readonly SceneRect[];
   readonly occupantHits: readonly OccupantHit[];
   readonly columns: ReturnType<typeof layoutCalendarTracks>["columns"];
-  readonly nowTick: { readonly x: number; readonly y: number } | null;
+  readonly nowTick: {
+    readonly x: number;
+    readonly y: number;
+    readonly direction: "up" | "down";
+  } | null;
   readonly scaleLabel: string;
   readonly leftPeek: string;
   readonly rightPeek: string;
@@ -92,7 +97,6 @@ export function paintCalendarLayer(input: {
   readonly quiet: number;
   readonly surface: number;
   readonly urgency: number;
-  readonly onNowTick: () => void;
   readonly onTrackSelect: (index: number) => void;
   readonly onCycleActivate: (cycle: string, ended: boolean) => void;
   readonly onUbActivate: (target: PlanUbTarget) => void;
@@ -116,7 +120,6 @@ export function paintCalendarLayer(input: {
     quiet,
     surface,
     urgency,
-    onNowTick,
     onTrackSelect,
     onCycleActivate,
     onUbActivate,
@@ -536,13 +539,12 @@ export function paintCalendarLayer(input: {
     surface,
     nowMs: paint.nowMs,
     timeZone: paint.timeZone,
-    onNowTick,
-    didDrag,
     textRects,
     calendarTop,
     calendarHeight,
     ground,
     padLeft,
+    viewportWidth: width,
   });
   const tick = polyline.edgeTick;
   paintPlanSignals({
@@ -572,7 +574,10 @@ export function paintCalendarLayer(input: {
     cycleHits,
     occupantHits,
     columns,
-    nowTick: tick === null ? null : { x: tick.x, y: tick.y },
+    nowTick:
+      tick === null
+        ? null
+        : { x: tick.x, y: tick.y, direction: tick.direction },
     scaleLabel,
     leftPeek,
     rightPeek,
@@ -854,7 +859,10 @@ function paintPlanSignals(input: {
     if (dueY < input.viewportTop - 8 || dueY > input.viewportBottom + 8) {
       continue;
     }
-    const pinX = column.x + 8;
+    const pinX =
+      input.width <= BREAKPOINTS.mobileMax
+        ? Math.min(Math.max(column.x + 8, 40), Math.max(40, input.width - 44))
+        : column.x + 8;
     const pinColor = anchor.strain ? input.urgency : input.quiet;
     const pin = new input.pixi.Graphics()
       .moveTo(pinX, dueY - 5)
@@ -1040,13 +1048,12 @@ function paintNowPolyline(input: {
   readonly surface: number;
   readonly nowMs: number;
   readonly timeZone: string;
-  readonly onNowTick: () => void;
-  readonly didDrag: () => boolean;
   readonly textRects: readonly SceneRect[];
   readonly calendarTop: number;
   readonly calendarHeight: number;
   readonly ground: number;
   readonly padLeft: number;
+  readonly viewportWidth: number;
 }): void {
   const first = input.polyline.points[0];
   if (first !== undefined) {
@@ -1072,7 +1079,7 @@ function paintNowPolyline(input: {
   input.world.addChild(cover);
 
   const labelAt = input.polyline.labelAt;
-  if (labelAt !== null) {
+  if (labelAt !== null && input.viewportWidth > BREAKPOINTS.mobileMax) {
     const text = formatNowLabel({
       instantMs: input.nowMs,
       timeZone: input.timeZone,
@@ -1097,35 +1104,6 @@ function paintNowPolyline(input: {
     input.world.addChild(backing);
     input.world.addChild(label);
   }
-
-  const tick = input.polyline.edgeTick;
-  if (tick === null) return;
-  const mark = new input.pixi.Container();
-  mark.eventMode = "static";
-  mark.cursor = "pointer";
-  const hit = new input.pixi.Graphics()
-    .roundRect(tick.x - 12, tick.y - 12, 24, 24, 6)
-    .fill({ color: input.surface, alpha: 0.92 })
-    .stroke({ width: 1.5, color: input.marigold, alpha: 0.9 });
-  mark.addChild(hit);
-  const glyph = new input.pixi.Text({
-    text: tick.direction === "up" ? "↑" : "↓",
-    style: {
-      fontFamily: "Nunito, sans-serif",
-      fontSize: 13,
-      fontWeight: "700",
-      fill: input.marigold,
-    },
-  });
-  glyph.x = tick.x - 5;
-  glyph.y = tick.y - 9;
-  mark.addChild(glyph);
-  mark.on("pointertap", (event) => {
-    event.stopPropagation();
-    if (input.didDrag()) return;
-    input.onNowTick();
-  });
-  input.world.addChild(mark);
 }
 
 function strokeNowSegment(input: {

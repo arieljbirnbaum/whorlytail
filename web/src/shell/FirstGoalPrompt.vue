@@ -5,7 +5,7 @@ import {
   rememberFocus,
   restoreFocus,
   trapTabKey,
-} from "../ui/overlay-a11y.ts";
+} from "../design/ui/overlay-a11y.ts";
 
 const emit = defineEmits<{
   close: [];

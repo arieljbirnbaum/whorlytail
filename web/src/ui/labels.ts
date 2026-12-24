@@ -119,6 +119,17 @@ export function formatNowLabel(input: {
   return `Now · ${dayMonth(parts)}`;
 }
 
+export function formatNowClock(input: {
+  readonly instantMs: number;
+  readonly timeZone: string;
+}): string {
+  const parts = localPartsInZone(input.instantMs, input.timeZone);
+  if (parts === null) return "Now";
+  const hour = String(parts.hour).padStart(2, "0");
+  const minute = String(parts.minute).padStart(2, "0");
+  return `Now · ${hour}:${minute}`;
+}
+
 export function formatTrackScaleLabel(rhythmMs: number): string {
   if (rhythmMs >= 300 * MS_PER_DAY) return "Yearly";
   if (rhythmMs >= 80 * MS_PER_DAY) return "Quarterly";

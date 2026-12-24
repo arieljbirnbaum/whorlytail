@@ -56,7 +56,6 @@ function onPasswordSubmit(event: Event): void {
     title="Settings"
     :removable="false"
     @close="emit('close')"
-    @remove="emit('close')"
   >
     <div class="wt-settings">
       <p class="wt-settings-kicker">Theme</p>

@@ -9,16 +9,16 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
-import type { GoalRecord } from "../domain/goals.ts";
-import { goalOutcomeOf, type ReviewPlanNotes } from "../domain/review.ts";
-import type { ViewActions } from "../ui/contract.ts";
 import {
   consumeEscape,
   focusFirst,
   rememberFocus,
   restoreFocus,
   trapTabKey,
-} from "../ui/overlay-a11y.ts";
+} from "../design/ui/overlay-a11y.ts";
+import type { GoalRecord } from "../domain/goals.ts";
+import { goalOutcomeOf, type ReviewPlanNotes } from "../domain/review.ts";
+import type { ViewActions } from "../ui/contract.ts";
 
 const props = defineProps<{
   plan: string;

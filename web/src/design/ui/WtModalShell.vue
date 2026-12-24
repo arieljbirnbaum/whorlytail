@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onMounted, useTemplateRef } from "vue";
-import { consumeEscape, focusFirst, trapTabKey } from "../../ui/overlay-a11y.ts";
+import { consumeEscape, focusFirst, trapTabKey } from "./overlay-a11y.ts";
 import WtIcon from "./WtIcon.vue";
 
 defineProps<{
@@ -26,10 +26,6 @@ onMounted(async () => {
   await nextTick();
   const root = dialog.value;
   if (root !== null) focusFirst(root);
-});
-
-defineExpose({
-  dialog,
 });
 </script>
 

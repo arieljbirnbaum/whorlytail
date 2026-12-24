@@ -65,7 +65,7 @@ watch(
     if (open) {
       rememberPopoverFocus(focusState);
       await nextTick();
-      await focusPopover(panel.value);
+      focusPopover(panel.value);
       return;
     }
     restorePopoverFocus(focusState);

@@ -1,8 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
   addGoal,
+  clickCycleBody,
   createPlan,
   deleteDatabase,
+  dragTrayGoalToCanvasCenter,
   openTracks,
   resetHarness,
   signUp,
@@ -35,23 +37,8 @@ test("Enter on focused notice Undo reverses the last mutation", async ({
   await waitForBacklogSettled(page);
   await addGoal(page, "Ship notes", "");
 
-  const canvas = page.locator("canvas.plan-board-canvas");
-  await expect(canvas).toBeVisible();
-  const box = await canvas.boundingBox();
-  expect(box).not.toBeNull();
-  if (box === null) return;
-
-  const trayHeight = await liveTrayHeight(page);
-  const chipX = box.x + 12 + 40;
-  const chipY = box.y + box.height - trayHeight + 28;
-  const cycleX = box.x + box.width / 2;
-  const cycleY = box.y + (box.height - trayHeight) / 2;
-
   const beforeSchedule = await version(page);
-  await page.mouse.move(chipX, chipY);
-  await page.mouse.down();
-  await page.mouse.move(cycleX, cycleY, { steps: 12 });
-  await page.mouse.up();
+  await dragTrayGoalToCanvasCenter(page, "Ship notes");
   await expect.poll(async () => version(page)).toBeGreaterThan(beforeSchedule);
   await expect(page.locator("#notice")).toContainText("Scheduled");
 
@@ -82,17 +69,8 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
   expect(box).not.toBeNull();
   if (box === null) return;
 
-  const trayHeight = await liveTrayHeight(page);
-  const chipX = box.x + 12 + 40;
-  const chipY = box.y + box.height - trayHeight + 28;
-  const cycleX = box.x + box.width / 2;
-  const cycleY = box.y + (box.height - trayHeight) / 2;
-
   const beforeSchedule = await version(page);
-  await page.mouse.move(chipX, chipY);
-  await page.mouse.down();
-  await page.mouse.move(cycleX, cycleY, { steps: 12 });
-  await page.mouse.up();
+  await dragTrayGoalToCanvasCenter(page, "Ship notes");
   await expect.poll(async () => version(page)).toBeGreaterThan(beforeSchedule);
   await expect(page.locator("#notice")).toContainText("Scheduled");
   await toastUndo(page).click();
@@ -102,16 +80,13 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
     "",
   );
   const beforeReschedule = await version(page);
-  await page.mouse.move(chipX, chipY);
-  await page.mouse.down();
-  await page.mouse.move(cycleX, cycleY, { steps: 12 });
-  await page.mouse.up();
+  await dragTrayGoalToCanvasCenter(page, "Ship notes");
   await expect
     .poll(async () => version(page))
     .toBeGreaterThan(beforeReschedule);
   await waitForBacklogSettled(page);
 
-  await page.mouse.click(cycleX, cycleY);
+  await clickCycleBody(page);
   await expect(page.locator("#cycle-card")).toBeVisible();
   await expect(page.locator("#cycle-card")).toContainText("Ship notes");
   await page.locator("#cycle-card-range").click();
@@ -130,16 +105,24 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
   const occupantX = Number(await board.getAttribute("data-occupant-x"));
   const occupantY = Number(await board.getAttribute("data-occupant-y"));
   const beforeUnschedule = await version(page);
+  const tray = page.locator("#backlog-tray");
+  const trayBox = await tray.boundingBox();
+  expect(trayBox).not.toBeNull();
+  if (trayBox === null) return;
   await page.mouse.move(box.x + occupantX, box.y + occupantY);
   await page.mouse.down();
-  await page.mouse.move(chipX, chipY, { steps: 12 });
+  await page.mouse.move(
+    trayBox.x + trayBox.width / 2,
+    trayBox.y + trayBox.height / 2,
+    { steps: 12 },
+  );
   await page.mouse.up();
   await expect
     .poll(async () => version(page))
     .toBeGreaterThan(beforeUnschedule);
   await waitForBacklogSettled(page);
   await expect(board).toHaveAttribute("data-occupant-x", "");
-  await page.mouse.click(cycleX, cycleY);
+  await clickCycleBody(page);
   await expect(page.locator("#cycle-card")).toBeVisible();
   await expect(page.locator("#cycle-card")).not.toContainText("Ship notes");
   await page.locator("#cycle-card-close").click();
@@ -177,21 +160,12 @@ test("outside click dismisses the endpoint popover without creating a cycle", as
   expect(box).not.toBeNull();
   if (box === null) return;
 
-  const trayHeight = await liveTrayHeight(page);
-  const chipX = box.x + 12 + 40;
-  const chipY = box.y + box.height - trayHeight + 28;
-  const cycleX = box.x + box.width / 2;
-  const cycleY = box.y + (box.height - trayHeight) / 2;
-
   const beforeSchedule = await version(page);
-  await page.mouse.move(chipX, chipY);
-  await page.mouse.down();
-  await page.mouse.move(cycleX, cycleY, { steps: 12 });
-  await page.mouse.up();
+  await dragTrayGoalToCanvasCenter(page, "Ship notes");
   await expect.poll(async () => version(page)).toBeGreaterThan(beforeSchedule);
   await waitForBacklogSettled(page);
 
-  await page.mouse.click(cycleX, cycleY);
+  await clickCycleBody(page);
   await expect(page.locator("#cycle-card")).toBeVisible();
   await page.locator("#cycle-card-range").click();
   const popover = page.locator("#cycle-endpoint-popover");
@@ -210,24 +184,6 @@ test("outside click dismisses the endpoint popover without creating a cycle", as
     1,
   );
 });
-
-async function liveTrayHeight(page: Page): Promise<number> {
-  const frame = page.locator(".scene-frame");
-  await expect(frame).toBeVisible();
-  await expect
-    .poll(async () => {
-      const raw = await frame.evaluate((node) =>
-        getComputedStyle(node).getPropertyValue("--wt-tray-height"),
-      );
-      const height = Number.parseFloat(raw);
-      return Number.isFinite(height) ? height : 0;
-    })
-    .toBeGreaterThan(28);
-  const raw = await frame.evaluate((node) =>
-    getComputedStyle(node).getPropertyValue("--wt-tray-height"),
-  );
-  return Number.parseFloat(raw);
-}
 
 async function version(page: Page): Promise<number> {
   const raw = await page

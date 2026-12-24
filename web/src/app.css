@@ -1,5 +1,6 @@
 @import "./design/tokens.css";
 @import "./design/ui/primitives.css";
+@import "./design/ui/scene.css";
 
 @font-face {
   font-family: "Nunito";
@@ -371,7 +372,7 @@ label {
 .tracks-hud,
 .cycle-card {
   position: absolute;
-  z-index: 6;
+  z-index: var(--wt-z-modal);
   top: 0.75rem;
   right: 0.75rem;
   width: min(36rem, calc(100% - 1.5rem));
@@ -401,7 +402,7 @@ label {
 .cycle-chrome-backdrop:hover {
   position: absolute;
   inset: 0;
-  z-index: 4;
+  z-index: var(--wt-z-modal-scrim);
   margin: 0;
   padding: 0;
   min-height: 0;
@@ -415,7 +416,7 @@ label {
 .cycle-card {
   left: 0.75rem;
   right: auto;
-  z-index: 5;
+  z-index: var(--wt-z-modal);
   width: min(26rem, calc(100% - 1.5rem));
   max-height: min(72dvh, calc(100% - 1.5rem));
   overflow: auto;
@@ -444,7 +445,7 @@ label {
 
 .cycle-endpoint-popover {
   position: absolute;
-  z-index: 7;
+  z-index: var(--wt-z-popover);
   top: 0.75rem;
   right: 0.75rem;
   width: min(22rem, calc(100% - 1.5rem));
@@ -643,11 +644,24 @@ label {
   overflow: clip;
 }
 
-/* Plan: full-bleed scene; tray graph is Pixi over the calendar. */
 .shell[data-focus="closed"] .scene-frame {
   grid-template:
-    "scene" minmax(0, 1fr)
-    / minmax(0, 1fr);
+    "scene tray" minmax(0, 1fr)
+    / minmax(0, 1fr) 300px;
+}
+
+.wt-calendar-wrap {
+  grid-area: scene;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex: 1;
+}
+
+.shell[data-focus="open"] .wt-calendar-wrap {
+  grid-area: chrono;
 }
 
 .shell[data-focus="open"] .scene-frame {
@@ -761,7 +775,7 @@ body:has(#goal-edit-modal) .plan-board-canvas,
 .first-goal-backdrop {
   position: absolute;
   inset: 0;
-  z-index: 5;
+  z-index: var(--wt-z-modal);
   display: grid;
   place-items: center;
   padding: 1rem;
@@ -798,89 +812,6 @@ body:has(#goal-edit-modal) .plan-board-canvas,
   gap: 0.7rem;
   justify-items: start;
   padding: 1.25rem 0.25rem;
-}
-
-.tray-floating {
-  position: absolute;
-  z-index: 4;
-  display: grid;
-  gap: 0.55rem;
-  justify-items: end;
-  pointer-events: none;
-}
-
-.tray-floating[data-tray-dock="bottom"] {
-  right: 1rem;
-  bottom: 1rem;
-}
-
-.scene-frame[data-tray-collapsed="true"]
-  .tray-floating[data-tray-dock="bottom"] {
-  bottom: calc(var(--wt-tray-height, 28px) + 0.6rem);
-}
-
-.tray-floating[data-tray-dock="top"] {
-  right: 1rem;
-  top: 1rem;
-}
-
-.scene-frame[data-tray-collapsed="true"] .tray-floating[data-tray-dock="top"] {
-  top: calc(var(--wt-tray-height, 28px) + 0.6rem);
-}
-
-.tray-floating-actions,
-.tray-search {
-  pointer-events: auto;
-}
-
-.tray-floating-actions {
-  display: flex;
-  gap: 0.45rem;
-  align-items: center;
-}
-
-.tray-fab {
-  width: 2.75rem;
-  height: 2.75rem;
-  border: 0;
-  border-radius: 999px;
-  background: var(--wt-spark);
-  color: var(--wt-ink);
-  font-size: 1.6rem;
-  font-weight: 700;
-  line-height: 1;
-  cursor: pointer;
-  box-shadow: 0 0.35rem 0.9rem
-    color-mix(in srgb, var(--wt-ink) 18%, transparent);
-}
-
-.tray-fab:hover {
-  filter: brightness(1.04);
-}
-
-.tray-search-toggle {
-  background: color-mix(in srgb, var(--wt-surface) 92%, transparent);
-  border: 1px solid color-mix(in srgb, var(--wt-ink) 12%, transparent);
-  border-radius: 999px;
-  padding: 0.4rem 0.8rem;
-}
-
-.tray-search {
-  display: grid;
-  grid-template-columns: minmax(10rem, 16rem) auto auto auto;
-  gap: 0.4rem;
-  align-items: end;
-  padding: 0.55rem 0.65rem;
-  background: color-mix(in srgb, var(--wt-surface) 94%, transparent);
-  border: 1px solid color-mix(in srgb, var(--wt-ink) 10%, transparent);
-  border-radius: 0.55rem;
-}
-
-.tray-search-count {
-  margin: 0;
-  color: var(--wt-ink-muted);
-  font-size: 0.85rem;
-  align-self: center;
 }
 
 .goal-edit-backdrop {
@@ -1337,10 +1268,6 @@ body:has(#goal-edit-modal) .plan-board-canvas,
     font-size: 0.75rem;
   }
 
-  .tray-search {
-    grid-template-columns: 1fr 1fr;
-  }
-
   .cycle-card,
   .cycle-endpoint-popover {
     top: auto;
@@ -1358,7 +1285,7 @@ body:has(#goal-edit-modal) .plan-board-canvas,
     height: 100%;
     padding: 0;
     border-left: 0;
-    z-index: 6;
+    z-index: var(--wt-z-modal);
     gap: 0;
   }
 
@@ -1374,6 +1301,12 @@ body:has(#goal-edit-modal) .plan-board-canvas,
     padding: 0.75rem 0.85rem 1.25rem;
   }
 
+  .shell[data-focus="closed"] .scene-frame {
+    grid-template:
+      "scene" minmax(0, 1fr)
+      / minmax(0, 1fr);
+  }
+
   .shell[data-focus="open"] .scene-frame {
     grid-template:
       "chrono" max(
@@ -1384,6 +1317,7 @@ body:has(#goal-edit-modal) .plan-board-canvas,
       / minmax(0, 1fr);
   }
 
+  .shell[data-focus="open"] .wt-calendar-wrap,
   .shell[data-focus="open"] .plan-board {
     display: block;
     height: max(7.4rem, calc(1.5rem + var(--focus-chrono-tracks, 3) * 1.5rem));
@@ -1853,7 +1787,7 @@ body:has(#goal-edit-modal) .plan-board-canvas,
   grid-area: 1 / 1 / -1 / -1;
   justify-self: end;
   position: relative;
-  z-index: 3;
+  z-index: var(--wt-z-modal);
   width: min(26rem, 100%);
   height: 100%;
   min-height: 0;
@@ -2139,6 +2073,11 @@ body:has(#goal-edit-modal) .plan-board-canvas,
   font: inherit;
   cursor: pointer;
   text-align: left;
+}
+
+.wt-plan-open:focus-visible {
+  outline: 2px solid var(--wt-primary);
+  outline-offset: 2px;
 }
 
 .wt-plan-swatch {

@@ -4,6 +4,7 @@ import {
   closeFocusForPlanning,
   createPlan,
   deleteDatabase,
+  ensureBacklogOpen,
   openGoalEdit,
   openTracks,
   resetHarness,
@@ -42,6 +43,14 @@ test("Plan surfaces due strain, unfinished business, and tray components", async
   await addGoal(page, "Second child", "");
   await addGoal(page, "Blocker goal", "");
   await addGoal(page, "Blocked goal", "");
+  await addGoal(page, "Spare one", "");
+  await addGoal(page, "Spare two", "");
+  await addGoal(page, "Spare three", "");
+  await addGoal(page, "Spare four", "");
+  await addGoal(page, "Spare five", "");
+  await addGoal(page, "Spare six", "");
+  await addGoal(page, "Spare seven", "");
+  await addGoal(page, "Spare eight", "");
   await scheduleGoal(page, "Overdue goal", "later");
   await setDueLocal(page, "Overdue goal", naturalDate(-4));
   await setParent(page, "Tray child", "Tray parent");
@@ -76,74 +85,30 @@ test("Plan surfaces due strain, unfinished business, and tray components", async
     })
     .toBeGreaterThan(1);
 
-  const canvas = board.locator("canvas.plan-board-canvas");
-  const box = await canvas.boundingBox();
-  expect(box).not.toBeNull();
-  if (box === null) return;
-  await expect(board).toHaveAttribute("data-tray-collapsed", "false");
-  const trayHeight = await trayHeightPx(page);
-  expect(trayHeight).toBeGreaterThan(28);
-  const handleY = box.height - trayHeight + 6;
-  await page.mouse.move(box.x + box.width / 2, box.y + handleY);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height - 2, {
-    steps: 10,
-  });
-  await page.mouse.up();
-  await expect(board).toHaveAttribute("data-tray-collapsed", "true");
-
-  const collapsedHeight = await trayHeightPx(page);
-  await canvas.click({
-    position: {
-      x: box.width / 2,
-      y: box.height - collapsedHeight + 6,
-    },
-  });
-  await expect(board).toHaveAttribute("data-tray-collapsed", "false");
+  await expect(page.locator("#backlog-tray")).toBeVisible();
   await expect(page.locator(".scene-frame")).toHaveAttribute(
     "data-tray-dock",
-    "bottom",
+    "right",
   );
-  const restoredHeight = await trayHeightPx(page);
-  expect(Math.abs(restoredHeight - trayHeight)).toBeLessThan(2);
-  expect(restoredHeight).toBeGreaterThan(120);
+  await expect(page.locator("#backlog-tray .wt-goal")).toHaveCount(12);
+  await page.locator("#tray-search-toggle").click();
+  await page.locator("#tray-search-input").fill("Tray");
+  await expect(
+    page.locator("#backlog-tray .wt-goal[data-matched='true']"),
+  ).not.toHaveCount(0);
 
   await page.setViewportSize({ width: 420, height: 820 });
   await closeFocusForPlanning(page);
-  const resized = await canvas.boundingBox();
-  expect(resized).not.toBeNull();
-  if (resized === null) return;
-  const openHeight = await trayHeightPx(page);
-  await canvas.hover({
-    position: { x: 48, y: resized.height - openHeight + 36 },
+  await ensureBacklogOpen(page);
+  await expect(page.locator("#backlog-tray")).toBeVisible();
+  const trayBody = page.locator("#backlog-tray .wt-tray-body");
+  await trayBody.evaluate((node) => {
+    node.scrollTop = 40;
   });
-  await page.keyboard.down("Shift");
-  await page.mouse.wheel(0, 80);
-  await page.keyboard.up("Shift");
   await expect
-    .poll(async () => {
-      const raw = await board.getAttribute("data-component-scroll");
-      if (raw === null || raw.length === 0) return false;
-      const scrolls = raw.split(",").map((part) => {
-        const splitAt = part.lastIndexOf(":");
-        return splitAt < 0 ? 0 : Number(part.slice(splitAt + 1));
-      });
-      const moved = scrolls.filter((value) => value > 0).length;
-      const still = scrolls.filter((value) => value === 0).length;
-      return moved === 1 && still >= 1;
-    })
-    .toBe(true);
+    .poll(async () => trayBody.evaluate((node) => node.scrollTop))
+    .toBeGreaterThan(0);
 });
-
-async function trayHeightPx(page: Page): Promise<number> {
-  const raw = await page
-    .locator(".scene-frame")
-    .evaluate((node) =>
-      getComputedStyle(node).getPropertyValue("--wt-tray-height"),
-    );
-  const height = Number.parseFloat(raw);
-  return Number.isFinite(height) ? height : 0;
-}
 
 async function waitForCycleApplied(page: Page, before: string): Promise<void> {
   await expect

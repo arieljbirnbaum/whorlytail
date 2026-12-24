@@ -2,7 +2,11 @@
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from "vue";
 import type { ThemeId } from "../design/tokens.ts";
 import type { IntentBus } from "../intent/bus.ts";
-import { type BoardPaintInput, PlanBoard } from "../scene/board.ts";
+import {
+  type BoardHudState,
+  type BoardPaintInput,
+  PlanBoard,
+} from "../scene/board.ts";
 import type { TrackColumnLayout } from "../scene/projection.ts";
 
 export type BoardColumnRect = {
@@ -10,6 +14,7 @@ export type BoardColumnRect = {
   readonly x: number;
   readonly width: number;
   readonly visible: boolean;
+  readonly rhythmMs: number;
 };
 
 const props = defineProps<{
@@ -22,6 +27,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   columns: [columns: readonly BoardColumnRect[]];
+  hud: [hud: BoardHudState];
 }>();
 
 const host = useTemplateRef<HTMLElement>("host");
@@ -36,8 +42,13 @@ function publishColumns(columns: readonly TrackColumnLayout[]): void {
       x: column.x,
       width: column.width,
       visible: column.visible,
+      rhythmMs: column.scale.rhythmMs,
     })),
   );
+}
+
+function publishHud(hud: BoardHudState): void {
+  emit("hud", hud);
 }
 
 onMounted(() => {
@@ -47,6 +58,7 @@ onMounted(() => {
   const next = new PlanBoard(element, props.bus);
   board = next;
   next.setColumnListener(publishColumns);
+  next.setHudListener(publishHud);
   void next.mount().then(() => {
     if (token !== mountToken || board !== next) {
       next.destroy();
@@ -89,6 +101,7 @@ watch(
 onBeforeUnmount(() => {
   mountToken += 1;
   board?.setColumnListener(null);
+  board?.setHudListener(null);
   board?.destroy();
   board = null;
 });
@@ -96,6 +109,9 @@ onBeforeUnmount(() => {
 defineExpose({
   ensureGoalVisible(goal: string): void {
     board?.ensureGoalVisible(goal);
+  },
+  dropGoalFromClient(goal: string, clientX: number, clientY: number): void {
+    board?.dropGoalFromClient(goal, clientX, clientY);
   },
 });
 </script>

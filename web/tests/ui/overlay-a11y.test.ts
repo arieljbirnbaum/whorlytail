@@ -11,7 +11,7 @@ import {
   topModalHoldsPointer,
   topModalOpen,
   trapTabKey,
-} from "../../src/ui/overlay-a11y.ts";
+} from "../../src/design/ui/overlay-a11y.ts";
 
 let happy: Window | null = null;
 
