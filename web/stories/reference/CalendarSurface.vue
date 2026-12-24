@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import WtIcon from "../../src/design/ui/WtIcon.vue";
 import {
   accentBg,
@@ -22,6 +22,7 @@ const scroller = ref<HTMLElement | null>(null);
 const nowVisible = ref(!store.layout.nowOffscreen);
 const nowDir = ref<"up" | "down">(store.layout.nowOffscreen ? "up" : "down");
 const scrollTop = ref(0);
+let resizeObserver: ResizeObserver | null = null;
 
 const tracks = computed(() => filteredTracks(store));
 const nowTop = nowCanvasPx(CALENDAR_CANVAS_PX);
@@ -74,16 +75,36 @@ function jumpToNow(): void {
   refreshNowVisibility();
 }
 
-onMounted(async () => {
+async function placeInitialScroll(): Promise<void> {
   await nextTick();
   const node = scroller.value;
   if (node === null) return;
+  if (node.clientHeight === 0) {
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+  }
   if (store.layout.nowOffscreen) {
     node.scrollTop = nowLineTop + 72;
   } else {
     node.scrollTop = Math.max(0, nowLineTop - node.clientHeight * 0.62);
   }
   refreshNowVisibility();
+}
+
+onMounted(async () => {
+  await placeInitialScroll();
+  const node = scroller.value;
+  if (node === null) return;
+  resizeObserver = new ResizeObserver(() => {
+    refreshNowVisibility();
+  });
+  resizeObserver.observe(node);
+});
+
+onUnmounted(() => {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
 });
 </script>
 

@@ -516,6 +516,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ripgrep
+
       - name: Design language invariants
         run: npm run lint:design
 

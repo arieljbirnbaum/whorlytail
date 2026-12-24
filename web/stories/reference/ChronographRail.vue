@@ -30,8 +30,8 @@ const empty = computed(() =>
 
 function widthFor(index: number, total: number): number {
   if (store.layout.mobile && !store.leftDrawer) {
-    if (index === total - 1) return 84;
-    return 56;
+    if (index === total - 1) return 72;
+    return 48;
   }
   const fromRight = total - 1 - index;
   return 96 + index * 36 + store.chronoPeek * (fromRight + 1) * 16;
