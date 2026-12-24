@@ -70,9 +70,91 @@ export async function signUp(
   await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
-  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible({
+  await waitForWorkspace(page);
+}
+
+export function markTrigger(page: Page) {
+  return page.getByRole("button", { name: "App menu" });
+}
+
+export function plansTrigger(page: Page) {
+  return page.getByRole("button", { name: "Plans", exact: true });
+}
+
+export function calendarSurface(page: Page) {
+  return page.getByRole("button", { name: "Calendar", exact: true });
+}
+
+export function focusSurface(page: Page) {
+  return page.getByRole("button", { name: "Focus", exact: true });
+}
+
+export function undoButton(page: Page) {
+  return page.locator(".wt-topbar").getByRole("button", { name: "Undo" });
+}
+
+export function redoButton(page: Page) {
+  return page.locator(".wt-topbar").getByRole("button", { name: "Redo" });
+}
+
+export function toastUndo(page: Page) {
+  return page.locator(".wt-toast").getByRole("button", { name: "Undo" });
+}
+
+export function retryLoad(page: Page) {
+  return page.getByRole("button", { name: "Retry now" });
+}
+
+export async function waitForWorkspace(page: Page): Promise<void> {
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
+}
+
+export async function openMarkMenu(page: Page): Promise<void> {
+  const menu = page.locator("#mark-menu");
+  if (await menu.isVisible()) return;
+  await markTrigger(page).click();
+  await expect(menu).toBeVisible();
+}
+
+export async function openSettings(page: Page): Promise<void> {
+  await openMarkMenu(page);
+  await page.locator("#show-settings").click();
+  await expect(page.locator("#settings-panel")).toBeVisible();
+}
+
+export async function signOut(page: Page): Promise<void> {
+  const settingsSignOut = page
+    .locator("#settings-panel")
+    .getByRole("button", { name: "Sign out" });
+  if (await settingsSignOut.isVisible()) {
+    await settingsSignOut.click();
+  } else {
+    await openMarkMenu(page);
+    await page.locator("#logout").click();
+  }
+  await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
+}
+
+export async function openPlansMenu(page: Page): Promise<void> {
+  const panel = page.locator("#plans-menu-panel");
+  if (await panel.isVisible()) return;
+  await plansTrigger(page).click();
+  await expect(panel).toBeVisible();
+}
+
+export async function openTracks(page: Page): Promise<void> {
+  await openPlansMenu(page);
+  await page.locator("#show-tracks").click();
+  await expect(page.locator("#tracks-panel")).toBeVisible();
+}
+
+export async function openNamedPlan(page: Page, name: string): Promise<void> {
+  if (await page.locator("#plan-detail").isVisible()) return;
+  await openPlansMenu(page);
+  await page.locator("#plans-menu-panel").getByRole("button", { name }).click();
+  await expect(page.locator("#plan-detail")).toBeVisible();
 }
 
 export async function logIn(
@@ -87,20 +169,20 @@ export async function logIn(
 }
 
 export async function closeFocusForPlanning(page: Page): Promise<void> {
-  const toggle = page.locator("#focus-toggle");
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-pressed")) === "true")
-    await page.locator("#focus-toggle").dispatchEvent("click");
-  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  const focus = focusSurface(page);
+  await expect(focus).toBeVisible();
+  if ((await focus.getAttribute("aria-pressed")) === "true")
+    await calendarSurface(page).dispatchEvent("click");
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 export async function openFocus(page: Page): Promise<void> {
-  const toggle = page.locator("#focus-toggle");
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-pressed")) !== "true")
-    await page.locator("#focus-toggle").dispatchEvent("click");
-  await expect(page.locator("#plan-mode")).toHaveText("Focus");
+  const focus = focusSurface(page);
+  await expect(focus).toBeVisible();
+  if ((await focus.getAttribute("aria-pressed")) !== "true")
+    await focus.dispatchEvent("click");
+  await expect(focus).toHaveAttribute("aria-pressed", "true");
 }
 
 export async function createPlan(page: Page, name: string): Promise<void> {

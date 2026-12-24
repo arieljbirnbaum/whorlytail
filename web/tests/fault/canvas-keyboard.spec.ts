@@ -1,8 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
   addGoal,
+  calendarSurface,
   createPlan,
   deleteDatabase,
+  focusSurface,
+  openTracks,
+  plansTrigger,
   resetHarness,
   signUp,
   waitForBacklogSettled,
@@ -33,7 +37,7 @@ test("Plan canvas arrow keys skip empty tracks, pan selection, and clear stale s
   await waitForBacklogSettled(page);
   await addGoal(page, "Ship notes", "");
 
-  await page.locator("#show-tracks").click();
+  await openTracks(page);
   const panel = page.locator("#tracks-panel");
   await expect(panel).toBeVisible();
   await panel.locator("#tracks-add-track").click();
@@ -63,7 +67,7 @@ test("Plan canvas arrow keys skip empty tracks, pan selection, and clear stale s
   expect(thirdCycle).not.toBeNull();
   expect(thirdCycle).not.toBe(firstCycle);
 
-  await page.locator("#plans-trigger").click();
+  await plansTrigger(page).click();
   await page.locator("#create-plan-form").getByLabel("Name").fill("Away");
   await page
     .locator("#create-plan-form")
@@ -71,9 +75,9 @@ test("Plan canvas arrow keys skip empty tracks, pan selection, and clear stale s
     .click();
   await expect(page.locator("#plans-menu-panel")).toBeHidden();
   await expect(page.locator("#board-empty")).toBeVisible();
-  const focus = page.locator("#focus-toggle");
+  const focus = focusSurface(page);
   if ((await focus.getAttribute("aria-pressed")) === "true")
-    await focus.dispatchEvent("click");
+    await calendarSurface(page).dispatchEvent("click");
   await expect(canvas).not.toHaveAttribute("data-selected-cycle", /.+/);
 });
 

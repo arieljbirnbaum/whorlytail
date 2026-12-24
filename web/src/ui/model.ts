@@ -41,7 +41,6 @@ export type UiModel = {
   readonly who: Ref<string | null>;
   readonly verifiedEmail: Ref<string | null>;
   readonly authClearToken: Ref<number>;
-  readonly passwordOpen: Ref<boolean>;
   readonly settingsOpen: Ref<boolean>;
   readonly plans: Ref<readonly PlanRecord[]>;
   readonly openPlanId: Ref<string | null>;
@@ -97,6 +96,7 @@ export type UiModel = {
   redo(): void;
   clearUndoHistory(): void;
   flashUndoHint(label: string): void;
+  clearNotice(): void;
 };
 
 export function createUiModel(): UiModel {
@@ -109,7 +109,6 @@ export function createUiModel(): UiModel {
   const who = ref<string | null>(null);
   const verifiedEmail = ref<string | null>(null);
   const authClearToken = ref(0);
-  const passwordOpen = ref(false);
   const settingsOpen = ref(false);
   const plans = ref<readonly PlanRecord[]>([]);
   const openPlanId = ref<string | null>(null);
@@ -356,11 +355,7 @@ export function createUiModel(): UiModel {
 
   function undo(): void {
     undoStack.undo();
-    if (noticeUndo.value) {
-      noticeText.value = "";
-      noticeTone.value = "clear";
-      noticeUndo.value = false;
-    }
+    if (noticeUndo.value) clearNotice();
   }
 
   function redo(): void {
@@ -371,6 +366,12 @@ export function createUiModel(): UiModel {
     undoStack.clear();
   }
 
+  function clearNotice(): void {
+    noticeText.value = "";
+    noticeTone.value = "clear";
+    noticeUndo.value = false;
+  }
+
   function flashUndoHint(label: string): void {
     noticeText.value = label;
     noticeTone.value = "info";
@@ -379,9 +380,7 @@ export function createUiModel(): UiModel {
     hintTimer = setTimeout(() => {
       hintTimer = null;
       if (noticeUndo.value && noticeText.value === label) {
-        noticeText.value = "";
-        noticeTone.value = "clear";
-        noticeUndo.value = false;
+        clearNotice();
       }
     }, 2800);
   }
@@ -396,7 +395,6 @@ export function createUiModel(): UiModel {
     who,
     verifiedEmail,
     authClearToken,
-    passwordOpen,
     settingsOpen,
     plans,
     openPlanId,
@@ -452,5 +450,6 @@ export function createUiModel(): UiModel {
     redo,
     clearUndoHistory,
     flashUndoHint,
+    clearNotice,
   };
 }

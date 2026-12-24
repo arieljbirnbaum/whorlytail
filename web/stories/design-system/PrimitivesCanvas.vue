@@ -157,6 +157,7 @@ function planFg(id: PlanAccentId): string {
       v-if="toast.length > 0"
       :message="toast"
       undo-label="Undo"
+      :undoable="true"
       @undo="toast = ''"
       @dismiss="toast = ''"
     />

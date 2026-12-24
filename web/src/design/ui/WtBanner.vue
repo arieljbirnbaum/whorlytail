@@ -3,6 +3,7 @@ import WtIcon from "./WtIcon.vue";
 
 defineProps<{
   message: string;
+  retryable: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -15,7 +16,12 @@ const emit = defineEmits<{
   <div class="wt-banner" role="alert">
     <WtIcon name="warning" :size-px="16" />
     <span>{{ message }}</span>
-    <button type="button" class="wt-banner-retry" @click="emit('retry')">
+    <button
+      v-if="retryable"
+      type="button"
+      class="wt-banner-retry"
+      @click="emit('retry')"
+    >
       Retry now
     </button>
     <button

@@ -9,6 +9,12 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
+import { persistAndApplyTheme } from "../design/mount.ts";
+import type { ThemeId } from "../design/tokens.ts";
+import WtBanner from "../design/ui/WtBanner.vue";
+import WtIcon from "../design/ui/WtIcon.vue";
+import WtToast from "../design/ui/WtToast.vue";
+import WtTopBar from "../design/ui/WtTopBar.vue";
 import {
   cycleIntervalMs,
   findCyclePlacement,
@@ -19,31 +25,37 @@ import { nextCycleForPunt } from "../domain/focus.ts";
 import type { GoalState } from "../domain/goals.ts";
 import type { CycleInterval } from "../domain/tracks.ts";
 import { findCycleTrack } from "../domain/tracks.ts";
+import {
+  browserPlanVisibilityStorage,
+  loadPlanVisibility,
+  type PlanVisibility,
+  savePlanVisibility,
+} from "../persist/plan-visibility.ts";
+import { browserThemeStorage, loadTheme } from "../persist/theme.ts";
 import AuthPanel from "../shell/AuthPanel.vue";
 import CycleCard from "../shell/CycleCard.vue";
 import CycleEndpointPopover from "../shell/CycleEndpointPopover.vue";
-import DoExperimentsPanel from "../shell/DoExperimentsPanel.vue";
 import FirstGoalPrompt from "../shell/FirstGoalPrompt.vue";
 import FocusPanel from "../shell/FocusPanel.vue";
 import GoalEditCard from "../shell/GoalEditCard.vue";
+import MarkMenu from "../shell/MarkMenu.vue";
 import type { BoardColumnRect } from "../shell/PlanBoardLeaf.vue";
 import PlanBoardLeaf from "../shell/PlanBoardLeaf.vue";
 import PlanSetup from "../shell/PlanSetup.vue";
 import PlansMenu from "../shell/PlansMenu.vue";
 import ReviewPanel from "../shell/ReviewPanel.vue";
+import SettingsModal from "../shell/SettingsModal.vue";
 import TracksPanel from "../shell/TracksPanel.vue";
 import TrayChrome from "../shell/TrayChrome.vue";
 import type { SignUpInput } from "./contract.ts";
 import { intentBusKey, uiModelKey, viewActionsKey } from "./keys.ts";
 import {
-  consumeEscape,
   focusFirst,
   pointerInsideId,
   rememberFocus,
   restoreFocus,
   topModalHoldsPointer,
   topModalOpen,
-  trapTabKey,
 } from "./overlay-a11y.ts";
 
 const injectedModel = inject(uiModelKey);
@@ -69,7 +81,6 @@ const noticeUndo = model.noticeUndo;
 const who = model.who;
 const verifiedEmail = model.verifiedEmail;
 const authClearToken = model.authClearToken;
-const passwordOpen = model.passwordOpen;
 const settingsOpen = model.settingsOpen;
 const plans = model.plans;
 const openPlanId = model.openPlanId;
@@ -108,18 +119,17 @@ const searchFocusGoal = model.searchFocusGoal;
 const canUndo = model.canUndo;
 const canRedo = model.canRedo;
 
-const passwordForm = useTemplateRef<HTMLFormElement>("passwordForm");
-const emailForm = useTemplateRef<HTMLFormElement>("emailForm");
-const passwordRoot = useTemplateRef<HTMLElement>("passwordRoot");
 const settingsRoot = useTemplateRef<HTMLElement>("settingsRoot");
-let passwordReturnFocus: HTMLElement | null = null;
 let settingsReturnFocus: HTMLElement | null = null;
 let cycleChromeReturnFocus: HTMLElement | null = null;
 const boardLeaf = useTemplateRef<{
   ensureGoalVisible: (goal: string) => void;
 } | null>("boardLeaf");
 const plansMenuOpen = ref(false);
-const overflowOpen = ref(false);
+const markMenuOpen = ref(false);
+const theme = ref<ThemeId>(loadTheme(browserThemeStorage()));
+const visibilityEpoch = ref(0);
+const planVisibilityStorage = browserPlanVisibilityStorage();
 const inspectedCycle = ref<string | null>(null);
 const endpointCycle = ref<string | null>(null);
 const devMode = new URLSearchParams(window.location.search).get("dev") === "1";
@@ -127,7 +137,12 @@ const searchOpen = ref(false);
 const trayChrome = useTemplateRef<{
   focusSearch: () => void;
 } | null>("trayChrome");
-const barRoot = useTemplateRef<HTMLElement>("barRoot");
+const topBar = useTemplateRef<{
+  markTrigger: HTMLButtonElement | null;
+  plansTrigger: HTMLButtonElement | null;
+}>("topBar");
+const markTrigger = computed(() => topBar.value?.markTrigger ?? null);
+const plansTrigger = computed(() => topBar.value?.plansTrigger ?? null);
 let stopInspect: (() => void) | null = null;
 let stopEndpoints: (() => void) | null = null;
 let stopSchedule: (() => void) | null = null;
@@ -142,16 +157,20 @@ const actions = computed(() => actionsRef.value);
 const planId = computed(() => plan.value?.plan ?? null);
 const planName = computed(() => plan.value?.name ?? "");
 const planVisible = computed(() => plan.value !== null);
-const focusLabel = computed(() => (focusOpen.value ? "Focus" : "Plan"));
-const focusToggleLabel = computed(() =>
-  focusOpen.value ? "Close Focus" : "Open Focus",
-);
-const noticeRole = computed(() => {
-  if (noticeTone.value === "clear" || noticeText.value.length === 0)
-    return undefined;
-  if (noticeTone.value === "error") return "alert";
-  return "status";
+const surface = computed((): "calendar" | "focus" | "review" => {
+  if (reviewCycle.value !== null) return "review";
+  if (focusOpen.value) return "focus";
+  return "calendar";
 });
+const openPlanVisibility = computed((): PlanVisibility => {
+  void visibilityEpoch.value;
+  const open = openPlanId.value;
+  if (open === null) return "show";
+  return loadPlanVisibility(open, planVisibilityStorage);
+});
+const tracksAvailable = computed(
+  () => planVisible.value && !focusOpen.value && reviewCycle.value === null,
+);
 const cycleChromeOpen = computed(
   () => inspectedCycle.value !== null || endpointCycle.value !== null,
 );
@@ -163,7 +182,6 @@ const boardOverlayOpen = computed(
     inspectedCycle.value !== null ||
     endpointCycle.value !== null ||
     tracksOpen.value ||
-    passwordOpen.value ||
     settingsOpen.value,
 );
 const showTrayChrome = computed(
@@ -207,6 +225,7 @@ const searchMatchIndex = computed(() => {
 watch(planVisible, (visible) => {
   if (!visible) {
     plansMenuOpen.value = false;
+    markMenuOpen.value = false;
     tracksOpen.value = false;
   }
 });
@@ -214,7 +233,9 @@ watch(planVisible, (visible) => {
 watch(mode, (next) => {
   if (next !== "workspace") {
     plansMenuOpen.value = false;
+    markMenuOpen.value = false;
     tracksOpen.value = false;
+    settingsOpen.value = false;
   }
 });
 
@@ -224,7 +245,7 @@ watch(focusOpen, (open) => {
     tracksOpen.value = false;
     inspectedCycle.value = null;
     endpointCycle.value = null;
-    overflowOpen.value = false;
+    markMenuOpen.value = false;
   }
 });
 
@@ -234,27 +255,20 @@ watch(reviewCycle, (cycle) => {
   tracksOpen.value = false;
   inspectedCycle.value = null;
   endpointCycle.value = null;
-  overflowOpen.value = false;
-});
-
-watch(passwordOpen, async (open) => {
-  if (open) {
-    passwordReturnFocus = rememberFocus();
-    await nextTick();
-    const root = passwordRoot.value;
-    if (root !== null) focusFirst(root);
-    return;
-  }
-  restoreFocus(passwordReturnFocus);
-  passwordReturnFocus = null;
+  markMenuOpen.value = false;
 });
 
 watch(settingsOpen, async (open) => {
   if (open) {
-    settingsReturnFocus = rememberFocus();
+    const previous = rememberFocus();
+    settingsReturnFocus =
+      previous !== null && previous.closest("#mark-menu") !== null
+        ? markTrigger.value
+        : previous;
     await nextTick();
-    const root = settingsRoot.value;
-    if (root !== null) focusFirst(root);
+    const layer = settingsRoot.value;
+    const dialog = layer?.querySelector(".wt-modal");
+    if (dialog instanceof HTMLElement) focusFirst(dialog);
     return;
   }
   restoreFocus(settingsReturnFocus);
@@ -314,47 +328,12 @@ function onLogOut(): void {
   actions.value?.logOut();
 }
 
-function onTogglePassword(): void {
-  const next = !passwordOpen.value;
-  passwordOpen.value = next;
-  if (next) dismissChrome("account");
+function onPasswordSubmit(currentPassword: string, newPassword: string): void {
+  actions.value?.changePassword(currentPassword, newPassword);
 }
 
-function onPasswordKey(event: KeyboardEvent): void {
-  const root = passwordRoot.value;
-  if (root !== null) trapTabKey(event, root);
-  if (!consumeEscape(event)) return;
-  passwordOpen.value = false;
-}
-
-function onSettingsKey(event: KeyboardEvent): void {
-  const root = settingsRoot.value;
-  if (root !== null) trapTabKey(event, root);
-  if (!consumeEscape(event)) return;
-  settingsOpen.value = false;
-}
-
-function onToggleOverflow(): void {
-  const next = !overflowOpen.value;
-  overflowOpen.value = next;
-  if (next) dismissChrome("overflow");
-}
-
-function onPasswordSubmit(event: Event): void {
-  event.preventDefault();
-  const form = passwordForm.value;
-  if (form === null) return;
-  actions.value?.changePassword(
-    fieldValue(form, "currentPassword"),
-    fieldValue(form, "newPassword"),
-  );
-}
-
-function onEmailSubmit(event: Event): void {
-  event.preventDefault();
-  const form = emailForm.value;
-  if (form === null) return;
-  actions.value?.requestEmailChange(fieldValue(form, "email"));
+function onEmailSubmit(email: string): void {
+  actions.value?.requestEmailChange(email);
 }
 
 function onOpenPlan(next: string): void {
@@ -365,12 +344,54 @@ function onCreatePlan(name: string): void {
   actions.value?.createPlan(name);
 }
 
-function onToggleFocus(): void {
-  bus.publish({ kind: "toggleFocus" });
+function onSetSurface(next: "calendar" | "focus"): void {
+  const wantFocus = next === "focus";
+  if (focusOpen.value === wantFocus) return;
+  bus.publish({ kind: "setFocus", open: wantFocus });
 }
 
-function onJumpNow(): void {
-  bus.publish({ kind: "jumpToNow" });
+function visibilityOf(plan: string): PlanVisibility {
+  void visibilityEpoch.value;
+  return loadPlanVisibility(plan, planVisibilityStorage);
+}
+
+function onSetVisibility(plan: string, visibility: PlanVisibility): void {
+  savePlanVisibility(plan, visibility, planVisibilityStorage);
+  visibilityEpoch.value += 1;
+}
+
+function chooseTheme(next: ThemeId): void {
+  const previous = theme.value;
+  if (previous === next) return;
+  persistAndApplyTheme(document, next);
+  theme.value = next;
+  model.undoStack.push({
+    label: "Theme",
+    undo: () => {
+      persistAndApplyTheme(document, previous);
+      theme.value = previous;
+    },
+    redo: () => {
+      persistAndApplyTheme(document, next);
+      theme.value = next;
+    },
+  });
+}
+
+function onToggleMark(): void {
+  const next = !markMenuOpen.value;
+  markMenuOpen.value = next;
+  if (next) dismissChrome("mark");
+}
+
+function onOpenSettings(): void {
+  markMenuOpen.value = false;
+  settingsOpen.value = true;
+  dismissChrome("settings");
+}
+
+function clearNotice(): void {
+  model.clearNotice();
 }
 
 function onUndo(): void {
@@ -382,20 +403,12 @@ function onRedo(): void {
 }
 
 function dismissChrome(
-  keep:
-    | "plans"
-    | "tracks"
-    | "settings"
-    | "account"
-    | "overflow"
-    | "cycle"
-    | "endpoints",
+  keep: "plans" | "tracks" | "settings" | "mark" | "cycle" | "endpoints",
 ): void {
   if (keep !== "plans") plansMenuOpen.value = false;
   if (keep !== "tracks") tracksOpen.value = false;
   if (keep !== "settings") settingsOpen.value = false;
-  if (keep !== "account") passwordOpen.value = false;
-  if (keep !== "overflow") overflowOpen.value = false;
+  if (keep !== "mark") markMenuOpen.value = false;
   if (keep !== "cycle") inspectedCycle.value = null;
   if (keep !== "endpoints") endpointCycle.value = null;
 }
@@ -405,21 +418,24 @@ function onPlansMenu(open: boolean): void {
   if (open) dismissChrome("plans");
 }
 
+function onOpenTracks(): void {
+  plansMenuOpen.value = false;
+  onToggleTracks();
+}
+
 function onHistoryKey(event: KeyboardEvent): void {
   if (event.key === "Escape" && mode.value === "workspace") {
     if (topModalOpen()) return;
     const chromeOpen =
       plansMenuOpen.value ||
-      overflowOpen.value ||
-      passwordOpen.value ||
+      markMenuOpen.value ||
       settingsOpen.value ||
       tracksOpen.value ||
       inspectedCycle.value !== null ||
       endpointCycle.value !== null;
     if (chromeOpen) {
       plansMenuOpen.value = false;
-      overflowOpen.value = false;
-      passwordOpen.value = false;
+      markMenuOpen.value = false;
       settingsOpen.value = false;
       tracksOpen.value = false;
       inspectedCycle.value = null;
@@ -456,31 +472,11 @@ function onBarPointer(event: PointerEvent): void {
   const target = event.target;
   if (!(target instanceof Node)) return;
   if (topModalHoldsPointer(target)) return;
-  const bar = barRoot.value;
-  if (overflowOpen.value && bar !== null && !bar.contains(target)) {
-    overflowOpen.value = false;
-  }
   if (tracksOpen.value) {
     const panel = document.getElementById("tracks-panel");
     if (panel !== null && !panel.contains(target)) {
       const trigger = document.getElementById("show-tracks");
       if (trigger === null || !trigger.contains(target)) tracksOpen.value = false;
-    }
-  }
-  if (passwordOpen.value) {
-    const panel = document.getElementById("password-panel");
-    if (panel !== null && !panel.contains(target)) {
-      const trigger = document.getElementById("show-password");
-      if (trigger === null || !trigger.contains(target))
-        passwordOpen.value = false;
-    }
-  }
-  if (settingsOpen.value) {
-    const panel = document.getElementById("experiments-panel");
-    if (panel !== null && !panel.contains(target)) {
-      const trigger = document.getElementById("show-settings");
-      if (trigger === null || !trigger.contains(target))
-        settingsOpen.value = false;
     }
   }
   if (reviewCycle.value !== null) {
@@ -557,12 +553,6 @@ onBeforeUnmount(() => {
   stopPlaceCycle?.();
   stopPlaceCycle = null;
 });
-
-function onToggleSettings(): void {
-  const next = !settingsOpen.value;
-  settingsOpen.value = next;
-  if (next) dismissChrome("settings");
-}
 
 function onToggleTracks(): void {
   if (focusOpen.value) return;
@@ -826,15 +816,6 @@ function onReviewPunt(goal: string): void {
   });
 }
 
-function fieldValue(form: HTMLFormElement, name: string): string {
-  const element = form.elements.namedItem(name);
-  if (
-    element instanceof HTMLInputElement ||
-    element instanceof HTMLTextAreaElement
-  )
-    return element.value;
-  return "";
-}
 </script>
 
 <template>
@@ -844,146 +825,73 @@ function fieldValue(form: HTMLFormElement, name: string): string {
     :data-focus="focusOpen ? 'open' : 'closed'"
     :style="{ '--focus-chrono-tracks': String(Math.max(tracks.length, 1)) }"
   >
-    <header ref="barRoot" class="bar" :data-menu="overflowOpen ? 'open' : 'closed'">
-      <div class="bar-start">
-        <p class="brand-mark" aria-hidden="true">W</p>
-        <p class="brand">Whorlytail</p>
-        <div
-          class="bar-main"
-          id="session-actions"
-          :hidden="mode !== 'workspace'"
-        >
-          <PlansMenu
-            v-if="planVisible"
-            :plans="plans"
-            :open-plan-id="openPlanId"
-            :menu-open="plansMenuOpen"
-            @update:menu-open="onPlansMenu"
-            @open-plan="onOpenPlan"
-            @create-plan="onCreatePlan"
-          />
-          <template v-if="planVisible">
-            <p class="mode-label visually-hidden" id="plan-mode">{{ focusLabel }}</p>
-            <button
-              type="button"
-              id="focus-toggle"
-              class="primary-act"
-              :aria-pressed="focusOpen ? 'true' : 'false'"
-              :aria-label="focusToggleLabel"
-              @click="onToggleFocus"
-            >
-              <span class="focus-label-long">{{ focusToggleLabel }}</span>
-              <span class="focus-label-short">{{
-                focusOpen ? "Close" : "Focus"
-              }}</span>
-            </button>
-          </template>
-        </div>
-      </div>
-      <div
-        class="bar-rest"
-        id="bar-overflow"
-        :hidden="mode !== 'workspace'"
-        :data-open="overflowOpen ? 'true' : 'false'"
-      >
-        <div v-if="planVisible" class="bar-tools">
-          <button type="button" id="jump-now" class="ghost" @click="onJumpNow">
-            Jump to now
-          </button>
-          <button
-            type="button"
-            id="undo"
-            class="ghost quiet-history"
-            :disabled="!canUndo"
-            @click="onUndo"
-          >
-            Undo
-          </button>
-          <button
-            type="button"
-            id="redo"
-            class="ghost quiet-history"
-            :disabled="!canRedo"
-            @click="onRedo"
-          >
-            Redo
-          </button>
-          <button
-            type="button"
-            id="show-tracks"
-            class="ghost"
-            :hidden="focusOpen"
-            :aria-pressed="tracksOpen ? 'true' : 'false'"
-            @click="onToggleTracks"
-          >
-            Tracks
-          </button>
-          <button
-            v-if="devMode"
-            type="button"
-            id="show-settings"
-            class="ghost"
-            :aria-pressed="settingsOpen ? 'true' : 'false'"
-            @click="onToggleSettings"
-          >
-            Settings
-          </button>
-        </div>
-        <div class="bar-session">
-          <p v-if="overflowOpen && who !== null" class="who-menu">
-            Signed in as {{ who }}
-          </p>
-          <button
-            type="button"
-            id="show-password"
-            class="ghost"
-            :aria-expanded="passwordOpen ? 'true' : 'false'"
-            aria-controls="password-panel"
-            @click="onTogglePassword"
-          >
-            Account
-          </button>
-          <button type="button" id="logout" class="ghost" @click="onLogOut">
-            Log out
-          </button>
-        </div>
-      </div>
-      <p class="who" id="who" :hidden="mode !== 'workspace'">
-        <template v-if="who !== null">Signed in as {{ who }}</template>
-      </p>
-      <button
-        v-if="mode === 'workspace'"
-        type="button"
-        class="ghost bar-overflow-trigger"
-        :aria-expanded="overflowOpen ? 'true' : 'false'"
-        aria-controls="bar-overflow"
-        @click="onToggleOverflow"
-      >
-        Menu
-      </button>
-    </header>
-
-    <div class="notice-stack" id="notice-stack">
-      <p class="notice" id="notice" :role="noticeRole">
-        <template v-if="noticeUndo">
-          {{ noticeText }} ·
-          <button
-            type="button"
-            id="notice-undo"
-            class="notice-undo"
-            @click="onUndo"
-          >
-            Undo
-          </button>
-        </template>
-        <template v-else>{{ noticeText }}</template>
-      </p>
-      <p class="retry-row" id="retry-row" :hidden="!retryVisible">
-        <button type="button" id="retry-load" class="primary-act" @click="onRetryLoad">
-          Retry
-        </button>
-      </p>
+    <div v-if="mode === 'workspace'" class="bar-slot">
+      <WtTopBar
+        ref="topBar"
+        :mark-open="markMenuOpen"
+        :plans-open="plansMenuOpen"
+        :surface="surface"
+        :can-undo="canUndo"
+        :can-redo="canRedo"
+        :offline-queued="0"
+        :beacon-calendar="false"
+        @toggle-mark="onToggleMark"
+        @toggle-plans="onPlansMenu(!plansMenuOpen)"
+        @set-surface="onSetSurface"
+        @undo="onUndo"
+        @redo="onRedo"
+      />
+      <MarkMenu
+        :open="markMenuOpen"
+        :who="who"
+        :theme="theme"
+        :trigger="markTrigger"
+        @close="markMenuOpen = false"
+        @open-settings="onOpenSettings"
+        @choose-theme="chooseTheme"
+        @sign-out="onLogOut"
+      />
+      <PlansMenu
+        :plans="plans"
+        :open-plan-id="openPlanId"
+        :menu-open="plansMenuOpen"
+        :visibility-of="visibilityOf"
+        :tracks-available="tracksAvailable"
+        :trigger="plansTrigger"
+        @update:menu-open="onPlansMenu"
+        @open-plan="onOpenPlan"
+        @create-plan="onCreatePlan"
+        @set-visibility="onSetVisibility"
+        @open-tracks="onOpenTracks"
+      />
     </div>
+
+    <WtBanner
+      v-if="noticeTone === 'error' && noticeText.length > 0"
+      id="notice"
+      :message="noticeText"
+      :retryable="retryVisible"
+      @retry="onRetryLoad"
+      @dismiss="clearNotice"
+    />
+    <p
+      v-else-if="retryVisible"
+      class="retry-row"
+      id="retry-row"
+    >
+      <button type="button" id="retry-load" class="primary-act" @click="onRetryLoad">
+        Retry now
+      </button>
+    </p>
+    <WtToast
+      v-if="noticeTone !== 'error' && noticeText.length > 0"
+      id="notice"
+      :message="noticeText"
+      undo-label="Undo"
+      :undoable="noticeUndo"
+      @undo="onUndo"
+      @dismiss="clearNotice"
+    />
 
     <main class="stage">
       <div class="boot" id="session-boot" :hidden="mode !== 'boot'">
@@ -991,7 +899,10 @@ function fieldValue(form: HTMLFormElement, name: string): string {
       </div>
 
       <div class="auth" id="auth" :hidden="mode !== 'auth'">
-        <h1 class="auth-brand">Whorlytail</h1>
+        <h1 class="auth-brand">
+          <WtIcon name="mark" :size-px="28" />
+          Whorlytail
+        </h1>
         <AuthPanel
           :key="authClearToken"
           :reset-token="resetToken"
@@ -1008,80 +919,6 @@ function fieldValue(form: HTMLFormElement, name: string): string {
         :hidden="mode !== 'workspace'"
         :data-plans-version="plansVersionAttr"
       >
-        <section
-          ref="passwordRoot"
-          class="password-hud"
-          id="password-panel"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="password-title"
-          :hidden="!passwordOpen"
-          @keydown="onPasswordKey"
-        >
-          <header class="password-hud-header">
-            <h2 id="password-title">Account</h2>
-            <button
-              type="button"
-              class="ghost"
-              @click="passwordOpen = false"
-            >
-              Close
-            </button>
-          </header>
-          <p class="password-copy">
-            <template v-if="verifiedEmail !== null"
-              >Verified email: {{ verifiedEmail }}</template
-            >
-            <template v-else
-              >Add a verified email to unlock self-serve password reset.</template
-            >
-          </p>
-          <div class="password-hud-forms">
-            <form
-              id="email-form"
-              ref="emailForm"
-              aria-label="Email address"
-              @submit="onEmailSubmit"
-            >
-              <h3>Email</h3>
-              <label
-                >Email
-                <input
-                  name="email"
-                  type="email"
-                  autocomplete="email"
-                  required
-              /></label>
-              <button type="submit" class="primary-act">Send confirmation</button>
-            </form>
-            <form
-              id="password-form"
-              ref="passwordForm"
-              aria-label="Change password"
-              @submit="onPasswordSubmit"
-            >
-              <h3>Password</h3>
-              <label
-                >Current password
-                <input
-                  name="currentPassword"
-                  type="password"
-                  autocomplete="current-password"
-                  required
-              /></label>
-              <label
-                >New password
-                <input
-                  name="newPassword"
-                  type="password"
-                  autocomplete="new-password"
-                  required
-              /></label>
-              <button type="submit" class="primary-act">Save password</button>
-            </form>
-          </div>
-        </section>
-
         <PlanSetup
           v-if="!planVisible"
           :plans="plans"
@@ -1096,6 +933,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
           :data-plan="planId ?? undefined"
           :data-focus="focusOpen ? 'open' : 'closed'"
           :data-backlog-version="backlogVersionAttr"
+          :data-plan-visibility="openPlanVisibility"
         >
           <h2 id="plan-heading" class="visually-hidden">{{ planName }}</h2>
           <p class="saving" id="plan-saving" :hidden="planPhase !== 'saving'">
@@ -1104,30 +942,6 @@ function fieldValue(form: HTMLFormElement, name: string): string {
           <p class="saving" id="plan-loading" :hidden="planPhase !== 'loading'">
             Loading goals…
           </p>
-          <section
-            v-if="devMode"
-            ref="settingsRoot"
-            class="settings-hud"
-            id="experiments-panel"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="settings-title"
-            :hidden="!settingsOpen"
-            @keydown="onSettingsKey"
-          >
-            <header class="settings-hud-header">
-              <h2 id="settings-title">Settings</h2>
-              <button
-                type="button"
-                class="ghost"
-                @click="settingsOpen = false"
-              >
-                Close
-              </button>
-            </header>
-            <DoExperimentsPanel v-model="experiments" />
-          </section>
-
           <TracksPanel
             v-if="showTracksPanel && planId !== null && zone !== null"
             :plan="planId"
@@ -1174,6 +988,7 @@ function fieldValue(form: HTMLFormElement, name: string): string {
               :focus-open="focusOpen"
               :overlay-open="boardOverlayOpen"
               :paint="boardPaint"
+              :theme="theme"
               @columns="onBoardColumns"
             >
               <div
@@ -1311,5 +1126,27 @@ function fieldValue(form: HTMLFormElement, name: string): string {
         </section>
       </div>
     </main>
+
+    <div
+      v-if="settingsOpen"
+      id="settings-panel"
+      ref="settingsRoot"
+      class="wt-settings-layer"
+    >
+      <SettingsModal
+        :theme="theme"
+        :who="who"
+        :verified-email="verifiedEmail"
+        :time-zone="timeZone"
+        :experiments="experiments"
+        :show-experiments="devMode"
+        @close="settingsOpen = false"
+        @choose-theme="chooseTheme"
+        @sign-out="onLogOut"
+        @request-email="onEmailSubmit"
+        @change-password="onPasswordSubmit"
+        @update:experiments="experiments = $event"
+      />
+    </div>
   </div>
 </template>

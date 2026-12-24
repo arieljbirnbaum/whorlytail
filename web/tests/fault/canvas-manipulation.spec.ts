@@ -3,8 +3,10 @@ import {
   addGoal,
   createPlan,
   deleteDatabase,
+  openTracks,
   resetHarness,
   signUp,
+  toastUndo,
   waitForBacklogSettled,
   waitForSignedOutShell,
 } from "../helpers/harness.ts";
@@ -53,7 +55,7 @@ test("Enter on focused notice Undo reverses the last mutation", async ({
   await expect.poll(async () => version(page)).toBeGreaterThan(beforeSchedule);
   await expect(page.locator("#notice")).toContainText("Scheduled");
 
-  const undo = page.locator("#notice-undo");
+  const undo = toastUndo(page);
   await undo.focus();
   await expect(undo).toBeFocused();
   await page.keyboard.press("Enter");
@@ -93,7 +95,7 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
   await page.mouse.up();
   await expect.poll(async () => version(page)).toBeGreaterThan(beforeSchedule);
   await expect(page.locator("#notice")).toContainText("Scheduled");
-  await page.locator("#notice-undo").click();
+  await toastUndo(page).click();
   await waitForBacklogSettled(page);
   await expect(page.locator("#plan-board")).toHaveAttribute(
     "data-occupant-x",
@@ -150,7 +152,7 @@ test("Plan canvas schedules by drag, creates cycles, and edits precise endpoints
   await expect.poll(async () => version(page)).toBeGreaterThan(beforeCreate);
   await waitForBacklogSettled(page);
 
-  await page.locator("#show-tracks").click();
+  await openTracks(page);
   const panel = page.locator("#tracks-panel");
   await expect(panel.locator(".cycle-row")).toHaveCount(2);
   await expect(panel.locator('input[type="datetime-local"]')).toHaveCount(0);
@@ -203,7 +205,7 @@ test("outside click dismisses the endpoint popover without creating a cycle", as
   await page.waitForTimeout(400);
   await expect.poll(async () => version(page)).toBe(beforeDismiss);
 
-  await page.locator("#show-tracks").click();
+  await openTracks(page);
   await expect(page.locator("#tracks-panel").locator(".cycle-row")).toHaveCount(
     1,
   );

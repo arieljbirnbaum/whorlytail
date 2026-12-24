@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { captureNewGoalFromFab, resetHarness } from "../helpers/harness.ts";
+import {
+  calendarSurface,
+  captureNewGoalFromFab,
+  focusSurface,
+  markTrigger,
+  resetHarness,
+} from "../helpers/harness.ts";
 
 let invite = "";
 const password = "long-enough-password";
@@ -44,7 +50,7 @@ test("paints Do bands for ready, blocked, and finished goals", async ({
   await expect(page.locator("#goal-edit-modal")).toBeHidden();
 
   await openFocus(page);
-  await expect(page.locator("#plan-mode")).toHaveText("Focus");
+  await expect(focusSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#do-now-anchor")).toBeAttached();
   const ready = await articleWithTitle(page, "Ready");
   const blocked = await articleWithTitle(page, "Blocked");
@@ -157,7 +163,7 @@ test("marks current-cycle prominence after schedule seeding", async ({
   }
   await request.post("/__test/clear-log");
   await page.reload();
-  await expect(page.getByText("Signed in as ada")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
   await openFocus(page);
@@ -190,8 +196,9 @@ test("settings experiments stay behind the dev flag until opened", async ({
   await signUp(page, "ada");
   await createPlan(page, "Home");
   await addGoal(page, "Alpha", "First");
-  await expect(page.locator("#experiments-panel")).toBeHidden();
-  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.locator("#experiments-panel")).toHaveCount(0);
+  await markTrigger(page).click();
+  await page.locator("#show-settings").click();
   await expect(page.locator("#experiments-panel")).toBeVisible();
   await expect(
     page.getByRole("form", { name: "Do experiments" }),
@@ -207,17 +214,19 @@ test("settings experiments stay behind the dev flag until opened", async ({
   ).toHaveValue("oneGoalThenSignpost");
 
   await page.goto("/app/");
-  await expect(page.getByText("Signed in as ada")).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
-  await expect(page.getByRole("button", { name: "Settings" })).toHaveCount(0);
+  await markTrigger(page).click();
+  await page.locator("#show-settings").click();
+  await expect(page.locator("#settings-panel")).toBeVisible();
   await expect(page.locator("#experiments-panel")).toHaveCount(0);
 });
 
 test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {
   await signUp(page, "ada");
   await createPlan(page, "Home");
-  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#plan-board")).toHaveAttribute(
     "data-mode",
     "calendar",
@@ -240,7 +249,7 @@ test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {
     })
     .toBeGreaterThan(200);
   await openFocus(page);
-  await expect(page.locator("#plan-mode")).toHaveText("Focus");
+  await expect(focusSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#plan-board")).toHaveAttribute(
     "data-mode",
     "chronometer",
@@ -274,7 +283,7 @@ async function signUp(page: Page, username: string): Promise<void> {
   await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
-  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
 }
@@ -287,26 +296,20 @@ async function createPlan(page: Page, name: string): Promise<void> {
 }
 
 async function closeFocusForPlanning(page: Page): Promise<void> {
-  const toggle = page.locator("#focus-toggle");
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-pressed")) === "true")
-    await activateFocusToggle(page);
-  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  const focus = focusSurface(page);
+  await expect(focus).toBeVisible();
+  if ((await focus.getAttribute("aria-pressed")) === "true")
+    await calendarSurface(page).dispatchEvent("click");
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 async function openFocus(page: Page): Promise<void> {
-  const toggle = page.locator("#focus-toggle");
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-pressed")) !== "true")
-    await activateFocusToggle(page);
-  await expect(page.locator("#plan-mode")).toHaveText("Focus");
-}
-
-/** Dispatch click on the control itself; pointer hit-tests flake under scene chrome in CI. */
-async function activateFocusToggle(page: Page): Promise<void> {
-  await expect(page.locator("#goal-edit-modal")).toHaveCount(0);
-  await page.locator("#focus-toggle").dispatchEvent("click");
+  const focus = focusSurface(page);
+  await expect(focus).toBeVisible();
+  if ((await focus.getAttribute("aria-pressed")) !== "true")
+    await focus.dispatchEvent("click");
+  await expect(focus).toHaveAttribute("aria-pressed", "true");
 }
 
 async function addGoal(

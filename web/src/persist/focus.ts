@@ -1,17 +1,17 @@
+import {
+  browserKeyValueStorage,
+  type KeyValueStorage,
+  readStoredValue,
+  writeStoredValue,
+} from "./storage.ts";
+
 const prefix = "whorlytail.focusOpen.";
 
-export type FocusStorage = {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-};
+export type FocusStorage = KeyValueStorage;
 
 /** Browser localStorage when available; null in private mode or non-DOM hosts. */
 export function browserFocusStorage(): FocusStorage | null {
-  try {
-    return globalThis.localStorage;
-  } catch {
-    return null;
-  }
+  return browserKeyValueStorage();
 }
 
 /**
@@ -22,14 +22,9 @@ export function loadFocusOpen(
   plan: string,
   storage: FocusStorage | null,
 ): boolean {
-  if (storage === null) return false;
-  try {
-    const raw = storage.getItem(prefix + plan);
-    if (raw === "0") return false;
-    if (raw === "1") return true;
-  } catch {
-    /* private mode */
-  }
+  const raw = readStoredValue(storage, prefix + plan);
+  if (raw === "0") return false;
+  if (raw === "1") return true;
   return false;
 }
 
@@ -38,10 +33,5 @@ export function saveFocusOpen(
   open: boolean,
   storage: FocusStorage | null,
 ): void {
-  if (storage === null) return;
-  try {
-    storage.setItem(prefix + plan, open ? "1" : "0");
-  } catch {
-    /* private mode */
-  }
+  writeStoredValue(storage, prefix + plan, open ? "1" : "0");
 }

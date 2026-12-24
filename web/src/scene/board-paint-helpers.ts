@@ -1,10 +1,10 @@
+import { planAccentSolidCssVar } from "../design/plan-accent.ts";
 import type { DependencyEdge } from "../domain/dependencies.ts";
 import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import { goalTitleIsUntitled, goalTitleLabel } from "../ui/labels.ts";
-import { PLAN_TINT_VARS, planTintSlot } from "./plan-signals.ts";
 import { CALENDAR_NARROW_VIEWPORT_PX } from "./projection.ts";
 
 export type BoardPaintInput = {
@@ -81,26 +81,30 @@ export function cssHex(name: string): number {
   const raw = getComputedStyle(document.documentElement)
     .getPropertyValue(name)
     .trim();
-  const match = /^#([\da-fA-F]{6})$/.exec(raw);
-  const digits = match?.[1];
-  if (digits === undefined) {
-    throw new Error(`${name} is not a 6-digit hex color`);
+  const six = /^#([\da-fA-F]{6})$/.exec(raw);
+  const sixDigits = six?.[1];
+  if (sixDigits !== undefined) return Number.parseInt(sixDigits, 16);
+  const three = /^#([\da-fA-F]{3})$/.exec(raw);
+  const threeDigits = three?.[1];
+  if (threeDigits !== undefined) {
+    const red = threeDigits[0];
+    const green = threeDigits[1];
+    const blue = threeDigits[2];
+    if (red === undefined || green === undefined || blue === undefined) {
+      throw new Error(`${name} is not a hex color`);
+    }
+    return Number.parseInt(`${red}${red}${green}${green}${blue}${blue}`, 16);
   }
-  return Number.parseInt(digits, 16);
+  throw new Error(`${name} is not a hex color`);
 }
 
 export function planTintForPlan(planId: string): number {
-  const name = PLAN_TINT_VARS[planTintSlot(planId)];
-  if (name === undefined) return cssHex("--wt-plan-tint-0");
-  return cssHex(name);
+  return cssHex(planAccentSolidCssVar(planId));
 }
 
 export function planTintForTrack(planId: string, trackIndex: number): number {
-  const slot =
-    (planTintSlot(planId) + Math.max(0, trackIndex)) % PLAN_TINT_VARS.length;
-  const name = PLAN_TINT_VARS[slot];
-  if (name === undefined) return cssHex("--wt-plan-tint-0");
-  return cssHex(name);
+  void trackIndex;
+  return planTintForPlan(planId);
 }
 
 export function occupantsInCycle(input: {

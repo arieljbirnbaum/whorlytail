@@ -1,9 +1,13 @@
 import "./app.css";
 import { ClientApp } from "./app/app.ts";
+import { bootTheme, mountIconSprite } from "./design/mount.ts";
 import { type ClientConfig, clientConfigSchema } from "./protocol/index.ts";
 import { createView } from "./view.ts";
 
+bootTheme(document);
+
 const view = createView(document);
+mountIconSprite(document);
 
 void loadConfig(`${import.meta.env.BASE_URL}config.json`)
   .then((config) => new ClientApp(config, view).start())

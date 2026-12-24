@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  calendarSurface,
   captureNewGoalFromFab,
   closeFocusForPlanning,
   createPlan,
@@ -7,6 +8,7 @@ import {
   openGoalEdit,
   resetHarness,
   signUp,
+  undoButton,
   waitForSignedOutShell,
 } from "../helpers/harness.ts";
 
@@ -25,9 +27,7 @@ test.beforeEach(async ({ page, request }) => {
   await waitForSignedOutShell(page);
 });
 
-test("goal card covers the header so Schedule and Close stay hittable", async ({
-  page,
-}) => {
+test("goal card leaves Undo and the top bar hittable", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
   await captureNewGoalFromFab(page, "Seed goal", "");
@@ -35,21 +35,19 @@ test("goal card covers the header so Schedule and Close stay hittable", async ({
   const card = page.locator("#goal-edit-modal");
   await expect(card).toBeVisible();
   const headerCovered = await page.evaluate(() => {
-    const focus = document.querySelector("#focus-toggle");
-    if (!(focus instanceof HTMLElement)) return false;
-    const box = focus.getBoundingClientRect();
+    const undo = document.querySelector('.wt-topbar button[aria-label="Undo"]');
+    if (!(undo instanceof HTMLElement)) return true;
+    const box = undo.getBoundingClientRect();
     const top = document.elementFromPoint(
       box.left + box.width / 2,
       box.top + box.height / 2,
     );
-    if (!(top instanceof Element)) return false;
+    if (!(top instanceof Element)) return true;
     return top.closest("#goal-edit-modal") !== null;
   });
-  expect(headerCovered).toBe(true);
-  await expect(page.locator("#focus-toggle")).toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
+  expect(headerCovered).toBe(false);
+  await expect(undoButton(page)).toBeVisible();
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(card).toBeVisible();
   const scheduleHit = await page.evaluate(() => {
     const chip = document.querySelector("#goal-edit-schedule");
@@ -80,7 +78,7 @@ test("goal card covers the header so Schedule and Close stay hittable", async ({
   expect(closeHit).toBe(true);
   await card.getByRole("button", { name: "Close" }).click();
   await expect(card).toBeHidden();
-  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
 });
 
 test("captures a goal from the title with Enter and keeps the card on screen", async ({

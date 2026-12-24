@@ -3,7 +3,9 @@ import {
   addGoal,
   createPlan,
   deleteDatabase,
+  markTrigger,
   openGoalEdit,
+  openTracks,
   resetHarness,
   signUp,
   waitForBacklogSettled,
@@ -54,7 +56,7 @@ test("cycle card and endpoint popover dismiss with Escape, outside click, Tab tr
 
   await page.keyboard.press("Enter");
   await expect(card).toBeVisible();
-  await page.locator("#who").click();
+  await markTrigger(page).click();
   await expect(card).toBeHidden();
 
   await canvas.focus();
@@ -73,7 +75,7 @@ test("cycle card and endpoint popover dismiss with Escape, outside click, Tab tr
   await expect(card).toBeVisible();
   await page.locator("#cycle-card-range").click();
   await expect(popover).toBeVisible();
-  await page.locator("#who").click();
+  await markTrigger(page).click();
   await expect(popover).toBeHidden();
   await expect(card).toBeHidden();
 });
@@ -127,7 +129,7 @@ test("clicks inside the teleported goal card do not dismiss tracks", async ({
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Ship notes", "");
-  await page.locator("#show-tracks").click();
+  await openTracks(page);
   await expect(page.locator("#tracks-panel")).toBeVisible();
   await openGoalEdit(page, "Ship notes");
   const modal = page.locator("#goal-edit-modal");

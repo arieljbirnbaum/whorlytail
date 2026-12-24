@@ -1,5 +1,11 @@
 import { expect, type Page, test } from "@playwright/test";
-import { resetHarness } from "../helpers/harness.ts";
+import {
+  calendarSurface,
+  focusSurface,
+  markTrigger,
+  plansTrigger,
+  resetHarness,
+} from "../helpers/harness.ts";
 
 let invite = "";
 const password = "long-enough-password";
@@ -26,7 +32,8 @@ test("Plan Tracks panel adds a track and keeps edit after structure exists", asy
   ).toBeVisible();
   await expect(page.getByText("calendar scene")).toHaveCount(0);
   await createPlan(page, "Home");
-  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
+  await plansTrigger(page).click();
   await expect(page.locator("#show-tracks")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add track" })).toBeVisible();
 
@@ -63,14 +70,18 @@ test("Plan Tracks panel adds a track and keeps edit after structure exists", asy
   // Persistent edit path remains after empty-state CTAs hide.
   await panel.getByRole("button", { name: "Close" }).click();
   await expect(panel).toBeHidden();
+  await plansTrigger(page).click();
   await page.locator("#show-tracks").click();
   await expect(page.locator("#tracks-panel")).toBeVisible();
   await expect(page.locator("#tracks-panel .tracks-row")).toHaveCount(1);
 
   await openFocus(page);
+  await plansTrigger(page).click();
   await expect(page.locator("#show-tracks")).toBeHidden();
   await expect(page.locator("#tracks-panel")).toBeHidden();
+  await page.keyboard.press("Escape");
   await closeFocusForPlanning(page);
+  await plansTrigger(page).click();
   await expect(page.locator("#show-tracks")).toBeVisible();
 });
 
@@ -79,6 +90,7 @@ test("Tracks panel can add a second track and remove an empty track", async ({
 }) => {
   await signUp(page, "ada");
   await createPlan(page, "Home");
+  await plansTrigger(page).click();
   await page.locator("#show-tracks").click();
   const panel = page.locator("#tracks-panel");
   await panel.locator("#tracks-add-track").click();
@@ -108,7 +120,7 @@ async function signUp(page: Page, username: string): Promise<void> {
   await form.getByLabel("Password", { exact: true }).fill(password);
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
-  await expect(page.getByText(`Signed in as ${username}`)).toBeVisible({
+  await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
 }
@@ -121,25 +133,20 @@ async function createPlan(page: Page, name: string): Promise<void> {
 }
 
 async function closeFocusForPlanning(page: Page): Promise<void> {
-  const toggle = page.locator("#focus-toggle");
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-pressed")) === "true")
-    await activateFocusToggle(page);
-  await expect(page.locator("#plan-mode")).toHaveText("Plan");
+  const focus = focusSurface(page);
+  await expect(focus).toBeVisible();
+  if ((await focus.getAttribute("aria-pressed")) === "true")
+    await calendarSurface(page).dispatchEvent("click");
+  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 async function openFocus(page: Page): Promise<void> {
-  const toggle = page.locator("#focus-toggle");
-  await expect(toggle).toBeVisible();
-  if ((await toggle.getAttribute("aria-pressed")) !== "true")
-    await activateFocusToggle(page);
-  await expect(page.locator("#plan-mode")).toHaveText("Focus");
-}
-
-async function activateFocusToggle(page: Page): Promise<void> {
-  await expect(page.locator("#goal-edit-modal")).toHaveCount(0);
-  await page.locator("#focus-toggle").dispatchEvent("click");
+  const focus = focusSurface(page);
+  await expect(focus).toBeVisible();
+  if ((await focus.getAttribute("aria-pressed")) !== "true")
+    await focus.dispatchEvent("click");
+  await expect(focus).toHaveAttribute("aria-pressed", "true");
 }
 
 async function waitForSignedOutShell(page: Page): Promise<void> {

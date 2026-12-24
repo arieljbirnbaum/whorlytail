@@ -175,13 +175,6 @@ export function planUnfinishedBusiness(input: {
   return targets;
 }
 
-export const PLAN_TINT_VARS: readonly string[] = [
-  "--wt-plan-tint-0",
-  "--wt-plan-tint-1",
-  "--wt-plan-tint-2",
-  "--wt-plan-tint-3",
-];
-
 export type PlanSignals = {
   readonly dues: readonly PlanDueAnchor[];
   readonly tensions: readonly PlanTensionEdge[];
@@ -243,15 +236,6 @@ export function ubTrackerPinX(input: {
   const laneLeft =
     input.nowTick.x - NOW_TICK_HALF - UB_NOW_LANE_GAP - UB_BADGE_HALF;
   return Math.min(input.basePinX, laneLeft);
-}
-
-export function planTintSlot(planId: string): number {
-  let hash = 2166136261;
-  for (let index = 0; index < planId.length; index += 1) {
-    hash ^= planId.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0) % PLAN_TINT_VARS.length;
 }
 
 function scheduleMap(

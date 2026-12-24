@@ -7,38 +7,41 @@ import {
   ref,
   watch,
 } from "vue";
+import { planAccentSolidVar } from "../design/plan-accent.ts";
 import type { PlanRecord } from "../domain/plans.ts";
+import type { PlanVisibility } from "../persist/plan-visibility.ts";
 import {
-  consumeEscape,
-  focusFirst,
-  rememberFocus,
-  restoreFocus,
-  trapTabKey,
-} from "../ui/overlay-a11y.ts";
+  bindPopover,
+  focusPopover,
+  type PopoverFocus,
+  rememberPopoverFocus,
+  restorePopoverFocus,
+} from "../ui/popover.ts";
 
 const props = defineProps<{
   plans: readonly PlanRecord[];
   openPlanId: string | null;
   menuOpen: boolean;
+  visibilityOf: (plan: string) => PlanVisibility;
+  tracksAvailable: boolean;
+  trigger: HTMLElement | null;
 }>();
 
 const emit = defineEmits<{
   openPlan: [plan: string];
   createPlan: [name: string];
+  setVisibility: [plan: string, visibility: PlanVisibility];
+  openTracks: [];
   "update:menuOpen": [open: boolean];
 }>();
 
 const createForm = ref<HTMLFormElement | null>(null);
-const root = ref<HTMLElement | null>(null);
 const panel = ref<HTMLElement | null>(null);
-let returnFocus: HTMLElement | null = null;
+const focusState: PopoverFocus = { current: null };
+let stopPopover: (() => void) | null = null;
 
 const orderedPlans = computed(() => [...props.plans].sort(comparePlans));
 const showEmpty = computed(() => orderedPlans.value.length === 0);
-const openPlan = computed(
-  () => orderedPlans.value.find((plan) => plan.plan === props.openPlanId) ?? null,
-);
-const triggerLabel = computed(() => openPlan.value?.name ?? "Plans");
 
 function onCreatePlan(event: Event): void {
   event.preventDefault();
@@ -56,50 +59,31 @@ function onOpenPlan(plan: string): void {
   emit("update:menuOpen", false);
 }
 
-function toggleMenu(): void {
-  emit("update:menuOpen", !props.menuOpen);
-}
-
-function onKey(event: KeyboardEvent): void {
-  if (!props.menuOpen) return;
-  const host = panel.value;
-  if (host !== null) trapTabKey(event, host);
-  if (!consumeEscape(event)) return;
-  emit("update:menuOpen", false);
-}
-
 watch(
   () => props.menuOpen,
   async (open) => {
     if (open) {
-      returnFocus = rememberFocus();
+      rememberPopoverFocus(focusState);
       await nextTick();
-      const host = panel.value;
-      if (host !== null) focusFirst(host);
+      await focusPopover(panel.value);
       return;
     }
-    restoreFocus(returnFocus);
-    returnFocus = null;
+    restorePopoverFocus(focusState);
   },
 );
 
-function onPointer(event: PointerEvent): void {
-  if (!props.menuOpen) return;
-  const target = event.target;
-  const host = root.value;
-  if (!(target instanceof Node) || host === null) return;
-  if (host.contains(target)) return;
-  emit("update:menuOpen", false);
-}
-
 onMounted(() => {
-  window.addEventListener("keydown", onKey);
-  window.addEventListener("pointerdown", onPointer);
+  stopPopover = bindPopover({
+    open: () => props.menuOpen,
+    panel: () => panel.value,
+    trigger: () => props.trigger,
+    close: () => emit("update:menuOpen", false),
+  });
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener("keydown", onKey);
-  window.removeEventListener("pointerdown", onPointer);
+  stopPopover?.();
+  stopPopover = null;
 });
 
 function fieldValue(form: HTMLFormElement, name: string): string {
@@ -119,54 +103,83 @@ function comparePlans(left: PlanRecord, right: PlanRecord): number {
   if (left.plan > right.plan) return 1;
   return 0;
 }
+
+function visPressed(
+  plan: string,
+  visibility: PlanVisibility,
+): "true" | "false" {
+  return props.visibilityOf(plan) === visibility ? "true" : "false";
+}
 </script>
 
 <template>
-  <div ref="root" class="plans-menu" id="plans-pane">
-    <button
-      type="button"
-      class="ghost plans-trigger"
-      id="plans-trigger"
-      :aria-expanded="menuOpen ? 'true' : 'false'"
-      aria-controls="plans-menu-panel"
-      @click="toggleMenu"
-    >
-      <span class="plans-trigger-name">{{ triggerLabel }}</span>
-      <span class="plans-chevron" aria-hidden="true">▾</span>
-    </button>
+  <div
+    v-if="menuOpen"
+    id="plans-menu-panel"
+    ref="panel"
+    class="wt-menu wt-plans-menu"
+    role="dialog"
+    aria-label="Plans"
+  >
+    <p v-show="showEmpty" class="empty">No plans yet.</p>
     <div
-      id="plans-menu-panel"
-      ref="panel"
-      class="plans-menu-panel"
-      :hidden="!menuOpen"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Plans"
+      v-for="plan in orderedPlans"
+      :key="plan.plan"
+      class="wt-plan-row"
     >
-      <h2>Plans</h2>
-      <p v-show="showEmpty" class="empty">No plans yet.</p>
-      <ul id="plan-list" class="plan-list">
-        <li v-for="plan in orderedPlans" :key="plan.plan">
-          <button
-            type="button"
-            class="plan-button"
-            :aria-current="plan.plan === openPlanId ? 'true' : undefined"
-            @click="onOpenPlan(plan.plan)"
-          >
-            <span class="plan-name">{{ plan.name }}</span>
-            <span class="plan-zone">{{ plan.effectiveTimeZone }}</span>
-          </button>
-        </li>
-      </ul>
-      <form
-        id="create-plan-form"
-        ref="createForm"
-        aria-label="Create plan"
-        @submit="onCreatePlan"
+      <button
+        type="button"
+        class="wt-plan-open"
+        :aria-current="plan.plan === openPlanId ? 'true' : undefined"
+        @click="onOpenPlan(plan.plan)"
       >
-        <label>Name <input name="name" required /></label>
-        <button type="submit" class="primary-act">Create plan</button>
-      </form>
+        <span
+          class="wt-plan-swatch"
+          :style="{ background: planAccentSolidVar(plan.plan) }"
+        />
+        <span class="plan-name">{{ plan.name }}</span>
+      </button>
+      <span class="wt-vis">
+        <button
+          type="button"
+          :aria-pressed="visPressed(plan.plan, 'show')"
+          @click="emit('setVisibility', plan.plan, 'show')"
+        >
+          Show
+        </button>
+        <button
+          type="button"
+          :aria-pressed="visPressed(plan.plan, 'dim')"
+          @click="emit('setVisibility', plan.plan, 'dim')"
+        >
+          Dim
+        </button>
+        <button
+          type="button"
+          :aria-pressed="visPressed(plan.plan, 'hide')"
+          @click="emit('setVisibility', plan.plan, 'hide')"
+        >
+          Hide
+        </button>
+      </span>
     </div>
+    <button
+      v-if="tracksAvailable"
+      type="button"
+      class="wt-menu-row"
+      id="show-tracks"
+      @click="emit('openTracks')"
+    >
+      Tracks
+    </button>
+    <form
+      id="create-plan-form"
+      ref="createForm"
+      aria-label="Create plan"
+      @submit="onCreatePlan"
+    >
+      <label>Name <input name="name" required /></label>
+      <button type="submit" class="wt-btn" data-kind="primary">Create plan</button>
+    </form>
   </div>
 </template>

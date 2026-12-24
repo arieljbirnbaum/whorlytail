@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useTemplateRef } from "vue";
 import WtIcon from "./WtIcon.vue";
 import WtSparkBeacon from "./WtSparkBeacon.vue";
 
@@ -19,15 +20,25 @@ const emit = defineEmits<{
   undo: [];
   redo: [];
 }>();
+
+const markTrigger = useTemplateRef<HTMLButtonElement>("markTrigger");
+const plansTrigger = useTemplateRef<HTMLButtonElement>("plansTrigger");
+
+defineExpose({
+  markTrigger,
+  plansTrigger,
+});
 </script>
 
 <template>
   <header class="wt-topbar">
     <div class="wt-topbar-left">
       <button
+        ref="markTrigger"
         type="button"
         class="wt-pill wt-mark-pill"
         :data-open="markOpen ? 'true' : 'false'"
+        :aria-expanded="markOpen ? 'true' : 'false'"
         aria-label="App menu"
         @click="emit('toggleMark')"
       >
@@ -35,9 +46,11 @@ const emit = defineEmits<{
         <WtIcon name="chevron" :size-px="12" class="wt-chevron" />
       </button>
       <button
+        ref="plansTrigger"
         type="button"
         class="wt-pill"
         :data-open="plansOpen ? 'true' : 'false'"
+        :aria-expanded="plansOpen ? 'true' : 'false'"
         @click="emit('togglePlans')"
       >
         Plans

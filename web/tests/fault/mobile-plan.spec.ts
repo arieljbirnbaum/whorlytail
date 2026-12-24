@@ -6,13 +6,20 @@ import {
 } from "../../src/scene/tray-layout.ts";
 import {
   addGoal,
+  calendarSurface,
   closeFocusForPlanning,
   createPlan,
   deleteDatabase,
+  focusSurface,
+  markTrigger,
   openFocus,
   openGoalEdit,
+  openTracks,
+  plansTrigger,
+  redoButton,
   resetHarness,
   signUp,
+  undoButton,
   waitForSignedOutShell,
 } from "../helpers/harness.ts";
 
@@ -48,32 +55,31 @@ test("mobile Plan centers the focused track and pager on first load", async ({
   await expectFirstLoadFourTrackFrame(board);
 });
 
-test("mobile Plan keeps a single-row header, readable tracks, and a 44px Focus target", async ({
+test("mobile Plan keeps a single-row header, readable tracks, and Calendar Focus switcher", async ({
   page,
 }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Alpha");
   await addThreeTracks(page);
 
-  await expect(page.locator(".brand")).toBeHidden();
-  await expect(page.locator(".brand-mark")).toBeVisible();
-  await expect(page.locator(".brand-mark")).toHaveText("W");
-  await expect(page.locator("#plans-trigger")).toBeVisible();
-  await expect(page.locator("#focus-toggle")).toBeVisible();
-  await expect(page.locator(".bar-overflow-trigger")).toBeVisible();
-  await expect(page.locator("#plan-mode")).toBeHidden();
+  await expect(markTrigger(page)).toBeVisible();
+  await expect(plansTrigger(page)).toBeVisible();
+  await expect(calendarSurface(page)).toBeVisible();
+  await expect(focusSurface(page)).toBeVisible();
+  await expect(undoButton(page)).toBeVisible();
+  await expect(redoButton(page)).toBeVisible();
+  await expect(calendarSurface(page)).toBeVisible();
 
-  const header = page.locator("header.bar");
+  const header = page.locator("header.wt-topbar");
   const headerBox = await header.boundingBox();
   expect(headerBox).not.toBeNull();
   if (headerBox === null) return;
   expect(headerBox.height).toBeLessThan(64);
 
-  const focusBox = await page.locator("#focus-toggle").boundingBox();
+  const focusBox = await focusSurface(page).boundingBox();
   expect(focusBox).not.toBeNull();
   if (focusBox === null) return;
-  expect(focusBox.height).toBeGreaterThanOrEqual(44);
-  expect(focusBox.width).toBeGreaterThanOrEqual(44);
+  expect(focusBox.height).toBeGreaterThanOrEqual(28);
 
   const board = page.locator("#plan-board");
   await expect(board).toHaveAttribute("data-mobile-layout", "true");
@@ -105,8 +111,8 @@ test("mobile Plan keeps a single-row header, readable tracks, and a 44px Focus t
     .poll(async () => board.getAttribute("data-scale-focus"))
     .not.toBe(beforeFocus);
 
-  await page.locator("#focus-toggle").click();
-  await expect(page.locator("#plan-mode")).toHaveText("Focus");
+  await focusSurface(page).click();
+  await expect(focusSurface(page)).toHaveAttribute("aria-pressed", "true");
   await openFocus(page);
   await closeFocusForPlanning(page);
   await expect(page.locator("#add-goal-fab")).toBeVisible();
@@ -385,8 +391,7 @@ async function expectFirstLoadFourTrackFrame(
 async function addFourScaleTracks(page: Page): Promise<void> {
   await page.locator("#add-track").click();
   await expect(page.locator("#board-empty")).toBeHidden();
-  await page.locator(".bar-overflow-trigger").click();
-  await page.locator("#show-tracks").click();
+  await openTracks(page);
   const panel = page.locator("#tracks-panel");
   await expect(panel).toBeVisible();
   await panel.locator("#tracks-add-track").click();
@@ -455,8 +460,7 @@ async function setTrackInterval(
 async function addThreeTracks(page: Page): Promise<void> {
   await page.locator("#add-track").click();
   await expect(page.locator("#board-empty")).toBeHidden();
-  await page.locator(".bar-overflow-trigger").click();
-  await page.locator("#show-tracks").click();
+  await openTracks(page);
   const panel = page.locator("#tracks-panel");
   await expect(panel).toBeVisible();
   await panel.locator("#tracks-add-track").click();

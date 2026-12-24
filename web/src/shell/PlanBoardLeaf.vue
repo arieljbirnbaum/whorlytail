@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, useTemplateRef, watch } from "vue";
+import type { ThemeId } from "../design/tokens.ts";
 import type { IntentBus } from "../intent/bus.ts";
 import { type BoardPaintInput, PlanBoard } from "../scene/board.ts";
 import type { TrackColumnLayout } from "../scene/projection.ts";
@@ -16,6 +17,7 @@ const props = defineProps<{
   focusOpen: boolean;
   overlayOpen: boolean;
   paint: BoardPaintInput | null;
+  theme: ThemeId;
 }>();
 
 const emit = defineEmits<{
@@ -74,6 +76,13 @@ watch(
   () => props.paint,
   (input) => {
     if (input !== null) board?.paint(input);
+  },
+);
+
+watch(
+  () => props.theme,
+  () => {
+    board?.repaint();
   },
 );
 
