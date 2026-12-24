@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, provide } from "vue";
+import { computed, onMounted, onUnmounted, provide } from "vue";
 import { THEMES, type ThemeId } from "../../src/design/tokens.ts";
 import WtBanner from "../../src/design/ui/WtBanner.vue";
 import WtIcon from "../../src/design/ui/WtIcon.vue";
@@ -20,6 +20,7 @@ import SettingsModal from "./SettingsModal.vue";
 import {
   applyStoreTheme,
   createReferenceStore,
+  filteredTracks,
   REFERENCE_STORE_KEY,
   redo,
   setPlanVisibility,
@@ -67,6 +68,19 @@ onMounted(() => {
 onUnmounted(() => {
   if (media === null) return;
   media.removeEventListener("change", syncMobile);
+});
+
+const chronoUnfinishedPip = computed(() => {
+  if (!store.layout.mobile || store.leftDrawer) return false;
+  const visible = new Set(
+    filteredTracks(store)
+      .slice(-2)
+      .map((track) => track.id),
+  );
+  return filteredTracks(store).some(
+    (track) =>
+      !visible.has(track.id) && track.cycles.some((cycle) => cycle.unfinished),
+  );
 });
 
 function setSurface(surface: "calendar" | "focus"): void {
@@ -194,10 +208,16 @@ function themeSwatch(theme: ThemeId): string {
           v-if="store.layout.mobile"
           type="button"
           class="wt-drawer-handle wt-drawer-left"
-          aria-label="Open Chronograph"
+          :data-open="store.leftDrawer ? 'true' : 'false'"
+          :aria-label="store.leftDrawer ? 'Close Chronograph' : 'Open Chronograph'"
           @click="store.leftDrawer = !store.leftDrawer"
         >
           <WtIcon name="chevron" :size-px="12" />
+          <span
+            v-if="chronoUnfinishedPip"
+            class="wt-drawer-pip"
+            aria-hidden="true"
+          />
         </button>
         <button
           v-if="store.layout.mobile && !store.rightDrawer"

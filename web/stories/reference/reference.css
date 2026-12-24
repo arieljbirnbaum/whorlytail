@@ -41,7 +41,8 @@
 .wt-tick {
   position: absolute;
   left: 6px;
-  z-index: 1;
+  z-index: 2;
+  max-width: 50px;
   font-size: 10px;
   font-weight: 700;
   color: var(--wt-ink-subtle);
@@ -57,9 +58,9 @@
 .wt-tick::after {
   content: "";
   position: absolute;
-  left: 42px;
+  left: 50px;
   top: 0.55em;
-  width: 10px;
+  width: 8px;
   border-top: 1px solid var(--wt-gridline);
 }
 
@@ -103,7 +104,7 @@
 
 .wt-cycle {
   position: absolute;
-  left: 8px;
+  left: 60px;
   right: 8px;
   display: flex;
   flex-direction: column;
@@ -259,9 +260,25 @@
   font-size: var(--wt-text-base);
 }
 
+.wt-search-toggle {
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--wt-border);
+  border-radius: var(--wt-radius-md);
+  background: var(--wt-surface-subtle);
+  color: var(--wt-ink);
+  cursor: pointer;
+}
+
 .wt-search {
-  flex: 1;
+  flex: 0 1 148px;
   min-width: 0;
+  max-width: 148px;
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -274,6 +291,7 @@
 
 .wt-search input {
   min-width: 0;
+  width: 100%;
   border: 0;
   background: transparent;
   padding: 0;
@@ -465,7 +483,7 @@
   flex-direction: column;
   border: 1.5px solid var(--wt-border);
   border-radius: var(--wt-radius-md);
-  overflow: visible;
+  overflow: hidden;
   background: var(--wt-surface);
 }
 
@@ -779,10 +797,12 @@
 }
 
 .wt-rel-row {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
+  max-width: 100%;
   min-height: 36px;
   padding: 6px 10px;
   margin-top: 6px;
@@ -890,9 +910,34 @@
   z-index: calc(var(--wt-z-drawer) + 1);
   width: var(--wt-drawer-handle-w);
   height: var(--wt-drawer-handle-h);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid var(--wt-border);
   background: var(--wt-surface);
   border-radius: var(--wt-radius-pill);
+}
+
+.wt-drawer-left .wt-icon {
+  transform: rotate(-90deg);
+}
+
+.wt-drawer-right .wt-icon {
+  transform: rotate(90deg);
+}
+
+.wt-drawer-left[data-open="true"] .wt-icon {
+  transform: rotate(90deg);
+}
+
+.wt-drawer-pip {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--wt-danger);
 }
 
 .wt-drawer-left {
@@ -965,7 +1010,7 @@
 }
 
 .wt-app[data-mobile="true"] .wt-vessel {
-  overflow: visible;
+  overflow: hidden;
 }
 
 .wt-app[data-mobile="true"] .wt-vessel-pill {

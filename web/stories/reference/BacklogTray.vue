@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, ref } from "vue";
 import WtIcon from "../../src/design/ui/WtIcon.vue";
 import WtSparkBeacon from "../../src/design/ui/WtSparkBeacon.vue";
 import WtStateGlyph from "../../src/design/ui/WtStateGlyph.vue";
@@ -7,6 +7,20 @@ import { cycleGoalState, useReferenceStore, visibleGoals } from "./store.ts";
 
 const store = useReferenceStore();
 const goals = computed(() => visibleGoals(store));
+const searchOpen = ref(store.query.length > 0);
+const searchInput = ref<HTMLInputElement | null>(null);
+
+async function openSearch(): Promise<void> {
+  searchOpen.value = true;
+  await nextTick();
+  searchInput.value?.focus();
+}
+
+function closeSearchIfEmpty(): void {
+  if (store.query.trim().length === 0) {
+    searchOpen.value = false;
+  }
+}
 
 function openGoal(goalId: string): void {
   store.selectedGoalId = goalId;
@@ -27,10 +41,25 @@ function togglePlus(): void {
   >
     <header class="wt-tray-head">
       <h2>Backlog</h2>
-      <label class="wt-search">
+      <button
+        v-if="!searchOpen"
+        type="button"
+        class="wt-search-toggle"
+        aria-label="Search goals"
+        @click="openSearch"
+      >
         <WtIcon name="search" :size-px="14" />
-        <span class="wt-sr">Filter goals</span>
-        <input v-model="store.query" type="search" placeholder="Filter goals" />
+      </button>
+      <label v-else class="wt-search">
+        <WtIcon name="search" :size-px="14" />
+        <span class="wt-sr">Search goals</span>
+        <input
+          ref="searchInput"
+          v-model="store.query"
+          type="search"
+          placeholder="Search"
+          @blur="closeSearchIfEmpty"
+        />
       </label>
       <div class="wt-plus-wrap">
         <WtSparkBeacon :active="store.beaconPlus">

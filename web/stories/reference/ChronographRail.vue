@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import {
   accentVar,
   CHRONO_CANVAS_PX,
@@ -23,10 +23,22 @@ const tracks = computed(() => {
   return all;
 });
 const nowTop = nowCanvasPx(CHRONO_CANVAS_PX);
-const headerOffset = 28;
+const headerOffset = ref(30);
 const empty = computed(() =>
   tracks.value.every((track) => track.cycles.length === 0),
 );
+
+function measureHeaderOffset(): void {
+  const node = rail.value;
+  if (node === null) return;
+  const tracksNode = node.querySelector(".wt-chrono-tracks");
+  const canvas = node.querySelector(".wt-chrono-canvas");
+  if (!(tracksNode instanceof HTMLElement) || !(canvas instanceof HTMLElement)) {
+    return;
+  }
+  headerOffset.value =
+    canvas.getBoundingClientRect().top - tracksNode.getBoundingClientRect().top;
+}
 
 function widthFor(index: number, total: number): number {
   if (store.layout.mobile && !store.leftDrawer) {
@@ -78,7 +90,7 @@ function vesselTop(
   cadence: ReturnType<typeof cadenceOf>,
   startMin: number,
 ): number {
-  return timeToPx(cadence, startMin, CHRONO_CANVAS_PX) + headerOffset;
+  return timeToPx(cadence, startMin, CHRONO_CANVAS_PX);
 }
 
 function vesselHeight(
@@ -88,11 +100,49 @@ function vesselHeight(
   return Math.max(72, durationToPx(cadence, durationMin, CHRONO_CANVAS_PX));
 }
 
+function fluidHeightPx(
+  cycle: CycleFixture,
+  cadence: ReturnType<typeof cadenceOf>,
+): number {
+  if (fluidFill(cycle) === 0) return 0;
+  const top = vesselTop(cadence, cycle.startMin);
+  const height = vesselHeight(cadence, cycle.durationMin);
+  return Math.max(0, Math.min(height, top + height - nowTop));
+}
+
+function fluidTopPx(
+  cycle: CycleFixture,
+  cadence: ReturnType<typeof cadenceOf>,
+): number {
+  if (fluidFill(cycle) === 0) {
+    return vesselHeight(cadence, cycle.durationMin);
+  }
+  return Math.max(0, nowTop - vesselTop(cadence, cycle.startMin));
+}
+
+function fillPercent(
+  cycle: CycleFixture,
+  cadence: ReturnType<typeof cadenceOf>,
+): number {
+  const height = vesselHeight(cadence, cycle.durationMin);
+  if (height === 0) return 0;
+  return (fluidHeightPx(cycle, cadence) / height) * 100;
+}
+
 onMounted(async () => {
   await nextTick();
+  measureHeaderOffset();
   const node = rail.value;
   if (node === null) return;
-  node.scrollTop = Math.max(0, nowTop - node.clientHeight / 2);
+  node.scrollTop = Math.max(
+    0,
+    nowTop + headerOffset.value - node.clientHeight / 2,
+  );
+});
+
+watch(tracks, async () => {
+  await nextTick();
+  measureHeaderOffset();
 });
 </script>
 
@@ -117,7 +167,7 @@ onMounted(async () => {
         <header>{{ track.label }}</header>
         <div
           class="wt-chrono-canvas"
-          :style="{ minHeight: `${CHRONO_CANVAS_PX + headerOffset}px` }"
+          :style="{ minHeight: `${CHRONO_CANVAS_PX}px` }"
         >
           <div
             v-for="cycle in track.cycles"
@@ -130,7 +180,7 @@ onMounted(async () => {
               top: `${vesselTop(cadenceOf(track), cycle.startMin)}px`,
               height: `${vesselHeight(cadenceOf(track), cycle.durationMin)}px`,
               borderColor: accentVar(planForTrack(store, track)?.accent ?? 'teal'),
-              '--fill': `${fluidFill(cycle)}%`,
+              '--fill': `${fillPercent(cycle, cadenceOf(track))}%`,
             }"
           >
             <span class="wt-vessel-title">{{ cycle.title }}</span>
@@ -138,7 +188,7 @@ onMounted(async () => {
             <span
               class="wt-vessel-fluid"
               :style="{
-                height: `${fluidFill(cycle)}%`,
+                top: `${fluidTopPx(cycle, cadenceOf(track))}px`,
                 background: accentVar(planForTrack(store, track)?.accent ?? 'teal'),
               }"
             />
