@@ -149,6 +149,7 @@ const chronoPulled = ref(false);
 const logOpen = ref(true);
 const logDrawer = ref(false);
 const focusEmpty = ref(false);
+const focusUnfinished = ref(false);
 const reviewFrom = ref<"calendar" | "focus">("focus");
 const backlogTray = useTemplateRef<{
   focusSearch: () => void;
@@ -971,6 +972,10 @@ function onFocusEmpty(empty: boolean): void {
   focusEmpty.value = empty;
 }
 
+function onFocusUnfinished(hasUnfinished: boolean): void {
+  focusUnfinished.value = hasUnfinished;
+}
+
 function onCycleOutcome(cycle: string, outcome: string): void {
   const open = planId.value;
   if (open === null || actions.value === null) return;
@@ -1390,6 +1395,7 @@ function onReviewPunt(goal: string): void {
               :actions="actions"
               @update:selected-goal="selectedGoal = $event"
               @empty="onFocusEmpty"
+              @unfinished="onFocusUnfinished"
             />
 
             <CycleLogRail
@@ -1412,11 +1418,11 @@ function onReviewPunt(goal: string): void {
               side="left"
               :open="chronoPulled"
               :label="chronoPulled ? 'Close Chronograph' : 'Open Chronograph'"
-              :unfinished="false"
+              :unfinished="!chronoPulled && focusUnfinished"
               @toggle="onToggleChronoDrawer"
             />
             <WtDrawerHandle
-              v-if="mobilePlan && showFocusChrome && !logDrawer"
+              v-if="mobilePlan && showFocusChrome && !logDrawer && !chronoPulled"
               id="log-drawer-handle"
               side="right"
               :open="logDrawer"

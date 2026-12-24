@@ -6,7 +6,6 @@ import {
   CHRONOGRAPH_MOBILE_DRAWER_PX,
   CHRONOGRAPH_MOBILE_INNER_PX,
   CHRONOGRAPH_MOBILE_OUTER_PX,
-  chronographPeekFromDelta,
   chronographPeekFromDrag,
   chronographTrackWidth,
   layoutChronograph,
@@ -130,9 +129,9 @@ test("mobile resting Chronograph keeps the innermost track widest", () => {
 });
 
 test("peek drag clamps to the unit interval", () => {
-  assert.equal(chronographPeekFromDelta(-40), 0);
-  assert.equal(chronographPeekFromDelta(90), 0.5);
-  assert.equal(chronographPeekFromDelta(400), 1);
+  assert.equal(chronographPeekFromDrag({ startPeek: 0, deltaPx: -40 }), 0);
+  assert.equal(chronographPeekFromDrag({ startPeek: 0, deltaPx: 90 }), 0.5);
+  assert.equal(chronographPeekFromDrag({ startPeek: 0, deltaPx: 400 }), 1);
 });
 
 test("peek drag stays relative to the peek at pointer down", () => {

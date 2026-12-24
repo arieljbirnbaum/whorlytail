@@ -9,7 +9,6 @@ import { instantToY } from "./projection.ts";
 export type CalendarOverlay = {
   readonly highlightCycle: string | null;
   readonly tension: boolean;
-  readonly trayDrop: boolean;
   readonly preview: {
     readonly track: string;
     readonly startMs: number;
@@ -32,7 +31,6 @@ export type CalendarOverlay = {
 export const EMPTY_CALENDAR_OVERLAY: CalendarOverlay = {
   highlightCycle: null,
   tension: false,
-  trayDrop: false,
   preview: null,
   tooltip: null,
   ghost: null,
@@ -79,7 +77,6 @@ export function calendarOverlayIsEmpty(overlay: CalendarOverlay): boolean {
   return (
     overlay.highlightCycle === null &&
     overlay.tension === false &&
-    overlay.trayDrop === false &&
     overlay.preview === null &&
     overlay.tooltip === null &&
     overlay.ghost === null &&

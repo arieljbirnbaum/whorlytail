@@ -7,7 +7,6 @@ import {
   focusNeighbors,
   isGoalBlocked,
   layoutFocusLanes,
-  nextCycleForPunt,
   type ReviewableCycle,
   reviewableCycles,
 } from "../domain/focus.ts";
@@ -18,8 +17,7 @@ import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import type { IntentBus } from "../intent/bus.ts";
 import type { ViewActions } from "../ui/contract.ts";
-import { cyclePlaceLabel, dueTetherLabel } from "../ui/labels.ts";
-import FocusCycleRow from "./FocusCycleRow.vue";
+import { dueTetherLabel } from "../ui/labels.ts";
 import FocusDepthDialog from "./FocusDepthDialog.vue";
 import FocusGoalRow from "./FocusGoalRow.vue";
 
@@ -49,10 +47,10 @@ const props = defineProps<{
 const emit = defineEmits<{
   "update:selectedGoal": [goal: string | null];
   empty: [empty: boolean];
+  unfinished: [hasUnfinished: boolean];
 }>();
 
 const panel = ref<HTMLElement | null>(null);
-const menuGoal = ref<string | null>(null);
 const depthOpen = ref(false);
 const neighborBack = ref<string[]>([]);
 let stopJump: (() => void) | null = null;
@@ -108,11 +106,19 @@ watch(
 );
 
 watch(
+  () =>
+    lanes.value.unfinished.length > 0 || unfinishedCycles.value.length > 0,
+  (hasUnfinished) => {
+    emit("unfinished", hasUnfinished);
+  },
+  { immediate: true },
+);
+
+watch(
   () => props.open,
   (open) => {
     if (!open) {
       depthOpen.value = false;
-      menuGoal.value = null;
       return;
     }
     void scrollToAnchor();
@@ -210,7 +216,6 @@ function rowsOf(
 function selectGoal(goal: string): void {
   neighborBack.value = [];
   emit("update:selectedGoal", goal);
-  menuGoal.value = null;
 }
 
 function openDepth(goal: string): void {
@@ -227,31 +232,6 @@ function onStateChange(goal: string, state: GoalState): void {
   props.actions.setGoalState(props.plan, goal, state);
 }
 
-function onPunt(goal: string): void {
-  if (props.actions === null || props.plan === null) return;
-  const record = props.goals.get(goal);
-  if (record === undefined) return;
-  const scheduled = props.schedule.find((row) => row.goal === goal);
-  const fromCycle = scheduled === undefined ? null : scheduled.cycle;
-  const cycle = nextCycleForPunt({
-    tracks: props.tracks,
-    nowMs: props.nowMs,
-    fromCycle,
-  });
-  props.actions.puntGoal(props.plan, {
-    cancelGoal: goal,
-    deferredTitle: record.title,
-    deferredDescription: record.description,
-    cycle,
-    due: null,
-    link: null,
-  });
-  if (props.selectedGoal === goal) {
-    emit("update:selectedGoal", null);
-    depthOpen.value = false;
-  }
-}
-
 function followNeighbor(goal: string): void {
   const current = props.selectedGoal;
   if (current !== null) {
@@ -261,7 +241,6 @@ function followNeighbor(goal: string): void {
   }
   emit("update:selectedGoal", goal);
   depthOpen.value = false;
-  menuGoal.value = null;
 }
 
 function neighborBackHop(): void {
@@ -272,22 +251,8 @@ function neighborBackHop(): void {
   emit("update:selectedGoal", previous);
 }
 
-function cycleRowLabel(cycle: string): string {
-  const zone = props.timeZone;
-  if (zone === null) return "Cycle";
-  return cyclePlaceLabel({
-    tracks: props.tracks,
-    cycle,
-    timeZone: zone,
-  });
-}
-
 function openReview(cycle: string): void {
   props.bus.publish({ kind: "openCycleReview", cycle });
-}
-
-function setMenuGoal(goal: string | null): void {
-  menuGoal.value = goal;
 }
 
 function dueTetherOf(placement: DoPlacement): string | null {
@@ -313,6 +278,9 @@ const unfinishedRows = computed(() => rowsOf(lanes.value.unfinished));
 const nowRows = computed(() => rowsOf(lanes.value.now));
 const nextRows = computed(() => rowsOf(lanes.value.next));
 const laterRows = computed(() => rowsOf(lanes.value.later));
+const showUnfinished = computed(
+  () => unfinishedRows.value.length > 0 || unfinishedCycles.value.length > 0,
+);
 </script>
 
 <template>
@@ -352,23 +320,19 @@ const laterRows = computed(() => rowsOf(lanes.value.later));
             :blocked="blockedOf(row.placement.goal)"
             :markers="markersOf(row.placement)"
             :neighbors="neighborsOf(row.placement.goal)"
-            :prominent-punt="false"
             :due-tether="null"
-            :menu-open="menuGoal === row.placement.goal"
+            :dues="dues"
+            :now-ms="nowMs"
             lane="finished"
             @select="selectGoal(row.placement.goal)"
             @open-depth="openDepth(row.placement.goal)"
             @update:state="onStateChange(row.placement.goal, $event)"
-            @punt="onPunt(row.placement.goal)"
-            @update:menu-open="
-              setMenuGoal($event ? row.placement.goal : null)
-            "
             @follow-neighbor="followNeighbor"
           />
         </section>
 
         <section
-          v-if="unfinishedRows.length > 0 || unfinishedCycles.length > 0"
+          v-if="showUnfinished"
           class="wt-band"
           data-band="unfinished"
         >
@@ -383,13 +347,6 @@ const laterRows = computed(() => rowsOf(lanes.value.later));
               Review cycle
             </button>
           </h2>
-          <FocusCycleRow
-            v-for="entry in unfinishedCycles"
-            :key="entry.cycle"
-            :entry="entry"
-            :label="cycleRowLabel(entry.cycle)"
-            @open-review="openReview(entry.cycle)"
-          />
           <FocusGoalRow
             v-for="row in unfinishedRows"
             :key="row.placement.goal"
@@ -399,23 +356,24 @@ const laterRows = computed(() => rowsOf(lanes.value.later));
             :blocked="blockedOf(row.placement.goal)"
             :markers="markersOf(row.placement)"
             :neighbors="neighborsOf(row.placement.goal)"
-            :prominent-punt="true"
             :due-tether="dueTetherOf(row.placement)"
-            :menu-open="menuGoal === row.placement.goal"
+            :dues="dues"
+            :now-ms="nowMs"
             lane="unfinished"
             @select="selectGoal(row.placement.goal)"
             @open-depth="openDepth(row.placement.goal)"
             @update:state="onStateChange(row.placement.goal, $event)"
-            @punt="onPunt(row.placement.goal)"
-            @update:menu-open="
-              setMenuGoal($event ? row.placement.goal : null)
-            "
             @follow-neighbor="followNeighbor"
           />
         </section>
 
-        <section class="wt-band" data-band="now">
-          <p class="do-anchor visually-hidden" id="do-now-anchor"></p>
+        <p class="do-anchor visually-hidden" id="do-now-anchor"></p>
+
+        <section
+          v-if="nowRows.length > 0"
+          class="wt-band"
+          data-band="now"
+        >
           <h2 class="wt-band-label">Now</h2>
           <FocusGoalRow
             v-for="row in nowRows"
@@ -426,22 +384,22 @@ const laterRows = computed(() => rowsOf(lanes.value.later));
             :blocked="blockedOf(row.placement.goal)"
             :markers="markersOf(row.placement)"
             :neighbors="neighborsOf(row.placement.goal)"
-            :prominent-punt="false"
             :due-tether="null"
-            :menu-open="menuGoal === row.placement.goal"
+            :dues="dues"
+            :now-ms="nowMs"
             lane="now"
             @select="selectGoal(row.placement.goal)"
             @open-depth="openDepth(row.placement.goal)"
             @update:state="onStateChange(row.placement.goal, $event)"
-            @punt="onPunt(row.placement.goal)"
-            @update:menu-open="
-              setMenuGoal($event ? row.placement.goal : null)
-            "
             @follow-neighbor="followNeighbor"
           />
         </section>
 
-        <section class="wt-band" data-band="next">
+        <section
+          v-if="nextRows.length > 0"
+          class="wt-band"
+          data-band="next"
+        >
           <h2 class="wt-band-label">Next</h2>
           <FocusGoalRow
             v-for="row in nextRows"
@@ -452,17 +410,13 @@ const laterRows = computed(() => rowsOf(lanes.value.later));
             :blocked="blockedOf(row.placement.goal)"
             :markers="markersOf(row.placement)"
             :neighbors="neighborsOf(row.placement.goal)"
-            :prominent-punt="false"
             :due-tether="null"
-            :menu-open="menuGoal === row.placement.goal"
+            :dues="dues"
+            :now-ms="nowMs"
             lane="next"
             @select="selectGoal(row.placement.goal)"
             @open-depth="openDepth(row.placement.goal)"
             @update:state="onStateChange(row.placement.goal, $event)"
-            @punt="onPunt(row.placement.goal)"
-            @update:menu-open="
-              setMenuGoal($event ? row.placement.goal : null)
-            "
             @follow-neighbor="followNeighbor"
           />
         </section>
@@ -482,17 +436,13 @@ const laterRows = computed(() => rowsOf(lanes.value.later));
             :blocked="blockedOf(row.placement.goal)"
             :markers="markersOf(row.placement)"
             :neighbors="neighborsOf(row.placement.goal)"
-            :prominent-punt="false"
             :due-tether="null"
-            :menu-open="menuGoal === row.placement.goal"
+            :dues="dues"
+            :now-ms="nowMs"
             lane="later"
             @select="selectGoal(row.placement.goal)"
             @open-depth="openDepth(row.placement.goal)"
             @update:state="onStateChange(row.placement.goal, $event)"
-            @punt="onPunt(row.placement.goal)"
-            @update:menu-open="
-              setMenuGoal($event ? row.placement.goal : null)
-            "
             @follow-neighbor="followNeighbor"
           />
         </section>

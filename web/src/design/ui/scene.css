@@ -326,6 +326,10 @@
   z-index: calc(var(--wt-z-drawer) + 3);
 }
 
+#log-reopen-handle {
+  display: inline-flex;
+}
+
 .wt-plans-drawer {
   display: none;
 }
@@ -747,10 +751,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px 0;
-}
-
-.wt-review-goal[data-child="true"] {
-  padding-left: 22px;
+  padding-left: calc(var(--wt-review-depth, 0) * 14px);
 }
 
 .wt-log-row {
@@ -767,17 +768,12 @@
 
 @media (max-width: 767px) {
   .wt-chrono {
-    box-sizing: border-box;
-    width: 136px;
-    max-width: 136px;
-    overflow: auto;
-    padding-left: 8px;
-    position: relative;
-    z-index: 1;
+    display: none;
   }
 
   .wt-chrono[data-pulled="true"],
   .wt-chrono[data-peeked="true"] {
+    display: block;
     position: absolute;
     top: 0;
     left: 0;
@@ -826,7 +822,7 @@
   }
 
   .wt-focus {
-    padding: 12px 40px 12px 8px;
+    padding: 12px 40px;
   }
 
   .wt-band-label {

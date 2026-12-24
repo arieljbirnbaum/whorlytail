@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultCycleInterval } from "../../src/app/default-cycle.ts";
 import type { GoalRecord } from "../../src/domain/goals.ts";
-import { emptyReviewPlanNotes } from "../../src/domain/review.ts";
+import {
+  cycleNotesOf,
+  emptyReviewPlanNotes,
+  type ReviewPlanNotes,
+  replaceRemarkInList,
+  withAppendedRemark,
+} from "../../src/domain/review.ts";
 import type { SchedulePlacement } from "../../src/domain/schedule.ts";
 import type { CycleInterval, WireTrackRow } from "../../src/domain/tracks.ts";
 import { UndoStack } from "../../src/domain/undo.ts";
@@ -20,6 +26,7 @@ type Memory = {
   tracks: WireTrackRow[];
   schedule: SchedulePlacement[];
   goals: Map<string, GoalRecord>;
+  notes: ReviewPlanNotes;
   nextId: number;
 };
 
@@ -28,6 +35,7 @@ function createMemory(): Memory {
     tracks: [],
     schedule: [],
     goals: new Map(),
+    notes: emptyReviewPlanNotes(),
     nextId: 1,
   };
 }
@@ -99,9 +107,34 @@ function memoryActions(memory: Memory): ViewActions {
     unsetDue: () => {},
     setCycleOutcome: () => {},
     setGoalOutcome: () => {},
-    appendCycleRemark: () => {},
-    removeCycleRemark: () => {},
-    replaceCycleRemark: () => {},
+    appendCycleRemark: (_plan, cycle, remark) => {
+      memory.notes = withAppendedRemark(memory.notes, cycle, remark);
+    },
+    removeCycleRemark: (_plan, cycle, remark) => {
+      const prior = cycleNotesOf(memory.notes, cycle);
+      const cycles = new Map(memory.notes.cycles);
+      cycles.set(cycle, {
+        outcome: prior.outcome,
+        remarks: prior.remarks.filter(
+          (row) => row.atMs !== remark.atMs || row.text !== remark.text,
+        ),
+        finished: prior.finished,
+      });
+      memory.notes = { cycles, goalOutcomes: memory.notes.goalOutcomes };
+    },
+    replaceCycleRemark: (_plan, cycle, previous, text) => {
+      const remarks = cycleNotesOf(memory.notes, cycle).remarks;
+      const next = replaceRemarkInList({ remarks, previous, text });
+      if (next === null) return;
+      const prior = cycleNotesOf(memory.notes, cycle);
+      const cycles = new Map(memory.notes.cycles);
+      cycles.set(cycle, {
+        outcome: prior.outcome,
+        remarks: next,
+        finished: prior.finished,
+      });
+      memory.notes = { cycles, goalOutcomes: memory.notes.goalOutcomes };
+    },
     finishCycle: () => {},
     unfinishCycle: () => {},
     addTrack: () => {
@@ -220,7 +253,7 @@ function wrapMemory(memory: Memory): {
       },
       dueOf: () => null,
       edgesTouching: () => [],
-      notes: () => emptyReviewPlanNotes(),
+      notes: () => memory.notes,
       tracks: () => memory.tracks,
       schedule: () => memory.schedule,
     },
@@ -230,6 +263,47 @@ function wrapMemory(memory: Memory): {
   });
   return { actions, stack, hints };
 }
+
+test("replaceCycleRemark undo and redo keep timestamp and order", () => {
+  const memory = createMemory();
+  const { actions, stack } = wrapMemory(memory);
+  const cycle = "cycle-1";
+  memory.notes = withAppendedRemark(memory.notes, cycle, {
+    atMs: 10,
+    text: "first",
+  });
+  memory.notes = withAppendedRemark(memory.notes, cycle, {
+    atMs: 20,
+    text: "second",
+  });
+  memory.notes = withAppendedRemark(memory.notes, cycle, {
+    atMs: 30,
+    text: "third",
+  });
+  actions.replaceCycleRemark(
+    plan,
+    cycle,
+    { atMs: 20, text: "second" },
+    "revised",
+  );
+  assert.deepEqual(cycleNotesOf(memory.notes, cycle).remarks, [
+    { atMs: 10, text: "first" },
+    { atMs: 20, text: "revised" },
+    { atMs: 30, text: "third" },
+  ]);
+  stack.undo();
+  assert.deepEqual(cycleNotesOf(memory.notes, cycle).remarks, [
+    { atMs: 10, text: "first" },
+    { atMs: 20, text: "second" },
+    { atMs: 30, text: "third" },
+  ]);
+  stack.redo();
+  assert.deepEqual(cycleNotesOf(memory.notes, cycle).remarks, [
+    { atMs: 10, text: "first" },
+    { atMs: 20, text: "revised" },
+    { atMs: 30, text: "third" },
+  ]);
+});
 
 test("addTrack undo removes the created track and cycle, redo restores them", () => {
   const memory = createMemory();

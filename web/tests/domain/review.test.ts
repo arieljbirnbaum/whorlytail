@@ -5,6 +5,7 @@ import {
   canFinishCycle,
   cycleNotesOf,
   emptyReviewPlanNotes,
+  replaceRemarkInList,
   reviewBuckets,
   reviewOccupantLines,
   withCycleOutcome,
@@ -85,6 +86,24 @@ test("canFinishCycle requires outcome and no unfinished goals", () => {
     }),
     false,
   );
+});
+
+test("replaceRemarkInList keeps timestamp and later remarks in order", () => {
+  const remarks = [
+    { atMs: 10, text: "first" },
+    { atMs: 20, text: "second" },
+    { atMs: 30, text: "third" },
+  ];
+  const next = replaceRemarkInList({
+    remarks,
+    previous: { atMs: 20, text: "second" },
+    text: "revised",
+  });
+  assert.deepEqual(next, [
+    { atMs: 10, text: "first" },
+    { atMs: 20, text: "revised" },
+    { atMs: 30, text: "third" },
+  ]);
 });
 
 test("withFinishedCycle marks a cycle finished after outcome", () => {

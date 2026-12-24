@@ -200,11 +200,8 @@ function onEditKey(event: KeyboardEvent): void {
             v-for="line in occupantLines"
             :key="line.goal.id"
             class="wt-review-goal"
-            :data-child="line.depth > 0 ? 'true' : 'false'"
             :data-goal="line.goal.id"
-            :style="{
-              paddingLeft: line.depth > 0 ? `${12 + line.depth * 14}px` : '0px',
-            }"
+            :style="{ '--wt-review-depth': String(line.depth) }"
           >
             <WtStateGlyph
               :state="goalGlyphState({ record: line.goal, dues, nowMs })"

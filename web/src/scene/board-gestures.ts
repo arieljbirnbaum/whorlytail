@@ -316,7 +316,6 @@ export function overlayForGesture(input: {
     return {
       highlightCycle: hit === null ? null : hit.cycle,
       tension,
-      trayDrop: false,
       preview: null,
       tooltip: null,
       ghost: { title, x: input.point.x, y: input.point.y },
@@ -341,7 +340,6 @@ export function overlayForGesture(input: {
     return {
       highlightCycle: null,
       tension: preview.constrained,
-      trayDrop: false,
       preview: {
         track: preview.track,
         startMs: preview.interval.startMs,
@@ -362,7 +360,6 @@ export function overlayForGesture(input: {
   return {
     highlightCycle: null,
     tension: preview.constrained,
-    trayDrop: false,
     preview: {
       track: input.gesture.track,
       startMs: preview.interval.startMs,

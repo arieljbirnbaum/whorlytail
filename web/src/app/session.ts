@@ -2,7 +2,11 @@ import { match } from "ts-pattern";
 import type { BacklogMutation } from "../domain/backlog.ts";
 import type { WireDateTime } from "../domain/datetime.ts";
 import type { GoalState } from "../domain/goals.ts";
-import { type CycleRemark, cycleNotesOf } from "../domain/review.ts";
+import {
+  type CycleRemark,
+  cycleNotesOf,
+  replaceRemarkInList,
+} from "../domain/review.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { CycleInterval } from "../domain/tracks.ts";
 import { cycleUri, goalUri, newId, planUri, trackUri } from "../ids.ts";
@@ -705,11 +709,11 @@ export function replaceCycleRemark(
   previous: CycleRemark,
   text: string,
 ): void {
-  const trimmed = text.trim();
-  if (trimmed.length === 0) return;
   const loaded = loadedFor(session, plan);
   if (loaded === null) return;
   const remarks = cycleNotesOf(visibleNotes(loaded.backlog), cycle).remarks;
+  const next = replaceRemarkInList({ remarks, previous, text });
+  if (next === null) return;
   let index = -1;
   for (let at = remarks.length - 1; at >= 0; at -= 1) {
     const current = remarks[at];
@@ -721,6 +725,8 @@ export function replaceCycleRemark(
   }
   if (index < 0) return;
   const after = remarks.slice(index + 1);
+  const replacement = next[index];
+  if (replacement === undefined) return;
   const commands: BacklogMutation[] = [
     { kind: "removeCycleRemark", cycle, remark: previous },
   ];
@@ -730,7 +736,7 @@ export function replaceCycleRemark(
   commands.push({
     kind: "appendCycleRemark",
     cycle,
-    remark: { atMs: previous.atMs, text: trimmed },
+    remark: replacement,
   });
   for (const remark of after) {
     commands.push({ kind: "appendCycleRemark", cycle, remark });

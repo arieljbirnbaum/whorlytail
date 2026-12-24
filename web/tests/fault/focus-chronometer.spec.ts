@@ -27,8 +27,10 @@ test.beforeEach(async ({ page, request }) => {
   await waitForSignedOutShell(page);
 });
 
-test("mobile Focus keeps a readable Chronograph sliver", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test("mobile Focus collapses Chronograph behind the pull handle", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
   await page.locator("#add-track").click();
@@ -38,15 +40,19 @@ test("mobile Focus keeps a readable Chronograph sliver", async ({ page }) => {
   await openFocus(page);
 
   const chrono = page.locator("#chronograph");
-  await expect(chrono).toBeVisible();
-  const box = await chrono.boundingBox();
+  await expect(chrono).toBeHidden();
+  await expect(page.locator("#chrono-drawer-handle")).toBeVisible();
+  const focus = page.locator("#focus-panel");
+  await expect(focus).toBeVisible();
+  const box = await focus.boundingBox();
   expect(box).not.toBeNull();
   if (box === null) return;
-  expect(box.height).toBeGreaterThan(48);
-  expect(box.width).toBeGreaterThan(48);
-  expect(box.width).toBeLessThan(180);
-  await expect(page.locator("#focus-panel")).toBeVisible();
+  expect(box.width).toBeGreaterThan(300);
   await expect(page.locator(".wt-topbar")).toBeVisible();
+
+  await page.locator("#chrono-drawer-handle").click();
+  await expect(chrono).toBeVisible();
+  await expect(page.locator("#log-drawer-handle")).toHaveCount(0);
 });
 
 test("empty Unfinished stays hidden above Now", async ({ page }) => {
@@ -109,6 +115,32 @@ test("overdue Focus rows sit in Unfinished above Now", async ({ page }) => {
   );
 });
 
+test("desktop Cycle Log reopens from the edge handle", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Home");
+  await page.locator("#add-track").click();
+  await expect(page.locator("#board-empty")).toBeHidden();
+  await waitForBacklogSettled(page);
+  await openFocus(page);
+
+  const log = page.locator("#cycle-log");
+  await expect(log).toBeVisible();
+  await log.getByRole("button", { name: "Collapse Cycle Log" }).click();
+  await expect(log).toBeHidden();
+
+  const reopen = page.locator("#log-reopen-handle");
+  await expect(reopen).toBeVisible();
+  await expect(reopen).not.toHaveCSS("display", "none");
+  const box = await reopen.boundingBox();
+  if (box === null) throw new Error("reopen handle has no box");
+  await expect(box.width > 0 && box.height > 0).toBe(true);
+
+  await reopen.click();
+  await expect(log).toBeVisible();
+  await expect(reopen).toHaveCount(0);
+});
+
 test("Unfinished Review cycle opens that cycle", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
@@ -124,12 +156,49 @@ test("Unfinished Review cycle opens that cycle", async ({ page }) => {
   await expect(
     unfinishedBand.getByRole("heading", { name: "Unfinished" }),
   ).toBeVisible();
-  await unfinishedBand.getByRole("button", { name: "Review cycle →" }).click();
+  await expect(
+    unfinishedBand.getByRole("button", { name: "Punt" }),
+  ).toHaveCount(0);
+  await expect(
+    unfinishedBand.getByRole("button", { name: "Review cycle →" }),
+  ).toHaveCount(0);
+  await unfinishedBand.getByRole("button", { name: "Review cycle" }).click();
   await expect(page.locator("#review-panel")).toBeVisible();
   await expect(page.locator(".wt-topbar")).toBeVisible();
   await page.locator("#review-back").click();
   await expect(page.locator("#review-panel")).toBeHidden();
   await expect(page.locator("#focus-panel")).toBeVisible();
+});
+
+test("Close and plan next finishes the cycle once", async ({ page }) => {
+  await signUp(page, invite, "ada", password, zone);
+  await createPlan(page, "Home");
+  await page.locator("#add-track").click();
+  await expect(page.locator("#board-empty")).toBeHidden();
+  await waitForBacklogSettled(page);
+  await addGoal(page, "Carry", "");
+  await scheduleGoal(page, "Carry");
+  await endCurrentCycle(page);
+  await openFocus(page);
+
+  await page
+    .locator('.wt-band[data-band="unfinished"]')
+    .getByRole("button", { name: "Review cycle" })
+    .click();
+  const review = page.locator("#review-panel");
+  await expect(review).toBeVisible();
+  await review.getByRole("button", { name: "Create follow-up…" }).click();
+  await expect(
+    review.getByRole("button", { name: "Create follow-up…" }),
+  ).toHaveCount(0);
+  await review.getByLabel("Cycle outcome").fill("Ship the remainder.");
+  await review.locator("#review-plan-next").click();
+  await expect(review).toBeHidden();
+  await expect(page.locator("#focus-panel")).toBeHidden();
+  await expect(page.locator(".wt-calendar-wrap")).toBeVisible();
+
+  await openFocus(page);
+  await expect(page.locator('.wt-band[data-band="unfinished"]')).toHaveCount(0);
 });
 
 async function waitForCycleApplied(page: Page, before: string): Promise<void> {

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { resolveInstantMs } from "./datetime.ts";
 import { type GoalRecord, type GoalState, isFinished } from "./goals.ts";
-import type { ParentLink } from "./parents.ts";
+import { type ParentLink, parentOf } from "./parents.ts";
 import type { SchedulePlacement } from "./schedule.ts";
 import type { WireCycleRow, WireTrackRow } from "./tracks.ts";
 
@@ -99,6 +99,31 @@ export function goalOutcomeRows(
     goal,
     outcome,
   }));
+}
+
+export function replaceRemarkInList(input: {
+  readonly remarks: readonly CycleRemark[];
+  readonly previous: CycleRemark;
+  readonly text: string;
+}): readonly CycleRemark[] | null {
+  const trimmed = input.text.trim();
+  if (trimmed.length === 0) return null;
+  let index = -1;
+  for (let at = input.remarks.length - 1; at >= 0; at -= 1) {
+    const current = input.remarks[at];
+    if (current === undefined) continue;
+    if (
+      current.atMs === input.previous.atMs &&
+      current.text === input.previous.text
+    ) {
+      index = at;
+      break;
+    }
+  }
+  if (index < 0) return null;
+  return input.remarks.map((remark, at) =>
+    at === index ? { atMs: input.previous.atMs, text: trimmed } : remark,
+  );
 }
 
 export function cycleNotesOf(
@@ -276,18 +301,21 @@ export function reviewOccupantLines(input: {
   const occupantIds = new Set(input.occupants.map((goal) => goal.id));
   const children = new Map<string, GoalRecord[]>();
   for (const goal of input.occupants) {
-    const parent = input.parents.find((link) => link.child === goal.id);
-    if (parent === undefined || !occupantIds.has(parent.parent)) continue;
-    const siblings = children.get(parent.parent);
-    if (siblings === undefined) children.set(parent.parent, [goal]);
+    const parent = parentOf(goal.id, input.parents);
+    if (parent === null || !occupantIds.has(parent)) continue;
+    const siblings = children.get(parent);
+    if (siblings === undefined) children.set(parent, [goal]);
     else siblings.push(goal);
   }
   const roots = input.occupants.filter((goal) => {
-    const parent = input.parents.find((link) => link.child === goal.id);
-    return parent === undefined || !occupantIds.has(parent.parent);
+    const parent = parentOf(goal.id, input.parents);
+    return parent === null || !occupantIds.has(parent);
   });
   const lines: ReviewOccupantLine[] = [];
+  const visited = new Set<string>();
   const visit = (goal: GoalRecord, depth: number): void => {
+    if (visited.has(goal.id)) return;
+    visited.add(goal.id);
     lines.push({ goal, depth });
     const nested = children.get(goal.id);
     if (nested === undefined) return;

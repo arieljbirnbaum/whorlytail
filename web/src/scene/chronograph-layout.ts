@@ -37,7 +37,6 @@ export type ChronographCycleView = {
   readonly heightPx: number;
   readonly fluidTopPx: number;
   readonly fluidHeightPx: number;
-  readonly fillPercent: number;
 };
 
 export type ChronographTrackView = {
@@ -53,10 +52,6 @@ export type ChronographLayout = {
   readonly canvasPx: number;
   readonly empty: boolean;
 };
-
-export function chronographPeekFromDelta(deltaPx: number): number {
-  return chronographPeekFromDrag({ startPeek: 0, deltaPx });
-}
 
 export function chronographPeekFromDrag(input: {
   readonly startPeek: number;
@@ -256,7 +251,6 @@ function chronographCycleView(input: {
     heightPx,
     fluidTopPx: fluid.topPx,
     fluidHeightPx: fluid.heightPx,
-    fillPercent: heightPx === 0 ? 0 : (fluid.heightPx / heightPx) * 100,
   };
 }
 
