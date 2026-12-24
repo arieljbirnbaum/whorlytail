@@ -107,6 +107,81 @@ export function layoutWithoutOverdue(layout: DoLayout): DoLayout {
   };
 }
 
+export type FocusLaneId = "finished" | "unfinished" | "now" | "next" | "later";
+
+export type FocusLaneLayout = {
+  readonly finished: readonly DoPlacement[];
+  readonly unfinished: readonly DoPlacement[];
+  readonly unfinishedCycles: readonly ReviewableCycle[];
+  readonly now: readonly DoPlacement[];
+  readonly next: readonly DoPlacement[];
+  readonly later: readonly DoPlacement[];
+  readonly empty: boolean;
+};
+
+export function layoutFocusLanes(input: {
+  readonly layout: DoLayout;
+  readonly unfinishedCycles: readonly ReviewableCycle[];
+}): FocusLaneLayout {
+  const overdue = overduePlacements(input.layout);
+  const focused = layoutFocusBands(input.layout);
+  const placements = allFocusPlacements(focused);
+  const overdueIds = new Set(overdue.map((row) => row.goal));
+  const finished: DoPlacement[] = [];
+  const unfinished: DoPlacement[] = [...overdue];
+  const now: DoPlacement[] = [];
+  const next: DoPlacement[] = [];
+  const later: DoPlacement[] = [];
+  const seenUnfinished = new Set(overdueIds);
+
+  for (const row of placements) {
+    if (isFinished(row.state)) {
+      finished.push(row);
+      continue;
+    }
+    if (row.overdue || row.onEndedCycle) {
+      if (!seenUnfinished.has(row.goal)) {
+        unfinished.push(row);
+        seenUnfinished.add(row.goal);
+      }
+      continue;
+    }
+    if (row.band.kind === "now") {
+      now.push(row);
+      continue;
+    }
+    if (row.band.kind === "next") {
+      next.push(row);
+      continue;
+    }
+    later.push(row);
+  }
+
+  finished.sort(compareFocusRows);
+  unfinished.sort(compareFocusRows);
+  now.sort(compareFocusRows);
+  next.sort(compareFocusRows);
+  later.sort(compareLaterRows);
+
+  const empty =
+    finished.length === 0 &&
+    unfinished.length === 0 &&
+    input.unfinishedCycles.length === 0 &&
+    now.length === 0 &&
+    next.length === 0 &&
+    later.length === 0;
+
+  return {
+    finished,
+    unfinished,
+    unfinishedCycles: input.unfinishedCycles,
+    now,
+    next,
+    later,
+    empty,
+  };
+}
+
 export function layoutFocusBands(layout: DoLayout): DoLayout {
   const withoutOverdue = layoutWithoutOverdue(layout);
   const withoutEndedLater = {
@@ -345,6 +420,35 @@ export function nextCycleForPunt(input: {
   }
   const future = ordered.find((row) => row.startMs > input.nowMs);
   return future === undefined ? null : future.cycle;
+}
+
+function allFocusPlacements(layout: DoLayout): readonly DoPlacement[] {
+  const seen = new Set<string>();
+  const rows: DoPlacement[] = [];
+  for (const band of layout.bands) {
+    for (const row of [...band.shown, ...band.hidden]) {
+      if (seen.has(row.goal)) continue;
+      seen.add(row.goal);
+      rows.push(row);
+    }
+  }
+  return rows;
+}
+
+function compareFocusRows(left: DoPlacement, right: DoPlacement): number {
+  if (
+    left.dueMs !== null &&
+    right.dueMs !== null &&
+    left.dueMs !== right.dueMs
+  ) {
+    return left.dueMs - right.dueMs;
+  }
+  return left.goal.localeCompare(right.goal);
+}
+
+function compareLaterRows(left: DoPlacement, right: DoPlacement): number {
+  if (left.depth !== right.depth) return left.depth - right.depth;
+  return compareFocusRows(left, right);
 }
 
 function neighborKindOrder(kind: FocusNeighborKind): number {

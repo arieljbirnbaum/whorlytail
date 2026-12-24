@@ -71,11 +71,7 @@ test("Focus copy uses Later and Open details", async ({ page }) => {
   await expect(page.getByText("Further · depth")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Later" })).toHaveCount(1);
   await expect(page.getByText("Open depth")).toHaveCount(0);
-  const later = page.locator('.do-band[data-band="further"]');
-  const laterSignpost = later.locator(".do-signpost");
-  if ((await laterSignpost.count()) > 0) {
-    await laterSignpost.click();
-  }
+  const later = page.locator('.wt-band[data-band="later"]');
   await expect(later.locator(".focus-row-title")).toHaveText([
     "Later one",
     "Later two",

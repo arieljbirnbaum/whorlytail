@@ -15,7 +15,7 @@ const emit = defineEmits<{
   <article
     class="focus-row focus-cycle-row"
     :data-cycle="entry.cycle"
-    data-band="ub"
+    data-band="unfinished"
     data-row-kind="reviewable-cycle"
   >
     <div class="focus-row-main">

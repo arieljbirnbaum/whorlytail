@@ -3,18 +3,6 @@ import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
 
-export const TRAY_NODE_WIDTH = 216;
-export const TRAY_NODE_HEIGHT = 34;
-export const TRAY_LEVEL_GAP = 28;
-export const TRAY_ROW_GAP = 16;
-export const TRAY_COMPONENT_GAP = 18;
-export const TRAY_PAD = 12;
-export const TRAY_HANDLE_INSET = 6;
-export const TRAY_HANDLE_THICKNESS = 8;
-export const TRAY_HANDLE_CLEARANCE = 6;
-export const TRAY_HANDLE_CONTENT_INSET =
-  TRAY_HANDLE_INSET + TRAY_HANDLE_THICKNESS + TRAY_HANDLE_CLEARANCE;
-
 export type TrayNodeLayout = {
   readonly goal: string;
   readonly level: number;
@@ -33,25 +21,6 @@ export type TrayGraphLayout = {
   readonly components: readonly TrayComponentLayout[];
 };
 
-export type TrayNodeRect = {
-  readonly goal: string;
-  readonly componentId: string;
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-};
-
-export type TrayComponentBand = {
-  readonly id: string;
-  readonly top: number;
-  readonly height: number;
-};
-
-/**
- * Unscheduled goals as connected components (parents + blocks).
- * Comprises ancestry is left→right; components stack for vertical scroll.
- */
 export function layoutTrayGraph(input: {
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly parents: readonly ParentLink[];
@@ -100,298 +69,6 @@ export function layoutTrayGraph(input: {
   return { components: laid };
 }
 
-export function componentPixelSize(component: TrayComponentLayout): {
-  readonly width: number;
-  readonly height: number;
-} {
-  const width =
-    component.levelCount * TRAY_NODE_WIDTH +
-    Math.max(0, component.levelCount - 1) * TRAY_LEVEL_GAP;
-  const height =
-    component.rowCount * TRAY_NODE_HEIGHT +
-    Math.max(0, component.rowCount - 1) * TRAY_ROW_GAP;
-  return { width, height };
-}
-
-export function stackHeight(input: {
-  readonly components: readonly TrayComponentLayout[];
-  readonly trayWidth: number;
-}): number {
-  return blockMetrics(input.components, input.trayWidth).height;
-}
-
-export function stackComponents(input: {
-  readonly components: readonly TrayComponentLayout[];
-  readonly dock: "top" | "bottom";
-  readonly trayTop: number;
-  readonly trayHeight: number;
-  readonly scrollY: number;
-  readonly scrollXByComponent: ReadonlyMap<string, number>;
-  readonly trayWidth: number;
-}): readonly TrayNodeRect[] {
-  const metrics = blockMetrics(input.components, input.trayWidth);
-  const contentTop = trayContentTop({
-    dock: input.dock,
-    trayTop: input.trayTop,
-    trayHeight: input.trayHeight,
-    scrollY: input.scrollY,
-    contentHeight: metrics.height,
-  });
-
-  const rects: TrayNodeRect[] = [];
-  const chip = trayChipWidth(input.trayWidth);
-  const columns = flowColumnCount(input.trayWidth);
-  for (const block of metrics.blocks) {
-    const originY = contentTop + block.top;
-    if (block.kind === "flow") {
-      for (const [offset, item] of block.items.entries()) {
-        const node = item.component.nodes[0];
-        if (node === undefined) continue;
-        const column = offset % columns;
-        const row = Math.floor(offset / columns);
-        const scrollX = input.scrollXByComponent.get(item.component.id) ?? 0;
-        rects.push({
-          goal: node.goal,
-          componentId: item.component.id,
-          x: TRAY_PAD + column * (chip + TRAY_ROW_GAP) - scrollX,
-          y: originY + row * (TRAY_NODE_HEIGHT + TRAY_ROW_GAP),
-          width: chip,
-          height: TRAY_NODE_HEIGHT,
-        });
-      }
-      continue;
-    }
-    const scrollX = input.scrollXByComponent.get(block.component.id) ?? 0;
-    for (const node of block.component.nodes) {
-      rects.push({
-        goal: node.goal,
-        componentId: block.component.id,
-        x: TRAY_PAD + node.level * (TRAY_NODE_WIDTH + TRAY_LEVEL_GAP) - scrollX,
-        y: originY + node.row * (TRAY_NODE_HEIGHT + TRAY_ROW_GAP),
-        width: TRAY_NODE_WIDTH,
-        height: TRAY_NODE_HEIGHT,
-      });
-    }
-  }
-  return rects;
-}
-
-export function stackComponentBands(input: {
-  readonly components: readonly TrayComponentLayout[];
-  readonly dock: "top" | "bottom";
-  readonly trayTop: number;
-  readonly trayHeight: number;
-  readonly scrollY: number;
-  readonly trayWidth: number;
-}): readonly TrayComponentBand[] {
-  const metrics = blockMetrics(input.components, input.trayWidth);
-  const contentTop = trayContentTop({
-    dock: input.dock,
-    trayTop: input.trayTop,
-    trayHeight: input.trayHeight,
-    scrollY: input.scrollY,
-    contentHeight: metrics.height,
-  });
-  const bands: TrayComponentBand[] = [];
-  for (const block of metrics.blocks) {
-    const top = contentTop + block.top;
-    if (block.kind === "flow") {
-      for (const item of block.items) {
-        bands.push({
-          id: item.component.id,
-          top,
-          height: block.height,
-        });
-      }
-      continue;
-    }
-    bands.push({
-      id: block.component.id,
-      top,
-      height: block.height,
-    });
-  }
-  return bands;
-}
-
-export function trayContentHeight(input: {
-  readonly components: readonly TrayComponentLayout[];
-  readonly trayWidth: number;
-}): number {
-  if (input.components.length === 0) return 0;
-  return stackHeight(input) + TRAY_PAD + TRAY_HANDLE_CONTENT_INSET;
-}
-
-export function trayComponentIdAt(input: {
-  readonly components: readonly TrayComponentLayout[];
-  readonly dock: "top" | "bottom";
-  readonly trayTop: number;
-  readonly trayHeight: number;
-  readonly scrollY: number;
-  readonly scrollXByComponent: ReadonlyMap<string, number>;
-  readonly trayWidth: number;
-  readonly x: number;
-  readonly y: number;
-}): string | null {
-  if (input.components.length === 0) return null;
-  const rects = stackComponents({
-    components: input.components,
-    dock: input.dock,
-    trayTop: input.trayTop,
-    trayHeight: input.trayHeight,
-    scrollY: input.scrollY,
-    scrollXByComponent: input.scrollXByComponent,
-    trayWidth: input.trayWidth,
-  });
-  const hit = rects.find(
-    (rect) =>
-      input.y >= rect.y &&
-      input.y <= rect.y + rect.height &&
-      input.x >= rect.x &&
-      input.x <= rect.x + rect.width,
-  );
-  if (hit !== undefined) return hit.componentId;
-  const bands = stackComponentBands({
-    components: input.components,
-    dock: input.dock,
-    trayTop: input.trayTop,
-    trayHeight: input.trayHeight,
-    scrollY: input.scrollY,
-    trayWidth: input.trayWidth,
-  });
-  const band = bands.find(
-    (item) => input.y >= item.top && input.y <= item.top + item.height,
-  );
-  if (band === undefined) return null;
-  return band.id;
-}
-
-type FlowItem = {
-  readonly component: TrayComponentLayout;
-};
-
-type BlockMetric =
-  | {
-      readonly kind: "flow";
-      readonly top: number;
-      readonly height: number;
-      readonly items: readonly FlowItem[];
-    }
-  | {
-      readonly kind: "graph";
-      readonly top: number;
-      readonly height: number;
-      readonly component: TrayComponentLayout;
-    };
-
-function blockMetrics(
-  components: readonly TrayComponentLayout[],
-  trayWidth: number,
-): { readonly height: number; readonly blocks: readonly BlockMetric[] } {
-  const columns = flowColumnCount(trayWidth);
-  const blocks: BlockMetric[] = [];
-  let cursor = 0;
-  let pending: FlowItem[] = [];
-
-  const flush = (): void => {
-    if (pending.length === 0) return;
-    const rows = Math.ceil(pending.length / columns);
-    const height =
-      rows * TRAY_NODE_HEIGHT + Math.max(0, rows - 1) * TRAY_ROW_GAP;
-    if (cursor > 0) cursor += TRAY_COMPONENT_GAP;
-    blocks.push({
-      kind: "flow",
-      top: cursor,
-      height,
-      items: pending,
-    });
-    cursor += height;
-    pending = [];
-  };
-
-  for (const component of components) {
-    if (isTraySingleton(component)) {
-      pending.push({ component });
-      continue;
-    }
-    flush();
-    const height = componentPixelSize(component).height;
-    if (cursor > 0) cursor += TRAY_COMPONENT_GAP;
-    blocks.push({
-      kind: "graph",
-      top: cursor,
-      height,
-      component,
-    });
-    cursor += height;
-  }
-  flush();
-  return { height: cursor, blocks };
-}
-
-function isTraySingleton(component: TrayComponentLayout): boolean {
-  return component.levelCount === 1 && component.nodes.length <= 1;
-}
-
-function trayChipWidth(trayWidth: number): number {
-  const available = Math.max(1, trayWidth - TRAY_PAD * 2);
-  return Math.min(TRAY_NODE_WIDTH, available);
-}
-
-function flowColumnCount(trayWidth: number): number {
-  const chip = trayChipWidth(trayWidth);
-  const available = Math.max(chip, trayWidth - TRAY_PAD * 2);
-  const stride = chip + TRAY_ROW_GAP;
-  return Math.max(1, Math.floor((available + TRAY_ROW_GAP) / stride));
-}
-
-export function clampTrayScrollY(input: {
-  readonly scrollY: number;
-  readonly contentHeight: number;
-  readonly trayHeight: number;
-}): number {
-  const maxScroll = Math.max(0, input.contentHeight - input.trayHeight);
-  if (input.scrollY < 0) return 0;
-  if (input.scrollY > maxScroll) return maxScroll;
-  return input.scrollY;
-}
-
-export function clampComponentScrollX(input: {
-  readonly scrollX: number;
-  readonly component: TrayComponentLayout;
-  readonly trayWidth: number;
-}): number {
-  const contentWidth = componentPixelSize(input.component).width + TRAY_PAD * 2;
-  const maxScroll = Math.max(0, contentWidth - input.trayWidth);
-  if (input.scrollX < 0) return 0;
-  if (input.scrollX > maxScroll) return maxScroll;
-  return input.scrollX;
-}
-
-export function componentScrollCues(input: {
-  readonly scrollX: number;
-  readonly component: TrayComponentLayout;
-  readonly trayWidth: number;
-}): {
-  readonly canScrollLeft: boolean;
-  readonly canScrollRight: boolean;
-} {
-  const maxScroll = clampComponentScrollX({
-    scrollX: Number.POSITIVE_INFINITY,
-    component: input.component,
-    trayWidth: input.trayWidth,
-  });
-  const scrollX = clampComponentScrollX({
-    scrollX: input.scrollX,
-    component: input.component,
-    trayWidth: input.trayWidth,
-  });
-  return {
-    canScrollLeft: scrollX > 0.5,
-    canScrollRight: scrollX < maxScroll - 0.5,
-  };
-}
-
 export function matchingGoalIds(input: {
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly schedule: readonly SchedulePlacement[];
@@ -411,6 +88,14 @@ export function matchingGoalIds(input: {
   }
   matches.sort((left, right) => compareGoalTitles(left, right, input.goals));
   return matches;
+}
+
+export function trayComponentId(goals: readonly string[]): string {
+  let smallest: string | null = null;
+  for (const id of goals) {
+    if (smallest === null || id < smallest) smallest = id;
+  }
+  return smallest === null ? "" : smallest;
 }
 
 function layoutComponent(input: {
@@ -477,33 +162,6 @@ function layoutComponent(input: {
     levelCount: maxLevel + 1,
     rowCount: maxRow + 1,
   };
-}
-
-export function trayComponentId(goals: readonly string[]): string {
-  let smallest: string | null = null;
-  for (const id of goals) {
-    if (smallest === null || id < smallest) smallest = id;
-  }
-  return smallest === null ? "" : smallest;
-}
-
-function trayContentTop(input: {
-  readonly dock: "top" | "bottom";
-  readonly trayTop: number;
-  readonly trayHeight: number;
-  readonly scrollY: number;
-  readonly contentHeight: number;
-}): number {
-  if (input.dock === "bottom") {
-    return input.trayTop + TRAY_HANDLE_CONTENT_INSET - input.scrollY;
-  }
-  return (
-    input.trayTop +
-    input.trayHeight -
-    TRAY_HANDLE_CONTENT_INSET -
-    input.contentHeight +
-    input.scrollY
-  );
 }
 
 function blockedDepths(input: {

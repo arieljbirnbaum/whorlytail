@@ -291,14 +291,8 @@ export function overlayForGesture(input: {
   readonly paint: BoardPaintInput;
   readonly point: PointerSample;
   readonly layout: CalendarHitLayout | null;
-  readonly trayTop: number;
-  readonly trayHeight: number;
 }): CalendarOverlay {
   if (input.gesture.kind === "goal") {
-    const overTray =
-      input.trayHeight > 0 &&
-      input.point.y >= input.trayTop &&
-      input.point.y <= input.trayTop + input.trayHeight;
     const hit =
       input.layout === null
         ? null
@@ -322,7 +316,7 @@ export function overlayForGesture(input: {
     return {
       highlightCycle: hit === null ? null : hit.cycle,
       tension,
-      trayDrop: overTray,
+      trayDrop: false,
       preview: null,
       tooltip: null,
       ghost: { title, x: input.point.x, y: input.point.y },
@@ -390,20 +384,7 @@ export function dropGoalIntent(input: {
   readonly point: PointerSample;
   readonly paint: BoardPaintInput;
   readonly layout: CalendarHitLayout | null;
-  readonly trayTop: number;
-  readonly trayHeight: number;
 }): Intent | null {
-  const overTray =
-    input.trayHeight > 0 &&
-    input.point.y >= input.trayTop &&
-    input.point.y <= input.trayTop + input.trayHeight;
-  if (overTray) {
-    const scheduled = input.paint.schedule.some(
-      (row) => row.goal === input.goal,
-    );
-    if (!scheduled) return null;
-    return { kind: "unscheduleGoal", goal: input.goal };
-  }
   if (input.layout === null) return null;
   const hit = cycleHitAt(input.layout.cycleHits, input.point.x, input.point.y);
   if (hit === null) return null;

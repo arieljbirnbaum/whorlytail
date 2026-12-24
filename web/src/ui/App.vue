@@ -29,9 +29,11 @@ import {
   trackOverlapsInterval,
 } from "../domain/cycle-geometry.ts";
 import { resolveInstantMs } from "../domain/datetime.ts";
-import { nextCycleForPunt } from "../domain/focus.ts";
+import { findCurrentCycles } from "../domain/do.ts";
+import { nextCycleForPunt, reviewableCycles } from "../domain/focus.ts";
 import type { GoalState } from "../domain/goals.ts";
 import { isFinished } from "../domain/goals.ts";
+import type { CycleRemark } from "../domain/review.ts";
 import type { CycleInterval } from "../domain/tracks.ts";
 import { findCycleTrack } from "../domain/tracks.ts";
 import {
@@ -43,10 +45,12 @@ import {
 import { browserThemeStorage, loadTheme } from "../persist/theme.ts";
 import type { BoardHudState } from "../scene/board.ts";
 import AuthPanel from "../shell/AuthPanel.vue";
-import BacklogTray from "../shell/BacklogTray.vue";
+import BacklogTray, { type TrayAddMode } from "../shell/BacklogTray.vue";
 import CalendarHud from "../shell/CalendarHud.vue";
+import ChronographRail from "../shell/ChronographRail.vue";
 import CycleCard from "../shell/CycleCard.vue";
 import CycleEndpointPopover from "../shell/CycleEndpointPopover.vue";
+import CycleLogRail from "../shell/CycleLogRail.vue";
 import FirstGoalPrompt from "../shell/FirstGoalPrompt.vue";
 import FocusPanel from "../shell/FocusPanel.vue";
 import GoalEditCard from "../shell/GoalEditCard.vue";
@@ -61,6 +65,7 @@ import SettingsModal from "../shell/SettingsModal.vue";
 import TracksPanel from "../shell/TracksPanel.vue";
 import type { SignUpInput } from "./contract.ts";
 import { intentBusKey, uiModelKey, viewActionsKey } from "./keys.ts";
+import { cyclePlaceLabel } from "./labels.ts";
 
 const injectedModel = inject(uiModelKey);
 const injectedBus = inject(intentBusKey);
@@ -139,6 +144,12 @@ const searchOpen = ref(false);
 const trayOpen = ref(false);
 const plansDrawerOpen = ref(false);
 const mobilePlan = ref(window.matchMedia("(max-width: 767px)").matches);
+const chronoPeek = ref(0);
+const chronoPulled = ref(false);
+const logOpen = ref(true);
+const logDrawer = ref(false);
+const focusEmpty = ref(false);
+const reviewFrom = ref<"calendar" | "focus">("focus");
 const backlogTray = useTemplateRef<{
   focusSearch: () => void;
   scrollGoalIntoView: (goal: string) => void;
@@ -146,7 +157,7 @@ const backlogTray = useTemplateRef<{
 const boardHud = ref<BoardHudState>({
   nowOffscreen: false,
   nowDirection: "up",
-  nowMs: 0,
+  nowMs: Date.now(),
 });
 const topBar = useTemplateRef<{
   markTrigger: HTMLButtonElement | null;
@@ -155,6 +166,7 @@ const topBar = useTemplateRef<{
 const markTrigger = computed(() => topBar.value?.markTrigger ?? null);
 const plansTrigger = computed(() => topBar.value?.plansTrigger ?? null);
 let stopInspect: (() => void) | null = null;
+let stopReviewOpen: (() => void) | null = null;
 let stopEndpoints: (() => void) | null = null;
 let stopSchedule: (() => void) | null = null;
 let stopUnschedule: (() => void) | null = null;
@@ -173,6 +185,42 @@ const surface = computed((): "calendar" | "focus" | "review" => {
   if (focusOpen.value) return "focus";
   return "calendar";
 });
+const showFocusChrome = computed(
+  () => focusOpen.value && reviewCycle.value === null,
+);
+const logVisible = computed(() => {
+  if (!showFocusChrome.value) return false;
+  if (mobilePlan.value) return logDrawer.value;
+  return logOpen.value;
+});
+const logCycle = computed((): string | null => {
+  const nowMs = boardHud.value.nowMs;
+  const current = findCurrentCycles(tracks.value, nowMs);
+  const firstCurrent = current[0];
+  if (firstCurrent !== undefined) return firstCurrent.cycle;
+  const reviewable = reviewableCycles({
+    tracks: tracks.value,
+    schedule: schedule.value,
+    goals: goals.value,
+    nowMs,
+    finishedCycles: finishedCycles.value,
+  });
+  const firstReviewable = reviewable[0];
+  return firstReviewable === undefined ? null : firstReviewable.cycle;
+});
+const logCycleLabel = computed((): string => {
+  const cycle = logCycle.value;
+  const zone = timeZone.value;
+  if (cycle === null || zone === null) return "";
+  return cyclePlaceLabel({
+    tracks: tracks.value,
+    cycle,
+    timeZone: zone,
+  });
+});
+const beaconCalendar = computed(
+  () => showFocusChrome.value && focusEmpty.value,
+);
 const openPlanVisibility = computed((): PlanVisibility => {
   void visibilityEpoch.value;
   const open = openPlanId.value;
@@ -226,7 +274,10 @@ const cycleCard = computed(() => {
   const cycle = inspectedCycle.value;
   const plan = planId.value;
   const timeZone = zone.value;
-  if (cycle === null || plan === null || timeZone === null || focusOpen.value) {
+  if (cycle === null || plan === null || timeZone === null) {
+    return null;
+  }
+  if (focusOpen.value && reviewCycle.value === null) {
     return null;
   }
   return { cycle, plan, timeZone };
@@ -264,7 +315,17 @@ watch(focusOpen, (open) => {
     inspectedCycle.value = null;
     endpointCycle.value = null;
     markMenuOpen.value = false;
+    trayOpen.value = false;
+    plansDrawerOpen.value = false;
+    chronoPeek.value = 0;
+    chronoPulled.value = false;
+    logOpen.value = true;
+    logDrawer.value = false;
+    return;
   }
+  chronoPeek.value = 0;
+  chronoPulled.value = false;
+  logDrawer.value = false;
 });
 
 watch(reviewCycle, (cycle) => {
@@ -274,6 +335,9 @@ watch(reviewCycle, (cycle) => {
   inspectedCycle.value = null;
   endpointCycle.value = null;
   markMenuOpen.value = false;
+  trayOpen.value = false;
+  chronoPulled.value = false;
+  logDrawer.value = false;
 });
 
 watch(settingsOpen, (open) => {
@@ -361,6 +425,7 @@ function onCreatePlan(name: string): void {
 }
 
 function onSetSurface(next: "calendar" | "focus"): void {
+  if (reviewCycle.value !== null) bus.publish({ kind: "closeReview" });
   const wantFocus = next === "focus";
   if (focusOpen.value === wantFocus) return;
   bus.publish({ kind: "setFocus", open: wantFocus });
@@ -454,7 +519,7 @@ function onHistoryKey(event: KeyboardEvent): void {
       return;
     }
     if (reviewCycle.value !== null) {
-      model.closeReview();
+      onCloseReview();
       return;
     }
     if (firstGoalOpen.value) {
@@ -462,9 +527,16 @@ function onHistoryKey(event: KeyboardEvent): void {
       model.closeFirstGoal();
       return;
     }
-    if (trayOpen.value || plansDrawerOpen.value) {
+    if (
+      trayOpen.value ||
+      plansDrawerOpen.value ||
+      chronoPulled.value ||
+      logDrawer.value
+    ) {
       trayOpen.value = false;
       plansDrawerOpen.value = false;
+      chronoPulled.value = false;
+      logDrawer.value = false;
       return;
     }
   }
@@ -496,10 +568,6 @@ function onBarPointer(event: PointerEvent): void {
       if (trigger === null || !trigger.contains(target)) tracksOpen.value = false;
     }
   }
-  if (reviewCycle.value !== null) {
-    const panel = document.getElementById("review-panel");
-    if (panel !== null && !panel.contains(target)) model.closeReview();
-  }
   if (inspectedCycle.value !== null || endpointCycle.value !== null) {
     const inCard = pointerInsideId("cycle-card", target);
     const inPopover = pointerInsideId("cycle-endpoint-popover", target);
@@ -512,6 +580,12 @@ onMounted(() => {
   window.addEventListener("resize", syncMobilePlan);
   window.addEventListener("keydown", onHistoryKey);
   window.addEventListener("pointerdown", onBarPointer);
+  stopReviewOpen = bus.subscribe({
+    kind: "openCycleReview",
+    listener: () => {
+      reviewFrom.value = focusOpen.value ? "focus" : "calendar";
+    },
+  });
   stopInspect = bus.subscribe({
     kind: "inspectCycle",
     listener: (intent) => {
@@ -562,6 +636,8 @@ onBeforeUnmount(() => {
   window.removeEventListener("pointerdown", onBarPointer);
   stopInspect?.();
   stopInspect = null;
+  stopReviewOpen?.();
+  stopReviewOpen = null;
   stopEndpoints?.();
   stopEndpoints = null;
   stopSchedule?.();
@@ -673,10 +749,9 @@ function applyPlaceCycle(
 }
 
 function onCycleGoal(goal: string): void {
+  bus.publish({ kind: "selectGoal", goal });
   bus.publish({ kind: "openGoalEdit", goal });
 }
-
-type TrayAddMode = "sequence" | "subgoal" | "standalone";
 
 const pendingTrayAdd = ref<{
   readonly mode: TrayAddMode;
@@ -831,6 +906,58 @@ function emptyTrackHintStyle(track: string): {
 
 function onCloseReview(): void {
   bus.publish({ kind: "closeReview" });
+  if (reviewFrom.value === "calendar") {
+    bus.publish({ kind: "setFocus", open: false });
+    return;
+  }
+  bus.publish({ kind: "setFocus", open: true });
+}
+
+function onRemoveRemark(cycle: string, remark: CycleRemark): void {
+  const open = planId.value;
+  if (open === null || actions.value === null) return;
+  actions.value.removeCycleRemark(open, cycle, remark);
+}
+
+function onReplaceRemark(
+  cycle: string,
+  previous: CycleRemark,
+  text: string,
+): void {
+  const open = planId.value;
+  if (open === null || actions.value === null) return;
+  actions.value.removeCycleRemark(open, cycle, previous);
+  actions.value.appendCycleRemark(open, cycle, {
+    atMs: Date.now(),
+    text,
+  });
+}
+
+function onEditCycle(cycle: string): void {
+  inspectedCycle.value = cycle;
+}
+
+function onPlanNext(cycle: string): void {
+  bus.publish({ kind: "closeReview" });
+  bus.publish({ kind: "setFocus", open: false });
+  bus.publish({ kind: "jumpToCycle", cycle });
+}
+
+function onToggleChronoDrawer(): void {
+  const next = !chronoPulled.value;
+  chronoPulled.value = next;
+  if (next) logDrawer.value = false;
+  if (!next) chronoPeek.value = 0;
+}
+
+function onToggleLogDrawer(): void {
+  const next = !logDrawer.value;
+  logDrawer.value = next;
+  if (next) chronoPulled.value = false;
+}
+
+function onFocusEmpty(empty: boolean): void {
+  focusEmpty.value = empty;
 }
 
 function onCycleOutcome(cycle: string, outcome: string): void {
@@ -858,12 +985,15 @@ function onFinishCycle(cycle: string): void {
   const open = planId.value;
   if (open === null || actions.value === null) return;
   actions.value.finishCycle(open, cycle);
+  onCloseReview();
 }
 
-function onJumpToPlan(cycle: string): void {
-  bus.publish({ kind: "closeReview" });
-  bus.publish({ kind: "setFocus", open: false });
-  bus.publish({ kind: "jumpToCycle", cycle });
+function onCloseLog(): void {
+  if (mobilePlan.value) {
+    logDrawer.value = false;
+    return;
+  }
+  logOpen.value = false;
 }
 
 function onReviewState(goal: string, state: GoalState): void {
@@ -901,6 +1031,8 @@ function onReviewPunt(goal: string): void {
     class="shell"
     :data-mode="mode"
     :data-focus="focusOpen ? 'open' : 'closed'"
+    :data-surface="surface"
+    :data-log="logVisible ? 'open' : 'closed'"
     :style="{ '--focus-chrono-tracks': String(Math.max(tracks.length, 1)) }"
   >
     <div v-if="mode === 'workspace'" class="bar-slot">
@@ -912,7 +1044,7 @@ function onReviewPunt(goal: string): void {
         :can-undo="canUndo"
         :can-redo="canRedo"
         :offline-queued="0"
-        :beacon-calendar="false"
+        :beacon-calendar="beaconCalendar"
         @toggle-mark="onToggleMark"
         @toggle-plans="onPlansMenu(!plansMenuOpen)"
         @set-surface="onSetSurface"
@@ -1060,11 +1192,24 @@ function onReviewPunt(goal: string): void {
           />
 
           <div class="scene-frame" data-tray-dock="right">
-            <div class="wt-calendar-wrap">
+            <ChronographRail
+              v-if="showFocusChrome"
+              :tracks="tracks"
+              :schedule="schedule"
+              :goals="goals"
+              :now-ms="boardHud.nowMs"
+              :time-zone="zone"
+              :plan-id="planId"
+              :mobile="mobilePlan"
+              :pulled="chronoPulled"
+              :peek="chronoPeek"
+              @update:peek="chronoPeek = $event"
+            />
+            <div class="wt-calendar-wrap" :hidden="surface !== 'calendar'">
               <PlanBoardLeaf
                 ref="boardLeaf"
                 :bus="bus"
-                :focus-open="focusOpen"
+                :focus-open="false"
                 :overlay-open="boardOverlayOpen"
                 :paint="boardPaint"
                 :theme="theme"
@@ -1220,9 +1365,9 @@ function onReviewPunt(goal: string): void {
             />
 
             <FocusPanel
-              v-show="focusOpen"
+              v-show="showFocusChrome"
               :plan="planId"
-              :open="focusOpen"
+              :open="showFocusChrome"
               :goals="goals"
               :blocks="blocks"
               :parents="parents"
@@ -1237,6 +1382,47 @@ function onReviewPunt(goal: string): void {
               :bus="bus"
               :actions="actions"
               @update:selected-goal="selectedGoal = $event"
+              @empty="onFocusEmpty"
+            />
+
+            <CycleLogRail
+              v-if="showFocusChrome"
+              :cycle="logCycle"
+              :label="logCycleLabel"
+              :notes="reviewNotes"
+              :time-zone="zone"
+              :mobile="mobilePlan"
+              :open="logVisible"
+              @close="onCloseLog"
+              @append-remark="onAppendRemark"
+              @remove-remark="onRemoveRemark"
+              @replace-remark="onReplaceRemark"
+            />
+
+            <WtDrawerHandle
+              v-if="mobilePlan && showFocusChrome"
+              id="chrono-drawer-handle"
+              side="left"
+              :open="chronoPulled"
+              :label="chronoPulled ? 'Close Chronograph' : 'Open Chronograph'"
+              :unfinished="false"
+              @toggle="onToggleChronoDrawer"
+            />
+            <WtDrawerHandle
+              v-if="mobilePlan && showFocusChrome && !logDrawer"
+              id="log-drawer-handle"
+              side="right"
+              :open="logDrawer"
+              :label="logDrawer ? 'Close Cycle Log' : 'Open Cycle Log'"
+              :unfinished="false"
+              @toggle="onToggleLogDrawer"
+            />
+            <button
+              v-if="mobilePlan && (chronoPulled || logDrawer) && showFocusChrome"
+              type="button"
+              class="wt-drawer-scrim"
+              aria-label="Close drawer"
+              @click="chronoPulled = false; logDrawer = false; chronoPeek = 0"
             />
 
             <ReviewPanel
@@ -1245,18 +1431,24 @@ function onReviewPunt(goal: string): void {
               :heading="reviewHeading"
               :plan="planId"
               :goals="goals"
+              :parents="parents"
               :schedule="schedule"
+              :dues="dues"
               :tracks="tracks"
               :notes="reviewNotes"
               :time-zone="zone"
+              :now-ms="boardHud.nowMs"
               @close="onCloseReview"
               @update:cycle-outcome="onCycleOutcome"
               @update:goal-outcome="onGoalOutcome"
               @append-remark="onAppendRemark"
+              @remove-remark="onRemoveRemark"
+              @replace-remark="onReplaceRemark"
               @finish="onFinishCycle"
-              @jump-to-plan="onJumpToPlan"
-              @punt="onReviewPunt"
+              @follow-up="onReviewPunt"
               @update:state="onReviewState"
+              @edit-cycle="onEditCycle"
+              @plan-next="onPlanNext"
             />
           </div>
         </section>

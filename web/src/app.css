@@ -134,6 +134,11 @@ select {
     / minmax(0, 1fr);
   overflow: hidden;
   background: var(--wt-canvas);
+  --focus-log-col: 280px;
+}
+
+.shell[data-log="closed"] {
+  --focus-log-col: 0px;
 }
 
 .stage {
@@ -666,8 +671,17 @@ label {
 
 .shell[data-focus="open"] .scene-frame {
   grid-template:
-    "chrono bands" minmax(0, 1fr)
-    / minmax(12.5rem, 15.5rem) minmax(0, 1fr);
+    "chrono bands log" minmax(0, 1fr)
+    / minmax(12.5rem, max-content) minmax(0, 1fr) minmax(
+      0,
+      var(--focus-log-col)
+    );
+}
+
+.shell[data-surface="review"] .scene-frame {
+  grid-template:
+    "review" minmax(0, 1fr)
+    / minmax(0, 1fr);
 }
 
 .plan-board {
@@ -688,13 +702,10 @@ label {
   overflow: hidden;
 }
 
-.shell[data-focus="open"] .plan-board {
-  grid-area: chrono;
-  width: 100%;
-  justify-self: stretch;
-  border-right: 1px solid
-    color-mix(in srgb, var(--wt-spark) 48%, var(--wt-border));
-  background: var(--wt-surface);
+.shell[data-focus="open"] .plan-board,
+.shell[data-surface="review"] .plan-board,
+.shell[data-surface="review"] .wt-calendar-wrap {
+  display: none;
 }
 
 .plan-board-canvas {
@@ -1309,21 +1320,12 @@ body:has(#goal-edit-modal) .plan-board-canvas,
 
   .shell[data-focus="open"] .scene-frame {
     grid-template:
-      "chrono" max(
-        7.4rem,
-        calc(1.5rem + var(--focus-chrono-tracks, 3) * 1.5rem)
-      )
-      "bands" minmax(0, 1fr)
-      / minmax(0, 1fr);
+      "chrono bands" minmax(0, 1fr)
+      / 136px minmax(0, 1fr);
   }
 
-  .shell[data-focus="open"] .wt-calendar-wrap,
   .shell[data-focus="open"] .plan-board {
-    display: block;
-    height: max(7.4rem, calc(1.5rem + var(--focus-chrono-tracks, 3) * 1.5rem));
-    border-right: 0;
-    border-bottom: 1px solid
-      color-mix(in srgb, var(--wt-spark) 48%, var(--wt-border));
+    display: none;
   }
 
   .shell[data-focus="open"] .focus-hud {
@@ -1340,11 +1342,12 @@ body:has(#goal-edit-modal) .plan-board-canvas,
   min-width: 0;
   height: 100%;
   overflow: hidden;
-  padding: 0.75rem 0.85rem 0.85rem;
-  background: color-mix(in srgb, var(--wt-surface) 94%, transparent);
-  border-left: 1px solid color-mix(in srgb, var(--wt-ink) 8%, transparent);
+  padding: 0;
+  background: var(--wt-canvas);
+  border-left: 1px solid var(--wt-border);
 }
 
+.focus-hud > .wt-focus,
 .focus-hud > .do {
   min-height: 0;
   overflow: auto;

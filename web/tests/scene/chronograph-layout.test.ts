@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { GoalRecord } from "../../src/domain/goals.ts";
+import type { WireTrackRow } from "../../src/domain/tracks.ts";
+import {
+  CHRONOGRAPH_MOBILE_INNER_PX,
+  CHRONOGRAPH_MOBILE_OUTER_PX,
+  chronographPeekFromDelta,
+  chronographTrackWidth,
+  layoutChronograph,
+} from "../../src/scene/chronograph-layout.ts";
+
+const nowMs = Date.parse("2026-12-16T12:00:00.000Z");
+
+function interval(startIso: string, endIso: string) {
+  return {
+    startTime: { fixed: { instant: startIso, timeZone: "UTC" } },
+    endTime: { fixed: { instant: endIso, timeZone: "UTC" } },
+  };
+}
+
+const tracks: readonly WireTrackRow[] = [
+  {
+    track: "month",
+    cycles: [
+      {
+        cycle: "month-now",
+        interval: interval(
+          "2026-12-01T00:00:00.000Z",
+          "2027-01-01T00:00:00.000Z",
+        ),
+      },
+    ],
+  },
+  {
+    track: "week",
+    cycles: [
+      {
+        cycle: "week-now",
+        interval: interval(
+          "2026-12-14T00:00:00.000Z",
+          "2026-12-21T00:00:00.000Z",
+        ),
+      },
+    ],
+  },
+  {
+    track: "day",
+    cycles: [
+      {
+        cycle: "day-now",
+        interval: interval(
+          "2026-12-16T00:00:00.000Z",
+          "2026-12-17T00:00:00.000Z",
+        ),
+      },
+    ],
+  },
+];
+
+test("innermost Chronograph track stays widest at rest", () => {
+  const inner = chronographTrackWidth({
+    index: 2,
+    total: 3,
+    peek: 0,
+    mobile: false,
+    pulled: false,
+  });
+  const outer = chronographTrackWidth({
+    index: 0,
+    total: 3,
+    peek: 0,
+    mobile: false,
+    pulled: false,
+  });
+  assert.equal(inner > outer, true);
+});
+
+test("fisheye peek widens coarser tracks more than the innermost track", () => {
+  const restOuter = chronographTrackWidth({
+    index: 0,
+    total: 3,
+    peek: 0,
+    mobile: false,
+    pulled: false,
+  });
+  const peekOuter = chronographTrackWidth({
+    index: 0,
+    total: 3,
+    peek: 1,
+    mobile: false,
+    pulled: false,
+  });
+  const restInner = chronographTrackWidth({
+    index: 2,
+    total: 3,
+    peek: 0,
+    mobile: false,
+    pulled: false,
+  });
+  const peekInner = chronographTrackWidth({
+    index: 2,
+    total: 3,
+    peek: 1,
+    mobile: false,
+    pulled: false,
+  });
+  assert.equal(peekOuter - restOuter > peekInner - restInner, true);
+});
+
+test("mobile resting Chronograph keeps the innermost track widest", () => {
+  const inner = chronographTrackWidth({
+    index: 1,
+    total: 2,
+    peek: 0,
+    mobile: true,
+    pulled: false,
+  });
+  const outer = chronographTrackWidth({
+    index: 0,
+    total: 2,
+    peek: 0,
+    mobile: true,
+    pulled: false,
+  });
+  assert.equal(inner, CHRONOGRAPH_MOBILE_INNER_PX);
+  assert.equal(outer, CHRONOGRAPH_MOBILE_OUTER_PX);
+});
+
+test("peek drag clamps to the unit interval", () => {
+  assert.equal(chronographPeekFromDelta(-40), 0);
+  assert.equal(chronographPeekFromDelta(90), 0.5);
+  assert.equal(chronographPeekFromDelta(400), 1);
+});
+
+test("present cycles drain fluid below Now and show remaining time", () => {
+  const goals = new Map<string, GoalRecord>([
+    [
+      "carry",
+      { id: "carry", title: "Carry", description: "", state: "needsAction" },
+    ],
+  ]);
+  const layout = layoutChronograph({
+    tracks,
+    schedule: [{ goal: "carry", cycle: "week-now" }],
+    goals,
+    nowMs,
+    timeZone: "UTC",
+    peek: 0,
+    mobile: false,
+    pulled: false,
+  });
+  assert.equal(layout.tracks.length, 3);
+  const first = layout.tracks[0];
+  const last = layout.tracks[layout.tracks.length - 1];
+  if (first === undefined || last === undefined) return;
+  assert.equal(last.widthPx > first.widthPx, true);
+  const day = last.cycles.find((cycle) => cycle.cycle === "day-now");
+  if (day === undefined) return;
+  assert.equal(day.phase, "present");
+  assert.equal(day.remaining.length > 0, true);
+  assert.equal(day.fluidHeightPx > 0, true);
+  assert.equal(day.fluidTopPx >= 0, true);
+});
+
+test("mobile resting layout shows the last two tracks", () => {
+  const layout = layoutChronograph({
+    tracks,
+    schedule: [],
+    goals: new Map(),
+    nowMs,
+    timeZone: "UTC",
+    peek: 0,
+    mobile: true,
+    pulled: false,
+  });
+  assert.deepEqual(
+    layout.tracks.map((track) => track.track),
+    ["week", "day"],
+  );
+});

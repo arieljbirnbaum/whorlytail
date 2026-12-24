@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { bandKey, type DoPlacement } from "../domain/do.ts";
+import type { DoPlacement } from "../domain/do.ts";
 import {
+  type FocusLaneId,
   type FocusMarker,
   type FocusNeighbor,
   markerLabel,
@@ -29,6 +30,7 @@ const props = defineProps<{
   prominentPunt: boolean;
   dueTether: string | null;
   menuOpen: boolean;
+  lane: FocusLaneId;
 }>();
 
 const emit = defineEmits<{
@@ -136,7 +138,7 @@ function onOpenDepth(event: Event): void {
     class="focus-row"
     :class="{ 'focus-row-selected': selected }"
     :data-goal="placement.goal"
-    :data-band="bandKey(placement.band)"
+    :data-band="lane"
     :data-prominence="placement.prominence"
     :data-row-kind="placement.rowKind"
     :data-overdue="placement.overdue ? 'true' : undefined"

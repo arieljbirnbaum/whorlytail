@@ -143,81 +143,50 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   });
   await openFocus(page);
 
-  const ub = page.locator('.do-band[data-band="ub"]');
-  await expect(ub).toBeVisible();
+  const unfinished = page.locator('.wt-band[data-band="unfinished"]');
+  await expect(unfinished).toBeVisible();
   await expect(
-    ub.getByRole("heading", { name: "Unfinished Business" }),
+    unfinished.getByRole("heading", { name: "Unfinished" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Carry" }).click();
-  const depth = page.locator("#focus-depth-dialog");
-  await expect(depth).toBeVisible();
-  await depth.getByLabel("Goal outcome").fill("Still writing this");
-  await depth.getByRole("button", { name: "Close" }).click();
-  await expect(depth).toHaveCount(0);
-  const cycleRemarks = page.locator(".focus-cycle-remarks");
-  await expect(page.getByRole("heading", { name: "Now" })).toBeVisible();
-  await expect(cycleRemarks).toBeVisible();
-  expect(
-    await page.evaluate(() => {
-      const now = document.getElementById("do-now-anchor");
-      const remarks = document.querySelector(".focus-cycle-remarks");
-      if (now === null || remarks === null) return false;
-      return (
-        (now.compareDocumentPosition(remarks) &
-          Node.DOCUMENT_POSITION_FOLLOWING) !==
-        0
-      );
-    }),
-  ).toBe(true);
-  const remarkRow = page.locator(
-    `.focus-cycle-remark-row[data-cycle="${cycle}"]`,
-  );
-  await remarkRow.getByRole("button", { name: /Jot a remark/ }).click();
-  await remarkRow.getByLabel("Add cycle remark").fill("Ran hot from Focus");
-  await remarkRow.getByRole("button", { name: "Add" }).click();
-  await expect(remarkRow.locator(".review-remark-list")).toContainText(
-    "Ran hot from Focus",
-  );
+  await expect(page.locator("#cycle-log")).toBeVisible();
+  await page
+    .locator("#cycle-log")
+    .getByLabel("Add cycle remark")
+    .fill("Ran hot from Focus");
+  await page
+    .locator("#cycle-log")
+    .getByLabel("Add cycle remark")
+    .press("Enter");
+  await expect(page.locator("#cycle-log")).toContainText("Ran hot from Focus");
 
-  await ub.getByRole("button", { name: "Review cycle →" }).click();
+  await unfinished.getByRole("button", { name: "Review cycle →" }).click();
 
   const review = page.locator("#review-panel");
   await expect(review).toBeVisible();
   await expect(page.locator("#add-goal-fab")).toHaveCount(0);
   await expect(page.locator("#tray-search-toggle")).toHaveCount(0);
   await expect(review.locator("#review-heading")).toContainText("Review");
-  const buckets = review.locator(".review-bucket");
-  await expect(buckets.nth(0)).toHaveAttribute("data-bucket", "finished");
-  await expect(buckets.nth(1)).toHaveAttribute("data-bucket", "unfinished");
   await expect(
-    review.locator('.review-bucket[data-bucket="unfinished"]'),
+    review.locator(`.wt-review-goal[data-goal="${carry}"]`),
   ).toContainText("Carry");
   await expect(
-    review
-      .locator(`.review-row[data-goal="${carry}"]`)
-      .getByLabel("Goal outcome"),
-  ).toHaveValue("Still writing this");
-  await expect(
-    review.locator('.review-bucket[data-bucket="finished"]'),
+    review.locator(`.wt-review-goal[data-goal="${done}"]`),
   ).toContainText("Done in cycle");
-  await expect(review.locator(".review-remark-list")).toContainText(
+  await expect(review.locator(".wt-log-row")).toContainText(
     "Ran hot from Focus",
   );
   await expect(
-    review.locator(".review-row-unfinished .focus-punt-prominent"),
+    review
+      .locator(`.wt-review-goal[data-goal="${carry}"]`)
+      .getByRole("button", { name: "Create follow-up…" }),
   ).toBeVisible();
   await expect(review.locator("#review-finish")).toBeDisabled();
+  await expect(page.locator(".wt-topbar")).toBeVisible();
 
   await review.getByLabel("Cycle outcome").fill("Punted residue; next cycle.");
-  await review
-    .locator(`.review-row[data-goal="${carry}"]`)
-    .getByLabel("Goal outcome")
-    .fill("Deferred honestly");
   await review.getByLabel("Add cycle remark").fill("Ran hot mid-week");
-  await review.getByRole("button", { name: "Add remark" }).click();
-  await expect(review.locator(".review-remark-list")).toContainText(
-    "Ran hot mid-week",
-  );
+  await review.getByLabel("Add cycle remark").press("Enter");
+  await expect(review.locator(".wt-log-row")).toContainText("Ran hot mid-week");
 
   await page.reload();
   await expect(markTrigger(page)).toBeVisible({
@@ -225,7 +194,7 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   });
   await openFocus(page);
   await page
-    .locator('.do-band[data-band="ub"]')
+    .locator('.wt-band[data-band="unfinished"]')
     .getByRole("button", {
       name: "Review cycle →",
     })
@@ -234,24 +203,16 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   await expect(review.getByLabel("Cycle outcome")).toHaveValue(
     "Punted residue; next cycle.",
   );
-  await expect(
-    review
-      .locator(`.review-row[data-goal="${carry}"]`)
-      .getByLabel("Goal outcome"),
-  ).toHaveValue("Deferred honestly");
-  await expect(review.locator(".review-remark-list")).toContainText(
+  await expect(review.locator(".wt-log-row")).toContainText(
     "Ran hot from Focus",
   );
-  await expect(review.locator(".review-remark-list")).toContainText(
-    "Ran hot mid-week",
-  );
+  await expect(review.locator(".wt-log-row")).toContainText("Ran hot mid-week");
 
-  await review.locator("#review-jump-plan").click();
+  await review.locator("#review-back").click();
   await expect(review).toBeHidden();
-  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
-  await openFocus(page);
+  await expect(page.locator("#focus-panel")).toBeVisible();
   await page
-    .locator('.do-band[data-band="ub"]')
+    .locator('.wt-band[data-band="unfinished"]')
     .getByRole("button", {
       name: "Review cycle →",
     })
@@ -259,18 +220,19 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   await expect(review).toBeVisible();
 
   await review
-    .locator(`.review-row[data-goal="${carry}"] .focus-punt-prominent`)
+    .locator(`.wt-review-goal[data-goal="${carry}"]`)
+    .getByRole("button", { name: "Create follow-up…" })
     .click();
-  await expect
-    .poll(async () =>
-      review.locator('.review-bucket[data-bucket="unfinished"] .empty').count(),
-    )
-    .toBe(1);
+  await expect(
+    review
+      .locator(`.wt-review-goal[data-goal="${carry}"]`)
+      .getByRole("button", { name: "Create follow-up…" }),
+  ).toHaveCount(0);
   await expect(review.locator("#review-finish")).toBeEnabled();
 
   await review.locator("#review-finish").click();
   await expect(review).toBeHidden({ timeout: 3000 });
-  await expect(page.locator('.do-band[data-band="ub"]')).toHaveCount(0);
+  await expect(page.locator('.wt-band[data-band="unfinished"]')).toHaveCount(0);
 });
 
 async function signUp(page: Page, username: string): Promise<void> {

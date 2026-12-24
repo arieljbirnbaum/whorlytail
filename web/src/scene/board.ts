@@ -1377,8 +1377,6 @@ export class PlanBoard {
       paint: input.paint,
       point: input.point,
       layout: this.calendarHits,
-      trayTop: 0,
-      trayHeight: 0,
     });
     this.scheduleGesturePaint(input.paint);
   }
@@ -1554,8 +1552,6 @@ export class PlanBoard {
       point,
       paint,
       layout: this.calendarHits,
-      trayTop: 0,
-      trayHeight: 0,
     });
     if (intent === null) return;
     this.bus.publish(intent);

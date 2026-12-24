@@ -27,7 +27,7 @@ test.beforeEach(async ({ page, request }) => {
   await waitForSignedOutShell(page);
 });
 
-test("mobile Focus keeps a readable chronometer strip", async ({ page }) => {
+test("mobile Focus keeps a readable Chronograph sliver", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
@@ -37,34 +37,31 @@ test("mobile Focus keeps a readable chronometer strip", async ({ page }) => {
   await addGoal(page, "Ready", "");
   await openFocus(page);
 
-  const board = page.locator("#plan-board");
-  await expect(board).toBeVisible();
-  await expect(board).toHaveAttribute("data-mode", "chronometer");
-  const box = await board.boundingBox();
+  const chrono = page.locator("#chronograph");
+  await expect(chrono).toBeVisible();
+  const box = await chrono.boundingBox();
   expect(box).not.toBeNull();
   if (box === null) return;
   expect(box.height).toBeGreaterThan(48);
-  expect(box.width).toBeGreaterThan(300);
-  expect(box.y).toBeGreaterThan(36);
-  expect(box.y).toBeLessThan(96);
+  expect(box.width).toBeGreaterThan(48);
+  expect(box.width).toBeLessThan(180);
   await expect(page.locator("#focus-panel")).toBeVisible();
+  await expect(page.locator(".wt-topbar")).toBeVisible();
 });
 
-test("empty Unfinished Business stays hidden above Now", async ({ page }) => {
+test("empty Unfinished stays hidden above Now", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
   await addGoal(page, "Ready", "");
   await addGoal(page, "Done", "");
   await openFocus(page);
   await expect(page.getByRole("heading", { name: /^Now/ })).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Unfinished Business" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Unfinished" })).toHaveCount(
+    0,
+  );
 });
 
-test("overdue Focus rows sit in Unfinished Business above Now", async ({
-  page,
-}) => {
+test("overdue Focus rows sit in Unfinished above Now", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
   await page.locator("#add-track").click();
@@ -78,10 +75,10 @@ test("overdue Focus rows sit in Unfinished Business above Now", async ({
   await setDueLocal(page, "Overdue goal", naturalDate(-4));
   await openFocus(page);
 
-  const headings = page.locator("#goal-list .do-band-title");
-  await expect(
-    page.getByRole("heading", { name: "Unfinished Business" }),
-  ).toHaveCount(1);
+  const headings = page.locator("#goal-list .wt-band-label");
+  await expect(page.getByRole("heading", { name: "Unfinished" })).toHaveCount(
+    1,
+  );
   const names = await headings.allTextContents();
   const unfinished = names.findIndex((name) =>
     name.toLowerCase().includes("unfinished"),
@@ -92,28 +89,27 @@ test("overdue Focus rows sit in Unfinished Business above Now", async ({
   expect(now).toBeGreaterThan(unfinished);
   expect(later).toBeGreaterThan(now);
 
-  const ub = page.locator('.do-band[data-band="ub"]');
-  const overdue = ub.locator("article.focus-row").filter({
+  const unfinishedBand = page.locator('.wt-band[data-band="unfinished"]');
+  const overdue = unfinishedBand.locator("article.focus-row").filter({
     hasText: "Overdue goal",
   });
   await expect(overdue).toBeVisible();
   await expect(overdue).toHaveAttribute("data-overdue", "true");
   await expect(overdue.locator(".focus-due-tether")).toBeVisible();
   await expect(overdue.locator(".focus-due-tether")).toContainText("overdue");
-  await expect(page.locator('.do-band[data-band="now"]')).not.toContainText(
+  await expect(page.locator('.wt-band[data-band="now"]')).not.toContainText(
     "Overdue goal",
   );
 
-  const nowBand = page.locator('.do-band[data-band="now"]');
+  const nowBand = page.locator('.wt-band[data-band="now"]');
   await expect(nowBand).toContainText("Current goal");
   await expect(nowBand).not.toContainText("Quiet goal");
-  await expect(nowBand).not.toContainText("Outside current cycle");
-  await expect(page.locator('.do-band[data-band="further"]')).toContainText(
+  await expect(page.locator('.wt-band[data-band="later"]')).toContainText(
     "Quiet goal",
   );
 });
 
-test("Unfinished Business Review cycle opens that cycle", async ({ page }) => {
+test("Unfinished Review cycle opens that cycle", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
   await page.locator("#add-track").click();
@@ -124,15 +120,16 @@ test("Unfinished Business Review cycle opens that cycle", async ({ page }) => {
   await endCurrentCycle(page);
   await openFocus(page);
 
-  const ub = page.locator('.do-band[data-band="ub"]');
+  const unfinishedBand = page.locator('.wt-band[data-band="unfinished"]');
   await expect(
-    ub.getByRole("heading", { name: "Unfinished Business" }),
+    unfinishedBand.getByRole("heading", { name: "Unfinished" }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Unfinished Business" }),
-  ).toHaveCount(1);
-  await ub.getByRole("button", { name: "Review cycle →" }).click();
+  await unfinishedBand.getByRole("button", { name: "Review cycle →" }).click();
   await expect(page.locator("#review-panel")).toBeVisible();
+  await expect(page.locator(".wt-topbar")).toBeVisible();
+  await page.locator("#review-back").click();
+  await expect(page.locator("#review-panel")).toBeHidden();
+  await expect(page.locator("#focus-panel")).toBeVisible();
 });
 
 async function waitForCycleApplied(page: Page, before: string): Promise<void> {

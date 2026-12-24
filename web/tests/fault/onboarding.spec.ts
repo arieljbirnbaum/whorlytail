@@ -97,10 +97,11 @@ test("empty Focus offers a path back to Plan", async ({ page }) => {
   await createPlan(page, "Home");
   await openFocus(page);
   await expect(page.locator("#goal-empty")).toBeVisible();
-  await expect(page.locator("#focus-empty-cta")).toHaveText(
-    "Add your first track on Plan",
+  await expect(page.locator("#goal-empty")).toContainText(
+    "Nothing scheduled right now",
   );
-  await page.locator("#focus-empty-cta").click();
+  await expect(page.locator(".wt-topbar-center .wt-beacon")).toBeVisible();
+  await calendarSurface(page).click();
   await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#add-track")).toBeVisible();
 });
