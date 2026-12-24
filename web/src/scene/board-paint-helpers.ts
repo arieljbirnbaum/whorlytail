@@ -71,10 +71,8 @@ export function planTintForPlan(
 
 export function planTintForTrack(
   planId: string,
-  trackIndex: number,
   override: PlanAccentId | null,
 ): number {
-  void trackIndex;
   return planTintForPlan(planId, override);
 }
 

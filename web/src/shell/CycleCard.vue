@@ -227,14 +227,20 @@ function pickDst(instantMs: number): void {
   if (field === "") return;
   dstChoices.value = [];
   dstField.value = "";
+  const current = cycleInterval();
+  const currentMs = current === null ? null : cycleIntervalMs(current);
   const startMs =
     field === "start"
       ? instantMs
-      : parseCycleEndpoint(startText.value, props.timeZone);
+      : currentMs !== null
+        ? currentMs.startMs
+        : parseCycleEndpoint(startText.value, props.timeZone);
   const endChoice =
     field === "end"
       ? exclusiveEndFromStartStyleInstant(instantMs, props.timeZone)
-      : parseCycleEndEndpoint(endText.value, props.timeZone);
+      : currentMs !== null
+        ? currentMs.endMs
+        : parseCycleEndEndpoint(endText.value, props.timeZone);
   if (startMs === null || endChoice === null) {
     error.value = "Use dates like 15 Dec 2026 · 09:00.";
     return;

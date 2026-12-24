@@ -1,6 +1,7 @@
 import {
   addLocalDaysMs,
   addLocalMinutesMs,
+  dateTimeFromInstant,
   floorLocalHoursMs,
   localPartsInZone,
   MS_PER_DAY,
@@ -9,7 +10,6 @@ import {
   rhythmKind,
   startOfLocalDayMs,
   startOfLocalIsoWeekMs,
-  wallDateTimeFromMs,
 } from "./datetime.ts";
 import type { CycleInterval, WireTrackRow } from "./tracks.ts";
 import { findCycleTrack } from "./tracks.ts";
@@ -40,8 +40,8 @@ export function intervalFromMs(
   timeZone: string,
 ): CycleInterval | null {
   if (!(startMs < endMs)) return null;
-  const startTime = wallDateTimeFromMs(startMs, timeZone);
-  const endTime = wallDateTimeFromMs(endMs, timeZone);
+  const startTime = dateTimeFromInstant(startMs, timeZone);
+  const endTime = dateTimeFromInstant(endMs, timeZone);
   if (startTime === null || endTime === null) return null;
   return { startTime, endTime };
 }

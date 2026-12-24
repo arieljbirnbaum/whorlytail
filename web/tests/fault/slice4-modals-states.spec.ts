@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import { resolveInstantMs } from "../../src/domain/datetime.ts";
 import {
   addFirstTrack,
   addGoal,
@@ -263,6 +264,9 @@ test("plan rename, accent, track delete confirm, cycle resize, and goal outcome 
   await expect(cycle.getByRole("button", { name: /2nd$/ })).toBeVisible();
   await cycle.getByRole("button", { name: /2nd$/ }).click();
   await expect(start).toHaveValue("25 Oct 2026 · 02:30");
+  await expect
+    .poll(async () => queryCycleStartMs(page))
+    .toBe(Date.parse("2026-10-25T01:30:00.000Z"));
   const duration = cycle.getByLabel("Cycle duration");
   await duration.click();
   await duration.press("ControlOrMeta+A");
@@ -272,6 +276,16 @@ test("plan rename, accent, track delete confirm, cycle resize, and goal outcome 
     "27 Oct 2026 · 02:30",
   );
   await expect(undoButton(page)).toBeEnabled();
+  await expect
+    .poll(async () => queryCycleStartMs(page))
+    .toBe(Date.parse("2026-10-25T01:30:00.000Z"));
+  await start.fill("25 Oct 2026 · 02:30");
+  await start.blur();
+  await expect(cycle.getByRole("button", { name: /1st$/ })).toBeVisible();
+  await cycle.getByRole("button", { name: /1st$/ }).click();
+  await expect
+    .poll(async () => queryCycleStartMs(page))
+    .toBe(Date.parse("2026-10-25T00:30:00.000Z"));
   await cycle.getByRole("button", { name: "Close" }).click();
 
   await chooseAddGoalFromFab(page);
@@ -323,6 +337,79 @@ test("mobile auth and empty board keep the same guidance grammar", async ({
     .getByRole("button", { name: "Close" })
     .click();
 });
+
+async function queryCycleStartMs(page: Page): Promise<number | null> {
+  const plan = await page.locator("#plan-detail").getAttribute("data-plan");
+  if (plan === null) return null;
+  const body: unknown = await page.evaluate(async (planId) => {
+    const response = await fetch("/query", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ plan: { plan: planId, query: "snapshot" } }),
+    });
+    return response.json();
+  }, plan);
+  if (
+    body === null ||
+    typeof body !== "object" ||
+    !("result" in body) ||
+    body.result === null ||
+    typeof body.result !== "object" ||
+    !("tracks" in body.result) ||
+    !Array.isArray(body.result.tracks)
+  )
+    return null;
+  for (const track of body.result.tracks) {
+    if (
+      track === null ||
+      typeof track !== "object" ||
+      !("cycles" in track) ||
+      !Array.isArray(track.cycles)
+    )
+      continue;
+    const cycle = track.cycles[0];
+    if (
+      cycle === undefined ||
+      cycle === null ||
+      typeof cycle !== "object" ||
+      !("interval" in cycle) ||
+      cycle.interval === null ||
+      typeof cycle.interval !== "object" ||
+      !("startTime" in cycle.interval)
+    )
+      continue;
+    const startTime = cycle.interval.startTime;
+    if (startTime === null || typeof startTime !== "object") continue;
+    if (
+      "fixed" in startTime &&
+      startTime.fixed !== null &&
+      typeof startTime.fixed === "object" &&
+      "instant" in startTime.fixed &&
+      typeof startTime.fixed.instant === "string"
+    ) {
+      const ms = Date.parse(startTime.fixed.instant);
+      return Number.isFinite(ms) ? ms : null;
+    }
+    if (
+      "wall" in startTime &&
+      startTime.wall !== null &&
+      typeof startTime.wall === "object" &&
+      "local" in startTime.wall &&
+      "timeZone" in startTime.wall &&
+      typeof startTime.wall.local === "string" &&
+      typeof startTime.wall.timeZone === "string"
+    ) {
+      return resolveInstantMs({
+        wall: {
+          local: startTime.wall.local,
+          timeZone: startTime.wall.timeZone,
+        },
+      });
+    }
+  }
+  return null;
+}
 
 test.afterEach(async ({ page }) => {
   await deleteDatabase(page);

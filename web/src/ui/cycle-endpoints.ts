@@ -1,8 +1,8 @@
 import {
   addLocalMinutesMs,
+  dateTimeFromInstant,
   localPartsInZone,
   resolveInstantMs,
-  wallDateTimeFromMs,
 } from "../domain/datetime.ts";
 import type { CycleInterval } from "../domain/tracks.ts";
 
@@ -122,8 +122,8 @@ export function intervalFromEndpointText(input: {
   const endMs = parseCycleEndEndpoint(input.endText, input.timeZone);
   if (startMs === null || endMs === null) return null;
   if (!(startMs < endMs)) return null;
-  const startTime = wallDateTimeFromMs(startMs, input.timeZone);
-  const endTime = wallDateTimeFromMs(endMs, input.timeZone);
+  const startTime = dateTimeFromInstant(startMs, input.timeZone);
+  const endTime = dateTimeFromInstant(endMs, input.timeZone);
   if (startTime === null || endTime === null) return null;
   return { startTime, endTime };
 }
@@ -134,8 +134,8 @@ export function intervalFromInstants(input: {
   readonly timeZone: string;
 }): CycleInterval | null {
   if (!(input.startMs < input.endMs)) return null;
-  const startTime = wallDateTimeFromMs(input.startMs, input.timeZone);
-  const endTime = wallDateTimeFromMs(input.endMs, input.timeZone);
+  const startTime = dateTimeFromInstant(input.startMs, input.timeZone);
+  const endTime = dateTimeFromInstant(input.endMs, input.timeZone);
   if (startTime === null || endTime === null) return null;
   return { startTime, endTime };
 }

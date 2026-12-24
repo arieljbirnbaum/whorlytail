@@ -70,10 +70,28 @@ test("fall-back DST lists both matching instants in order", () => {
   assert.equal(first.instantMs < second.instantMs, true);
   assert.match(first.label, /1st$/);
   assert.match(second.label, /2nd$/);
+  assert.equal(second.instantMs - first.instantMs, 3_600_000);
+  const earlier = intervalFromInstants({
+    startMs: first.instantMs,
+    endMs: first.instantMs + 3_600_000,
+    timeZone: zone,
+  });
   const later = intervalFromInstants({
     startMs: second.instantMs,
     endMs: second.instantMs + 3_600_000,
     timeZone: zone,
   });
+  assert.notEqual(earlier, null);
   assert.notEqual(later, null);
+  if (earlier === null || later === null) return;
+  const earlierStart = resolveInstantMs(earlier.startTime);
+  const laterStart = resolveInstantMs(later.startTime);
+  assert.equal(earlierStart, first.instantMs);
+  assert.equal(laterStart, second.instantMs);
+  assert.notEqual(earlierStart, null);
+  assert.notEqual(laterStart, null);
+  if (earlierStart === null || laterStart === null) return;
+  assert.equal(laterStart - earlierStart, 3_600_000);
+  assert.equal("fixed" in earlier.startTime, true);
+  assert.equal("fixed" in later.startTime, true);
 });

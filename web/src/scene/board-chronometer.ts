@@ -115,7 +115,7 @@ function paintVertical(input: {
   caption.x = 8;
   caption.y = 4;
   world.addChild(caption);
-  for (const [index, track] of layout.tracks.entries()) {
+  for (const track of layout.tracks) {
     paintVerticalTrack({
       pixi,
       world,
@@ -127,7 +127,6 @@ function paintVertical(input: {
       surface,
       planId,
       planAccent,
-      trackIndex: index,
     });
   }
   paintNowPolyline({
@@ -150,7 +149,6 @@ function paintVerticalTrack(input: {
   readonly surface: number;
   readonly planId: string;
   readonly planAccent: BoardPaintInput["planAccent"];
-  readonly trackIndex: number;
 }): void {
   const {
     pixi,
@@ -163,9 +161,8 @@ function paintVerticalTrack(input: {
     surface,
     planId,
     planAccent,
-    trackIndex,
   } = input;
-  const tint = planTintForTrack(planId, trackIndex, planAccent);
+  const tint = planTintForTrack(planId, planAccent);
   const heading = new pixi.Text({
     text: fitLine(track.heading, track.width),
     style: {
@@ -323,8 +320,8 @@ function paintHorizontal(input: {
   world.addChild(caption);
 
   const metrics = horizontalBarMetrics({ width });
-  for (const [index, track] of layout.tracks.entries()) {
-    const tint = planTintForTrack(planId, index, planAccent);
+  for (const track of layout.tracks) {
+    const tint = planTintForTrack(planId, planAccent);
     const heading = new pixi.Text({
       text: fitLine(track.heading, metrics.barLeft - 12),
       style: {
