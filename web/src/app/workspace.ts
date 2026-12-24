@@ -26,6 +26,7 @@ import {
   removeGoal,
   removeRequirement,
   removeTrack,
+  replaceCycleRemark,
   type Session,
   type SessionSink,
   setCycleInterval,
@@ -66,6 +67,12 @@ export type WorkspaceHandle = {
   setGoalOutcome(plan: string, goal: string, outcome: string): void;
   appendCycleRemark(plan: string, cycle: string, remark: CycleRemark): void;
   removeCycleRemark(plan: string, cycle: string, remark: CycleRemark): void;
+  replaceCycleRemark(
+    plan: string,
+    cycle: string,
+    previous: CycleRemark,
+    text: string,
+  ): void;
   finishCycle(plan: string, cycle: string): void;
   unfinishCycle(plan: string, cycle: string): void;
   addTrack(plan: string): AddedTrack | null;
@@ -180,6 +187,15 @@ export class Workspace implements WorkspaceHandle {
 
   removeCycleRemark(plan: string, cycle: string, remark: CycleRemark): void {
     removeCycleRemark(this.session, this.sink, plan, cycle, remark);
+  }
+
+  replaceCycleRemark(
+    plan: string,
+    cycle: string,
+    previous: CycleRemark,
+    text: string,
+  ): void {
+    replaceCycleRemark(this.session, this.sink, plan, cycle, previous, text);
   }
 
   finishCycle(plan: string, cycle: string): void {
@@ -325,6 +341,13 @@ export class IdleWorkspace implements WorkspaceHandle {
     _plan: string,
     _cycle: string,
     _remark: CycleRemark,
+  ): void {}
+
+  replaceCycleRemark(
+    _plan: string,
+    _cycle: string,
+    _previous: CycleRemark,
+    _text: string,
   ): void {}
 
   finishCycle(_plan: string, _cycle: string): void {}

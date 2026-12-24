@@ -171,8 +171,15 @@ export async function logIn(
 export async function ensureBacklogOpen(page: Page): Promise<void> {
   const fab = page.locator("#add-goal-fab");
   if (await fab.isVisible()) return;
-  const handle = page.locator("#tray-drawer-handle");
-  if (await handle.isVisible()) await handle.click();
+  const mobile = await page.evaluate(
+    () => window.matchMedia("(max-width: 767px)").matches,
+  );
+  if (mobile) {
+    const handle = page.locator("#tray-drawer-handle");
+    await expect(handle).toBeVisible();
+    if (await fab.isVisible()) return;
+    await handle.click();
+  }
   await expect(fab).toBeVisible();
 }
 

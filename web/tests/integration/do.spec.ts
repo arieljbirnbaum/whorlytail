@@ -58,12 +58,12 @@ test("paints Do bands for ready, blocked, and finished goals", async ({
   await expect(ready).toHaveAttribute("data-band", "now");
   await expect(blocked).toHaveAttribute("data-band", "next");
   await expect(blocked).toHaveAttribute("data-blocked", "true");
-  await expect(done).toHaveAttribute("data-band", "past");
-  await expect(page.locator('.do-band[data-band="past"]')).toContainText(
-    "Past",
+  await expect(done).toHaveAttribute("data-band", "finished");
+  await expect(page.locator('.wt-band[data-band="finished"]')).toContainText(
+    "Finished",
   );
-  await expect(page.locator('.do-band[data-band="now"]')).toContainText("Now");
-  await expect(page.locator('.do-band[data-band="next"]')).toContainText(
+  await expect(page.locator('.wt-band[data-band="now"]')).toContainText("Now");
+  await expect(page.locator('.wt-band[data-band="next"]')).toContainText(
     "Next",
   );
 });
@@ -179,13 +179,13 @@ test("marks current-cycle prominence after schedule seeding", async ({
     .toBe("true");
   await expect(scheduled).toHaveAttribute("data-prominence", "full");
   await expect(unscheduled).toHaveAttribute("data-prominence", "quiet");
-  await expect(page.locator('.do-band[data-band="now"]')).toContainText(
-    "active cycles",
+  await expect(page.locator('.wt-band[data-band="now"]')).toContainText(
+    "In cycle",
   );
-  await expect(page.locator('.do-band[data-band="now"]')).not.toContainText(
+  await expect(page.locator('.wt-band[data-band="now"]')).not.toContainText(
     "Quiet",
   );
-  await expect(unscheduled).toHaveAttribute("data-band", "further");
+  await expect(unscheduled).toHaveAttribute("data-band", "later");
 });
 
 test("settings experiments stay behind the dev flag until opened", async ({
@@ -250,29 +250,9 @@ test("Focus closed shows Plan board and tray add-goal", async ({ page }) => {
     .toBeGreaterThan(200);
   await openFocus(page);
   await expect(focusSurface(page)).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#plan-board")).toHaveAttribute(
-    "data-mode",
-    "chronometer",
-  );
+  await expect(page.locator("#chronograph")).toBeVisible();
   await expect(page.locator("#add-goal-fab")).toBeHidden();
-  await expect
-    .poll(async () => {
-      return board.evaluate((host) => {
-        const el = host.querySelector("canvas");
-        if (!(el instanceof HTMLCanvasElement)) return 9999;
-        return el.clientWidth;
-      });
-    })
-    .toBeGreaterThan(160);
-  await expect
-    .poll(async () => {
-      return board.evaluate((host) => {
-        const el = host.querySelector("canvas");
-        if (!(el instanceof HTMLCanvasElement)) return 0;
-        return el.clientWidth;
-      });
-    })
-    .toBeLessThan(280);
+  await expect(page.locator("#plan-board")).toBeHidden();
 });
 
 async function signUp(page: Page, username: string): Promise<void> {

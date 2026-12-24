@@ -125,14 +125,12 @@ test("resize projection uses the gesture track column even when the pointer is o
   assert.equal(preview.interval.startMs, start);
 });
 
-test("tray drop of an already unscheduled goal does not unschedule", () => {
+test("a canvas drop outside a cycle cell does not unschedule", () => {
   const intent = dropGoalIntent({
     goal: "goal/notes",
     point: { x: 40, y: 420 },
     paint: paintInput(),
     layout: hitLayout(),
-    trayTop: 400,
-    trayHeight: 120,
   });
   assert.equal(intent, null);
 });

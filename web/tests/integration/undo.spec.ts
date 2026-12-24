@@ -29,19 +29,22 @@ test("Undo and redo reverse goal state from Focus", async ({ page }) => {
   await addGoal(page, "Carry", "Body");
 
   const row = await articleWithTitle(page, "Carry");
-  await row.locator("select.goal-state").selectOption("completed");
-  await expect(row.locator("select.goal-state")).toHaveValue("completed");
+  const glyph = row.locator(".wt-glyph");
+  await glyph.click();
+  await expect(glyph).toHaveAttribute("data-state", "active");
+  await glyph.click();
+  await expect(glyph).toHaveAttribute("data-state", "done");
 
   await expect(undoButton(page)).toBeEnabled();
   await undoButton(page).click();
-  await expect(row.locator("select.goal-state")).toHaveValue("needsAction");
+  await expect(glyph).toHaveAttribute("data-state", "active");
 
   await expect(redoButton(page)).toBeEnabled();
   await redoButton(page).click();
-  await expect(row.locator("select.goal-state")).toHaveValue("completed");
+  await expect(glyph).toHaveAttribute("data-state", "done");
 
   await page.keyboard.press("Control+z");
-  await expect(row.locator("select.goal-state")).toHaveValue("needsAction");
+  await expect(glyph).toHaveAttribute("data-state", "active");
 });
 
 async function signUp(page: Page, username: string): Promise<void> {

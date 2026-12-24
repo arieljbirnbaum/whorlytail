@@ -74,7 +74,6 @@ const plusOpen = ref(false);
 const arcs = ref<readonly TrayArc[]>([]);
 let resizeObserver: ResizeObserver | null = null;
 let stopPlusPopover: (() => void) | null = null;
-let arcFrame = 0;
 let suppressGoalClick = false;
 let drag: {
   readonly goal: string;
@@ -218,14 +217,6 @@ function chooseAdd(mode: TrayAddMode): void {
   emit("addGoal", mode);
 }
 
-function scheduleRefreshArcs(): void {
-  if (arcFrame !== 0) return;
-  arcFrame = requestAnimationFrame(() => {
-    arcFrame = 0;
-    refreshArcs();
-  });
-}
-
 function refreshArcs(): void {
   const host = body.value;
   if (host === null) {
@@ -307,7 +298,6 @@ onMounted(() => {
     refreshArcs();
   });
   resizeObserver.observe(host);
-  host.addEventListener("scroll", scheduleRefreshArcs, { passive: true });
   refreshArcs();
 });
 
@@ -317,12 +307,6 @@ onBeforeUnmount(() => {
   window.removeEventListener("pointercancel", onWindowPointerCancel);
   stopPlusPopover?.();
   stopPlusPopover = null;
-  const host = body.value;
-  host?.removeEventListener("scroll", scheduleRefreshArcs);
-  if (arcFrame !== 0) {
-    cancelAnimationFrame(arcFrame);
-    arcFrame = 0;
-  }
   resizeObserver?.disconnect();
   resizeObserver = null;
 });

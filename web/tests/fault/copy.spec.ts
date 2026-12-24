@@ -71,23 +71,15 @@ test("Focus copy uses Later and Open details", async ({ page }) => {
   await expect(page.getByText("Further · depth")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Later" })).toHaveCount(1);
   await expect(page.getByText("Open depth")).toHaveCount(0);
-  const later = page.locator('.do-band[data-band="further"]');
-  const laterSignpost = later.locator(".do-signpost");
-  if ((await laterSignpost.count()) > 0) {
-    await laterSignpost.click();
-  }
+  const later = page.locator('.wt-band[data-band="later"]');
   await expect(later.locator(".focus-row-title")).toHaveText([
     "Later one",
     "Later two",
   ]);
   const row = page.locator("article.focus-row").filter({ hasText: "Ready" });
-  await row.getByRole("button", { name: "More actions" }).click();
-  await expect(
-    page.getByRole("menuitem", { name: "Open details" }),
-  ).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Open depth" })).toHaveCount(
-    0,
-  );
+  await row.locator(".focus-row-title").click();
+  await expect(page.locator("#focus-depth-dialog")).toBeVisible();
+  await expect(page.getByText("Open depth")).toHaveCount(0);
 });
 
 test("untitled goals stay muted and details say Goal title", async ({

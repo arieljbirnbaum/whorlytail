@@ -473,6 +473,7 @@
   right: 4px;
   display: flex;
   flex-direction: column;
+  padding: 6px 8px 28px;
   border: 1.5px solid var(--wt-border);
   border-radius: var(--wt-radius-md);
   overflow: hidden;
@@ -495,12 +496,11 @@
 }
 
 .wt-vessel-title,
-.wt-vessel-when,
-.wt-vessel-pill {
+.wt-vessel-when {
   position: relative;
   z-index: 1;
   display: block;
-  padding: 4px 6px 0;
+  padding: 0;
   font-size: 11px;
   font-weight: 700;
   line-height: 1.25;
@@ -517,16 +517,20 @@
 
 .wt-vessel-pill {
   position: absolute;
-  left: 6px;
-  bottom: max(6px, calc(var(--fill, 0%) - 11px));
+  left: 8px;
+  bottom: 8px;
   margin: 0;
   padding: 2px 7px;
   width: fit-content;
-  max-width: none;
+  max-width: calc(100% - 16px);
   border-radius: var(--wt-radius-pill);
   background: var(--wt-surface);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
   white-space: nowrap;
-  overflow: visible;
+  overflow: hidden;
+  text-overflow: ellipsis;
   z-index: 2;
 }
 
@@ -538,7 +542,7 @@
 .wt-vessel[data-unfinished="true"] .wt-vessel-pill,
 .wt-vessel[data-past="true"] .wt-vessel-pill,
 .wt-vessel[data-future="true"] .wt-vessel-pill {
-  bottom: 6px;
+  bottom: 8px;
 }
 
 .wt-vessel-fluid {
@@ -990,11 +994,12 @@
 .wt-app[data-mobile="true"] .wt-vessel {
   left: 2px;
   right: 2px;
+  padding: 4px 6px 22px;
 }
 
 .wt-app[data-mobile="true"] .wt-vessel-title {
   font-size: 9px;
-  padding: 2px 3px 0;
+  padding: 0;
 }
 
 .wt-app[data-mobile="true"] .wt-vessel-when {
@@ -1006,11 +1011,12 @@
 }
 
 .wt-app[data-mobile="true"] .wt-vessel-pill {
-  left: 2px;
-  padding: 1px 3px;
+  left: 6px;
+  bottom: 6px;
+  padding: 1px 4px;
   font-size: 8px;
-  max-width: none;
-  overflow: visible;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
 }
 
 .wt-app[data-mobile="true"] .wt-chrono[data-pulled="true"] {

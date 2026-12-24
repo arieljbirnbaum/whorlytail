@@ -134,6 +134,9 @@ export class ClientApp {
       removeCycleRemark: (plan, cycle, remark) => {
         this.workspace.removeCycleRemark(plan, cycle, remark);
       },
+      replaceCycleRemark: (plan, cycle, previous, text) => {
+        this.workspace.replaceCycleRemark(plan, cycle, previous, text);
+      },
       finishCycle: (plan, cycle) => {
         this.workspace.finishCycle(plan, cycle);
       },
