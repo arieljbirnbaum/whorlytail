@@ -13,6 +13,7 @@ import {
   appendCycleRemark,
   editGoal,
   enqueuePlanCreation,
+  enqueuePlanRename,
   finishCycle,
   loadPlan,
   moveCycle,
@@ -44,6 +45,7 @@ import {
 
 export type WorkspaceHandle = {
   createPlan(name: string): void;
+  renamePlan(plan: string, name: string): void;
   openPlan(plan: string): void;
   addGoal(plan: string, title: string, description: string): string;
   editGoal(
@@ -105,6 +107,10 @@ export class Workspace implements WorkspaceHandle {
 
   createPlan(name: string): void {
     enqueuePlanCreation(this.session, this.sink, name);
+  }
+
+  renamePlan(plan: string, name: string): void {
+    enqueuePlanRename(this.session, this.sink, plan, name);
   }
 
   openPlan(plan: string): void {
@@ -286,6 +292,8 @@ export class Workspace implements WorkspaceHandle {
 
 export class IdleWorkspace implements WorkspaceHandle {
   createPlan(_name: string): void {}
+
+  renamePlan(_plan: string, _name: string): void {}
 
   openPlan(_plan: string): void {}
 

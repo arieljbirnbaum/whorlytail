@@ -33,6 +33,7 @@ onUnmounted(() => {
   <WtModalShell
     title="Settings"
     :removable="false"
+    dialog-id="story-settings"
     @close="store.modal = 'none'"
     @remove="store.modal = 'none'"
   >

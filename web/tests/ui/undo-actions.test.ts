@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultCycleInterval } from "../../src/app/default-cycle.ts";
+import {
+  resolveInstantMs,
+  wallDateTimeFromMs,
+} from "../../src/domain/datetime.ts";
 import type { GoalRecord } from "../../src/domain/goals.ts";
 import {
   cycleNotesOf,
@@ -67,6 +71,7 @@ function memoryActions(memory: Memory): ViewActions {
     verifyEmail: () => {},
     requestEmailChange: () => {},
     createPlan: () => {},
+    renamePlan: () => {},
     openPlan: () => {},
     retryLoad: () => {},
     addGoal: (_plan, title, description) => {
@@ -256,6 +261,7 @@ function wrapMemory(memory: Memory): {
       notes: () => memory.notes,
       tracks: () => memory.tracks,
       schedule: () => memory.schedule,
+      planName: () => "Home",
     },
     hint: (label) => {
       hints.push(label);
@@ -264,45 +270,44 @@ function wrapMemory(memory: Memory): {
   return { actions, stack, hints };
 }
 
+function seedCycleRemarks(
+  memory: Memory,
+  cycle: string,
+  remarks: readonly { readonly atMs: number; readonly text: string }[],
+): void {
+  for (const remark of remarks) {
+    memory.notes = withAppendedRemark(memory.notes, cycle, remark);
+  }
+}
+
+function remarkTexts(memory: Memory, cycle: string): readonly string[] {
+  return cycleNotesOf(memory.notes, cycle).remarks.map((row) => row.text);
+}
+
 test("replaceCycleRemark undo and redo keep timestamp and order", () => {
   const memory = createMemory();
   const { actions, stack } = wrapMemory(memory);
   const cycle = "cycle-1";
-  memory.notes = withAppendedRemark(memory.notes, cycle, {
-    atMs: 10,
-    text: "first",
-  });
-  memory.notes = withAppendedRemark(memory.notes, cycle, {
-    atMs: 20,
-    text: "second",
-  });
-  memory.notes = withAppendedRemark(memory.notes, cycle, {
-    atMs: 30,
-    text: "third",
-  });
+  seedCycleRemarks(memory, cycle, [
+    { atMs: 10, text: "first" },
+    { atMs: 20, text: "second" },
+    { atMs: 30, text: "third" },
+  ]);
   actions.replaceCycleRemark(
     plan,
     cycle,
     { atMs: 20, text: "second" },
     "revised",
   );
-  assert.deepEqual(cycleNotesOf(memory.notes, cycle).remarks, [
-    { atMs: 10, text: "first" },
-    { atMs: 20, text: "revised" },
-    { atMs: 30, text: "third" },
-  ]);
+  assert.deepEqual(remarkTexts(memory, cycle), ["first", "revised", "third"]);
+  assert.deepEqual(cycleNotesOf(memory.notes, cycle).remarks[1], {
+    atMs: 20,
+    text: "revised",
+  });
   stack.undo();
-  assert.deepEqual(cycleNotesOf(memory.notes, cycle).remarks, [
-    { atMs: 10, text: "first" },
-    { atMs: 20, text: "second" },
-    { atMs: 30, text: "third" },
-  ]);
+  assert.deepEqual(remarkTexts(memory, cycle), ["first", "second", "third"]);
   stack.redo();
-  assert.deepEqual(cycleNotesOf(memory.notes, cycle).remarks, [
-    { atMs: 10, text: "first" },
-    { atMs: 20, text: "revised" },
-    { atMs: 30, text: "third" },
-  ]);
+  assert.deepEqual(remarkTexts(memory, cycle), ["first", "revised", "third"]);
 });
 
 test("addTrack undo removes the created track and cycle, redo restores them", () => {
@@ -359,6 +364,56 @@ test("removeCycle undo restores the cycle and its occupants", () => {
   stack.undo();
   assert.equal(memory.tracks[0]?.cycles[0]?.cycle, added.cycle);
   assert.deepEqual(memory.schedule, [{ goal, cycle: added.cycle }]);
+});
+
+test("setCycleInterval ignores an unchanged interval", () => {
+  const memory = createMemory();
+  const { actions, stack, hints } = wrapMemory(memory);
+  const first = actions.addTrack(plan);
+  assert.notEqual(first, null);
+  if (first === null) return;
+  stack.clear();
+  hints.length = 0;
+  actions.setCycleInterval(plan, first.cycle, first.interval);
+  assert.deepEqual(hints, []);
+  assert.equal(stack.canUndo(), false);
+  const startMs = resolveInstantMs(first.interval.startTime);
+  const endMs = resolveInstantMs(first.interval.endTime);
+  assert.notEqual(startMs, null);
+  assert.notEqual(endMs, null);
+  if (startMs === null || endMs === null) return;
+  const startWall = wallDateTimeFromMs(startMs, zone);
+  const endWall = wallDateTimeFromMs(endMs, zone);
+  assert.notEqual(startWall, null);
+  assert.notEqual(endWall, null);
+  if (startWall === null || endWall === null) return;
+  actions.setCycleInterval(plan, first.cycle, {
+    startTime: startWall,
+    endTime: endWall,
+  });
+  assert.deepEqual(hints, []);
+  assert.equal(stack.canUndo(), false);
+});
+
+test("removeTrack undoes cycles and the track together", () => {
+  const memory = createMemory();
+  const { actions, stack, hints } = wrapMemory(memory);
+  const first = actions.addTrack(plan);
+  assert.notEqual(first, null);
+  if (first === null) return;
+  const goal = actions.addGoal(plan, "Ship notes", "");
+  actions.setSchedule(plan, goal, first.cycle);
+  stack.clear();
+  hints.length = 0;
+  actions.removeTrack(plan, first.track);
+  assert.equal(memory.tracks.length, 0);
+  assert.equal(memory.schedule.length, 0);
+  assert.deepEqual(hints, ["Removed track"]);
+  assert.equal(stack.canUndo(), true);
+  stack.undo();
+  assert.equal(memory.tracks[0]?.track, first.track);
+  assert.equal(memory.tracks[0]?.cycles[0]?.cycle, first.cycle);
+  assert.deepEqual(memory.schedule, [{ goal, cycle: first.cycle }]);
 });
 
 test("setCycleInterval and moveCycle undo restore the prior placement", () => {

@@ -105,6 +105,28 @@ export function resolveInstantMs(value: WireDateTime): number | null {
   return resolveWallMs(value.wall.local, value.wall.timeZone);
 }
 
+export function dateTimeFromInstant(
+  instantMs: number,
+  timeZone: string,
+): WireDateTime | null {
+  const wall = wallDateTimeFromMs(instantMs, timeZone);
+  if (wall === null || !("wall" in wall)) return null;
+  const resolved = resolveInstantMs(wall);
+  if (resolved === null) return null;
+  if (
+    wallHasMultipleInstants(wall.wall.local, timeZone) ||
+    Math.floor(resolved / 1000) !== Math.floor(instantMs / 1000)
+  ) {
+    return {
+      fixed: {
+        instant: new Date(instantMs).toISOString(),
+        timeZone,
+      },
+    };
+  }
+  return wall;
+}
+
 export function compareInstantMs(left: number, right: number): number {
   if (left < right) return -1;
   if (left > right) return 1;
@@ -265,6 +287,18 @@ export function parseLocalParts(local: string): LocalParts | null {
   )
     return null;
   return { year, month, day, hour, minute, second };
+}
+
+function wallHasMultipleInstants(local: string, timeZone: string): boolean {
+  const wanted = parseLocalParts(local);
+  const first = resolveWallMs(local, timeZone);
+  if (wanted === null || first === null) return false;
+  for (const deltaMinutes of [-120, -60, -30, 30, 60, 120]) {
+    const candidate = first + deltaMinutes * 60 * 1000;
+    const shown = localPartsInZone(candidate, timeZone);
+    if (shown !== null && sameParts(shown, wanted)) return true;
+  }
+  return false;
 }
 
 function resolveWallMs(local: string, timeZone: string): number | null {

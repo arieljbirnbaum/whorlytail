@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { planAccentSolidVar } from "../design/plan-accent.ts";
+import {
+  planAccentOverride,
+  planAccentSolidVar,
+} from "../design/plan-accent.ts";
+import type { PlanAccentId } from "../design/tokens.ts";
 import type { GoalRecord } from "../domain/goals.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
@@ -16,6 +20,7 @@ const props = defineProps<{
   nowMs: number;
   timeZone: string | null;
   planId: string | null;
+  planAccents: ReadonlyMap<string, PlanAccentId>;
   mobile: boolean;
   pulled: boolean;
   peek: number;
@@ -54,7 +59,12 @@ const layout = computed(() => {
 });
 
 const accent = computed(() =>
-  props.planId === null ? "var(--wt-primary)" : planAccentSolidVar(props.planId),
+  props.planId === null
+    ? "var(--wt-primary)"
+    : planAccentSolidVar(
+        props.planId,
+        planAccentOverride(props.planId, props.planAccents),
+      ),
 );
 
 const railWidthPx = computed(() => {

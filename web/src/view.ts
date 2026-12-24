@@ -95,6 +95,10 @@ export function createView(document: Document): View {
           notes: () => model.reviewNotes.value,
           tracks: () => model.tracks.value,
           schedule: () => model.schedule.value,
+          planName: (plan) => {
+            const found = model.plans.value.find((row) => row.plan === plan);
+            return found === undefined ? null : found.name;
+          },
         },
         hint: (label) => {
           model.flashUndoHint(label);
@@ -103,6 +107,7 @@ export function createView(document: Document): View {
     },
     setMode(mode) {
       model.mode.value = mode;
+      if (mode !== "workspace") model.clearPlanAccents();
     },
     setRetryVisible(visible) {
       model.retryVisible.value = visible;
@@ -131,9 +136,16 @@ export function createView(document: Document): View {
     setBacklogVersion(version) {
       model.backlogVersion.value = version;
     },
+    setQueuedWrites(count) {
+      model.queuedWrites.value = count;
+    },
+    setQueuedGoals(goals) {
+      model.queuedGoals.value = goals;
+    },
     paintPlans(listed, openPlan) {
       model.plans.value = listed;
       model.openPlanId.value = openPlan;
+      model.hydratePlanAccents(listed);
     },
     showPlan(plan, phase) {
       if (plan === null) {

@@ -24,6 +24,7 @@ const selected = ref<PlanAccentId>("teal");
   <WtModalShell
     title="My Plan"
     :removable="true"
+    dialog-id="story-plan-editor"
     @close="store.modal = 'none'"
     @remove="store.modal = 'delete'"
   >

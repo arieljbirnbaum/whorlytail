@@ -1,4 +1,5 @@
 import { planAccentSolidCssVar } from "../design/plan-accent.ts";
+import type { PlanAccentId } from "../design/tokens.ts";
 import type { DependencyEdge } from "../domain/dependencies.ts";
 import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
@@ -9,6 +10,7 @@ import { CALENDAR_NARROW_VIEWPORT_PX } from "./projection.ts";
 
 export type BoardPaintInput = {
   readonly planId: string;
+  readonly planAccent: PlanAccentId | null;
   readonly goals: ReadonlyMap<string, GoalRecord>;
   readonly blocks: readonly DependencyEdge[];
   readonly parents: readonly ParentLink[];
@@ -60,13 +62,18 @@ export function cssHex(name: string): number {
   throw new Error(`${name} is not a hex color`);
 }
 
-export function planTintForPlan(planId: string): number {
-  return cssHex(planAccentSolidCssVar(planId));
+export function planTintForPlan(
+  planId: string,
+  override: PlanAccentId | null,
+): number {
+  return cssHex(planAccentSolidCssVar(planId, override));
 }
 
-export function planTintForTrack(planId: string, trackIndex: number): number {
-  void trackIndex;
-  return planTintForPlan(planId);
+export function planTintForTrack(
+  planId: string,
+  override: PlanAccentId | null,
+): number {
+  return planTintForPlan(planId, override);
 }
 
 export function occupantsInCycle(input: {

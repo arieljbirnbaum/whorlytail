@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  addFirstTrack,
   addGoal,
   createPlan,
   deleteDatabase,
@@ -91,7 +92,7 @@ test("pointercancel aborts a tray drag without scheduling", async ({
 }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Ship notes", "");
@@ -147,7 +148,7 @@ test("pointercancel aborts a tray drag without scheduling", async ({
 test("a canvas drop outside a cycle does not unschedule", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Ship notes", "");
@@ -181,7 +182,7 @@ test("dropping a scheduled goal on the tray unschedules it", async ({
 }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Ship notes", "");

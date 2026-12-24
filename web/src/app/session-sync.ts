@@ -11,6 +11,7 @@ import {
   queryPlanSnapshot,
   queryPlans,
   recordsFromWire,
+  renamePlanRpc,
   replacePlans,
   takePlan,
 } from "../protocol/index.ts";
@@ -80,12 +81,20 @@ async function runPlans(session: Session, sink: SessionSink): Promise<void> {
   while (!session.disposed && session.plans.pending.length > 0) {
     const command = session.plans.pending[0];
     if (command === undefined) return;
-    const hit = await createPlanRpc(session.config.apiOrigin, {
-      plan: command.plan,
-      name: command.name,
-      idempotencyKey: command.idempotencyKey,
-      version: session.plans.version,
-    });
+    const hit =
+      command.kind === "renamePlan"
+        ? await renamePlanRpc(session.config.apiOrigin, {
+            plan: command.plan,
+            name: command.name,
+            idempotencyKey: command.idempotencyKey,
+            version: session.plans.version,
+          })
+        : await createPlanRpc(session.config.apiOrigin, {
+            plan: command.plan,
+            name: command.name,
+            idempotencyKey: command.idempotencyKey,
+            version: session.plans.version,
+          });
     if (session.disposed || session.plans.pending[0] !== command) return;
     const stop = await match(hit)
       .with({ kind: "ok" }, async ({ value }) => {

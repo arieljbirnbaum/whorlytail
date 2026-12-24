@@ -9,7 +9,8 @@ import {
   watch,
 } from "vue";
 import { persistAndApplyTheme } from "../design/mount.ts";
-import type { ThemeId } from "../design/tokens.ts";
+import { planAccentOverride } from "../design/plan-accent.ts";
+import { type PlanAccentId, THEMES, type ThemeId } from "../design/tokens.ts";
 import {
   pointerInsideId,
   rememberFocus,
@@ -37,6 +38,11 @@ import type { CycleRemark } from "../domain/review.ts";
 import type { CycleInterval } from "../domain/tracks.ts";
 import { findCycleTrack } from "../domain/tracks.ts";
 import {
+  beaconDismissed,
+  browserBeaconStorage,
+  dismissBeacon,
+} from "../persist/beacon.ts";
+import {
   browserPlanVisibilityStorage,
   loadPlanVisibility,
   type PlanVisibility,
@@ -49,9 +55,7 @@ import BacklogTray, { type TrayAddMode } from "../shell/BacklogTray.vue";
 import CalendarHud from "../shell/CalendarHud.vue";
 import ChronographRail from "../shell/ChronographRail.vue";
 import CycleCard from "../shell/CycleCard.vue";
-import CycleEndpointPopover from "../shell/CycleEndpointPopover.vue";
 import CycleLogRail from "../shell/CycleLogRail.vue";
-import FirstGoalPrompt from "../shell/FirstGoalPrompt.vue";
 import FocusPanel from "../shell/FocusPanel.vue";
 import GoalEditCard from "../shell/GoalEditCard.vue";
 import MarkMenu from "../shell/MarkMenu.vue";
@@ -83,7 +87,6 @@ const actionsRef = injectedActions;
 
 const mode = model.mode;
 const retryVisible = model.retryVisible;
-const firstGoalOpen = model.firstGoalOpen;
 const noticeText = model.noticeText;
 const noticeTone = model.noticeTone;
 const noticeUndo = model.noticeUndo;
@@ -115,16 +118,15 @@ const timeZone = model.timeZone;
 const boardPaint = model.boardPaint;
 const boardEmptyCopy = model.boardEmptyCopy;
 const showBoardEmpty = model.showBoardEmpty;
-const showAddTrack = model.showAddTrack;
-const showAddCycle = model.showAddCycle;
 const showEmptyTrackHints = model.showEmptyTrackHints;
 const emptyTracks = model.emptyTracks;
 const reviewHeading = model.reviewHeading;
-const emptyTrackTarget = model.emptyTrackTarget;
 const searchMatches = model.searchMatches;
 const searchFocusGoal = model.searchFocusGoal;
 const canUndo = model.canUndo;
 const canRedo = model.canRedo;
+const queuedWrites = model.queuedWrites;
+const queuedGoals = model.queuedGoals;
 
 let settingsReturnFocus: HTMLElement | null = null;
 let cycleChromeReturnFocus: HTMLElement | null = null;
@@ -138,7 +140,6 @@ const theme = ref<ThemeId>(loadTheme(browserThemeStorage()));
 const visibilityEpoch = ref(0);
 const planVisibilityStorage = browserPlanVisibilityStorage();
 const inspectedCycle = ref<string | null>(null);
-const endpointCycle = ref<string | null>(null);
 const devMode = new URLSearchParams(window.location.search).get("dev") === "1";
 const searchOpen = ref(false);
 const trayOpen = ref(false);
@@ -179,7 +180,9 @@ let stopPlaceCycle: (() => void) | null = null;
 const authQuery = new URLSearchParams(window.location.search);
 const resetToken = ref(authQuery.get("reset"));
 const tracksOpen = ref(false);
-
+const online = ref(typeof navigator === "undefined" ? true : navigator.onLine);
+const beaconEpoch = ref(0);
+const beaconStorage = browserBeaconStorage();
 const actions = computed(() => actionsRef.value);
 const planId = computed(() => plan.value?.plan ?? null);
 const planName = computed(() => plan.value?.name ?? "");
@@ -222,9 +225,28 @@ const logCycleLabel = computed((): string => {
     timeZone: zone,
   });
 });
-const beaconCalendar = computed(
-  () => showFocusChrome.value && focusEmpty.value,
-);
+const beaconKind = computed((): "calendar" | "plans" | "plus" | null => {
+  void beaconEpoch.value;
+  const open = planId.value;
+  if (open === null || !model.planReady.value) return null;
+  if (showFocusChrome.value && focusEmpty.value) {
+    if (beaconDismissed(open, "calendar", beaconStorage)) return null;
+    return "calendar";
+  }
+  if (focusOpen.value || reviewCycle.value !== null) return null;
+  if (tracks.value.length === 0) {
+    if (beaconDismissed(open, "plans", beaconStorage)) return null;
+    return "plans";
+  }
+  if (goals.value.size === 0) {
+    if (beaconDismissed(open, "plus", beaconStorage)) return null;
+    return "plus";
+  }
+  return null;
+});
+const beaconCalendar = computed(() => beaconKind.value === "calendar");
+const beaconPlans = computed(() => beaconKind.value === "plans");
+const beaconPlus = computed(() => beaconKind.value === "plus");
 const openPlanVisibility = computed((): PlanVisibility => {
   void visibilityEpoch.value;
   const open = openPlanId.value;
@@ -234,16 +256,12 @@ const openPlanVisibility = computed((): PlanVisibility => {
 const tracksAvailable = computed(
   () => planVisible.value && !focusOpen.value && reviewCycle.value === null,
 );
-const cycleChromeOpen = computed(
-  () => inspectedCycle.value !== null || endpointCycle.value !== null,
-);
+const cycleChromeOpen = computed(() => inspectedCycle.value !== null);
 const boardOverlayOpen = computed(
   () =>
     goalEdit.value !== null ||
-    firstGoalOpen.value ||
     reviewCycle.value !== null ||
     inspectedCycle.value !== null ||
-    endpointCycle.value !== null ||
     tracksOpen.value ||
     settingsOpen.value,
 );
@@ -295,6 +313,7 @@ const showTracksPanel = computed(
     zone.value !== null,
 );
 
+
 watch(planVisible, (visible) => {
   if (!visible) {
     plansMenuOpen.value = false;
@@ -317,7 +336,6 @@ watch(focusOpen, (open) => {
     searchOpen.value = false;
     tracksOpen.value = false;
     inspectedCycle.value = null;
-    endpointCycle.value = null;
     markMenuOpen.value = false;
     trayOpen.value = false;
     plansDrawerOpen.value = false;
@@ -337,7 +355,6 @@ watch(reviewCycle, (cycle) => {
   searchOpen.value = false;
   tracksOpen.value = false;
   inspectedCycle.value = null;
-  endpointCycle.value = null;
   markMenuOpen.value = false;
   trayOpen.value = false;
   chronoPulled.value = false;
@@ -376,12 +393,6 @@ watch(tracks, (rows) => {
     );
     if (!alive) inspectedCycle.value = null;
   }
-  const endpoints = endpointCycle.value;
-  if (endpoints === null) return;
-  const endpointAlive = rows.some((track) =>
-    track.cycles.some((row) => row.cycle === endpoints),
-  );
-  if (!endpointAlive) endpointCycle.value = null;
 });
 
 watch(searchFocusGoal, (goal) => {
@@ -424,11 +435,26 @@ function onOpenPlan(next: string): void {
   actions.value?.openPlan(next);
 }
 
+function onPlanAccentChanged(accent: PlanAccentId): void {
+  const open = planId.value;
+  if (open === null) return;
+  model.setPlanAccent(open, accent);
+}
+
 function onCreatePlan(name: string): void {
   actions.value?.createPlan(name);
 }
 
+function dismissActiveBeacon(kind: "calendar" | "plans" | "plus"): void {
+  const open = planId.value;
+  if (open === null) return;
+  if (beaconKind.value !== kind) return;
+  dismissBeacon(open, kind, beaconStorage);
+  beaconEpoch.value += 1;
+}
+
 function onSetSurface(next: "calendar" | "focus"): void {
+  if (next === "calendar") dismissActiveBeacon("calendar");
   if (reviewCycle.value !== null) bus.publish({ kind: "closeReview" });
   const wantFocus = next === "focus";
   if (focusOpen.value === wantFocus) return;
@@ -450,6 +476,10 @@ function chooseTheme(next: ThemeId): void {
   if (previous === next) return;
   persistAndApplyTheme(document, next);
   theme.value = next;
+  const chosen = THEMES.find((entry) => entry.id === next);
+  if (chosen !== undefined) {
+    model.flashInfo(`Switched theme to ${chosen.label}`);
+  }
   model.undoStack.push({
     label: "Theme",
     undo: () => {
@@ -484,19 +514,21 @@ function onRedo(): void {
 }
 
 function dismissChrome(
-  keep: "plans" | "tracks" | "settings" | "mark" | "cycle" | "endpoints",
+  keep: "plans" | "tracks" | "settings" | "mark" | "cycle",
 ): void {
   if (keep !== "plans") plansMenuOpen.value = false;
   if (keep !== "tracks") tracksOpen.value = false;
   if (keep !== "settings") settingsOpen.value = false;
   if (keep !== "mark") markMenuOpen.value = false;
   if (keep !== "cycle") inspectedCycle.value = null;
-  if (keep !== "endpoints") endpointCycle.value = null;
 }
 
 function onPlansMenu(open: boolean): void {
   plansMenuOpen.value = open;
-  if (open) dismissChrome("plans");
+  if (open) {
+    dismissActiveBeacon("plans");
+    dismissChrome("plans");
+  }
 }
 
 function onOpenTracks(): void {
@@ -512,23 +544,16 @@ function onHistoryKey(event: KeyboardEvent): void {
       plansMenuOpen.value ||
       markMenuOpen.value ||
       tracksOpen.value ||
-      inspectedCycle.value !== null ||
-      endpointCycle.value !== null;
+      inspectedCycle.value !== null;
     if (chromeOpen) {
       plansMenuOpen.value = false;
       markMenuOpen.value = false;
       tracksOpen.value = false;
       inspectedCycle.value = null;
-      endpointCycle.value = null;
       return;
     }
     if (reviewCycle.value !== null) {
       onCloseReview();
-      return;
-    }
-    if (firstGoalOpen.value) {
-      pendingTrayAdd.value = null;
-      model.closeFirstGoal();
       return;
     }
     if (
@@ -565,6 +590,11 @@ function onBarPointer(event: PointerEvent): void {
   const target = event.target;
   if (!(target instanceof Node)) return;
   if (topModalHoldsPointer(target)) return;
+  if (target instanceof Element) {
+    if (target.closest(".wt-modal-scrim") !== null) return;
+    if (target.closest(".wt-topbar") !== null) return;
+    if (target.closest(".wt-toast") !== null) return;
+  }
   if (tracksOpen.value) {
     const panel = document.getElementById("tracks-panel");
     if (panel !== null && !panel.contains(target)) {
@@ -572,10 +602,9 @@ function onBarPointer(event: PointerEvent): void {
       if (trigger === null || !trigger.contains(target)) tracksOpen.value = false;
     }
   }
-  if (inspectedCycle.value !== null || endpointCycle.value !== null) {
+  if (inspectedCycle.value !== null) {
     const inCard = pointerInsideId("cycle-card", target);
-    const inPopover = pointerInsideId("cycle-endpoint-popover", target);
-    if (!inCard && !inPopover) onCycleChromeOutside();
+    if (!inCard) onCycleChromeOutside();
   }
 }
 
@@ -588,6 +617,8 @@ onMounted(() => {
   window.addEventListener("resize", syncMobilePlan);
   window.addEventListener("keydown", onHistoryKey);
   window.addEventListener("pointerdown", onBarPointer);
+  window.addEventListener("online", onOnline);
+  window.addEventListener("offline", onOffline);
   stopReviewOpen = bus.subscribe({
     kind: "openCycleReview",
     listener: () => {
@@ -604,8 +635,8 @@ onMounted(() => {
   stopEndpoints = bus.subscribe({
     kind: "openCycleEndpoints",
     listener: (intent) => {
-      dismissChrome("endpoints");
-      endpointCycle.value = intent.cycle;
+      dismissChrome("cycle");
+      inspectedCycle.value = intent.cycle;
     },
   });
   stopSchedule = bus.subscribe({
@@ -646,6 +677,8 @@ onBeforeUnmount(() => {
   window.removeEventListener("resize", syncMobilePlan);
   window.removeEventListener("keydown", onHistoryKey);
   window.removeEventListener("pointerdown", onBarPointer);
+  window.removeEventListener("online", onOnline);
+  window.removeEventListener("offline", onOffline);
   stopInspect?.();
   stopInspect = null;
   stopReviewOpen?.();
@@ -677,13 +710,8 @@ function onCloseCycle(): void {
   inspectedCycle.value = null;
 }
 
-function onCloseEndpoints(): void {
-  endpointCycle.value = null;
-}
-
 function onCycleChromeOutside(): void {
   inspectedCycle.value = null;
-  endpointCycle.value = null;
 }
 
 function applyCreateCycle(track: string, interval: CycleInterval): void {
@@ -771,6 +799,7 @@ const pendingTrayAdd = ref<{
 } | null>(null);
 
 function onAddGoalFab(mode: TrayAddMode): void {
+  dismissActiveBeacon("plus");
   pendingTrayAdd.value = {
     mode,
     anchor: selectedGoal.value,
@@ -794,23 +823,6 @@ function applyPendingTrayAdd(created: string): void {
   const parent = parents.value.find((link) => link.child === anchor);
   if (parent === undefined) return;
   current.setParent(open, created, parent.parent);
-}
-
-function onCloseFirstGoal(): void {
-  pendingTrayAdd.value = null;
-  model.closeFirstGoal();
-}
-
-function onCreateFirstGoal(title: string): void {
-  const open = planId.value;
-  const current = actions.value;
-  if (open === null || current === null) return;
-  const goal = current.addGoal(open, title, "");
-  if (goal.length > 0) {
-    model.selectedGoal.value = goal;
-    applyPendingTrayAdd(goal);
-  }
-  model.closeFirstGoal();
 }
 
 function onRetryLoad(): void {
@@ -839,25 +851,6 @@ function onGoalCreated(goal: string): void {
   model.selectedGoal.value = goal;
   model.goalEdit.value = { kind: "edit", goal };
   applyPendingTrayAdd(goal);
-}
-
-function onAddTrack(): void {
-  const open = planId.value;
-  if (open === null) return;
-  actions.value?.addTrack(open);
-}
-
-function onAddCycle(): void {
-  const track = emptyTrackTarget.value;
-  if (track === null) return;
-  onAddCycleOnTrack(track);
-}
-
-function onAddCycleOnTrack(track: string): void {
-  const open = planId.value;
-  const zoneValue = zone.value;
-  if (open === null || zoneValue === null) return;
-  actions.value?.addCycle(open, track, zoneValue);
 }
 
 function onBoardColumns(columns: readonly BoardColumnRect[]): void {
@@ -889,6 +882,15 @@ function onTrayGoalState(goal: string, state: GoalState): void {
   const open = planId.value;
   if (open === null || actions.value === null) return;
   actions.value.setGoalState(open, goal, state);
+}
+
+function onOnline(): void {
+  online.value = true;
+  if (queuedWrites.value > 0) model.flashInfo("Reconnecting…");
+}
+
+function onOffline(): void {
+  online.value = false;
 }
 
 function syncMobilePlan(): void {
@@ -944,6 +946,14 @@ function onReplaceRemark(
 
 function onEditCycle(cycle: string): void {
   inspectedCycle.value = cycle;
+}
+
+function onReviewInspectedCycle(): void {
+  const cycle = inspectedCycle.value;
+  inspectedCycle.value = null;
+  if (cycle === null) return;
+  reviewFrom.value = "calendar";
+  bus.publish({ kind: "openCycleReview", cycle });
 }
 
 function onPlanNext(cycle: string): void {
@@ -1054,8 +1064,10 @@ function onReviewPunt(goal: string): void {
         :surface="surface"
         :can-undo="canUndo"
         :can-redo="canRedo"
-        :offline-queued="0"
+        :offline-queued="queuedWrites"
+        :offline="!online"
         :beacon-calendar="beaconCalendar"
+        :beacon-plans="beaconPlans"
         @toggle-mark="onToggleMark"
         @toggle-plans="onPlansMenu(!plansMenuOpen)"
         @set-surface="onSetSurface"
@@ -1079,6 +1091,7 @@ function onReviewPunt(goal: string): void {
         :visibility-of="visibilityOf"
         :tracks-available="tracksAvailable"
         :trigger="plansTrigger"
+        :plan-accents="model.planAccents.value"
         @update:menu-open="onPlansMenu"
         @open-plan="onOpenPlan"
         @create-plan="onCreatePlan"
@@ -1163,45 +1176,6 @@ function onReviewPunt(goal: string): void {
           <p class="saving" id="plan-loading" :hidden="planPhase !== 'loading'">
             Loading goals…
           </p>
-          <TracksPanel
-            v-if="showTracksPanel && planId !== null && zone !== null"
-            :plan="planId"
-            :time-zone="zone"
-            :tracks="tracks"
-            :actions="actions"
-            @close="onCloseTracks"
-          />
-
-          <button
-            v-if="inspectedCycle !== null || endpointCycle !== null"
-            type="button"
-            class="cycle-chrome-backdrop"
-            aria-label="Dismiss cycle details"
-            @click="onCycleChromeOutside"
-          />
-
-          <CycleCard
-            v-if="cycleCard !== null"
-            :cycle="cycleCard.cycle"
-            :time-zone="cycleCard.timeZone"
-            :tracks="tracks"
-            :schedule="schedule"
-            :goals="goals"
-            :bus="bus"
-            @close="onCloseCycle"
-            @open-goal="onCycleGoal"
-          />
-
-          <CycleEndpointPopover
-            v-if="endpointCycle !== null && planId !== null && zone !== null"
-            :cycle="endpointCycle"
-            :plan="planId"
-            :time-zone="zone"
-            :tracks="tracks"
-            :actions="actions"
-            @close="onCloseEndpoints"
-          />
-
           <div class="scene-frame" data-tray-dock="right">
             <ChronographRail
               v-if="showFocusChrome"
@@ -1211,6 +1185,7 @@ function onReviewPunt(goal: string): void {
               :now-ms="nowMs"
               :time-zone="zone"
               :plan-id="planId"
+              :plan-accents="model.planAccents.value"
               :mobile="mobilePlan"
               :pulled="chronoPulled"
               :peek="chronoPeek"
@@ -1235,23 +1210,6 @@ function onReviewPunt(goal: string): void {
                   <p class="board-empty-copy" id="board-empty-copy">
                     {{ boardEmptyCopy }}
                   </p>
-                  <button
-                    type="button"
-                    id="add-track"
-                    class="primary-act"
-                    :hidden="!showAddTrack"
-                    @click="onAddTrack"
-                  >
-                    Add track
-                  </button>
-                  <button
-                    type="button"
-                    id="add-cycle"
-                    :hidden="!showAddCycle"
-                    @click="onAddCycle"
-                  >
-                    Add cycle
-                  </button>
                 </div>
                 <div
                   class="empty-track-hints"
@@ -1266,16 +1224,6 @@ function onReviewPunt(goal: string): void {
                     :style="emptyTrackHintStyle(row.track)"
                   >
                     <p class="empty-track-copy">No cycles here yet</p>
-                    <p class="empty-track-quiet">
-                      Add a weekly cycle so goals can be scheduled
-                    </p>
-                    <button
-                      type="button"
-                      class="add-cycle-local"
-                      @click="onAddCycleOnTrack(row.track)"
-                    >
-                      + Add cycle
-                    </button>
                   </article>
                 </div>
               </PlanBoardLeaf>
@@ -1285,6 +1233,7 @@ function onReviewPunt(goal: string): void {
                 :tracks="tracks"
                 :time-zone="zone"
                 :plan-id="planId"
+                :plan-accents="model.planAccents.value"
                 :now-offscreen="boardHud.nowOffscreen"
                 :now-direction="boardHud.nowDirection"
                 :now-ms="nowMs"
@@ -1306,7 +1255,8 @@ function onReviewPunt(goal: string): void {
               :now-ms="nowMs"
               :mobile="mobilePlan"
               :open="trayVisible"
-              :beacon-plus="goals.size === 0"
+              :beacon-plus="beaconPlus"
+              :queued-goals="queuedGoals"
               :selected-goal="selectedGoal"
               @open-search="onOpenSearch"
               @close-search="onCloseSearch"
@@ -1322,6 +1272,7 @@ function onReviewPunt(goal: string): void {
               :plans="plans"
               :open-plan-id="openPlanId"
               :open="plansDrawerOpen"
+              :plan-accents="model.planAccents.value"
               @open-plan="onOpenPlan"
             />
 
@@ -1334,11 +1285,11 @@ function onReviewPunt(goal: string): void {
             />
 
             <WtDrawerHandle
-              v-if="mobilePlan && showTrayChrome"
+              v-if="mobilePlan && showTrayChrome && plansDrawerOpen"
               id="plans-drawer-handle"
               side="left"
               :open="plansDrawerOpen"
-              :label="plansDrawerOpen ? 'Close plans drawer' : 'Open plans drawer'"
+              label="Close plans drawer"
               :unfinished="false"
               @toggle="onTogglePlansDrawer"
             />
@@ -1350,29 +1301,6 @@ function onReviewPunt(goal: string): void {
               :label="trayOpen ? 'Close backlog drawer' : 'Open backlog drawer'"
               :unfinished="unfinishedPip"
               @toggle="onToggleTrayDrawer"
-            />
-
-            <FirstGoalPrompt
-              v-if="firstGoalOpen && planId !== null"
-              @close="onCloseFirstGoal"
-              @create="onCreateFirstGoal"
-            />
-
-            <GoalEditCard
-              v-if="goalEdit !== null && planId !== null && zone !== null"
-              :target="goalEdit"
-              :plan="planId"
-              :time-zone="zone"
-              :goals="goals"
-              :blocks="blocks"
-              :parents="parents"
-              :tracks="tracks"
-              :schedule="schedule"
-              :dues="dues"
-              :actions="actions"
-              @close="onCloseGoalEdit"
-              @created="onGoalCreated"
-              @open-goal="onCycleGoal"
             />
 
             <FocusPanel
@@ -1475,6 +1403,64 @@ function onReviewPunt(goal: string): void {
         </section>
       </div>
     </main>
+
+    <div
+      v-if="showTracksPanel && planId !== null && zone !== null"
+      class="wt-modal-layer"
+    >
+      <TracksPanel
+        :plan="planId"
+        :plan-name="planName"
+        :time-zone="zone"
+        :tracks="tracks"
+        :actions="actions"
+        :plan-accent="
+          planId === null
+            ? null
+            : planAccentOverride(planId, model.planAccents.value)
+        "
+        @close="onCloseTracks"
+        @accent-changed="onPlanAccentChanged"
+      />
+    </div>
+
+    <div v-if="cycleCard !== null" class="wt-modal-layer cycle-chrome-layer">
+      <CycleCard
+        :cycle="cycleCard.cycle"
+        :plan="cycleCard.plan"
+        :time-zone="cycleCard.timeZone"
+        :tracks="tracks"
+        :schedule="schedule"
+        :goals="goals"
+        :actions="actions"
+        @close="onCloseCycle"
+        @open-goal="onCycleGoal"
+        @review="onReviewInspectedCycle"
+      />
+    </div>
+
+    <div
+      v-if="goalEdit !== null && planId !== null && zone !== null"
+      class="wt-modal-layer"
+    >
+      <GoalEditCard
+        :target="goalEdit"
+        :plan="planId"
+        :plan-name="planName"
+        :time-zone="zone"
+        :notes="reviewNotes"
+        :goals="goals"
+        :blocks="blocks"
+        :parents="parents"
+        :tracks="tracks"
+        :schedule="schedule"
+        :dues="dues"
+        :actions="actions"
+        @close="onCloseGoalEdit"
+        @created="onGoalCreated"
+        @open-goal="onCycleGoal"
+      />
+    </div>
 
     <div
       v-if="settingsOpen"

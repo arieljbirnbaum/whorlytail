@@ -1,41 +1,40 @@
 <script setup lang="ts">
-import {
-  computed,
-  onBeforeUnmount,
-  onMounted,
-  reactive,
-  useTemplateRef,
-  watch,
-} from "vue";
-import {
-  consumeEscape,
-  focusFirst,
-  rememberFocus,
-  restoreFocus,
-  trapTabKey,
-} from "../design/ui/overlay-a11y.ts";
+import { computed, reactive, ref, watch } from "vue";
+import { PLAN_ACCENT_IDS, planAccentId } from "../design/plan-accent.ts";
+import { PLAN_ACCENTS, type PlanAccentId } from "../design/tokens.ts";
+import WtModalShell from "../design/ui/WtModalShell.vue";
 import {
   cycleIntervalMs,
+  sameIntervalMinutes,
   trackOverlapsInterval,
 } from "../domain/cycle-geometry.ts";
 import { resolveInstantMs } from "../domain/datetime.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
+import {
+  browserPlanAccentStorage,
+  savePlanAccent,
+} from "../persist/plan-accent.ts";
 import type { ViewActions } from "../ui/contract.ts";
 import {
   endpointDraftsFromInterval,
   intervalFromEndpointText,
+  intervalKeepingStoredEndpoints,
 } from "../ui/cycle-endpoints.ts";
 import { cycleSpanLabel, trackHeading } from "../ui/labels.ts";
+import ConfirmDeleteModal from "./ConfirmDeleteModal.vue";
 
 const props = defineProps<{
   plan: string;
+  planName: string;
   timeZone: string;
   tracks: readonly WireTrackRow[];
   actions: ViewActions | null;
+  planAccent: PlanAccentId | null;
 }>();
 
 const emit = defineEmits<{
   close: [];
+  accentChanged: [accent: PlanAccentId];
 }>();
 
 type IntervalDraft = {
@@ -43,9 +42,11 @@ type IntervalDraft = {
   end: string;
 };
 
+const title = ref(props.planName);
 const intervalDrafts = reactive<Record<string, IntervalDraft>>({});
 const intervalErrors = reactive<Record<string, string>>({});
 const moveTargets = reactive<Record<string, string>>({});
+const confirmTrack = ref<string | null>(null);
 
 const trackOptions = computed(() =>
   props.tracks.map((row, index) => {
@@ -62,6 +63,23 @@ const trackOptions = computed(() =>
   }),
 );
 const singleTrack = computed(() => props.tracks.length < 2);
+const selectedAccent = computed(() =>
+  planAccentId(props.plan, props.planAccent),
+);
+const confirmSummary = computed(() => {
+  const track = confirmTrack.value;
+  if (track === null) return "";
+  const row = props.tracks.find((item) => item.track === track);
+  if (row === undefined) return "Removes this track from the plan.";
+  return `Removes 1 track, ${String(row.cycles.length)} cycles, and the cycles' schedule links in this plan.`;
+});
+
+watch(
+  () => props.planName,
+  (name) => {
+    title.value = name;
+  },
+);
 
 watch(
   () => props.tracks,
@@ -87,30 +105,52 @@ watch(
   { immediate: true, deep: true },
 );
 
-const panelRoot = useTemplateRef<HTMLElement>("panelRoot");
-const previousFocus = rememberFocus();
-
-function onPanelKey(event: KeyboardEvent): void {
-  const root = panelRoot.value;
-  if (root !== null) trapTabKey(event, root);
-  if (!consumeEscape(event)) return;
-  emit("close");
+function onTitleInput(event: Event): void {
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement)) return;
+  title.value = target.value;
 }
 
-onMounted(() => {
-  const root = panelRoot.value;
-  if (root !== null) focusFirst(root);
-});
+function persistTitle(): void {
+  const next = title.value.trim();
+  if (next.length === 0 || next === props.planName) {
+    title.value = props.planName;
+    return;
+  }
+  props.actions?.renamePlan(props.plan, next);
+}
 
-onBeforeUnmount(() => {
-  restoreFocus(previousFocus);
-});
+function chooseAccent(accent: (typeof PLAN_ACCENT_IDS)[number]): void {
+  savePlanAccent(props.plan, accent, browserPlanAccentStorage());
+  emit("accentChanged", accent);
+}
+
+function accentLabel(accent: (typeof PLAN_ACCENT_IDS)[number]): string {
+  return PLAN_ACCENTS[accent].label;
+}
+
+function accentBackground(accent: (typeof PLAN_ACCENT_IDS)[number]): string {
+  return `var(--wt-plan-${accent}-solid)`;
+}
 
 function onAddTrack(): void {
   props.actions?.addTrack(props.plan);
 }
 
-function onRemoveTrack(track: string): void {
+function requestRemoveTrack(track: string): void {
+  const row = props.tracks.find((item) => item.track === track);
+  if (row === undefined) return;
+  if (row.cycles.length === 0) {
+    props.actions?.removeTrack(props.plan, track);
+    return;
+  }
+  confirmTrack.value = track;
+}
+
+function confirmRemoveTrack(): void {
+  const track = confirmTrack.value;
+  confirmTrack.value = null;
+  if (track === null) return;
   props.actions?.removeTrack(props.plan, track);
 }
 
@@ -128,14 +168,25 @@ function onRemoveCycle(cycle: string): void {
   delete moveTargets[cycle];
 }
 
-function onApplyInterval(cycle: string): void {
+function persistInterval(cycle: string): void {
   const draft = intervalDrafts[cycle];
   if (draft === undefined) return;
-  const interval = intervalFromEndpointText({
-    startText: draft.start,
-    endText: draft.end,
-    timeZone: props.timeZone,
-  });
+  const currentRow = props.tracks
+    .flatMap((row) => row.cycles)
+    .find((item) => item.cycle === cycle);
+  const interval =
+    currentRow === undefined
+      ? intervalFromEndpointText({
+          startText: draft.start,
+          endText: draft.end,
+          timeZone: props.timeZone,
+        })
+      : intervalKeepingStoredEndpoints({
+          startText: draft.start,
+          endText: draft.end,
+          timeZone: props.timeZone,
+          current: currentRow.interval,
+        });
   if (interval === null) {
     intervalErrors[cycle] = "Use dates like 15 Dec 2026 · 09:00.";
     return;
@@ -157,6 +208,14 @@ function onApplyInterval(cycle: string): void {
     })
   ) {
     intervalErrors[cycle] = "Those dates overlap another cycle on this track.";
+    return;
+  }
+  const current = trackRow.cycles.find((item) => item.cycle === cycle);
+  if (
+    current !== undefined &&
+    sameIntervalMinutes(current.interval, interval)
+  ) {
+    intervalErrors[cycle] = "";
     return;
   }
   intervalErrors[cycle] = "";
@@ -211,41 +270,48 @@ function onMoveTargetChange(cycle: string, event: Event): void {
 </script>
 
 <template>
-  <section
-    ref="panelRoot"
-    class="tracks-hud"
-    id="tracks-panel"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="tracks-title"
-    @keydown="onPanelKey"
+  <WtModalShell
+    :title="planName"
+    :removable="false"
+    dialog-id="tracks-panel"
+    @close="emit('close')"
   >
-    <header class="tracks-hud-header">
-      <h2 id="tracks-title">Tracks</h2>
-      <button
-        type="button"
-        class="ghost"
-        id="tracks-close"
-        @click="emit('close')"
-      >
-        Close
-      </button>
-    </header>
-    <p class="tracks-hud-copy">
-      Add and edit tracks and cycles for this plan. Empty tracks can be removed.
-    </p>
+    <label class="wt-stack">
+      Plan title
+      <input
+        class="wt-field"
+        :value="title"
+        aria-label="Plan title"
+        @input="onTitleInput"
+        @blur="persistTitle"
+      />
+    </label>
+    <div class="wt-stack">
+      Accent color
+      <div class="wt-accent-row">
+        <button
+          v-for="accent in PLAN_ACCENT_IDS"
+          :key="accent"
+          type="button"
+          class="wt-accent"
+          :aria-pressed="selectedAccent === accent"
+          :style="{ background: accentBackground(accent) }"
+          :aria-label="accentLabel(accent)"
+          @click="chooseAccent(accent)"
+        />
+      </div>
+    </div>
     <button
       type="button"
-      class="primary-act"
+      class="wt-btn"
+      data-kind="primary"
       id="tracks-add-track"
       @click="onAddTrack"
     >
       Add track
     </button>
-
-    <p v-if="tracks.length === 0" class="tracks-empty">No tracks yet.</p>
-
-    <ul class="tracks-list" id="tracks-list">
+    <p v-if="tracks.length === 0">No tracks yet.</p>
+    <ul class="wt-track-list" id="tracks-list">
       <li
         v-for="(option, trackIndex) in trackOptions"
         :key="option.id"
@@ -262,7 +328,7 @@ function onMoveTargetChange(cycle: string, event: Event): void {
               :aria-label="`Move ${option.actionName} earlier`"
               @click="onMoveTrack(option.id, trackIndex - 1)"
             >
-              ↑
+              Earlier
             </button>
             <button
               type="button"
@@ -271,20 +337,18 @@ function onMoveTargetChange(cycle: string, event: Event): void {
               :aria-label="`Move ${option.actionName} later`"
               @click="onMoveTrack(option.id, trackIndex + 1)"
             >
-              ↓
+              Later
             </button>
             <button
               type="button"
               class="ghost"
-              :disabled="!option.empty"
               :aria-label="`Remove ${option.actionName}`"
-              @click="onRemoveTrack(option.id)"
+              @click="requestRemoveTrack(option.id)"
             >
               Remove
             </button>
           </div>
         </div>
-
         <ul class="cycles-list">
           <li
             v-for="cycle in tracks[trackIndex]?.cycles ?? []"
@@ -300,6 +364,7 @@ function onMoveTargetChange(cycle: string, event: Event): void {
                   :value="draftFor(cycle.cycle).start"
                   :aria-label="`Cycle start ${cycleLabel(cycle.cycle)}`"
                   @input="onStartInput(cycle.cycle, $event)"
+                  @blur="persistInterval(cycle.cycle)"
               /></label>
               <label
                 >End
@@ -307,14 +372,8 @@ function onMoveTargetChange(cycle: string, event: Event): void {
                   :value="draftFor(cycle.cycle).end"
                   :aria-label="`Cycle end ${cycleLabel(cycle.cycle)}`"
                   @input="onEndInput(cycle.cycle, $event)"
+                  @blur="persistInterval(cycle.cycle)"
               /></label>
-              <button
-                type="button"
-                class="ghost"
-                @click="onApplyInterval(cycle.cycle)"
-              >
-                Apply interval
-              </button>
             </div>
             <p
               v-if="(intervalErrors[cycle.cycle] ?? '').length > 0"
@@ -359,7 +418,6 @@ function onMoveTargetChange(cycle: string, event: Event): void {
             </div>
           </li>
         </ul>
-
         <button
           type="button"
           class="ghost"
@@ -370,5 +428,13 @@ function onMoveTargetChange(cycle: string, event: Event): void {
         </button>
       </li>
     </ul>
-  </section>
+  </WtModalShell>
+  <ConfirmDeleteModal
+    v-if="confirmTrack !== null"
+    title="Delete track?"
+    :summary="confirmSummary"
+    confirm-label="Delete track"
+    @cancel="confirmTrack = null"
+    @confirm="confirmRemoveTrack"
+  />
 </template>

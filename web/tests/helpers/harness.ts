@@ -150,6 +150,18 @@ export async function openTracks(page: Page): Promise<void> {
   await expect(page.locator("#tracks-panel")).toBeVisible();
 }
 
+export async function addFirstTrack(page: Page): Promise<void> {
+  await closeFocusForPlanning(page);
+  await openTracks(page);
+  const panel = page.locator("#tracks-panel");
+  if ((await panel.locator(".tracks-row").count()) === 0) {
+    await panel.locator("#tracks-add-track").click();
+    await expect(panel.locator(".tracks-row")).toHaveCount(1);
+  }
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toBeHidden();
+}
+
 export async function openNamedPlan(page: Page, name: string): Promise<void> {
   if (await page.locator("#plan-detail").isVisible()) return;
   await openPlansMenu(page);
@@ -301,17 +313,7 @@ export async function captureNewGoalFromFab(
   description: string,
 ): Promise<void> {
   await chooseAddGoalFromFab(page);
-  const firstGoal = page.locator("#first-goal-prompt");
   const modal = page.locator("#goal-edit-modal");
-  await expect(firstGoal.or(modal)).toBeVisible();
-  if (await firstGoal.isVisible()) {
-    await firstGoal.getByLabel("Goal title").fill(title);
-    await firstGoal.getByRole("button", { name: "Add goal" }).click();
-    await expect(firstGoal).toBeHidden();
-    await writeGoalDescription(page, title, description);
-    await waitForGoalDescription(page, title, description);
-    return;
-  }
   await expect(modal).toBeVisible();
   await modal.getByLabel("Goal title").fill(title);
   if (description.length > 0) {
@@ -321,23 +323,6 @@ export async function captureNewGoalFromFab(
   await modal.getByRole("button", { name: "Close" }).click();
   await expect(modal).toBeHidden();
   await waitForGoalDescription(page, title, description);
-}
-
-async function writeGoalDescription(
-  page: Page,
-  title: string,
-  description: string,
-): Promise<void> {
-  if (description.length === 0) return;
-  await expect.poll(async () => goalTitlePresent(page, title)).toBe(true);
-  await openGoalEdit(page, title);
-  const modal = page.locator("#goal-edit-modal");
-  const body = modal.getByRole("textbox", { name: "Goal description" });
-  await body.click();
-  await page.keyboard.press("ControlOrMeta+A");
-  await page.keyboard.insertText(description);
-  await modal.getByRole("button", { name: "Close" }).click();
-  await expect(modal).toBeHidden();
 }
 
 async function waitForGoalDescription(
@@ -377,33 +362,6 @@ export async function waitForBacklogSettled(page: Page): Promise<number> {
     })
     .toBeGreaterThanOrEqual(3);
   return previous;
-}
-
-async function goalTitlePresent(page: Page, title: string): Promise<boolean> {
-  return page.evaluate((wantedTitle) => {
-    const root = document.querySelector("#app-root");
-    if (root === null) return false;
-    const app = Reflect.get(root, "__vue_app__");
-    if (app === null || typeof app !== "object") return false;
-    const context = Reflect.get(app, "_context");
-    if (context === null || typeof context !== "object") return false;
-    const provides = Reflect.get(context, "provides");
-    if (provides === null || typeof provides !== "object") return false;
-    for (const key of Reflect.ownKeys(provides)) {
-      const value: unknown = Reflect.get(provides, key);
-      if (value === null || typeof value !== "object") continue;
-      if (!("goals" in value)) continue;
-      const goalsRef = Reflect.get(value, "goals");
-      if (goalsRef === null || typeof goalsRef !== "object") continue;
-      const goals = Reflect.get(goalsRef, "value");
-      if (!(goals instanceof Map)) continue;
-      for (const record of goals.values()) {
-        if (record === null || typeof record !== "object") continue;
-        if (Reflect.get(record, "title") === wantedTitle) return true;
-      }
-    }
-    return false;
-  }, title);
 }
 
 export async function openGoalEdit(page: Page, title: string): Promise<void> {

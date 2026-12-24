@@ -7,17 +7,16 @@ import {
   onMounted,
   ref,
   shallowRef,
-  Teleport,
   useTemplateRef,
   watch,
 } from "vue";
 import {
   consumeEscape,
-  focusFirst,
   rememberFocus,
   restoreFocus,
-  trapTabKey,
 } from "../design/ui/overlay-a11y.ts";
+import WtIcon from "../design/ui/WtIcon.vue";
+import WtModalShell from "../design/ui/WtModalShell.vue";
 import { resolveInstantMs } from "../domain/datetime.ts";
 import {
   blockedByGoals,
@@ -30,11 +29,14 @@ import {
   isGoalState,
 } from "../domain/goals.ts";
 import {
+  childIds,
   downstreamBlocks,
   type ParentLink,
   parentChain,
   parentOf,
+  siblingIds,
 } from "../domain/parents.ts";
+import { goalOutcomeOf, type ReviewPlanNotes } from "../domain/review.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import type { ViewActions } from "../ui/contract.ts";
@@ -82,7 +84,9 @@ type CardPopover =
 const props = defineProps<{
   target: GoalEditTarget;
   plan: string;
+  planName: string;
   timeZone: string;
+  notes: ReviewPlanNotes;
   goals: ReadonlyMap<string, GoalRecord>;
   blocks: readonly DependencyEdge[];
   parents: readonly ParentLink[];
@@ -102,7 +106,7 @@ const bodyHost = useTemplateRef<HTMLElement>("bodyHost");
 const titleInput = useTemplateRef<HTMLInputElement>("titleInput");
 const editor = shallowRef<Editor | null>(null);
 const title = ref("");
-const saved = ref(false);
+const outcome = ref("");
 const popover = ref<CardPopover | null>(null);
 const popoverStyle = ref({ top: "4.6rem", left: "1.1rem", right: "1.1rem" });
 const previousFocus = rememberFocus();
@@ -154,6 +158,42 @@ const crumbs = computed((): readonly string[] => {
   if (id === null) return [];
   return parentChain(id, props.parents);
 });
+
+const parentTitle = computed((): string => {
+  const id = parentId.value;
+  if (id === null) return "Backlog";
+  return goalLabel(id);
+});
+
+const subgoals = computed((): readonly GoalRecord[] => {
+  const id = editingGoalId.value;
+  if (id === null) return [];
+  const rows: GoalRecord[] = [];
+  for (const child of childIds(id, props.parents)) {
+    const record = props.goals.get(child);
+    if (record !== undefined) rows.push(record);
+  }
+  return rows;
+});
+
+const siblingNav = computed(
+  (): { readonly prev: string | null; readonly next: string | null } => {
+    const id = editingGoalId.value;
+    if (id === null) return { prev: null, next: null };
+    const ids = [...siblingIds(id, props.parents, props.goals)];
+    ids.sort((left, right) =>
+      goalLabel(left).localeCompare(goalLabel(right)),
+    );
+    const index = ids.indexOf(id);
+    if (index < 0) return { prev: null, next: null };
+    const prev = index > 0 ? ids[index - 1] : undefined;
+    const next = index < ids.length - 1 ? ids[index + 1] : undefined;
+    return {
+      prev: prev === undefined ? null : prev,
+      next: next === undefined ? null : next,
+    };
+  },
+);
 
 const blockedBy = computed((): readonly string[] => {
   const id = editingGoalId.value;
@@ -282,7 +322,7 @@ watch(
     flushPersist();
     discarded = false;
     draftGoalId.value = null;
-    saved.value = false;
+    outcome.value = "";
     closePopovers();
     const generation = loadGeneration + 1;
     loadGeneration = generation;
@@ -291,6 +331,7 @@ watch(
       sessionGoalId.value = null;
       description = "";
       title.value = "";
+      outcome.value = "";
       destroyEditor();
       void ensureEditor().then(() => {
         if (generation !== loadGeneration) return;
@@ -306,6 +347,7 @@ watch(
     const found = props.goals.get(target.goal);
     description = found === undefined ? "" : found.description;
     title.value = found === undefined ? "" : found.title;
+    outcome.value = goalOutcomeOf(props.notes, target.goal);
     void ensureEditor().then(() => {
       if (generation !== loadGeneration) return;
       editor.value?.commands.setContent(descriptionDocument(description), {
@@ -342,8 +384,7 @@ onMounted(() => {
     calendarMonth.value = day.month;
   }
   void ensureEditor();
-  const panel = cardPanel.value;
-  if (panel !== null) focusFirst(panel);
+  void focusTitle();
 });
 
 onBeforeUnmount(() => {
@@ -407,7 +448,6 @@ function persistText(): void {
     const created = props.actions.addGoal(props.plan, nextTitle, body);
     draftGoalId.value = created;
     sessionGoalId.value = created;
-    saved.value = true;
     emit("created", created);
     return;
   }
@@ -416,16 +456,13 @@ function persistText(): void {
     record.value.title === nextTitle &&
     record.value.description === body
   ) {
-    saved.value = true;
     return;
   }
   props.actions.editGoal(props.plan, existing, nextTitle, body);
-  saved.value = true;
 }
 
 function schedulePersist(): void {
   if (discarded) return;
-  saved.value = false;
   if (persistTimer !== null) window.clearTimeout(persistTimer);
   persistTimer = window.setTimeout(() => {
     persistTimer = null;
@@ -440,6 +477,7 @@ function flushPersist(): void {
   }
   if (discarded) return;
   persistText();
+  persistOutcome();
 }
 
 function onTitleInput(): void {
@@ -466,18 +504,12 @@ function onClose(): void {
   emit("close");
 }
 
-function onBackdrop(event: MouseEvent): void {
-  if (event.target !== event.currentTarget) return;
-  onClose();
-}
-
 function onParentPick(parent: string): void {
   if (props.actions === null) return;
   const id = ensurePersistedGoal();
   if (id === null) return;
   props.actions.setParent(props.plan, id, parent);
-  popover.value = null;
-  saved.value = true;
+  closePopovers();
 }
 
 function onUnsetParent(): void {
@@ -485,8 +517,7 @@ function onUnsetParent(): void {
   const id = editingGoalId.value;
   if (id === null) return;
   props.actions.unsetParent(props.plan, id);
-  popover.value = null;
-  saved.value = true;
+  closePopovers();
 }
 
 function onOpenCrumb(goal: string): void {
@@ -500,7 +531,6 @@ function onAddBlockedBy(blocker: string): void {
   if (id === null) return;
   props.actions.addRequirement(props.plan, blocker, id);
   popover.value = null;
-  saved.value = true;
 }
 
 function onAddBlocks(blocked: string): void {
@@ -509,7 +539,6 @@ function onAddBlocks(blocked: string): void {
   if (id === null) return;
   props.actions.addRequirement(props.plan, id, blocked);
   popover.value = null;
-  saved.value = true;
 }
 
 function onRemoveBlockedBy(blocker: string): void {
@@ -517,7 +546,6 @@ function onRemoveBlockedBy(blocker: string): void {
   const id = editingGoalId.value;
   if (id === null) return;
   props.actions.removeRequirement(props.plan, blocker, id);
-  saved.value = true;
 }
 
 function onRemoveBlocks(blocked: string): void {
@@ -525,7 +553,6 @@ function onRemoveBlocks(blocked: string): void {
   const id = editingGoalId.value;
   if (id === null) return;
   props.actions.removeRequirement(props.plan, id, blocked);
-  saved.value = true;
 }
 
 function onPickState(next: GoalState): void {
@@ -534,7 +561,6 @@ function onPickState(next: GoalState): void {
   if (id === null) return;
   props.actions.setGoalState(props.plan, id, next);
   popover.value = null;
-  saved.value = true;
 }
 
 function onPickSchedule(cycle: string): void {
@@ -544,7 +570,6 @@ function onPickSchedule(cycle: string): void {
   if (cycle.length === 0) props.actions.unsetSchedule(props.plan, id);
   else props.actions.setSchedule(props.plan, id, cycle);
   popover.value = null;
-  saved.value = true;
 }
 
 function applyDue(date: CivilDate, time: CivilTime): void {
@@ -555,7 +580,6 @@ function applyDue(date: CivilDate, time: CivilTime): void {
   dueHour.value = time.hour;
   dueMinute.value = time.minute;
   dueError.value = "";
-  saved.value = true;
 }
 
 function onClearDue(): void {
@@ -565,7 +589,6 @@ function onClearDue(): void {
   props.actions.unsetDue(props.plan, id);
   popover.value = null;
   dueError.value = "";
-  saved.value = true;
 }
 
 function onPickCalendarDay(cell: CivilDate): void {
@@ -650,12 +673,16 @@ function ensurePersistedGoal(): string | null {
   flushPersist();
   const existing = editingGoalId.value;
   if (existing !== null) return existing;
+  return createDraftGoal();
+}
+
+function createDraftGoal(): string | null {
+  if (props.actions === null) return null;
   const nextTitle = title.value;
   const body = editor.value?.getText({ blockSeparator: "\n" }) ?? description;
   const created = props.actions.addGoal(props.plan, nextTitle, body);
   draftGoalId.value = created;
   sessionGoalId.value = created;
-  saved.value = true;
   emit("created", created);
   return created;
 }
@@ -773,15 +800,41 @@ function stripLinkQuery(): void {
   flushPersist();
 }
 
-function onBackdropKey(event: KeyboardEvent): void {
-  const root = event.currentTarget;
-  if (root instanceof HTMLElement) trapTabKey(event, root);
+function onModalKey(event: KeyboardEvent): void {
+  if (popover.value === null) return;
   if (!consumeEscape(event)) return;
-  if (popover.value !== null) {
-    closePopovers();
-    return;
+  closePopovers();
+}
+
+function persistOutcome(): void {
+  if (discarded || props.actions === null) return;
+  let id = editingGoalId.value;
+  if (id === null) {
+    persistText();
+    id = editingGoalId.value;
   }
-  onClose();
+  if (id === null) {
+    if (outcome.value.trim().length === 0) return;
+    id = createDraftGoal();
+  }
+  if (id === null) return;
+  props.actions.setGoalOutcome(props.plan, id, outcome.value);
+}
+
+function onOutcomeInput(event: Event): void {
+  const target = event.target;
+  if (!(target instanceof HTMLTextAreaElement)) return;
+  outcome.value = target.value;
+}
+
+function openParentGoal(): void {
+  const id = parentId.value;
+  if (id === null) return;
+  onOpenCrumb(id);
+}
+
+function toggleParentMenu(): void {
+  popover.value = popover.value === "parent" ? null : "parent";
 }
 
 async function focusTitle(): Promise<void> {
@@ -836,52 +889,75 @@ function linkBlocksDisabled(goal: string): boolean {
 </script>
 
 <template>
-  <Teleport to="body">
-  <div
-    class="goal-edit-backdrop"
-    id="goal-edit-modal"
-    role="dialog"
-    aria-modal="true"
-    aria-label="Goal card"
-    @click="onBackdrop"
-    @keydown="onBackdropKey"
+  <WtModalShell
+    :title="title.length > 0 ? title : 'Untitled goal'"
+    :removable="true"
+    dialog-id="goal-edit-modal"
+    @close="onClose"
+    @remove="onDelete"
   >
-    <section ref="cardPanel" class="goal-edit-panel goal-card">
-      <header class="goal-card-top">
-        <nav class="goal-card-crumbs" aria-label="Parent">
-          <template v-for="crumb in crumbs" :key="crumb">
-            <button
-              type="button"
-              class="goal-card-crumb"
-              :class="{ 'goal-title-untitled': goalLabelUntitled(crumb) }"
-              @click="onOpenCrumb(crumb)"
-            >
-              {{ goalLabel(crumb) }}
-            </button>
-            <span class="goal-card-crumb-sep" aria-hidden="true">›</span>
-          </template>
+    <template #header>
+      <nav class="wt-crumb" aria-label="Parent" @keydown="onModalKey">
+        <div class="wt-split">
           <button
             type="button"
-            class="goal-card-crumb goal-card-crumb-set"
-            aria-label="Parent goal"
-            @click="togglePopover('parent', $event)"
+            class="wt-crumb-parent"
+            @click="openParentGoal"
           >
-            {{ parentId === null ? "Add parent" : "Change" }}
+            {{ planName }}
           </button>
-        </nav>
-        <div class="goal-card-top-actions">
-          <p v-if="saved" class="goal-card-saved" data-saved="true">✓ Saved</p>
           <button
             type="button"
-            class="ghost"
-            id="goal-edit-close"
-            @click="onClose"
+            class="wt-crumb-chevron"
+            aria-label="Parent goal"
+            @click="toggleParentMenu"
           >
-            Close
+            <WtIcon name="chevron" :size-px="12" class="wt-chevron" />
           </button>
         </div>
-      </header>
-
+        <button
+          v-if="crumbs.length === 0"
+          type="button"
+          class="wt-chip"
+          @click="openParentGoal"
+        >
+          {{ parentTitle }}
+        </button>
+        <button
+          v-for="crumb in crumbs"
+          :key="crumb"
+          type="button"
+          class="wt-chip"
+          @click="onOpenCrumb(crumb)"
+        >
+          {{ goalLabel(crumb) }}
+        </button>
+        <button
+          v-if="siblingNav.prev !== null"
+          type="button"
+          class="wt-chip"
+          @click="onOpenCrumb(siblingNav.prev)"
+        >
+          <WtIcon name="back" :size-px="12" />
+          Prev · {{ goalLabel(siblingNav.prev) }}
+        </button>
+        <button
+          v-if="siblingNav.next !== null"
+          type="button"
+          class="wt-chip"
+          @click="onOpenCrumb(siblingNav.next)"
+        >
+          Next · {{ goalLabel(siblingNav.next) }}
+          <WtIcon name="chevron" :size-px="12" class="wt-chevron-right" />
+        </button>
+      </nav>
+    </template>
+    <section
+      ref="cardPanel"
+      class="goal-card"
+      aria-label="Goal details"
+      @keydown="onModalKey"
+    >
       <div
         v-if="popover === 'parent'"
         class="goal-card-popover"
@@ -910,7 +986,7 @@ function linkBlocksDisabled(goal: string): boolean {
         </button>
       </div>
 
-      <div class="goal-card-title-row">
+      <div class="wt-goal-title-row">
         <button
           type="button"
           class="goal-status-icon"
@@ -988,7 +1064,6 @@ function linkBlocksDisabled(goal: string): boolean {
           @blur="onTitleBlur"
         />
       </div>
-      <p class="goal-card-title-hint">Enter captures the title</p>
 
       <div
         v-if="popover === 'status'"
@@ -1010,20 +1085,30 @@ function linkBlocksDisabled(goal: string): boolean {
         </button>
       </div>
 
-      <div class="goal-edit-body-host">
-        <div ref="bodyHost"></div>
-        <p class="goal-card-notes-hint">
-          Type @ or / to link a goal
-        </p>
+      <div class="wt-stack">
+        <span id="goal-edit-description-label">Description</span>
+        <div class="goal-edit-body-host">
+          <div ref="bodyHost"></div>
+        </div>
       </div>
+      <label class="wt-stack">
+        Outcome
+        <textarea
+          class="wt-area"
+          aria-label="Goal outcome"
+          :value="outcome"
+          @input="onOutcomeInput"
+          @blur="persistOutcome"
+        />
+      </label>
 
-      <section
+      <div
         v-if="popover === 'link'"
         class="goal-card-popover"
+        role="dialog"
         aria-label="Link a goal"
         :style="popoverStyle"
       >
-        <p class="goal-card-popover-label">Link a goal</p>
         <div
           v-for="goal in linkMatches"
           :key="goal.id"
@@ -1050,28 +1135,42 @@ function linkBlocksDisabled(goal: string): boolean {
             Blocks
           </button>
         </div>
+      </div>
+
+      <section v-if="subgoals.length > 0" class="wt-chip-block">
+        <h3>Subgoals</h3>
+        <div v-for="child in subgoals" :key="child.id" class="wt-rel-row">
+          <button
+            type="button"
+            class="wt-goal-open"
+            @click="onOpenCrumb(child.id)"
+          >
+            {{ goalDisplayTitle(child) }}
+          </button>
+        </div>
       </section>
 
-      <fieldset class="goal-card-flow">
-        <legend class="visually-hidden">Dependencies</legend>
-        <div class="goal-card-flow-side">
-          <p class="goal-card-flow-label">Blocked by →</p>
-          <ul>
-            <li v-for="blocker in blockedBy" :key="blocker">
-              <span
-                :class="{ 'goal-title-untitled': goalLabelUntitled(blocker) }"
-                >{{ goalLabel(blocker) }}</span
-              >
-              <button
-                type="button"
-                class="ghost"
-                :aria-label="`Remove blocker ${goalLabel(blocker)}`"
-                @click="onRemoveBlockedBy(blocker)"
-              >
-                ×
-              </button>
-            </li>
-          </ul>
+      <div class="wt-chip-grid">
+        <section class="wt-chip-block">
+          <h3>Blocked by</h3>
+          <div v-for="blocker in blockedBy" :key="blocker" class="wt-rel-row">
+            <button
+              type="button"
+              class="wt-goal-open"
+              :class="{ 'goal-title-untitled': goalLabelUntitled(blocker) }"
+              @click="onOpenCrumb(blocker)"
+            >
+              {{ goalLabel(blocker) }}
+            </button>
+            <button
+              type="button"
+              class="ghost"
+              :aria-label="`Remove blocker ${goalLabel(blocker)}`"
+              @click="onRemoveBlockedBy(blocker)"
+            >
+              <WtIcon name="close" :size-px="12" />
+            </button>
+          </div>
           <button
             type="button"
             class="goal-card-add"
@@ -1080,31 +1179,29 @@ function linkBlocksDisabled(goal: string): boolean {
           >
             + Blocker
           </button>
-        </div>
-        <p class="goal-card-this">This goal</p>
-        <div class="goal-card-flow-side">
-          <p class="goal-card-flow-label">→ Blocks</p>
-          <ul>
-            <li v-for="row in blocksGoals" :key="row.goal">
-              <span
-                :class="{
-                  'goal-title-untitled': goalLabelUntitled(row.goal),
-                }"
-              >
-                {{ goalLabel(row.goal) }}
-                <em v-if="row.viaParent">via parent</em>
-              </span>
-              <button
-                v-if="!row.viaParent"
-                type="button"
-                class="ghost"
-                :aria-label="`Remove blocked ${goalLabel(row.goal)}`"
-                @click="onRemoveBlocks(row.goal)"
-              >
-                ×
-              </button>
-            </li>
-          </ul>
+        </section>
+        <section class="wt-chip-block">
+          <h3>Blocks</h3>
+          <div v-for="row in blocksGoals" :key="row.goal" class="wt-rel-row">
+            <button
+              type="button"
+              class="wt-goal-open"
+              :class="{ 'goal-title-untitled': goalLabelUntitled(row.goal) }"
+              @click="onOpenCrumb(row.goal)"
+            >
+              {{ goalLabel(row.goal) }}
+              <em v-if="row.viaParent">via parent</em>
+            </button>
+            <button
+              v-if="!row.viaParent"
+              type="button"
+              class="ghost"
+              :aria-label="`Remove blocked ${goalLabel(row.goal)}`"
+              @click="onRemoveBlocks(row.goal)"
+            >
+              <WtIcon name="close" :size-px="12" />
+            </button>
+          </div>
           <button
             type="button"
             class="goal-card-add"
@@ -1113,8 +1210,8 @@ function linkBlocksDisabled(goal: string): boolean {
           >
             + Blocks
           </button>
-        </div>
-      </fieldset>
+        </section>
+      </div>
 
       <div
         v-if="popover === 'blockedBy' || popover === 'blocks'"
@@ -1140,39 +1237,28 @@ function linkBlocksDisabled(goal: string): boolean {
         </button>
       </div>
 
-      <footer class="goal-card-footer">
+      <div class="wt-meta-row">
         <button
           type="button"
-          class="goal-card-chip"
+          class="wt-chip wt-chip-cycle"
           id="goal-edit-schedule"
           aria-label="Schedule cycle"
           @click="togglePopover('schedule', $event)"
         >
-          <span class="goal-card-chip-label">Schedule</span>
-          <span class="goal-card-chip-value">{{ scheduleLabel }}</span>
+          Cycle · {{ scheduleLabel }}
+          <WtIcon name="chevron" :size-px="12" class="wt-chevron" />
         </button>
         <button
           type="button"
-          class="goal-card-chip goal-card-due"
+          class="wt-chip wt-chip-due"
           id="goal-edit-due"
           aria-label="Due"
           @click="toggleDue($event)"
         >
-          <span class="goal-card-chip-label">Due</span>
-          <span class="goal-card-chip-value">{{ dueValue }}</span>
-          <span v-if="dueTime.length > 0" class="goal-card-chip-value">{{
-            dueTime
-          }}</span>
+          Due · {{ dueValue }}
+          <span v-if="dueTime.length > 0">{{ dueTime }}</span>
         </button>
-        <button
-          type="button"
-          id="goal-edit-delete"
-          class="goal-card-delete"
-          @click="onDelete"
-        >
-          Delete · Undoable
-        </button>
-      </footer>
+      </div>
 
       <div
         v-if="popover === 'schedule'"
@@ -1187,7 +1273,7 @@ function linkBlocksDisabled(goal: string): boolean {
           role="option"
           @click="onPickSchedule('')"
         >
-          On tray (unscheduled)
+          On tray
         </button>
         <button
           v-for="cycle in cycleOptions"
@@ -1210,7 +1296,6 @@ function linkBlocksDisabled(goal: string): boolean {
             v-model="dueDraft"
             @keydown.enter.prevent="onDueDraft"
           />
-          <span>Natural date</span>
         </header>
         <p v-if="dueError.length > 0" class="goal-due-error" role="alert">
           {{ dueError }}
@@ -1222,7 +1307,7 @@ function linkBlocksDisabled(goal: string): boolean {
             aria-label="Previous month"
             @click="onShiftCalendar(-1)"
           >
-            ‹
+            <WtIcon name="back" :size-px="12" />
           </button>
           <p>{{ monthHeading(calendarYear, calendarMonth) }}</p>
           <button
@@ -1231,7 +1316,7 @@ function linkBlocksDisabled(goal: string): boolean {
             aria-label="Next month"
             @click="onShiftCalendar(1)"
           >
-            ›
+            <WtIcon name="chevron" :size-px="12" class="wt-chevron-right" />
           </button>
         </div>
         <div class="goal-due-weekdays" aria-hidden="true">
@@ -1301,6 +1386,5 @@ function linkBlocksDisabled(goal: string): boolean {
         </div>
       </div>
     </section>
-  </div>
-  </Teleport>
+  </WtModalShell>
 </template>

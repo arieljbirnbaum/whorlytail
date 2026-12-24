@@ -199,13 +199,13 @@ test("directional UB trackers stay left of a matching Now edge tick", () => {
 });
 
 test("plan tint slots follow plan identity", () => {
-  const first = planAccentId("plan/alpha");
-  const again = planAccentId("plan/alpha");
+  const first = planAccentId("plan/alpha", null);
+  const again = planAccentId("plan/alpha", null);
   assert.equal(first, again);
   assert.equal(PLAN_ACCENT_IDS.includes(first), true);
   const accents = new Set(
     ["plan/a", "plan/b", "plan/c", "plan/d", "plan/e", "plan/f"].map((id) =>
-      planAccentId(id),
+      planAccentId(id, null),
     ),
   );
   assert.equal(accents.size > 1, true);

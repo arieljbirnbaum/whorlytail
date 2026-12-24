@@ -37,6 +37,7 @@ export type ViewActions = {
   verifyEmail(token: string): void;
   requestEmailChange(email: string): void;
   createPlan(name: string): void;
+  renamePlan(plan: string, name: string): void;
   openPlan(plan: string): void;
   retryLoad(): void;
   addGoal(plan: string, title: string, description: string): string;
@@ -113,6 +114,8 @@ export type View = {
   clearUndoHistory(): void;
   setPlansVersion(version: number): void;
   setBacklogVersion(version: number | null): void;
+  setQueuedWrites(count: number): void;
+  setQueuedGoals(goals: ReadonlySet<string>): void;
   paintPlans(plans: readonly PlanRecord[], openPlan: string | null): void;
   showPlan(plan: PlanRecord | null, phase: PlanPhase): void;
   paintGoals(

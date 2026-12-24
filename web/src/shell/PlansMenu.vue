@@ -7,7 +7,11 @@ import {
   ref,
   watch,
 } from "vue";
-import { planAccentSolidVar } from "../design/plan-accent.ts";
+import {
+  planAccentOverride,
+  planAccentSolidVar,
+} from "../design/plan-accent.ts";
+import type { PlanAccentId } from "../design/tokens.ts";
 import type { PlanRecord } from "../domain/plans.ts";
 import type { PlanVisibility } from "../persist/plan-visibility.ts";
 import {
@@ -25,6 +29,7 @@ const props = defineProps<{
   visibilityOf: (plan: string) => PlanVisibility;
   tracksAvailable: boolean;
   trigger: HTMLElement | null;
+  planAccents: ReadonlyMap<string, PlanAccentId>;
 }>();
 
 const emit = defineEmits<{
@@ -135,7 +140,12 @@ function visPressed(
       >
         <span
           class="wt-plan-swatch"
-          :style="{ background: planAccentSolidVar(plan.plan) }"
+          :style="{
+            background: planAccentSolidVar(
+              plan.plan,
+              planAccentOverride(plan.plan, planAccents),
+            ),
+          }"
         />
         <span class="plan-name">{{ plan.name }}</span>
       </button>

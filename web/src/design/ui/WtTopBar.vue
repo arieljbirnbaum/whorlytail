@@ -10,7 +10,9 @@ defineProps<{
   canUndo: boolean;
   canRedo: boolean;
   offlineQueued: number;
+  offline: boolean;
   beaconCalendar: boolean;
+  beaconPlans: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -45,20 +47,25 @@ defineExpose({
         <WtIcon name="mark" :size-px="18" />
         <WtIcon name="chevron" :size-px="12" class="wt-chevron" />
       </button>
-      <button
-        ref="plansTrigger"
-        type="button"
-        class="wt-pill"
-        :data-open="plansOpen ? 'true' : 'false'"
-        :aria-expanded="plansOpen ? 'true' : 'false'"
-        @click="emit('togglePlans')"
+      <WtSparkBeacon :active="beaconPlans">
+        <button
+          ref="plansTrigger"
+          type="button"
+          class="wt-pill"
+          :data-open="plansOpen ? 'true' : 'false'"
+          :aria-expanded="plansOpen ? 'true' : 'false'"
+          @click="emit('togglePlans')"
+        >
+          Plans
+          <WtIcon name="chevron" :size-px="12" class="wt-chevron" />
+        </button>
+      </WtSparkBeacon>
+      <span
+        v-if="offline || offlineQueued > 0"
+        class="wt-offline wt-offline-inline"
       >
-        Plans
-        <WtIcon name="chevron" :size-px="12" class="wt-chevron" />
-      </button>
-      <span v-if="offlineQueued > 0" class="wt-offline wt-offline-inline">
         <WtIcon name="offline" :size-px="12" />
-        Offline · {{ offlineQueued }} queued
+        {{ offline ? "Offline" : "Syncing" }} · {{ offlineQueued }} queued
       </span>
     </div>
     <div class="wt-topbar-center">
@@ -101,9 +108,12 @@ defineExpose({
         <WtIcon name="redo" :size-px="16" />
       </button>
     </div>
-    <span v-if="offlineQueued > 0" class="wt-offline wt-offline-mobile">
+    <span
+      v-if="offline || offlineQueued > 0"
+      class="wt-offline wt-offline-mobile"
+    >
       <WtIcon name="offline" :size-px="12" />
-      Offline · {{ offlineQueued }} queued
+      {{ offline ? "Offline" : "Syncing" }} · {{ offlineQueued }} queued
     </span>
   </header>
 </template>

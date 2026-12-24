@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  addFirstTrack,
   addGoal,
   calendarSurface,
   createPlan,
@@ -33,7 +34,7 @@ test("Plan canvas arrow keys skip empty tracks, pan selection, and clear stale s
 }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Ship notes", "");
@@ -55,7 +56,7 @@ test("Plan canvas arrow keys skip empty tracks, pan selection, and clear stale s
   await expect(
     panel.locator(".tracks-row").nth(1).locator(".cycle-row"),
   ).toHaveCount(0);
-  await panel.locator("#tracks-close").click();
+  await panel.getByRole("button", { name: "Close" }).click();
   await expect(panel).toBeHidden();
 
   const canvas = page.locator("canvas.plan-board-canvas");
@@ -87,7 +88,7 @@ test("Enter on a selected scheduled goal opens the goal card", async ({
 }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Ship notes", "");

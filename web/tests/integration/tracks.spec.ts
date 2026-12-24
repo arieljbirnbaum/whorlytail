@@ -35,12 +35,13 @@ test("Plan Tracks panel adds a track and keeps edit after structure exists", asy
   await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await plansTrigger(page).click();
   await expect(page.locator("#show-tracks")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Add track" })).toBeVisible();
+  await expect(page.locator("#board-empty")).toBeVisible();
+  await expect(page.locator("#add-track")).toHaveCount(0);
 
   await page.locator("#show-tracks").click();
   const panel = page.locator("#tracks-panel");
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole("heading", { name: "Tracks" })).toBeVisible();
+  await expect(panel.getByLabel("Plan title")).toHaveValue("Home");
 
   const before = Number(
     (await page.locator("#plan-detail").getAttribute("data-backlog-version")) ??
@@ -60,9 +61,7 @@ test("Plan Tracks panel adds a track and keeps edit after structure exists", asy
   await expect(panel.locator(".tracks-row-label")).not.toHaveText(/Track \d/);
   await expect(panel.locator(".cycle-row")).toHaveCount(1);
   await expect(panel.getByRole("button", { name: "Add cycle" })).toBeVisible();
-  await expect(
-    panel.getByRole("button", { name: "Apply interval" }),
-  ).toBeVisible();
+  await expect(panel.getByLabel(/Cycle end/)).toBeVisible();
   await expect(
     panel.getByRole("button", { name: "Remove cycle" }),
   ).toBeVisible();

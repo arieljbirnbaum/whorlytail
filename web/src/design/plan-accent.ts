@@ -11,7 +11,11 @@ export const PLAN_ACCENT_IDS: readonly PlanAccentId[] = [
   "slate",
 ];
 
-export function planAccentId(planId: string): PlanAccentId {
+export function planAccentId(
+  planId: string,
+  override: PlanAccentId | null,
+): PlanAccentId {
+  if (override !== null) return override;
   let hash = 2166136261;
   for (let index = 0; index < planId.length; index += 1) {
     hash ^= planId.charCodeAt(index);
@@ -23,10 +27,24 @@ export function planAccentId(planId: string): PlanAccentId {
   return accent;
 }
 
-export function planAccentSolidCssVar(planId: string): string {
-  return `--wt-plan-${planAccentId(planId)}-solid`;
+export function planAccentOverride(
+  planId: string,
+  overrides: ReadonlyMap<string, PlanAccentId>,
+): PlanAccentId | null {
+  const found = overrides.get(planId);
+  return found === undefined ? null : found;
 }
 
-export function planAccentSolidVar(planId: string): string {
-  return `var(${planAccentSolidCssVar(planId)})`;
+export function planAccentSolidCssVar(
+  planId: string,
+  override: PlanAccentId | null,
+): string {
+  return `--wt-plan-${planAccentId(planId, override)}-solid`;
+}
+
+export function planAccentSolidVar(
+  planId: string,
+  override: PlanAccentId | null,
+): string {
+  return `var(${planAccentSolidCssVar(planId, override)})`;
 }

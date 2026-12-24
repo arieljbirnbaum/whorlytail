@@ -65,3 +65,21 @@ export function confirmCreate(
   if (existing === undefined) return [...plans, record];
   return plans.map((plan) => (plan.plan === fields.plan ? record : plan));
 }
+
+export function confirmRename(
+  plans: readonly PlanRecord[],
+  plan: string,
+  name: string,
+): readonly PlanRecord[] {
+  return plans.map((record) => {
+    if (record.plan !== plan) return record;
+    if (record.name === name) return record;
+    return {
+      plan: record.plan,
+      name,
+      createdAt: record.createdAt,
+      timeZone: record.timeZone,
+      effectiveTimeZone: record.effectiveTimeZone,
+    };
+  });
+}

@@ -55,10 +55,10 @@ function onPasswordSubmit(event: Event): void {
   <WtModalShell
     title="Settings"
     :removable="false"
+    dialog-id="settings-modal"
     @close="emit('close')"
   >
     <div class="wt-settings">
-      <p class="wt-settings-kicker">Theme</p>
       <div class="wt-theme-grid">
         <button
           v-for="entry in THEMES"
@@ -78,7 +78,6 @@ function onPasswordSubmit(event: Event): void {
         </button>
       </div>
 
-      <p class="wt-settings-kicker">Account & calendar</p>
       <div class="wt-settings-row">
         <span>Account</span>
         <span class="wt-settings-value">

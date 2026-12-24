@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  addFirstTrack,
   addGoal,
   closeFocusForPlanning,
   createPlan,
@@ -33,7 +34,7 @@ test("mobile Focus collapses Chronograph behind the pull handle", async ({
   await page.setViewportSize({ width: 375, height: 812 });
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Ready", "");
@@ -70,7 +71,7 @@ test("empty Unfinished stays hidden above Now", async ({ page }) => {
 test("overdue Focus rows sit in Unfinished above Now", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Overdue goal", "");
@@ -119,7 +120,7 @@ test("desktop Cycle Log reopens from the edge handle", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await openFocus(page);
@@ -144,7 +145,7 @@ test("desktop Cycle Log reopens from the edge handle", async ({ page }) => {
 test("Unfinished Review cycle opens that cycle", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Carry", "");
@@ -173,7 +174,7 @@ test("Unfinished Review cycle opens that cycle", async ({ page }) => {
 test("Close and plan next finishes the cycle once", async ({ page }) => {
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Carry", "");
@@ -256,7 +257,7 @@ async function endCurrentCycle(page: Page): Promise<void> {
     .getAttribute("data-backlog-version");
   expect(before).not.toBeNull();
   if (before === null) return;
-  await row.getByRole("button", { name: "Apply interval" }).click();
+  await row.getByLabel(/Cycle end/).blur();
   await waitForCycleApplied(page, before);
   await openTracks(page);
 }

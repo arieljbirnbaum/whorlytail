@@ -67,7 +67,7 @@ test("goal card leaves Undo and the top bar hittable", async ({ page }) => {
   ).toBeVisible();
   await card.getByRole("button", { name: "Schedule cycle" }).click();
   const closeHit = await page.evaluate(() => {
-    const close = document.querySelector("#goal-edit-close");
+    const close = document.querySelector("#goal-edit-modal-close");
     if (!(close instanceof HTMLElement)) return false;
     const box = close.getBoundingClientRect();
     const top = document.elementFromPoint(
@@ -100,9 +100,8 @@ test("captures a goal from the title with Enter and keeps the card on screen", a
   await card.getByLabel("Goal title").fill("Draft alpha release notes");
   await card.getByLabel("Goal title").press("Enter");
   expect(pageErrors).toEqual([]);
-  await expect(card.locator("[data-saved='true']")).toHaveText("✓ Saved");
   await expect(card).toBeVisible();
-  const box = await card.locator(".goal-edit-panel").boundingBox();
+  const box = await card.boundingBox();
   expect(box).not.toBeNull();
   if (box === null) return;
   expect(box.y + box.height).toBeLessThanOrEqual(900);
@@ -222,10 +221,10 @@ test("types notes with Shift+Enter and @ without a page error", async ({
   await expect(notes.locator("p")).toContainText("First line");
   await expect(notes.locator("p")).toContainText("Second line");
   await notes.pressSequentially(" @alp");
-  await expect(card.getByRole("region", { name: "Link a goal" })).toBeVisible();
+  await expect(card.getByRole("dialog", { name: "Link a goal" })).toBeVisible();
   expect(pageErrors).toEqual([]);
   await notes.press("Escape");
-  await expect(card.getByRole("region", { name: "Link a goal" })).toHaveCount(
+  await expect(card.getByRole("dialog", { name: "Link a goal" })).toHaveCount(
     0,
   );
   await card.getByRole("button", { name: "Close" }).click();
@@ -243,7 +242,7 @@ test("discards an uncaptured draft when Delete is clicked", async ({
   const card = page.locator("#goal-edit-modal");
   await expect(card).toBeVisible();
   await card.getByLabel("Goal title").fill("Uncaptured draft");
-  await card.getByRole("button", { name: "Delete · Undoable" }).click();
+  await card.getByRole("button", { name: "Delete" }).click();
   await expect(card).toBeHidden();
   await expect(page.getByText("Uncaptured draft")).toHaveCount(0);
   await expect(page.locator("#goal-list")).toHaveAttribute(
@@ -259,9 +258,9 @@ test("deletes a goal and restores it with undo", async ({ page }) => {
   await closeFocusForPlanning(page);
   await openGoalEdit(page, "Carry");
   const card = page.locator("#goal-edit-modal");
-  await card.getByRole("button", { name: "Delete · Undoable" }).click();
+  await card.getByRole("button", { name: "Delete" }).click();
   await expect(card).toBeHidden();
-  await expect(page.locator("#notice")).toContainText("Removed");
+  await expect(page.locator("#notice")).toContainText('Deleted "Carry"');
   await page.keyboard.press("ControlOrMeta+z");
   await openGoalEdit(page, "Carry");
   await expect(page.locator("#goal-edit-modal")).toBeVisible();
@@ -270,19 +269,10 @@ test("deletes a goal and restores it with undo", async ({ page }) => {
 async function addNamedGoal(page: Page, title: string): Promise<void> {
   await closeFocusForPlanning(page);
   await chooseAddGoalFromFab(page);
-  const firstGoal = page.locator("#first-goal-prompt");
   const card = page.locator("#goal-edit-modal");
-  await expect(firstGoal.or(card)).toBeVisible();
-  if (await firstGoal.isVisible()) {
-    await firstGoal.getByLabel("Goal title").fill(title);
-    await firstGoal.getByRole("button", { name: "Add goal" }).click();
-    await expect(firstGoal).toBeHidden();
-    return;
-  }
   await expect(card).toBeVisible();
   await card.getByLabel("Goal title").fill(title);
   await card.getByLabel("Goal title").press("Enter");
-  await expect(card.locator("[data-saved='true']")).toBeVisible();
   await card.getByRole("button", { name: "Close" }).click();
   await expect(card).toBeHidden();
 }

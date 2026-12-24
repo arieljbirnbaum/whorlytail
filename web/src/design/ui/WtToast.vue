@@ -15,7 +15,7 @@ const emit = defineEmits<{
 
 <template>
   <div class="wt-toast" role="status">
-    <span>{{ message }}</span>
+    <span class="wt-toast-label">{{ message }}</span>
     <button
       v-if="undoable"
       type="button"

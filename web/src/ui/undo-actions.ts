@@ -1,3 +1,4 @@
+import { sameIntervalMinutes } from "../domain/cycle-geometry.ts";
 import type { WireDateTime } from "../domain/datetime.ts";
 import type { DependencyEdge } from "../domain/dependencies.ts";
 import type { GoalRecord, GoalState } from "../domain/goals.ts";
@@ -24,6 +25,7 @@ export type UndoSnapshot = {
   readonly notes: () => ReviewPlanNotes;
   readonly tracks: () => readonly WireTrackRow[];
   readonly schedule: () => readonly SchedulePlacement[];
+  readonly planName: (plan: string) => string | null;
 };
 
 export type UndoHint = (label: string) => void;
@@ -125,6 +127,20 @@ export function wrapViewActionsForUndo(input: {
       stack.clear();
       actions.createPlan(name);
     },
+    renamePlan: (plan, name) => {
+      const before = snapshot.planName(plan);
+      actions.renamePlan(plan, name);
+      if (before === null || before === name) return;
+      pushCoalesced(`renamePlan:${plan}`, {
+        label: "Rename plan",
+        undo: () => {
+          actions.renamePlan(plan, before);
+        },
+        redo: () => {
+          actions.renamePlan(plan, name);
+        },
+      });
+    },
     openPlan: (plan) => {
       stack.clear();
       actions.openPlan(plan);
@@ -204,7 +220,7 @@ export function wrapViewActionsForUndo(input: {
           actions.removeGoal(plan, goal);
         },
       });
-      hint("Removed");
+      hint(`Deleted "${prior.title}"`);
     },
     addRequirement: (plan, blocker, blocked) => {
       actions.addRequirement(plan, blocker, blocked);
@@ -422,17 +438,36 @@ export function wrapViewActionsForUndo(input: {
     removeTrack: (plan, track) => {
       const rows = snapshot.tracks();
       const index = rows.findIndex((row) => row.track === track);
+      const row = index < 0 ? undefined : rows[index];
+      const cycles = row === undefined ? [] : [...row.cycles];
+      const cycleIds = new Set(cycles.map((item) => item.cycle));
+      const occupants = snapshot
+        .schedule()
+        .filter((item) => cycleIds.has(item.cycle));
+      for (const cycle of cycles) {
+        actions.removeCycle(plan, cycle.cycle);
+      }
       actions.removeTrack(plan, track);
       if (index < 0) return;
       push({
         label: "Remove track",
         undo: () => {
           actions.putTrack(plan, track, index);
+          for (const cycle of cycles) {
+            actions.putCycle(plan, track, cycle.cycle, cycle.interval);
+          }
+          for (const item of occupants) {
+            actions.setSchedule(plan, item.goal, item.cycle);
+          }
         },
         redo: () => {
+          for (const cycle of cycles) {
+            actions.removeCycle(plan, cycle.cycle);
+          }
           actions.removeTrack(plan, track);
         },
       });
+      hint("Removed track");
     },
     moveTrack: (plan, track, index) => {
       const before = snapshot.tracks().findIndex((row) => row.track === track);
@@ -508,6 +543,7 @@ export function wrapViewActionsForUndo(input: {
     },
     setCycleInterval: (plan, cycle, interval) => {
       const before = cycleIntervalOnTracks(snapshot.tracks(), cycle);
+      if (before !== null && sameIntervalMinutes(before, interval)) return;
       actions.setCycleInterval(plan, cycle, interval);
       if (before === null) return;
       push({
@@ -671,6 +707,7 @@ export function undoSnapshotFromMaps(input: {
     notes: () => input.notes,
     tracks: () => input.tracks,
     schedule: () => input.schedule,
+    planName: () => null,
   };
 }
 

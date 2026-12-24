@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
+  addFirstTrack,
   addGoal,
   closeFocusForPlanning,
   createPlan,
@@ -33,7 +34,7 @@ test("Plan surfaces due strain, unfinished business, and tray components", async
   test.setTimeout(120_000);
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await page.locator("#add-track").click();
+  await addFirstTrack(page);
   await expect(page.locator("#board-empty")).toBeHidden();
   await waitForBacklogSettled(page);
   await addGoal(page, "Overdue goal", "");
@@ -131,7 +132,7 @@ async function shiftCurrentCycleToPastAndAddCurrent(page: Page): Promise<void> {
     .getAttribute("data-backlog-version");
   expect(beforeShift).not.toBeNull();
   if (beforeShift === null) return;
-  await row.getByRole("button", { name: "Apply interval" }).click();
+  await row.getByLabel(/Cycle end/).blur();
   await waitForCycleApplied(page, beforeShift);
   const beforeAdd = await page
     .locator("#plan-detail")
@@ -141,7 +142,10 @@ async function shiftCurrentCycleToPastAndAddCurrent(page: Page): Promise<void> {
   await panel.getByRole("button", { name: "Add cycle" }).click();
   await waitForCycleApplied(page, beforeAdd);
   await expect(panel.locator(".cycle-row")).toHaveCount(2);
-  await page.locator("#tracks-close").click();
+  await page
+    .locator("#tracks-panel")
+    .getByRole("button", { name: "Close" })
+    .click();
   await expect(panel).toBeHidden();
 }
 

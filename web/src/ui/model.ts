@@ -1,4 +1,6 @@
 import { type ComputedRef, computed, type Ref, ref } from "vue";
+import { planAccentOverride } from "../design/plan-accent.ts";
+import type { PlanAccentId } from "../design/tokens.ts";
 import {
   boardHasNoCycles,
   emptyTracksBesidePopulated,
@@ -22,6 +24,10 @@ import {
   loadFocusOpen,
   saveFocusOpen,
 } from "../persist/focus.ts";
+import {
+  browserPlanAccentStorage,
+  loadPlanAccent,
+} from "../persist/plan-accent.ts";
 import type { BoardPaintInput } from "../scene/board.ts";
 import { matchingGoalIds } from "../scene/tray-layout.ts";
 import type { NoticeTone, PlanPhase } from "./contract.ts";
@@ -34,7 +40,6 @@ export type GoalEditTarget =
 export type UiModel = {
   readonly mode: Ref<"boot" | "auth" | "workspace">;
   readonly retryVisible: Ref<boolean>;
-  readonly firstGoalOpen: Ref<boolean>;
   readonly noticeText: Ref<string>;
   readonly noticeTone: Ref<NoticeTone>;
   readonly noticeUndo: Ref<boolean>;
@@ -48,6 +53,9 @@ export type UiModel = {
   readonly plan: Ref<PlanRecord | null>;
   readonly planPhase: Ref<PlanPhase | null>;
   readonly backlogVersion: Ref<number | null>;
+  readonly queuedWrites: Ref<number>;
+  readonly queuedGoals: Ref<ReadonlySet<string>>;
+  readonly planAccents: Ref<ReadonlyMap<string, PlanAccentId>>;
   readonly focusOpen: Ref<boolean>;
   readonly reviewCycle: Ref<string | null>;
   readonly reviewNotes: Ref<ReviewPlanNotes>;
@@ -65,10 +73,7 @@ export type UiModel = {
   readonly timeZone: Ref<string | null>;
   readonly boardPaint: ComputedRef<BoardPaintInput | null>;
   readonly planReady: ComputedRef<boolean>;
-  readonly emptyTrackTarget: ComputedRef<string | null>;
   readonly showBoardEmpty: ComputedRef<boolean>;
-  readonly showAddTrack: ComputedRef<boolean>;
-  readonly showAddCycle: ComputedRef<boolean>;
   readonly showEmptyTrackHints: ComputedRef<boolean>;
   readonly emptyTracks: ComputedRef<readonly WireTrackRow[]>;
   readonly boardEmptyCopy: ComputedRef<string>;
@@ -87,19 +92,21 @@ export type UiModel = {
   closeReview(): void;
   openGoalEdit(goal: string | null): void;
   closeGoalEdit(): void;
-  closeFirstGoal(): void;
   setSearchQuery(query: string): void;
+  hydratePlanAccents(listed: readonly PlanRecord[]): void;
+  setPlanAccent(plan: string, accent: PlanAccentId): void;
+  clearPlanAccents(): void;
   undo(): void;
   redo(): void;
   clearUndoHistory(): void;
   flashUndoHint(label: string): void;
+  flashInfo(text: string): void;
   clearNotice(): void;
 };
 
 export function createUiModel(): UiModel {
   const mode = ref<"boot" | "auth" | "workspace">("boot");
   const retryVisible = ref(false);
-  const firstGoalOpen = ref(false);
   const noticeText = ref("");
   const noticeTone = ref<NoticeTone>("clear");
   const noticeUndo = ref(false);
@@ -113,6 +120,9 @@ export function createUiModel(): UiModel {
   const plan = ref<PlanRecord | null>(null);
   const planPhase = ref<PlanPhase | null>(null);
   const backlogVersion = ref<number | null>(null);
+  const queuedWrites = ref(0);
+  const queuedGoals = ref<ReadonlySet<string>>(new Set());
+  const planAccents = ref<ReadonlyMap<string, PlanAccentId>>(new Map());
   const focusOpen = ref(false);
   const reviewCycle = ref<string | null>(null);
   const reviewNotes = ref<ReviewPlanNotes>(emptyReviewPlanNotes());
@@ -190,6 +200,7 @@ export function createUiModel(): UiModel {
     if (openPlan === null) return null;
     return {
       planId: openPlan.plan,
+      planAccent: planAccentOverride(openPlan.plan, planAccents.value),
       goals: goals.value,
       blocks: blocks.value,
       parents: parents.value,
@@ -205,24 +216,10 @@ export function createUiModel(): UiModel {
     };
   });
 
-  const emptyTrackTarget = computed((): string | null => {
-    const bare = tracks.value.find((row) => row.cycles.length === 0);
-    if (bare === undefined) return null;
-    return bare.track;
-  });
-
   const showBoardEmpty = computed((): boolean => {
     if (!planReady.value || focusOpen.value) return false;
     return boardHasNoCycles(tracks.value);
   });
-
-  const showAddTrack = computed(
-    () => showBoardEmpty.value && tracks.value.length === 0,
-  );
-
-  const showAddCycle = computed(
-    () => showBoardEmpty.value && emptyTrackTarget.value !== null,
-  );
 
   const emptyTracks = computed((): readonly WireTrackRow[] =>
     tracks.value.filter((row) => row.cycles.length === 0),
@@ -236,8 +233,8 @@ export function createUiModel(): UiModel {
   );
 
   const boardEmptyCopy = computed((): string => {
-    if (tracks.value.length === 0) return "Add a track to open the calendar.";
-    return "Add a cycle on this track so goals can be scheduled.";
+    if (tracks.value.length === 0) return "No tracks on this calendar yet.";
+    return "No cycles on this track yet.";
   });
 
   const reviewHeading = computed((): string => {
@@ -264,7 +261,6 @@ export function createUiModel(): UiModel {
       reviewNotes.value = emptyReviewPlanNotes();
       selectedGoal.value = null;
       goalEdit.value = null;
-      firstGoalOpen.value = false;
       searchQuery.value = "";
       searchFocusIndex.value = 0;
       goals.value = new Map();
@@ -276,7 +272,6 @@ export function createUiModel(): UiModel {
       timeZone.value = null;
       return;
     }
-    firstGoalOpen.value = false;
     focusOpen.value = loadFocusOpen(next.plan, browserFocusStorage());
   }
 
@@ -288,7 +283,6 @@ export function createUiModel(): UiModel {
     }
     if (open) {
       goalEdit.value = null;
-      firstGoalOpen.value = false;
     }
   }
 
@@ -306,17 +300,10 @@ export function createUiModel(): UiModel {
 
   function openGoalEdit(goal: string | null): void {
     if (goal === null) {
-      if (goals.value.size === 0) {
-        firstGoalOpen.value = true;
-        goalEdit.value = null;
-        selectedGoal.value = null;
-        return;
-      }
       goalEdit.value = { kind: "create" };
       selectedGoal.value = null;
       return;
     }
-    firstGoalOpen.value = false;
     goalEdit.value = { kind: "edit", goal };
     selectedGoal.value = goal;
   }
@@ -325,8 +312,25 @@ export function createUiModel(): UiModel {
     goalEdit.value = null;
   }
 
-  function closeFirstGoal(): void {
-    firstGoalOpen.value = false;
+  function hydratePlanAccents(listed: readonly PlanRecord[]): void {
+    const storage = browserPlanAccentStorage();
+    const next = new Map<string, PlanAccentId>();
+    for (const row of listed) {
+      const loaded = loadPlanAccent(row.plan, storage);
+      if (loaded !== null) next.set(row.plan, loaded);
+    }
+    planAccents.value = next;
+  }
+
+  function setPlanAccent(planId: string, accent: PlanAccentId): void {
+    const next = new Map(planAccents.value);
+    next.set(planId, accent);
+    planAccents.value = next;
+  }
+
+  function clearPlanAccents(): void {
+    if (planAccents.value.size === 0) return;
+    planAccents.value = new Map();
   }
 
   function setSearchQuery(query: string): void {
@@ -366,10 +370,22 @@ export function createUiModel(): UiModel {
     }, 2800);
   }
 
+  function flashInfo(text: string): void {
+    noticeText.value = text;
+    noticeTone.value = "info";
+    noticeUndo.value = false;
+    if (hintTimer !== null) clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => {
+      hintTimer = null;
+      if (!noticeUndo.value && noticeText.value === text) {
+        clearNotice();
+      }
+    }, 2800);
+  }
+
   return {
     mode,
     retryVisible,
-    firstGoalOpen,
     noticeText,
     noticeTone,
     noticeUndo,
@@ -383,6 +399,9 @@ export function createUiModel(): UiModel {
     plan,
     planPhase,
     backlogVersion,
+    queuedWrites,
+    queuedGoals,
+    planAccents,
     focusOpen,
     reviewCycle,
     reviewNotes,
@@ -400,10 +419,7 @@ export function createUiModel(): UiModel {
     timeZone,
     boardPaint,
     planReady,
-    emptyTrackTarget,
     showBoardEmpty,
-    showAddTrack,
-    showAddCycle,
     showEmptyTrackHints,
     emptyTracks,
     boardEmptyCopy,
@@ -422,12 +438,15 @@ export function createUiModel(): UiModel {
     closeReview,
     openGoalEdit,
     closeGoalEdit,
-    closeFirstGoal,
     setSearchQuery,
+    hydratePlanAccents,
+    setPlanAccent,
+    clearPlanAccents,
     undo,
     redo,
     clearUndoHistory,
     flashUndoHint,
+    flashInfo,
     clearNotice,
   };
 }

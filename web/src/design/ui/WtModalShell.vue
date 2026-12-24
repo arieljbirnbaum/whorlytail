@@ -6,6 +6,7 @@ import WtIcon from "./WtIcon.vue";
 defineProps<{
   title: string;
   removable: boolean;
+  dialogId: string;
 }>();
 
 const emit = defineEmits<{
@@ -37,6 +38,7 @@ onMounted(async () => {
     @click="emit('close')"
   />
   <div
+    :id="dialogId"
     ref="dialog"
     class="wt-modal"
     role="dialog"
@@ -50,6 +52,7 @@ onMounted(async () => {
         <strong>{{ title }}</strong>
       </slot>
       <button
+        :id="`${dialogId}-close`"
         type="button"
         class="wt-icon-btn"
         aria-label="Close"

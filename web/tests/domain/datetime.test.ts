@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   addLocalDaysMs,
   cycleContainsInstant,
+  dateTimeFromInstant,
   floorLocalHoursMs,
   localPartsInZone,
   resolveInstantMs,
@@ -33,6 +34,27 @@ test("resolves an ambiguous Berlin fall-back to the earlier occurrence", () => {
     wall: { local: "2026-10-25T02:30:00", timeZone: "Europe/Berlin" },
   });
   assert.equal(ms, Date.parse("2026-10-25T00:30:00.000Z"));
+});
+
+test("stores an ambiguous Berlin fall-back as a fixed instant", () => {
+  const first = Date.parse("2026-10-25T00:30:00.000Z");
+  const second = Date.parse("2026-10-25T01:30:00.000Z");
+  const firstStored = dateTimeFromInstant(first, "Europe/Berlin");
+  const secondStored = dateTimeFromInstant(second, "Europe/Berlin");
+  assert.notEqual(firstStored, null);
+  assert.notEqual(secondStored, null);
+  if (firstStored === null || secondStored === null) return;
+  assert.equal("fixed" in firstStored, true);
+  assert.equal("fixed" in secondStored, true);
+  assert.equal(resolveInstantMs(firstStored), first);
+  assert.equal(resolveInstantMs(secondStored), second);
+  const unique = dateTimeFromInstant(
+    Date.parse("2026-10-25T03:30:00.000Z"),
+    "Europe/Berlin",
+  );
+  assert.notEqual(unique, null);
+  if (unique === null) return;
+  assert.equal("wall" in unique, true);
 });
 
 test("cycle membership is half-open on resolved instants", () => {
