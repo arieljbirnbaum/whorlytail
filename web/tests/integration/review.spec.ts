@@ -172,9 +172,9 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   await expect(
     review.locator(`.wt-review-goal[data-goal="${done}"]`),
   ).toContainText("Done in cycle");
-  await expect(review.locator(".wt-log-row")).toContainText(
-    "Ran hot from Focus",
-  );
+  await expect(
+    review.locator(".wt-log-row").filter({ hasText: "Ran hot from Focus" }),
+  ).toBeVisible();
   await expect(
     review
       .locator(`.wt-review-goal[data-goal="${carry}"]`)
@@ -186,7 +186,9 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   await review.getByLabel("Cycle outcome").fill("Punted residue; next cycle.");
   await review.getByLabel("Add cycle remark").fill("Ran hot mid-week");
   await review.getByLabel("Add cycle remark").press("Enter");
-  await expect(review.locator(".wt-log-row")).toContainText("Ran hot mid-week");
+  await expect(
+    review.locator(".wt-log-row").filter({ hasText: "Ran hot mid-week" }),
+  ).toBeVisible();
 
   await page.reload();
   await expect(markTrigger(page)).toBeVisible({
@@ -203,10 +205,12 @@ test("Review HUD from Focus UB: punt catch-up, finish cycle, clear UB", async ({
   await expect(review.getByLabel("Cycle outcome")).toHaveValue(
     "Punted residue; next cycle.",
   );
-  await expect(review.locator(".wt-log-row")).toContainText(
-    "Ran hot from Focus",
-  );
-  await expect(review.locator(".wt-log-row")).toContainText("Ran hot mid-week");
+  await expect(
+    review.locator(".wt-log-row").filter({ hasText: "Ran hot from Focus" }),
+  ).toBeVisible();
+  await expect(
+    review.locator(".wt-log-row").filter({ hasText: "Ran hot mid-week" }),
+  ).toBeVisible();
 
   await review.locator("#review-back").click();
   await expect(review).toBeHidden();
