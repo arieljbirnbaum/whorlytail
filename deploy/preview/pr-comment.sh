@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Post or replace the sticky preview comment on one pull request.
-#   deploy/preview/pr-comment.sh REPOSITORY PR_NUMBER SLUG COMMIT SERVER_ACTION DATASET
+#   deploy/preview/pr-comment.sh REPOSITORY PR_NUMBER SLUG COMMIT SERVER_ACTION DATASET SERVER_NAME
 # SERVER_ACTION is updated or reused. DATASET is a non-secret seed summary.
-# The comment never includes a password or other secret.
+# SERVER_NAME is the preview site host. The comment never includes a password
+# or other secret.
 set -euo pipefail
 
-if [ "$#" -ne 6 ]; then
-  echo "usage: pr-comment.sh REPOSITORY PR_NUMBER SLUG COMMIT SERVER_ACTION DATASET" >&2
+if [ "$#" -ne 7 ]; then
+  echo "usage: pr-comment.sh REPOSITORY PR_NUMBER SLUG COMMIT SERVER_ACTION DATASET SERVER_NAME" >&2
   exit 2
 fi
 
@@ -16,9 +17,10 @@ slug=$3
 commit=$4
 server_action=$5
 dataset=$6
+server_name=$7
 marker='<!-- whorlytail-preview -->'
 
-if [ -z "$repository" ] || [ -z "$pr_number" ] || [ -z "$slug" ] || [ -z "$commit" ] || [ -z "$server_action" ] || [ -z "$dataset" ]; then
+if [ -z "$repository" ] || [ -z "$pr_number" ] || [ -z "$slug" ] || [ -z "$commit" ] || [ -z "$server_action" ] || [ -z "$dataset" ] || [ -z "$server_name" ]; then
   echo "pr-comment.sh: every argument must be non-empty" >&2
   exit 2
 fi
@@ -48,7 +50,14 @@ case $dataset in
     ;;
 esac
 
-preview_url="https://whorlytail-preview.ailurid.app/r/${slug}/app/"
+case $server_name in
+  *[!a-z0-9.-]*|'')
+    echo "pr-comment.sh: SERVER_NAME is not a server name" >&2
+    exit 2
+    ;;
+esac
+
+preview_url="https://${server_name}/r/${slug}/app/"
 body=$(cat <<EOF
 ${marker}
 Preview: ${preview_url}
@@ -61,13 +70,14 @@ Demo account: \`demo\`. ${dataset} Log in with the known preview demo password. 
 EOF
 )
 
-if ! comments_json=$(gh api "repos/${repository}/issues/${pr_number}/comments?per_page=100"); then
+if ! comments_json=$(gh api --paginate "repos/${repository}/issues/${pr_number}/comments?per_page=100"); then
   echo "pr-comment.sh: could not list comments on pull request ${pr_number}" >&2
   exit 1
 fi
 
-comment_id=$(printf '%s\n' "$comments_json" | jq -r --arg marker "$marker" '
-  map(select(.body | contains($marker)))
+comment_id=$(printf '%s\n' "$comments_json" | jq -sr --arg marker "$marker" '
+  add
+  | map(select(.body | contains($marker)))
   | if length == 0 then empty else .[0].id end
 ')
 

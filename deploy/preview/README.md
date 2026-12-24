@@ -45,7 +45,9 @@ requires `WHORLYTAIL_SMTP_PASSWORD` and never embeds production reset links.
 [CI](../../.github/workflows/ci.yml) completes. The job starts only when that
 run's conclusion is `success`, the triggering event is `pull_request`, and
 `head_repository.full_name` equals this repository. Fork pull requests never
-enter the job and never receive `preview` environment secrets.
+enter the job and never receive `preview` environment secrets. A docs-only
+pull request (`code=false` from `.github/scripts/classify-changes.sh`) is
+left unpublished so it cannot replace the shared preview site.
 
 The workflow file that handles `workflow_run` is the copy on the default branch.
 Scripts that SSH, seed, or publish therefore come from the default-branch
@@ -59,8 +61,10 @@ a password or other secret.
 If the pull request changes a server path (`core/**`, `server/**`,
 `deploy/server/**`, `deploy/preview/config.yaml`, `cabal.project`, or a
 `*.cabal` file), the job installs the arm64 binary from that green CI run onto
-the preview service before publishing the site. Other pull requests reuse the
-binary already on the preview host so a web-only preview stays fast.
+the preview service before publishing the site. Markdown under those trees is
+ignored, matching CI's docs-only skip, except `core/README.md` and
+`core/CHANGELOG.md`. Other pull requests reuse the binary already on the
+preview host so a web-only preview stays fast.
 
 The job refuses unless the newest `pull_request` or `workflow_dispatch` CI run
 of that exact commit succeeded (`deploy/preview-green-checks-run.sh`). A push CI
@@ -179,6 +183,7 @@ not touch production paths unless the environment points there by mistake.
 | `verify-cookie-login.mjs` | Playwright cookie log-in against a live site/API (for agents that can pass Cloudflare). Password on stdin; writes screenshots. |
 | `ci-verify.sh` | Idempotent delete of `demo`, on-host seed, loopback cookie proof; writes report + password file for a separate SPA screenshot step. Uses `DEMO_PASSWORD` when set. |
 | `pr-comment.sh` | Post or replace the sticky `<!-- whorlytail-preview -->` pull request comment. |
+| `check-seed-live.sh` | Start a throwaway local server and run `seed-fixtures.py` against it. CI's web-integration job runs this. |
 | `check.sh` | Local refusals only; no SSH and no network. |
 
 Export the same SSH and service variables the preview deploy uses (or write them

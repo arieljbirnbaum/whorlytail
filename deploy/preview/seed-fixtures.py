@@ -303,6 +303,7 @@ def fill_cycle_goals(
     plan: dict[str, object],
     cycle_id: str,
     titles: tuple[str, str],
+    cycle_label: str,
     ended: bool,
     current: bool,
     unfinished: bool,
@@ -322,7 +323,7 @@ def fill_cycle_goals(
         second_state = "needsAction"
     first = add_goal(
         plan,
-        titles[0],
+        f"{titles[0]} ({cycle_label})",
         "Scheduled work for this cycle.",
         cycle_id,
         due_day.replace(hour=17, minute=0, second=0),
@@ -330,14 +331,13 @@ def fill_cycle_goals(
     )
     second = add_goal(
         plan,
-        titles[1],
+        f"{titles[1]} ({cycle_label})",
         "Follow-on work in the same cycle.",
         cycle_id,
         None,
         second_state,
     )
     add_parent(plan, second, first)
-    add_dependency(plan, first, second)
     return first, second
 
 
@@ -350,6 +350,7 @@ def lay_cycles(
     titles: tuple[str, str],
 ) -> list[str]:
     cycle_ids: list[str] = []
+    previous_first: str | None = None
     ended_seen = 0
     ended_total = sum(1 for _start, end in bounds if end <= now)
     leave_unfinished_from = max(0, ended_total - unfinished_ended)
@@ -363,15 +364,19 @@ def lay_cycles(
                 unfinished = True
             ended_seen += 1
         cycle_id = add_cycle(plan, track_id, start, end, now, finish_when_past)
-        fill_cycle_goals(
+        first, _second = fill_cycle_goals(
             plan,
             cycle_id,
             titles,
+            start.strftime("%Y-%m-%d"),
             ended,
             start <= now < end,
             unfinished,
             end - timedelta(days=1),
         )
+        if previous_first is not None:
+            add_dependency(plan, previous_first, first)
+        previous_first = first
         cycle_ids.append(cycle_id)
     return cycle_ids
 
@@ -423,8 +428,12 @@ def plan_studio(now: datetime) -> dict[str, object]:
         "Price the spring workshop",
         "Archive last year's boards",
     )
-    for title in backlog_titles:
+    backlog_ids = [
         add_goal(plan, title, "Unscheduled studio backlog.", None, None, "needsAction")
+        for title in backlog_titles
+    ]
+    add_dependency(plan, backlog_ids[0], backlog_ids[1])
+    add_dependency(plan, backlog_ids[1], backlog_ids[2])
     return plan
 
 
@@ -450,13 +459,17 @@ def plan_homestead(now: datetime) -> dict[str, object]:
         0,
         ("Walk the grounds circuit", "Book the seasonal repair"),
     )
-    for title in (
-        "Sort the attic crates",
-        "Replace the hall bulbs",
-        "Map the fuse board",
-        "Plan the guest week",
-    ):
+    backlog_ids = [
         add_goal(plan, title, "Unscheduled homestead backlog.", None, None, "needsAction")
+        for title in (
+            "Sort the attic crates",
+            "Replace the hall bulbs",
+            "Map the fuse board",
+            "Plan the guest week",
+        )
+    ]
+    add_dependency(plan, backlog_ids[0], backlog_ids[1])
+    add_dependency(plan, backlog_ids[1], backlog_ids[2])
     return plan
 
 
@@ -492,13 +505,17 @@ def plan_health(now: datetime) -> dict[str, object]:
         0,
         ("Hold the recovery window", "Adjust the next window"),
     )
-    for title in (
-        "Book the dental cleaning",
-        "Replace running shoes",
-        "Draft the sleep notes",
-        "Renew the gym tag",
-    ):
+    backlog_ids = [
         add_goal(plan, title, "Unscheduled health backlog.", None, None, "needsAction")
+        for title in (
+            "Book the dental cleaning",
+            "Replace running shoes",
+            "Draft the sleep notes",
+            "Renew the gym tag",
+        )
+    ]
+    add_dependency(plan, backlog_ids[0], backlog_ids[1])
+    add_dependency(plan, backlog_ids[1], backlog_ids[2])
     return plan
 
 

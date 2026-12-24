@@ -44,6 +44,12 @@ fi
 path_needs_server() {
   local path=$1
   case "$path" in
+    core/README.md|core/CHANGELOG.md)
+      return 0
+      ;;
+    *.md)
+      return 1
+      ;;
     core/*|server/*|deploy/server/*|deploy/preview/config.yaml|cabal.project|*.cabal)
       return 0
       ;;

@@ -65,7 +65,7 @@ jobs:
             "${{ steps.pull.outputs.head }}" \
             "nothing was published"
 
-      - name: Classify server paths
+      - name: Classify the pull request diff
         if: steps.pull.outputs.skip != 'true'
         id: paths
         run: |
@@ -73,14 +73,30 @@ jobs:
           git -C pr-src fetch origin "${{ steps.pull.outputs.base }}"
           (
             cd pr-src
-            ops_classify="$GITHUB_WORKSPACE/ops/deploy/preview/classify-server-paths.sh"
-            "$ops_classify" pull_request "${{ steps.pull.outputs.base }}" "${{ steps.pull.outputs.head }}"
+            "$GITHUB_WORKSPACE/ops/.github/scripts/classify-changes.sh" \
+              pull_request \
+              "${{ steps.pull.outputs.base }}" \
+              "${{ steps.pull.outputs.head }}"
+          ) | tee /tmp/classify-changes
+          code=$(awk -F= '$1 == "code" { print $2; exit }' /tmp/classify-changes)
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" != "true" ]; then
+            echo "docs-only pull request; nothing was published"
+            echo "server=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          (
+            cd pr-src
+            "$GITHUB_WORKSPACE/ops/deploy/preview/classify-server-paths.sh" \
+              pull_request \
+              "${{ steps.pull.outputs.base }}" \
+              "${{ steps.pull.outputs.head }}"
           ) | tee /tmp/classify-server-paths
           server=$(awk -F= '$1 == "server" { print $2; exit }' /tmp/classify-server-paths)
           echo "server=$server" >> "$GITHUB_OUTPUT"
 
       - name: Download the server built for this commit
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.server == 'true'
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true' && steps.paths.outputs.server == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -91,7 +107,7 @@ jobs:
             artifact
 
       - name: Check glibc
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.server == 'true'
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true' && steps.paths.outputs.server == 'true'
         env:
           SERVER_GLIBC: ${{ vars.SERVER_GLIBC }}
         run: |
@@ -114,7 +130,7 @@ jobs:
           ops/deploy/server/check-glibc.sh aarch64-linux-gnu-objdump artifact/whorlytail-server "$SERVER_GLIBC"
 
       - name: Deploy preview server
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.server == 'true'
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true' && steps.paths.outputs.server == 'true'
         env:
           SSH_HOST: ${{ vars.SSH_HOST }}
           SSH_USER: ${{ vars.SSH_USER }}
@@ -167,7 +183,7 @@ jobs:
           ops/deploy/server/deploy.sh artifact/whorlytail-server "$hash"
 
       - name: Reseed demo when DEMO_PASSWORD is set
-        if: steps.pull.outputs.skip != 'true'
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         id: seed
         env:
           SSH_HOST: ${{ vars.SSH_HOST }}
@@ -179,21 +195,26 @@ jobs:
           ENV_FILE: ${{ vars.ENV_FILE }}
           BINARY_PATH: ${{ vars.BINARY_PATH }}
           DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
+          WHORLYTAIL_SERVER_NAME: ${{ vars.WHORLYTAIL_SERVER_NAME }}
         run: |
           set -euo pipefail
           umask 077
           key=$(mktemp)
           known=$(mktemp)
-          trap 'rm -f "$key" "$known"' EXIT
+          seed_log=$(mktemp)
+          trap 'rm -f "$key" "$known" "$seed_log"' EXIT
           printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
           printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known"
           unset SSH_PRIVATE_KEY
           chmod 600 "$key" "$known"
           export SSH_IDENTITY_FILE=$key
           export SSH_KNOWN_HOSTS_FILE=$known
-          seed_log=$(mktemp)
+          if [ -z "$WHORLYTAIL_SERVER_NAME" ]; then
+            echo "WHORLYTAIL_SERVER_NAME is unset. Set it as a variable on the preview environment." >&2
+            exit 1
+          fi
           ops/deploy/preview/ensure-demo.sh \
-            whorlytail-preview.ailurid.app \
+            "$WHORLYTAIL_SERVER_NAME" \
             demo \
             Europe/Berlin | tee "$seed_log"
           if grep -q '^plans=' "$seed_log"; then
@@ -211,14 +232,14 @@ jobs:
           echo "dataset=$dataset" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.pull.outputs.skip != 'true'
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: pr-src/web/package-lock.json
 
       - name: Require the host settings
-        if: steps.pull.outputs.skip != 'true'
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         working-directory: pr-src/web
         env:
           WHORLYTAIL_API_ORIGIN: ${{ vars.WHORLYTAIL_API_ORIGIN }}
@@ -229,7 +250,7 @@ jobs:
           rm -f /tmp/whorlytail-web-config.json
 
       - name: Require the Pages settings
-        if: steps.pull.outputs.skip != 'true'
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -261,21 +282,21 @@ jobs:
           esac
 
       - name: Install
-        if: steps.pull.outputs.skip != 'true'
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         working-directory: pr-src/web
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
         run: npm ci
 
       - name: Build
-        if: steps.pull.outputs.skip != 'true'
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         working-directory: pr-src/web
         env:
           WHORLYTAIL_WEB_BASE: /r/${{ steps.pull.outputs.slug }}/app/
         run: npm run build
 
       - name: Write config.json
-        if: steps.pull.outputs.skip != 'true'
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         working-directory: pr-src/web
         env:
           WHORLYTAIL_API_ORIGIN: ${{ vars.WHORLYTAIL_API_ORIGIN }}
@@ -283,7 +304,7 @@ jobs:
         run: ./write-config.sh dist/config.json
 
       - name: Assemble the preview site
-        if: steps.pull.outputs.skip != 'true'
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         id: site
         run: |
           set -euo pipefail
@@ -293,12 +314,12 @@ jobs:
           echo "directory=$out" >> "$GITHUB_OUTPUT"
 
       - name: Install Wrangler
-        if: steps.pull.outputs.skip != 'true'
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         working-directory: ops/deploy/site
         run: npm ci
 
       - name: Publish preview
-        if: steps.pull.outputs.skip != 'true'
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -317,7 +338,7 @@ jobs:
             preview
 
       - name: Comment the preview URL
-        if: steps.pull.outputs.skip != 'true'
+        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ steps.pull.outputs.number }}
@@ -325,6 +346,7 @@ jobs:
           PR_HEAD: ${{ steps.pull.outputs.head }}
           SERVER_CHANGED: ${{ steps.paths.outputs.server }}
           DATASET: ${{ steps.seed.outputs.dataset }}
+          WHORLYTAIL_SERVER_NAME: ${{ vars.WHORLYTAIL_SERVER_NAME }}
         run: |
           set -euo pipefail
           if [ "$SERVER_CHANGED" = "true" ]; then
@@ -338,4 +360,5 @@ jobs:
             "$PR_SLUG" \
             "$PR_HEAD" \
             "$server_action" \
-            "$DATASET"
+            "$DATASET" \
+            "$WHORLYTAIL_SERVER_NAME"

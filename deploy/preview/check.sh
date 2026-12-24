@@ -31,6 +31,7 @@ test -x deploy/preview/check-classify-server-paths.sh
 test -x deploy/preview/ensure-demo.sh
 test -x deploy/preview/pr-comment.sh
 test -x deploy/preview/resolve-pr.sh
+test -x deploy/preview/check-seed-live.sh
 test -f deploy/preview/config.yaml
 grep -q 'kind: log' deploy/preview/config.yaml
 grep -q 'https://whorlytail-preview.ailurid.app' deploy/preview/config.yaml
@@ -99,6 +100,7 @@ must_fail "seed-demo-on-host without args" deploy/preview/seed-demo-on-host.sh
 must_fail "ci-verify without args" deploy/preview/ci-verify.sh
 must_fail "ensure-demo without args" deploy/preview/ensure-demo.sh
 must_fail "pr-comment without args" deploy/preview/pr-comment.sh
+must_fail "check-seed-live without args" deploy/preview/check-seed-live.sh
 must_fail "resolve-pr without args" deploy/preview/resolve-pr.sh
 must_fail "classify-server-paths without args" deploy/preview/classify-server-paths.sh
 must_fail "resolve-pr of a fork head" \
@@ -113,7 +115,8 @@ must_fail "pr-comment with a bad server action" \
   pr-1 \
   aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   maybe \
-  "3 plans"
+  "3 plans" \
+  whorlytail-preview.ailurid.app
 must_fail "ensure-demo with a short DEMO_PASSWORD" \
   env DEMO_PASSWORD=short \
   deploy/preview/ensure-demo.sh \
@@ -155,6 +158,31 @@ if dataset.unfinished_past_cycles < 2:
     raise SystemExit("seed dataset must contain at least 2 unfinished past cycles")
 if dataset.dependency_count < 1 or dataset.parent_count < 1 or dataset.due_count < 1:
     raise SystemExit("seed dataset must contain dependencies, parents, and dues")
+for plan in dataset.plans:
+    edges = {}
+    parent_edges = set(plan["parents"])
+    for child, parent in plan["parents"]:
+        edges.setdefault(child, set()).add(parent)
+    for blocker, blocked in plan["dependencies"]:
+        if (blocker, blocked) in parent_edges:
+            raise SystemExit("seed dataset repeats a parent link as a dependency")
+        edges.setdefault(blocker, set()).add(blocked)
+    visiting = set()
+    seen = set()
+
+    def walk(node):
+        if node in visiting:
+            raise SystemExit("seed dataset contains a dependency cycle")
+        if node in seen:
+            return
+        visiting.add(node)
+        for nxt in edges.get(node, ()):
+            walk(nxt)
+        visiting.remove(node)
+        seen.add(node)
+
+    for node in list(edges):
+        walk(node)
 print("seed dataset ok")
 PY
 

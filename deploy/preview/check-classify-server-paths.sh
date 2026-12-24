@@ -111,4 +111,19 @@ cabal_file=$(git rev-parse HEAD)
 must_print "cabal file" "server=true" \
   "$classify" pull_request "$cabal_project" "$cabal_file"
 
+mkdir -p deploy/server
+printf '%s\n' readme >deploy/server/README.md
+git add deploy/server/README.md
+git commit -q -m server-readme
+server_readme=$(git rev-parse HEAD)
+must_print "deploy/server markdown" "server=false" \
+  "$classify" pull_request "$cabal_file" "$server_readme"
+
+printf '%s\n' cabal-readme >core/README.md
+git add core/README.md
+git commit -q -m core-readme
+core_readme=$(git rev-parse HEAD)
+must_print "core README.md" "server=true" \
+  "$classify" pull_request "$server_readme" "$core_readme"
+
 echo "classify-server-paths ok"

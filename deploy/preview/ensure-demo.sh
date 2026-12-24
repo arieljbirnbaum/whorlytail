@@ -62,4 +62,7 @@ printf '%s\n' "$password" | "$here/seed-demo-on-host.sh" \
   "$server_name" \
   "$username" \
   "$time_zone"
+# shellcheck source=ssh-common.sh
+. "$here/ssh-common.sh"
+preview_ssh "rm -rf /tmp/whorlytail-preview-verify" || true
 echo "reseeded demo with the preview DEMO_PASSWORD"
