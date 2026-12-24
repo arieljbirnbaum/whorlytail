@@ -22,6 +22,7 @@ export const CHRONOGRAPH_CANVAS_PX = 720;
 export const CHRONOGRAPH_VESSEL_MIN_PX = 88;
 export const CHRONOGRAPH_MOBILE_INNER_PX = 72;
 export const CHRONOGRAPH_MOBILE_OUTER_PX = 48;
+export const CHRONOGRAPH_MOBILE_DRAWER_PX = 248;
 
 export type ChronographCyclePhase = "past" | "present" | "future";
 
@@ -150,12 +151,35 @@ export function layoutChronograph(input: {
     });
   }
 
+  const fitted =
+    input.mobile && input.pulled
+      ? fitMobileDrawerTracks(tracks, CHRONOGRAPH_MOBILE_DRAWER_PX)
+      : tracks;
+
   return {
-    tracks,
+    tracks: fitted,
     nowTopPx,
     canvasPx,
-    empty: tracks.every((track) => track.cycles.length === 0),
+    empty: fitted.every((track) => track.cycles.length === 0),
   };
+}
+
+function fitMobileDrawerTracks(
+  tracks: readonly ChronographTrackView[],
+  budgetPx: number,
+): ChronographTrackView[] {
+  let total = 0;
+  for (const track of tracks) total += track.widthPx;
+  if (total <= budgetPx || total === 0) return [...tracks];
+  const fitted = tracks.map((track) => ({
+    ...track,
+    widthPx: Math.max(1, Math.floor((track.widthPx * budgetPx) / total)),
+  }));
+  let used = 0;
+  for (const track of fitted) used += track.widthPx;
+  const innermost = fitted[fitted.length - 1];
+  if (innermost !== undefined) innermost.widthPx += budgetPx - used;
+  return fitted;
 }
 
 function chronographWindow(input: {

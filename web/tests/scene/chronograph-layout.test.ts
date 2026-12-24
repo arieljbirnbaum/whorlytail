@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { GoalRecord } from "../../src/domain/goals.ts";
 import type { WireTrackRow } from "../../src/domain/tracks.ts";
 import {
+  CHRONOGRAPH_MOBILE_DRAWER_PX,
   CHRONOGRAPH_MOBILE_INNER_PX,
   CHRONOGRAPH_MOBILE_OUTER_PX,
   chronographPeekFromDelta,
@@ -168,6 +169,54 @@ test("present cycles drain fluid below Now and show remaining time", () => {
   assert.equal(day.remaining.length > 0, true);
   assert.equal(day.fluidHeightPx > 0, true);
   assert.equal(day.fluidTopPx >= 0, true);
+});
+
+test("mobile pulled Chronograph keeps every track inside the drawer", () => {
+  const resting = layoutChronograph({
+    tracks,
+    schedule: [],
+    goals: new Map(),
+    nowMs,
+    timeZone: "UTC",
+    peek: 0,
+    mobile: true,
+    pulled: true,
+  });
+  const peeked = layoutChronograph({
+    tracks,
+    schedule: [],
+    goals: new Map(),
+    nowMs,
+    timeZone: "UTC",
+    peek: 1,
+    mobile: true,
+    pulled: true,
+  });
+  assert.equal(resting.tracks.length, 3);
+  assert.equal(peeked.tracks.length, 3);
+  let restingTotal = 0;
+  let peekedTotal = 0;
+  for (const track of resting.tracks) restingTotal += track.widthPx;
+  for (const track of peeked.tracks) peekedTotal += track.widthPx;
+  assert.equal(restingTotal <= CHRONOGRAPH_MOBILE_DRAWER_PX, true);
+  assert.equal(peekedTotal <= CHRONOGRAPH_MOBILE_DRAWER_PX, true);
+  const restFirst = resting.tracks[0];
+  const restLast = resting.tracks[resting.tracks.length - 1];
+  const peekFirst = peeked.tracks[0];
+  const peekLast = peeked.tracks[peeked.tracks.length - 1];
+  if (
+    restFirst === undefined ||
+    restLast === undefined ||
+    peekFirst === undefined ||
+    peekLast === undefined
+  ) {
+    return;
+  }
+  assert.equal(restLast.widthPx > restFirst.widthPx, true);
+  assert.equal(
+    peekFirst.widthPx - restFirst.widthPx > peekLast.widthPx - restLast.widthPx,
+    true,
+  );
 });
 
 test("mobile resting layout shows the last two tracks", () => {

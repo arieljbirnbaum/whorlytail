@@ -57,6 +57,18 @@ const accent = computed(() =>
   props.planId === null ? "var(--wt-primary)" : planAccentSolidVar(props.planId),
 );
 
+const railWidthPx = computed(() => {
+  let width = 0;
+  for (const track of layout.value.tracks) width += track.widthPx;
+  return width;
+});
+
+const railStyle = computed(() => {
+  if (props.mobile) return {};
+  if (props.peek <= 0) return {};
+  return { width: `${railWidthPx.value}px` };
+});
+
 function measureHeaderOffset(): void {
   const node = rail.value;
   if (node === null) return;
@@ -147,6 +159,7 @@ watch(
     :data-pulled="pulled ? 'true' : 'false'"
     :data-mobile="mobile ? 'true' : 'false'"
     :data-peeked="peek > 0 ? 'true' : 'false'"
+    :style="railStyle"
     @pointerdown="onPeekStart"
     @pointermove="onPeekMove"
     @pointerup="onPeekEnd"

@@ -1456,8 +1456,34 @@ body:has(#goal-edit-modal) .plan-board-canvas,
 }
 
 @media (max-width: 767px) {
+  .focus-row-main {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "state punt menu"
+      "title title title";
+    align-items: center;
+  }
+
+  .focus-row-state {
+    grid-area: state;
+  }
+
+  .focus-row-title {
+    grid-area: title;
+    min-width: 0;
+  }
+
+  .focus-punt-prominent {
+    grid-area: punt;
+  }
+
+  .focus-row-menu {
+    grid-area: menu;
+  }
+
   .focus-cycle-row .focus-row-main {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: none;
     align-items: stretch;
   }
 
