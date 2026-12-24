@@ -7,8 +7,27 @@
   },
   "files": {
     "ignoreUnknown": true,
-    "includes": ["**", "!**/package-lock.json", "!**/dist", "!**/.vscode"]
+    "includes": [
+      "**",
+      "!**/package-lock.json",
+      "!**/dist",
+      "!**/.vscode",
+      "!**/storybook-static",
+      "!**/src/design"
+    ]
   },
+  "overrides": [
+    {
+      "includes": ["**/*.vue"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "useHookAtTopLevel": "off"
+          }
+        }
+      }
+    }
+  ],
   "formatter": {
     "enabled": true,
     "indentStyle": "space",

@@ -516,6 +516,12 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Design language invariants
+        run: npm run lint:design
+
+      - name: Storybook
+        run: npm run build-storybook
+
       - name: Unit tests
         run: npm test
 

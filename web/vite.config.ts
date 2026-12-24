@@ -43,7 +43,20 @@ function webBase(): string {
   return value;
 }
 
+function storybookLaunch(): boolean {
+  if (process.env.STORYBOOK === "1" || process.env.STORYBOOK === "true") {
+    return true;
+  }
+  return process.argv.some((value) => value.includes("storybook"));
+}
+
 export default defineConfig(({ command }) => {
+  if (storybookLaunch()) {
+    return {
+      base: "/",
+      plugins: [],
+    };
+  }
   const shared = {
     base: webBase(),
     build: {
