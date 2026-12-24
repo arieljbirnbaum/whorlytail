@@ -189,12 +189,12 @@
 
 .wt-now-hud {
   position: absolute;
-  left: 50%;
+  left: 8px;
   z-index: var(--wt-z-hud);
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  transform: translateX(-50%);
+  transform: none;
   border: 0;
   background: transparent;
   cursor: pointer;
@@ -219,14 +219,6 @@
   font-family: var(--wt-font-ui);
   font-size: var(--wt-text-xs);
   font-weight: 800;
-}
-
-.wt-now-on-line {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
 }
 
 .wt-now-arrow {
@@ -1039,7 +1031,6 @@
 }
 
 .wt-app[data-mobile="true"] .wt-now-hud {
-  left: 8px;
   transform: none;
   z-index: var(--wt-z-hud);
 }

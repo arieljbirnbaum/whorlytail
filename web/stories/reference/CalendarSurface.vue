@@ -19,9 +19,11 @@ import { filteredTracks, planForTrack, useReferenceStore } from "./store.ts";
 
 const store = useReferenceStore();
 const scroller = ref<HTMLElement | null>(null);
+const hud = ref<HTMLElement | null>(null);
 const nowVisible = ref(!store.layout.nowOffscreen);
 const nowDir = ref<"up" | "down">(store.layout.nowOffscreen ? "up" : "down");
 const scrollTop = ref(0);
+const hudLeft = ref(8);
 let resizeObserver: ResizeObserver | null = null;
 
 const tracks = computed(() => filteredTracks(store));
@@ -64,6 +66,48 @@ function refreshNowVisibility(): void {
   scrollTop.value = top;
   nowVisible.value = line >= top + 36 && line <= bottom - 36;
   nowDir.value = line < top + 36 ? "up" : "down";
+  void nextTick().then(() => {
+    placeHud();
+  });
+}
+
+function placeHud(): void {
+  if (nowVisible.value) return;
+  const scrollerNode = scroller.value;
+  const hudNode = hud.value;
+  if (scrollerNode === null || hudNode === null) return;
+  const wrap = scrollerNode.closest(".wt-calendar-wrap");
+  if (!(wrap instanceof HTMLElement)) return;
+  const wrapBox = wrap.getBoundingClientRect();
+  const hudBox = hudNode.getBoundingClientRect();
+  const hudW = Math.max(hudBox.width, 1);
+  const hudH = Math.max(hudBox.height, 1);
+  const bandTop =
+    nowDir.value === "up" ? wrapBox.top + 44 : wrapBox.bottom - 16 - hudH;
+  const bandBot = bandTop + hudH;
+  const pad = 4;
+  const blockers = [...wrap.querySelectorAll(".wt-cycle")]
+    .map((el) => el.getBoundingClientRect())
+    .filter((box) => box.bottom > bandTop - pad && box.top < bandBot + pad);
+  const minX = 8;
+  const maxX = Math.max(minX, wrapBox.width - hudW - 8);
+  const fits = (x: number): boolean => {
+    const left = wrapBox.left + x;
+    const right = left + hudW;
+    return blockers.every(
+      (box) => right <= box.left - pad || left >= box.right + pad,
+    );
+  };
+  const trackStarts = [...wrap.querySelectorAll(".wt-track")].map((el) => {
+    const box = el.getBoundingClientRect();
+    return Math.max(minX, box.left - wrapBox.left + 8);
+  });
+  const candidates = [...trackStarts, minX];
+  for (let x = minX; x <= maxX; x += 2) {
+    candidates.push(x);
+  }
+  const chosen = candidates.find((x) => x >= minX && x <= maxX && fits(x));
+  hudLeft.value = chosen ?? minX;
 }
 
 const nowOverlayTop = computed(() => nowLineTop - scrollTop.value);
@@ -173,14 +217,14 @@ onUnmounted(() => {
       v-if="nowVisible"
       class="wt-now-line wt-now-overlay"
       :style="{ top: `${nowOverlayTop}px` }"
-    >
-      <span class="wt-now-pill wt-now-on-line">Now · 15:30</span>
-    </div>
+    />
     <button
       v-if="!nowVisible && !(store.layout.mobile && store.trayOpen)"
+      ref="hud"
       type="button"
       class="wt-now-hud"
       :data-dir="nowDir"
+      :style="{ left: `${hudLeft}px` }"
       @click="jumpToNow"
     >
       <span class="wt-now-pill">Now · 15:30</span>
