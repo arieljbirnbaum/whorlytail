@@ -14,12 +14,12 @@ All shared primitives consume `tokens.css` and `icons.svg` / `icons.ts`.
 | `--wt-z-modal-scrim` | `40` | Modal backdrop scrim (clipped *below* top bar height) |
 | `--wt-z-modal` | `50` | Unified modal dialog shell |
 | `--wt-z-topbar` | `60` | Persistent global top bar (**always > modal & scrim**) |
-| `--wt-z-popover` | `70` | Top-bar menus (`[Panda ⌄]`, `[Plans ⌄]`), anchored `+` popovers, date/time pickers |
+| `--wt-z-popover` | `70` | Top-bar menus (`[mark ⌄]`, `[Plans ⌄]`), anchored `+` popovers, date/time pickers |
 | `--wt-z-toast` | `80` | Bottom-left Undo / status toasts |
 
 ## 2. Global Top Bar (`height: 48px`)
 - Identical control order on desktop and mobile (no separate `AB` avatar):
-  - Left: `[Panda ⌄]` pill trigger + `[Plans ⌄]` pill trigger + conditional amber `Offline · N queued` pill.
+  - Left: `[mark ⌄]` pill trigger + `[Plans ⌄]` pill trigger + conditional amber `Offline · N queued` pill.
   - Center: `Calendar | Focus` segmented switcher (`Focus` carries subtle warm `--wt-spark-soft` active pill).
   - Right: `Undo (↩)` and `Redo (↪)` icon buttons.
 - **States:** `default`, `hover` (`--wt-surface-hover`), `focus-visible` (`2px solid --wt-primary` ring), `active/open` (chevron rotates `180deg`, `150ms ease-out`), `disabled` (`opacity: 0.38`, pointer-events none).

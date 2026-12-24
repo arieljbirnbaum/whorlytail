@@ -1,6 +1,7 @@
-import type { Preview } from "@storybook/react-vite";
+import type { Preview } from "@storybook/vue3-vite";
 import iconsSprite from "../src/design/icons.svg?raw";
 import { applyTheme, DEFAULT_THEME, type ThemeId } from "../src/design/tokens";
+import "../src/design/ui/primitives.css";
 import "./preview.css";
 
 function mountIconSprite(): void {

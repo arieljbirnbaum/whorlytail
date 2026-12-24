@@ -20,10 +20,13 @@
   },
   "include": [
     "src",
+    "stories",
+    ".storybook",
     "tests",
     "vite.config.ts",
     "playwright.config.ts",
     "playwright.integration.config.ts",
-    "src/**/*.vue"
+    "src/**/*.vue",
+    "stories/**/*.vue"
   ]
 }

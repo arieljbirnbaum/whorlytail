@@ -17,16 +17,6 @@
   },
   "overrides": [
     {
-      "includes": ["**/*.vue"],
-      "linter": {
-        "rules": {
-          "correctness": {
-            "useHookAtTopLevel": "off"
-          }
-        }
-      }
-    },
-    {
       "includes": [
         "**/src/design/tokens.css",
         "**/src/design/tokens.json",

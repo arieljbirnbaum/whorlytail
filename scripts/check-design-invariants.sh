@@ -14,9 +14,26 @@ if rg -n '[▾▼▸►⌄]' "$TARGET" --glob '!**/tokens.*' --glob '!**/*.test.
   FAILED=1
 fi
 
-# 2. Ban hardcoded hex colors outside tokens.css / tokens.ts / test fixtures
-if rg -n '#[0-9a-fA-F]{3,8}\b' "$TARGET" --glob '*.css' --glob '*.tsx' --glob '!**/tokens.*' --glob '!**/icons.*' --glob '!**/*.test.*'; then
+# 2. Ban hardcoded hex / rgb / hsl colors outside tokens and the icon registry.
+# Production Vue/Pixi app sources stay out of this design-token scan.
+COLOR_GLOBS=(
+  --glob '*.css'
+  --glob '*.vue'
+  --glob '*.ts'
+  --glob '*.tsx'
+  --glob '!**/tokens.*'
+  --glob '!**/icons.*'
+  --glob '!**/*.test.*'
+  --glob '!**/src/ui/**'
+  --glob '!**/src/shell/**'
+)
+if rg -n '#[0-9a-fA-F]{3,8}\b' "$TARGET" "${COLOR_GLOBS[@]}"; then
   echo "ERROR: Hardcoded hex color found outside tokens.css/tokens.ts. Use var(--wt-*) tokens."
+  FAILED=1
+fi
+
+if rg -n 'rgb\(|hsl\(' "$TARGET" "${COLOR_GLOBS[@]}"; then
+  echo "ERROR: Hardcoded rgb()/hsl() color found outside tokens. Use var(--wt-*) tokens."
   FAILED=1
 fi
 

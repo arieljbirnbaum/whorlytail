@@ -58,7 +58,7 @@ export default defineConfig(
     ],
   },
   {
-    files: ["**/*.{ts,tsx,mts,cts}"],
+    files: ["**/*.{ts,mts,cts}"],
     languageOptions: {
       parser: tseslint.parser,
       parserOptions: {

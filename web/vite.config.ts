@@ -54,7 +54,7 @@ export default defineConfig(({ command }) => {
   if (storybookLaunch()) {
     return {
       base: "/",
-      plugins: [],
+      plugins: [vue()],
     };
   }
   const shared = {

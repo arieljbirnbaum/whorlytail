@@ -6,7 +6,7 @@
 - Light-first Peacock Teal Studio screens for Sign-in, Sign-up, Email Verification, and Password Reset.
 - First-run sign-up bootstraps `My Plan` with 4 live tracks (`Year`, `Month`, `Week`, `Day`) and lands straight on Calendar with Pattern A Amber Spark Beacon on Tray `+`.
 
-## 2. Settings Modal (via `[Panda ⌄] → Settings…`)
+## 2. Settings Modal (via `[mark ⌄] → Settings…`)
 - Opens in the unified auto-save modal shell beneath the persistent top bar; zero explainer copy.
 - **Theme:** Live preview cards for **Peacock Teal** (default), **Bamboo Canopy**, and **Cobalt & Sunburst**; clicking applies immediately and pushes to global Undo.
 - **Account & Calendar:** Email + verification status pill, Time zone selector (rounded open chevron), Week starts on selector (rounded open chevron), and bottom-left **Sign out**.
