@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  PLAN_ACCENT_IDS,
-  planAccentSlot,
-} from "../../src/design/plan-accent.ts";
+import { PLAN_ACCENT_IDS, planAccentId } from "../../src/design/plan-accent.ts";
 import type { GoalRecord } from "../../src/domain/goals.ts";
 import type { WireTrackRow } from "../../src/domain/tracks.ts";
 import {
@@ -202,14 +199,14 @@ test("directional UB trackers stay left of a matching Now edge tick", () => {
 });
 
 test("plan tint slots follow plan identity", () => {
-  const first = planAccentSlot("plan/alpha");
-  const again = planAccentSlot("plan/alpha");
+  const first = planAccentId("plan/alpha");
+  const again = planAccentId("plan/alpha");
   assert.equal(first, again);
-  assert.equal(first >= 0 && first < PLAN_ACCENT_IDS.length, true);
-  const slots = new Set(
+  assert.equal(PLAN_ACCENT_IDS.includes(first), true);
+  const accents = new Set(
     ["plan/a", "plan/b", "plan/c", "plan/d", "plan/e", "plan/f"].map((id) =>
-      planAccentSlot(id),
+      planAccentId(id),
     ),
   );
-  assert.equal(slots.size > 1, true);
+  assert.equal(accents.size > 1, true);
 });

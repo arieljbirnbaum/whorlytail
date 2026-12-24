@@ -1,8 +1,10 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   addGoal,
+  clickCycleBody,
   createPlan,
   deleteDatabase,
+  dragTrayGoalToCanvasCenter,
   markTrigger,
   openGoalEdit,
   openTracks,
@@ -90,22 +92,10 @@ test("goal edit Escape closes an inner picker without dismissing the cycle card 
   await waitForBacklogSettled(page);
   await addGoal(page, "Ship notes", "");
 
-  const canvas = page.locator("canvas.plan-board-canvas");
-  const box = await canvas.boundingBox();
-  expect(box).not.toBeNull();
-  if (box === null) return;
-  const trayHeight = await liveTrayHeight(page);
-  const chipX = box.x + 12 + 40;
-  const chipY = box.y + box.height - trayHeight + 28;
-  const cycleX = box.x + box.width / 2;
-  const cycleY = box.y + (box.height - trayHeight) / 2;
-  await page.mouse.move(chipX, chipY);
-  await page.mouse.down();
-  await page.mouse.move(cycleX, cycleY, { steps: 12 });
-  await page.mouse.up();
+  await dragTrayGoalToCanvasCenter(page, "Ship notes");
   await waitForBacklogSettled(page);
 
-  await page.mouse.click(cycleX, cycleY);
+  await clickCycleBody(page);
   await expect(page.locator("#cycle-card")).toBeVisible();
   await page.locator(".cycle-card-goal").click();
   const modal = page.locator("#goal-edit-modal");
@@ -138,21 +128,3 @@ test("clicks inside the teleported goal card do not dismiss tracks", async ({
   await expect(page.locator("#tracks-panel")).toBeVisible();
   await expect(modal).toBeVisible();
 });
-
-async function liveTrayHeight(page: Page): Promise<number> {
-  const frame = page.locator(".scene-frame");
-  await expect(frame).toBeVisible();
-  await expect
-    .poll(async () => {
-      const raw = await frame.evaluate((node) =>
-        getComputedStyle(node).getPropertyValue("--wt-tray-height"),
-      );
-      const height = Number.parseFloat(raw);
-      return Number.isFinite(height) ? height : 0;
-    })
-    .toBeGreaterThan(28);
-  const raw = await frame.evaluate((node) =>
-    getComputedStyle(node).getPropertyValue("--wt-tray-height"),
-  );
-  return Number.parseFloat(raw);
-}

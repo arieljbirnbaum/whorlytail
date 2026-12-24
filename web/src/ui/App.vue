@@ -2,7 +2,6 @@
 import {
   computed,
   inject,
-  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -11,7 +10,15 @@ import {
 } from "vue";
 import { persistAndApplyTheme } from "../design/mount.ts";
 import type { ThemeId } from "../design/tokens.ts";
+import {
+  pointerInsideId,
+  rememberFocus,
+  restoreFocus,
+  topModalHoldsPointer,
+  topModalOpen,
+} from "../design/ui/overlay-a11y.ts";
 import WtBanner from "../design/ui/WtBanner.vue";
+import WtDrawerHandle from "../design/ui/WtDrawerHandle.vue";
 import WtIcon from "../design/ui/WtIcon.vue";
 import WtToast from "../design/ui/WtToast.vue";
 import WtTopBar from "../design/ui/WtTopBar.vue";
@@ -21,8 +28,10 @@ import {
   findTrackRow,
   trackOverlapsInterval,
 } from "../domain/cycle-geometry.ts";
+import { resolveInstantMs } from "../domain/datetime.ts";
 import { nextCycleForPunt } from "../domain/focus.ts";
 import type { GoalState } from "../domain/goals.ts";
+import { isFinished } from "../domain/goals.ts";
 import type { CycleInterval } from "../domain/tracks.ts";
 import { findCycleTrack } from "../domain/tracks.ts";
 import {
@@ -32,7 +41,10 @@ import {
   savePlanVisibility,
 } from "../persist/plan-visibility.ts";
 import { browserThemeStorage, loadTheme } from "../persist/theme.ts";
+import type { BoardHudState } from "../scene/board.ts";
 import AuthPanel from "../shell/AuthPanel.vue";
+import BacklogTray from "../shell/BacklogTray.vue";
+import CalendarHud from "../shell/CalendarHud.vue";
 import CycleCard from "../shell/CycleCard.vue";
 import CycleEndpointPopover from "../shell/CycleEndpointPopover.vue";
 import FirstGoalPrompt from "../shell/FirstGoalPrompt.vue";
@@ -42,21 +54,13 @@ import MarkMenu from "../shell/MarkMenu.vue";
 import type { BoardColumnRect } from "../shell/PlanBoardLeaf.vue";
 import PlanBoardLeaf from "../shell/PlanBoardLeaf.vue";
 import PlanSetup from "../shell/PlanSetup.vue";
+import PlansDrawer from "../shell/PlansDrawer.vue";
 import PlansMenu from "../shell/PlansMenu.vue";
 import ReviewPanel from "../shell/ReviewPanel.vue";
 import SettingsModal from "../shell/SettingsModal.vue";
 import TracksPanel from "../shell/TracksPanel.vue";
-import TrayChrome from "../shell/TrayChrome.vue";
 import type { SignUpInput } from "./contract.ts";
 import { intentBusKey, uiModelKey, viewActionsKey } from "./keys.ts";
-import {
-  focusFirst,
-  pointerInsideId,
-  rememberFocus,
-  restoreFocus,
-  topModalHoldsPointer,
-  topModalOpen,
-} from "./overlay-a11y.ts";
 
 const injectedModel = inject(uiModelKey);
 const injectedBus = inject(intentBusKey);
@@ -94,9 +98,7 @@ const reviewNotes = model.reviewNotes;
 const finishedCycles = model.finishedCycles;
 const selectedGoal = model.selectedGoal;
 const goalEdit = model.goalEdit;
-const trayDock = model.trayDock;
 const searchQuery = model.searchQuery;
-const searchFocusIndex = model.searchFocusIndex;
 const experiments = model.experiments;
 const goals = model.goals;
 const blocks = model.blocks;
@@ -119,11 +121,11 @@ const searchFocusGoal = model.searchFocusGoal;
 const canUndo = model.canUndo;
 const canRedo = model.canRedo;
 
-const settingsRoot = useTemplateRef<HTMLElement>("settingsRoot");
 let settingsReturnFocus: HTMLElement | null = null;
 let cycleChromeReturnFocus: HTMLElement | null = null;
 const boardLeaf = useTemplateRef<{
   ensureGoalVisible: (goal: string) => void;
+  dropGoalFromClient: (goal: string, clientX: number, clientY: number) => void;
 } | null>("boardLeaf");
 const plansMenuOpen = ref(false);
 const markMenuOpen = ref(false);
@@ -134,9 +136,18 @@ const inspectedCycle = ref<string | null>(null);
 const endpointCycle = ref<string | null>(null);
 const devMode = new URLSearchParams(window.location.search).get("dev") === "1";
 const searchOpen = ref(false);
-const trayChrome = useTemplateRef<{
+const trayOpen = ref(false);
+const plansDrawerOpen = ref(false);
+const mobilePlan = ref(window.matchMedia("(max-width: 767px)").matches);
+const backlogTray = useTemplateRef<{
   focusSearch: () => void;
-} | null>("trayChrome");
+  scrollGoalIntoView: (goal: string) => void;
+} | null>("backlogTray");
+const boardHud = ref<BoardHudState>({
+  nowOffscreen: false,
+  nowDirection: "up",
+  nowMs: 0,
+});
 const topBar = useTemplateRef<{
   markTrigger: HTMLButtonElement | null;
   plansTrigger: HTMLButtonElement | null;
@@ -196,6 +207,19 @@ const backlogVersionAttr = computed(() =>
 );
 const zone = computed(() => timeZone.value);
 const trackColumns = ref<readonly BoardColumnRect[]>([]);
+const trayVisible = computed(
+  () => showTrayChrome.value && (!mobilePlan.value || trayOpen.value),
+);
+const unfinishedPip = computed(() => {
+  const nowMs = Date.now();
+  for (const row of dues.value) {
+    const record = goals.value.get(row.goal);
+    if (record === undefined || isFinished(record.state)) continue;
+    const dueMs = resolveInstantMs(row.due);
+    if (dueMs !== null && dueMs < nowMs) return true;
+  }
+  return false;
+});
 const cycleCard = computed(() => {
   const cycle = inspectedCycle.value;
   const plan = planId.value;
@@ -213,14 +237,6 @@ const showTracksPanel = computed(
     planId.value !== null &&
     zone.value !== null,
 );
-const searchMatchIndex = computed(() => {
-  const matches = searchMatches.value;
-  if (matches.length === 0) return 0;
-  return (
-    ((searchFocusIndex.value % matches.length) + matches.length) %
-    matches.length
-  );
-});
 
 watch(planVisible, (visible) => {
   if (!visible) {
@@ -258,17 +274,13 @@ watch(reviewCycle, (cycle) => {
   markMenuOpen.value = false;
 });
 
-watch(settingsOpen, async (open) => {
+watch(settingsOpen, (open) => {
   if (open) {
     const previous = rememberFocus();
     settingsReturnFocus =
       previous !== null && previous.closest("#mark-menu") !== null
         ? markTrigger.value
         : previous;
-    await nextTick();
-    const layer = settingsRoot.value;
-    const dialog = layer?.querySelector(".wt-modal");
-    if (dialog instanceof HTMLElement) focusFirst(dialog);
     return;
   }
   restoreFocus(settingsReturnFocus);
@@ -304,7 +316,8 @@ watch(tracks, (rows) => {
 
 watch(searchFocusGoal, (goal) => {
   if (goal === null) return;
-  boardLeaf.value?.ensureGoalVisible(goal);
+  if (mobilePlan.value) trayOpen.value = true;
+  backlogTray.value?.scrollGoalIntoView(goal);
 });
 
 function onLogIn(username: string, password: string): void {
@@ -390,10 +403,6 @@ function onOpenSettings(): void {
   dismissChrome("settings");
 }
 
-function clearNotice(): void {
-  model.clearNotice();
-}
-
 function onUndo(): void {
   model.undo();
 }
@@ -426,17 +435,16 @@ function onOpenTracks(): void {
 function onHistoryKey(event: KeyboardEvent): void {
   if (event.key === "Escape" && mode.value === "workspace") {
     if (topModalOpen()) return;
+    if (settingsOpen.value) return;
     const chromeOpen =
       plansMenuOpen.value ||
       markMenuOpen.value ||
-      settingsOpen.value ||
       tracksOpen.value ||
       inspectedCycle.value !== null ||
       endpointCycle.value !== null;
     if (chromeOpen) {
       plansMenuOpen.value = false;
       markMenuOpen.value = false;
-      settingsOpen.value = false;
       tracksOpen.value = false;
       inspectedCycle.value = null;
       endpointCycle.value = null;
@@ -491,6 +499,8 @@ function onBarPointer(event: PointerEvent): void {
 }
 
 onMounted(() => {
+  syncMobilePlan();
+  window.addEventListener("resize", syncMobilePlan);
   window.addEventListener("keydown", onHistoryKey);
   window.addEventListener("pointerdown", onBarPointer);
   stopInspect = bus.subscribe({
@@ -538,6 +548,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener("resize", syncMobilePlan);
   window.removeEventListener("keydown", onHistoryKey);
   window.removeEventListener("pointerdown", onBarPointer);
   stopInspect?.();
@@ -677,14 +688,8 @@ function onRetryLoad(): void {
   actions.value?.retryLoad();
 }
 
-async function onToggleSearch(): Promise<void> {
-  searchOpen.value = !searchOpen.value;
-  if (!searchOpen.value) {
-    model.setSearchQuery("");
-    return;
-  }
-  await nextTick();
-  trayChrome.value?.focusSearch();
+function onOpenSearch(): void {
+  searchOpen.value = true;
 }
 
 function onCloseSearch(): void {
@@ -694,14 +699,6 @@ function onCloseSearch(): void {
 
 function onSearchQuery(value: string): void {
   model.setSearchQuery(value);
-}
-
-function onSearchPrev(): void {
-  model.stepSearch(-1);
-}
-
-function onSearchNext(): void {
-  model.stepSearch(1);
 }
 
 function onCloseGoalEdit(): void {
@@ -734,6 +731,39 @@ function onAddCycleOnTrack(track: string): void {
 
 function onBoardColumns(columns: readonly BoardColumnRect[]): void {
   trackColumns.value = columns;
+}
+
+function onBoardHud(hud: BoardHudState): void {
+  boardHud.value = hud;
+}
+
+function onDropTrayGoal(goal: string, clientX: number, clientY: number): void {
+  boardLeaf.value?.dropGoalFromClient(goal, clientX, clientY);
+}
+
+function onToggleTrayDrawer(): void {
+  trayOpen.value = !trayOpen.value;
+}
+
+function onTogglePlansDrawer(): void {
+  plansDrawerOpen.value = !plansDrawerOpen.value;
+}
+
+function onTrayGoalState(goal: string, state: GoalState): void {
+  const open = planId.value;
+  if (open === null || actions.value === null) return;
+  actions.value.setGoalState(open, goal, state);
+}
+
+function syncMobilePlan(): void {
+  const nextMobile = window.matchMedia("(max-width: 767px)").matches;
+  if (nextMobile === mobilePlan.value) {
+    if (!nextMobile) trayOpen.value = true;
+    return;
+  }
+  mobilePlan.value = nextMobile;
+  trayOpen.value = !nextMobile;
+  plansDrawerOpen.value = false;
 }
 
 function emptyTrackHintStyle(track: string): {
@@ -872,7 +902,7 @@ function onReviewPunt(goal: string): void {
       :message="noticeText"
       :retryable="retryVisible"
       @retry="onRetryLoad"
-      @dismiss="clearNotice"
+      @dismiss="model.clearNotice"
     />
     <p
       v-else-if="retryVisible"
@@ -890,7 +920,7 @@ function onReviewPunt(goal: string): void {
       undo-label="Undo"
       :undoable="noticeUndo"
       @undo="onUndo"
-      @dismiss="clearNotice"
+      @dismiss="model.clearNotice"
     />
 
     <main class="stage">
@@ -981,83 +1011,140 @@ function onReviewPunt(goal: string): void {
             @close="onCloseEndpoints"
           />
 
-          <div class="scene-frame" :data-tray-dock="trayDock">
-            <PlanBoardLeaf
-              ref="boardLeaf"
-              :bus="bus"
-              :focus-open="focusOpen"
-              :overlay-open="boardOverlayOpen"
-              :paint="boardPaint"
-              :theme="theme"
-              @columns="onBoardColumns"
-            >
-              <div
-                class="board-empty"
-                id="board-empty"
-                :hidden="!showBoardEmpty"
+          <div class="scene-frame" data-tray-dock="right">
+            <div class="wt-calendar-wrap">
+              <PlanBoardLeaf
+                ref="boardLeaf"
+                :bus="bus"
+                :focus-open="focusOpen"
+                :overlay-open="boardOverlayOpen"
+                :paint="boardPaint"
+                :theme="theme"
+                @columns="onBoardColumns"
+                @hud="onBoardHud"
               >
-                <p class="board-empty-copy" id="board-empty-copy">
-                  {{ boardEmptyCopy }}
-                </p>
-                <button
-                  type="button"
-                  id="add-track"
-                  class="primary-act"
-                  :hidden="!showAddTrack"
-                  @click="onAddTrack"
+                <div
+                  class="board-empty"
+                  id="board-empty"
+                  :hidden="!showBoardEmpty"
                 >
-                  Add track
-                </button>
-                <button
-                  type="button"
-                  id="add-cycle"
-                  :hidden="!showAddCycle"
-                  @click="onAddCycle"
-                >
-                  Add cycle
-                </button>
-              </div>
-              <div
-                class="empty-track-hints"
-                id="empty-track-hints"
-                :hidden="!showEmptyTrackHints"
-              >
-                <article
-                  v-for="row in emptyTracks"
-                  :key="row.track"
-                  class="empty-track-hint"
-                  :data-track="row.track"
-                  :style="emptyTrackHintStyle(row.track)"
-                >
-                  <p class="empty-track-copy">No cycles here yet</p>
-                  <p class="empty-track-quiet">
-                    Add a weekly cycle so goals can be scheduled
+                  <p class="board-empty-copy" id="board-empty-copy">
+                    {{ boardEmptyCopy }}
                   </p>
                   <button
                     type="button"
-                    class="add-cycle-local"
-                    @click="onAddCycleOnTrack(row.track)"
+                    id="add-track"
+                    class="primary-act"
+                    :hidden="!showAddTrack"
+                    @click="onAddTrack"
                   >
-                    + Add cycle
+                    Add track
                   </button>
-                </article>
-              </div>
-            </PlanBoardLeaf>
+                  <button
+                    type="button"
+                    id="add-cycle"
+                    :hidden="!showAddCycle"
+                    @click="onAddCycle"
+                  >
+                    Add cycle
+                  </button>
+                </div>
+                <div
+                  class="empty-track-hints"
+                  id="empty-track-hints"
+                  :hidden="!showEmptyTrackHints"
+                >
+                  <article
+                    v-for="row in emptyTracks"
+                    :key="row.track"
+                    class="empty-track-hint"
+                    :data-track="row.track"
+                    :style="emptyTrackHintStyle(row.track)"
+                  >
+                    <p class="empty-track-copy">No cycles here yet</p>
+                    <p class="empty-track-quiet">
+                      Add a weekly cycle so goals can be scheduled
+                    </p>
+                    <button
+                      type="button"
+                      class="add-cycle-local"
+                      @click="onAddCycleOnTrack(row.track)"
+                    >
+                      + Add cycle
+                    </button>
+                  </article>
+                </div>
+              </PlanBoardLeaf>
+              <CalendarHud
+                v-if="showTrayChrome"
+                :columns="trackColumns"
+                :tracks="tracks"
+                :time-zone="zone"
+                :plan-id="planId"
+                :now-offscreen="boardHud.nowOffscreen"
+                :now-direction="boardHud.nowDirection"
+                :now-ms="boardHud.nowMs"
+                :bus="bus"
+              />
+            </div>
 
-            <TrayChrome
+            <BacklogTray
               v-if="showTrayChrome"
-              ref="trayChrome"
-              :dock="trayDock"
+              ref="backlogTray"
+              :goals="goals"
+              :parents="parents"
+              :blocks="blocks"
+              :schedule="schedule"
+              :dues="dues"
               :search-query="searchQuery"
-              :match-count="searchMatches.length"
-              :match-index="searchMatchIndex"
+              :search-matches="searchMatches"
               :search-open="searchOpen"
-              @add-goal="onAddGoalFab"
-              @toggle-search="onToggleSearch"
+              :now-ms="boardHud.nowMs"
+              :mobile="mobilePlan"
+              :open="trayVisible"
+              :beacon-plus="goals.size === 0"
+              @open-search="onOpenSearch"
               @close-search="onCloseSearch"
               @update:search-query="onSearchQuery"
-              @search-prev="onSearchPrev"
-              @search-next="onSearchNext"
+              @add-goal="onAddGoalFab"
+              @open-goal="onCycleGoal"
+              @toggle-state="onTrayGoalState"
+              @drop-goal="onDropTrayGoal"
+            />
+
+            <PlansDrawer
+              v-if="mobilePlan && showTrayChrome"
+              :plans="plans"
+              :open-plan-id="openPlanId"
+              :open="plansDrawerOpen"
+              @open-plan="onOpenPlan"
+            />
+
+            <button
+              v-if="mobilePlan && (trayOpen || plansDrawerOpen) && showTrayChrome"
+              type="button"
+              class="wt-drawer-scrim"
+              aria-label="Close drawer"
+              @click="trayOpen = false; plansDrawerOpen = false"
+            />
+
+            <WtDrawerHandle
+              v-if="mobilePlan && showTrayChrome"
+              id="plans-drawer-handle"
+              side="left"
+              :open="plansDrawerOpen"
+              label="Open plans drawer"
+              :unfinished="false"
+              @toggle="onTogglePlansDrawer"
+            />
+            <WtDrawerHandle
+              v-if="mobilePlan && showTrayChrome"
+              id="tray-drawer-handle"
+              side="right"
+              :open="trayOpen"
+              label="Open backlog drawer"
+              :unfinished="unfinishedPip"
+              @toggle="onToggleTrayDrawer"
             />
 
             <FirstGoalPrompt
@@ -1130,7 +1217,6 @@ function onReviewPunt(goal: string): void {
     <div
       v-if="settingsOpen"
       id="settings-panel"
-      ref="settingsRoot"
       class="wt-settings-layer"
     >
       <SettingsModal

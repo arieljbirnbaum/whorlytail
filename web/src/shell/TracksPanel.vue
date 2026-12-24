@@ -8,6 +8,13 @@ import {
   watch,
 } from "vue";
 import {
+  consumeEscape,
+  focusFirst,
+  rememberFocus,
+  restoreFocus,
+  trapTabKey,
+} from "../design/ui/overlay-a11y.ts";
+import {
   cycleIntervalMs,
   trackOverlapsInterval,
 } from "../domain/cycle-geometry.ts";
@@ -19,13 +26,6 @@ import {
   intervalFromEndpointText,
 } from "../ui/cycle-endpoints.ts";
 import { cycleSpanLabel, trackHeading } from "../ui/labels.ts";
-import {
-  consumeEscape,
-  focusFirst,
-  rememberFocus,
-  restoreFocus,
-  trapTabKey,
-} from "../ui/overlay-a11y.ts";
 
 const props = defineProps<{
   plan: string;

@@ -6,6 +6,7 @@ import {
   cyclePlaceLabel,
   cycleSpanLabel,
   dueTetherLabel,
+  formatNowClock,
   formatNowLabel,
   formatRhythmLabel,
   formatShortInstant,
@@ -325,6 +326,18 @@ test("short instants format in the plan time zone", () => {
   assert.match(berlin, /13:00/);
   assert.notEqual(utc, berlin);
   assert.equal(formatShortInstant(ms, "Not/AZone"), new Date(ms).toISOString());
+});
+
+test("now clock label uses local hours and minutes", () => {
+  const ms = Date.parse("2026-12-15T12:04:00.000Z");
+  assert.equal(
+    formatNowClock({ instantMs: ms, timeZone: "UTC" }),
+    "Now · 12:04",
+  );
+  assert.equal(
+    formatNowClock({ instantMs: ms, timeZone: "Europe/Berlin" }),
+    "Now · 13:04",
+  );
 });
 
 test("track scale labels name the rhythm", () => {

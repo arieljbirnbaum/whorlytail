@@ -168,13 +168,87 @@ export async function logIn(
   await form.getByRole("button", { name: "Log in" }).click();
 }
 
+export async function ensureBacklogOpen(page: Page): Promise<void> {
+  const fab = page.locator("#add-goal-fab");
+  if (await fab.isVisible()) return;
+  const handle = page.locator("#tray-drawer-handle");
+  if (await handle.isVisible()) await handle.click();
+  await expect(fab).toBeVisible();
+}
+
+export async function closeMobileBacklog(page: Page): Promise<void> {
+  const handle = page.locator("#tray-drawer-handle");
+  if (!(await handle.isVisible())) return;
+  const tray = page.locator("#backlog-tray");
+  if (await tray.isVisible()) await handle.click();
+  await expect(tray).toBeHidden();
+}
+
+export async function chooseAddGoalFromFab(page: Page): Promise<void> {
+  await ensureBacklogOpen(page);
+  await page.locator("#add-goal-fab").click();
+  const item = page.getByRole("menuitem", { name: "Add standalone goal" });
+  await expect(item).toBeVisible();
+  await item.click();
+}
+
+export async function clickCycleBody(page: Page): Promise<void> {
+  const board = page.locator("#plan-board");
+  const canvas = page.locator("canvas.plan-board-canvas");
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  if (box === null) return;
+  const occupantX = await board.getAttribute("data-occupant-x");
+  const occupantY = await board.getAttribute("data-occupant-y");
+  if (
+    occupantX !== null &&
+    occupantX.length > 0 &&
+    occupantY !== null &&
+    occupantY.length > 0
+  ) {
+    await page.mouse.click(
+      box.x + Number(occupantX),
+      box.y + Number(occupantY) - 22,
+    );
+    return;
+  }
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2 + 28);
+}
+
+export async function dragTrayGoalToCanvasCenter(
+  page: Page,
+  title: string,
+): Promise<void> {
+  await ensureBacklogOpen(page);
+  const goal = page
+    .locator("#backlog-tray .wt-goal")
+    .filter({ hasText: title });
+  await expect(goal).toBeVisible();
+  const canvas = page.locator("canvas.plan-board-canvas");
+  const goalBox = await goal.boundingBox();
+  const canvasBox = await canvas.boundingBox();
+  expect(goalBox).not.toBeNull();
+  expect(canvasBox).not.toBeNull();
+  if (goalBox === null || canvasBox === null) return;
+  await page.mouse.move(
+    goalBox.x + goalBox.width / 2,
+    goalBox.y + goalBox.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    canvasBox.x + canvasBox.width / 2,
+    canvasBox.y + canvasBox.height / 2,
+    { steps: 12 },
+  );
+  await page.mouse.up();
+}
+
 export async function closeFocusForPlanning(page: Page): Promise<void> {
   const focus = focusSurface(page);
   await expect(focus).toBeVisible();
   if ((await focus.getAttribute("aria-pressed")) === "true")
     await calendarSurface(page).dispatchEvent("click");
   await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#add-goal-fab")).toBeVisible();
 }
 
 export async function openFocus(page: Page): Promise<void> {
@@ -211,6 +285,7 @@ export async function addGoal(
       return next === null ? 0 : Number(next);
     })
     .toBeGreaterThan(before);
+  await closeMobileBacklog(page);
 }
 
 export async function captureNewGoalFromFab(
@@ -218,7 +293,7 @@ export async function captureNewGoalFromFab(
   title: string,
   description: string,
 ): Promise<void> {
-  await page.locator("#add-goal-fab").click();
+  await chooseAddGoalFromFab(page);
   const firstGoal = page.locator("#first-goal-prompt");
   const modal = page.locator("#goal-edit-modal");
   await expect(firstGoal.or(modal)).toBeVisible();

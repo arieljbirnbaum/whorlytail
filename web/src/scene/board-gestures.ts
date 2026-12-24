@@ -296,6 +296,7 @@ export function overlayForGesture(input: {
 }): CalendarOverlay {
   if (input.gesture.kind === "goal") {
     const overTray =
+      input.trayHeight > 0 &&
       input.point.y >= input.trayTop &&
       input.point.y <= input.trayTop + input.trayHeight;
     const hit =
@@ -393,6 +394,7 @@ export function dropGoalIntent(input: {
   readonly trayHeight: number;
 }): Intent | null {
   const overTray =
+    input.trayHeight > 0 &&
     input.point.y >= input.trayTop &&
     input.point.y <= input.trayTop + input.trayHeight;
   if (overTray) {

@@ -8,6 +8,13 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
+import {
+  consumeEscape,
+  focusFirst,
+  rememberFocus,
+  restoreFocus,
+  trapTabKey,
+} from "../design/ui/overlay-a11y.ts";
 import type { GoalRecord, GoalState } from "../domain/goals.ts";
 import {
   canFinishCycle,
@@ -21,13 +28,6 @@ import {
 import type { SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import { formatShortInstant } from "../ui/labels.ts";
-import {
-  consumeEscape,
-  focusFirst,
-  rememberFocus,
-  restoreFocus,
-  trapTabKey,
-} from "../ui/overlay-a11y.ts";
 import ReviewGoalRow from "./ReviewGoalRow.vue";
 
 const SETTLE_MS = 420;

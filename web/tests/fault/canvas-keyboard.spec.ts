@@ -1,9 +1,10 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   addGoal,
   calendarSurface,
   createPlan,
   deleteDatabase,
+  dragTrayGoalToCanvasCenter,
   focusSurface,
   openTracks,
   plansTrigger,
@@ -92,18 +93,8 @@ test("Enter on a selected scheduled goal opens the goal card", async ({
   await addGoal(page, "Ship notes", "");
 
   const canvas = page.locator("canvas.plan-board-canvas");
-  const box = await canvas.boundingBox();
-  expect(box).not.toBeNull();
-  if (box === null) return;
-  const trayHeight = await liveTrayHeight(page);
-  const chipX = box.x + 12 + 40;
-  const chipY = box.y + box.height - trayHeight + 28;
-  const cycleX = box.x + box.width / 2;
-  const cycleY = box.y + (box.height - trayHeight) / 2;
-  await page.mouse.move(chipX, chipY);
-  await page.mouse.down();
-  await page.mouse.move(cycleX, cycleY, { steps: 12 });
-  await page.mouse.up();
+  await expect(canvas).toBeVisible();
+  await dragTrayGoalToCanvasCenter(page, "Ship notes");
   await waitForBacklogSettled(page);
 
   await canvas.focus();
@@ -113,21 +104,3 @@ test("Enter on a selected scheduled goal opens the goal card", async ({
   await page.keyboard.press("Enter");
   await expect(page.locator("#goal-edit-modal")).toBeVisible();
 });
-
-async function liveTrayHeight(page: Page): Promise<number> {
-  const frame = page.locator(".scene-frame");
-  await expect(frame).toBeVisible();
-  await expect
-    .poll(async () => {
-      const raw = await frame.evaluate((node) =>
-        getComputedStyle(node).getPropertyValue("--wt-tray-height"),
-      );
-      const height = Number.parseFloat(raw);
-      return Number.isFinite(height) ? height : 0;
-    })
-    .toBeGreaterThan(28);
-  const raw = await frame.evaluate((node) =>
-    getComputedStyle(node).getPropertyValue("--wt-tray-height"),
-  );
-  return Number.parseFloat(raw);
-}

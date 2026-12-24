@@ -23,10 +23,6 @@ export function planAccentId(planId: string): PlanAccentId {
   return accent;
 }
 
-export function planAccentSlot(planId: string): number {
-  return PLAN_ACCENT_IDS.indexOf(planAccentId(planId));
-}
-
 export function planAccentSolidCssVar(planId: string): string {
   return `--wt-plan-${planAccentId(planId)}-solid`;
 }

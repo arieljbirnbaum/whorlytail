@@ -664,12 +664,10 @@ test("column widths keep a Now gutter and a narrow right pad", () => {
   if (first === undefined || second === undefined || third === undefined) {
     assert.fail("expected three column widths");
   }
-  assert.ok(Math.abs(first - second) < 0.001);
-  assert.ok(Math.abs(second - third) < 0.001);
+  assert.ok(third > second);
+  assert.ok(second > first);
   const inner = 600 - 92 - 12;
-  assert.ok(
-    Math.abs(first * 3 - Math.max(inner, TRACK_MIN_WIDTH_PX * 3)) < 0.001,
-  );
+  assert.ok(first + second + third + 0.001 >= inner);
 
   const focused = columnWidths({
     trackCount: 3,

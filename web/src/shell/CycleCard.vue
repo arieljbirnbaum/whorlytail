@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, useTemplateRef } from "vue";
+import { consumeEscape, focusFirst, trapTabKey } from "../design/ui/overlay-a11y.ts";
 import { findCyclePlacement } from "../domain/cycle-geometry.ts";
 import type { GoalRecord } from "../domain/goals.ts";
 import type { SchedulePlacement } from "../domain/schedule.ts";
@@ -15,7 +16,6 @@ import {
   goalTitleIsUntitled,
   goalTitleLabel,
 } from "../ui/labels.ts";
-import { consumeEscape, focusFirst, trapTabKey } from "../ui/overlay-a11y.ts";
 
 const props = defineProps<{
   cycle: string;

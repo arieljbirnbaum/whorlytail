@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import {
   calendarSurface,
   captureNewGoalFromFab,
+  chooseAddGoalFromFab,
   closeFocusForPlanning,
   createPlan,
   deleteDatabase,
@@ -88,7 +89,7 @@ test("captures a goal from the title with Enter and keeps the card on screen", a
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
   await captureNewGoalFromFab(page, "Seed goal", "");
-  await page.locator("#add-goal-fab").click();
+  await chooseAddGoalFromFab(page);
   const card = page.locator("#goal-edit-modal");
   await expect(card).toBeVisible();
   await expect(card.getByLabel("Goal title")).toBeFocused();
@@ -205,7 +206,7 @@ test("types notes with Shift+Enter and @ without a page error", async ({
   page.on("pageerror", (error) => {
     pageErrors.push(error.message);
   });
-  await page.locator("#add-goal-fab").click();
+  await chooseAddGoalFromFab(page);
   const card = page.locator("#goal-edit-modal");
   await expect(card).toBeVisible();
   await card.getByLabel("Goal title").fill("Draft alpha release notes");
@@ -238,7 +239,7 @@ test("discards an uncaptured draft when Delete is clicked", async ({
   await createPlan(page, "Home");
   await captureNewGoalFromFab(page, "Seed goal", "");
   await closeFocusForPlanning(page);
-  await page.locator("#add-goal-fab").click();
+  await chooseAddGoalFromFab(page);
   const card = page.locator("#goal-edit-modal");
   await expect(card).toBeVisible();
   await card.getByLabel("Goal title").fill("Uncaptured draft");
@@ -268,7 +269,7 @@ test("deletes a goal and restores it with undo", async ({ page }) => {
 
 async function addNamedGoal(page: Page, title: string): Promise<void> {
   await closeFocusForPlanning(page);
-  await page.locator("#add-goal-fab").click();
+  await chooseAddGoalFromFab(page);
   const firstGoal = page.locator("#first-goal-prompt");
   const card = page.locator("#goal-edit-modal");
   await expect(firstGoal.or(card)).toBeVisible();

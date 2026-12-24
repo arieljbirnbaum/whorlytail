@@ -413,9 +413,22 @@ export function columnWidths(input: {
   });
   const scaleZoom = clampScaleZoom(input.scaleZoom);
   if (scaleZoom <= SCALE_ZOOM_MIN) {
-    const equalWidth = inner / count;
-    const columnWidth = Math.max(input.minColumnWidth, equalWidth);
-    return Array.from({ length: count }, () => columnWidth);
+    const innermost = count - 1;
+    const ratio = 0.78;
+    const weights: number[] = [];
+    let weightSum = 0;
+    for (let index = 0; index < count; index += 1) {
+      const distance = innermost - index;
+      const weight = ratio ** distance;
+      weights.push(weight);
+      weightSum += weight;
+    }
+    const widths: number[] = [];
+    for (const weight of weights) {
+      const raw = (inner * weight) / weightSum;
+      widths.push(Math.max(input.minColumnWidth, raw));
+    }
+    return widths;
   }
   const focus = clampScaleFocus({
     scaleFocus: input.scaleFocus,

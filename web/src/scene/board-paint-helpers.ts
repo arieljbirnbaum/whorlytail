@@ -29,6 +29,7 @@ export const CALENDAR_PAD_X = 92;
 export const CALENDAR_PAD_X_NARROW = 68;
 export { CALENDAR_NARROW_VIEWPORT_PX };
 export const PAD_Y = 10;
+export const TRACK_HEADER_PX = 32;
 
 export function calendarPadLeft(viewportWidth: number): number {
   if (viewportWidth <= CALENDAR_NARROW_VIEWPORT_PX) {

@@ -32,8 +32,8 @@ import {
   PAD_X,
   type PixiContainer,
   type PixiModule,
+  TRACK_HEADER_PX,
   TRAY_MIN_HEIGHT,
-  trayBand,
 } from "./board-paint-helpers.ts";
 import { paintTrayLayer } from "./board-tray.ts";
 import {
@@ -139,6 +139,12 @@ type PinchSession = {
   lastDistance: number;
 };
 
+export type BoardHudState = {
+  readonly nowOffscreen: boolean;
+  readonly nowDirection: "up" | "down";
+  readonly nowMs: number;
+};
+
 /**
  * Pixi calendar / chronometer leaf with backlog tray graph.
  * Scene graph stays imperative; Vue only owns the host element and inputs.
@@ -180,6 +186,7 @@ export class PlanBoard {
   private columnListener:
     | ((columns: readonly TrackColumnLayout[]) => void)
     | null = null;
+  private hudListener: ((hud: BoardHudState) => void) | null = null;
   private drag: DragSession | null = null;
   private trayDrag: TrayDragSession | null = null;
   private gesture: BoardGesture | null = null;
@@ -187,7 +194,11 @@ export class PlanBoard {
   private framedMobile = false;
   private mobileFrameKey = "";
   private mobileUserFocused = false;
-  private nowTick: { readonly x: number; readonly y: number } | null = null;
+  private nowTick: {
+    readonly x: number;
+    readonly y: number;
+    readonly direction: "up" | "down";
+  } | null = null;
   private trackSwitchHits: CalendarPaintResult["trackSwitchHits"] = [];
   private readonly pointers = new Map<number, PointerSample>();
   private glideFrame = 0;
@@ -354,7 +365,11 @@ export class PlanBoard {
     this.clearConstrainedPreview();
     this.didDrag = false;
     this.ignoreSceneTap = false;
-    if (point.y >= tray.top && point.y <= tray.top + tray.height) {
+    if (
+      tray.height > 0 &&
+      point.y >= tray.top &&
+      point.y <= tray.top + tray.height
+    ) {
       if (this.handleContains(point, tray, width)) {
         this.capturePointer(event.pointerId);
         this.pointers.set(event.pointerId, point);
@@ -837,6 +852,23 @@ export class PlanBoard {
     this.emitColumns();
   }
 
+  setHudListener(listener: ((hud: BoardHudState) => void) | null): void {
+    this.hudListener = listener;
+    this.emitHud();
+  }
+
+  dropGoalFromClient(goal: string, clientX: number, clientY: number): void {
+    const paint = this.lastPaint;
+    const canvas = this.app?.canvas;
+    if (paint === null || canvas === undefined) return;
+    const rect = canvas.getBoundingClientRect();
+    this.dropGoal(
+      goal,
+      { x: clientX - rect.left, y: clientY - rect.top },
+      paint,
+    );
+  }
+
   repaint(): void {
     const paint = this.lastPaint;
     if (paint === null) return;
@@ -915,6 +947,7 @@ export class PlanBoard {
       this.nowTick = null;
       this.trackSwitchHits = [];
       this.emitColumns();
+      this.emitHud();
       this.renderScene();
       return;
     }
@@ -937,8 +970,9 @@ export class PlanBoard {
       nowMs: input.nowMs,
     });
     const tray = this.currentTray(height, layout);
-    const calendarTop = this.trayDock === "top" ? tray.height : 0;
-    const calendarHeight = Math.max(1, height - tray.height);
+    const frame = this.calendarFrame(height);
+    const calendarTop = frame.top;
+    const calendarHeight = frame.height;
     const trackLayout = layoutCalendarTracks({
       tracks: input.tracks,
       camera: this.camera,
@@ -971,9 +1005,6 @@ export class PlanBoard {
       quiet,
       surface,
       urgency,
-      onNowTick: () => {
-        this.glideToNow();
-      },
       onTrackSelect: (index) => {
         this.selectMobileTrack(index);
       },
@@ -1015,33 +1046,37 @@ export class PlanBoard {
       });
     }
 
-    const trayPaint = paintTrayLayer({
-      trayDock: this.trayDock,
-      trayScrollY: this.trayScrollY,
-      componentScrollX: this.componentScrollX,
-      collapsed: this.trayCollapsed,
-      bus: this.bus,
-      pixi,
-      world,
-      paint: input,
-      width,
-      trayTop: tray.top,
-      trayHeight: tray.height,
-      ink,
-      marigold,
-      quiet,
-      surface,
-      didDrag: () => this.didDrag || this.ignoreSceneTap,
-      layout,
-    });
-    this.trayScrollY = trayPaint.trayScrollY;
-    this.lastTrayLayout = trayPaint.lastTrayLayout;
-    this.trayGoalHits = trayPaint.goalHits;
-    if (this.overlay.trayDrop) {
-      const trayWash = new pixi.Graphics()
-        .rect(0, tray.top, width, tray.height)
-        .stroke({ width: 2, color: marigold, alpha: 0.85 });
-      world.addChild(trayWash);
+    if (tray.height > 0) {
+      const trayPaint = paintTrayLayer({
+        trayDock: this.trayDock,
+        trayScrollY: this.trayScrollY,
+        componentScrollX: this.componentScrollX,
+        collapsed: this.trayCollapsed,
+        bus: this.bus,
+        pixi,
+        world,
+        paint: input,
+        width,
+        trayTop: tray.top,
+        trayHeight: tray.height,
+        ink,
+        marigold,
+        quiet,
+        surface,
+        didDrag: () => this.didDrag || this.ignoreSceneTap,
+        layout,
+      });
+      this.trayScrollY = trayPaint.trayScrollY;
+      this.lastTrayLayout = trayPaint.lastTrayLayout;
+      this.trayGoalHits = trayPaint.goalHits;
+      if (this.overlay.trayDrop) {
+        const trayWash = new pixi.Graphics()
+          .rect(0, tray.top, width, tray.height)
+          .stroke({ width: 2, color: marigold, alpha: 0.85 });
+        world.addChild(trayWash);
+      }
+    } else {
+      this.trayGoalHits = [];
     }
     this.publishMobileFrame({
       width,
@@ -1054,6 +1089,7 @@ export class PlanBoard {
     });
     this.publishBoardSignals(input, tray, signals);
     this.emitColumns();
+    this.emitHud();
     this.publishCanvasSelection();
     this.renderScene();
   }
@@ -1090,6 +1126,18 @@ export class PlanBoard {
     const listener = this.columnListener;
     if (listener === null) return;
     listener(this.lastColumns);
+  }
+
+  private emitHud(): void {
+    const listener = this.hudListener;
+    if (listener === null) return;
+    const tick = this.nowTick;
+    const paint = this.lastPaint;
+    listener({
+      nowOffscreen: tick !== null && !this.focusOpen,
+      nowDirection: tick === null ? "up" : tick.direction,
+      nowMs: paint === null ? 0 : paint.nowMs,
+    });
   }
 
   private trackColumns(): readonly TrackColumnLayout[] {
@@ -1229,12 +1277,9 @@ export class PlanBoard {
     readonly viewportWidth: number;
     readonly viewportHeight: number;
   }): void {
-    const tray = this.currentTray(
-      input.viewportHeight,
-      this.interactionLayout(),
-    );
-    const calendarTop = this.trayDock === "top" ? tray.height : 0;
-    const calendarHeight = Math.max(1, input.viewportHeight - tray.height);
+    const frame = this.calendarFrame(input.viewportHeight);
+    const calendarTop = frame.top;
+    const calendarHeight = frame.height;
     const alignY = calendarTop + calendarHeight / 2;
     const columns = this.trackColumns();
     const hoverIndex = trackIndexAtX({
@@ -1603,12 +1648,9 @@ export class PlanBoard {
       pinch.lastDistance = distance;
       return;
     }
-    const tray = this.currentTray(
-      input.viewportHeight,
-      this.interactionLayout(),
-    );
-    const calendarTop = this.trayDock === "top" ? tray.height : 0;
-    const calendarHeight = Math.max(1, input.viewportHeight - tray.height);
+    const frame = this.calendarFrame(input.viewportHeight);
+    const calendarTop = frame.top;
+    const calendarHeight = frame.height;
     const alignY = calendarTop + calendarHeight / 2;
     const columns = this.lastColumns;
     const centerIndex = centeredTrackIndex({
@@ -1946,7 +1988,16 @@ export class PlanBoard {
     point: PointerSample,
     paint: BoardPaintInput,
   ): void {
+    const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
+    const outside =
+      point.x < 0 || point.y < 0 || point.x > width || point.y > height;
+    if (outside) {
+      const scheduled = paint.schedule.some((row) => row.goal === goal);
+      if (!scheduled) return;
+      this.bus.publish({ kind: "unscheduleGoal", goal });
+      return;
+    }
     const tray = this.currentTray(height, this.interactionLayout());
     const intent = dropGoalIntent({
       goal,
@@ -2261,21 +2312,22 @@ export class PlanBoard {
     readonly top: number;
     readonly height: number;
   } {
-    const width = Math.max(1, this.host.clientWidth);
-    let contentHeight = 0;
-    if (layout !== null) {
-      contentHeight = trayContentHeight({
-        components: layout.components,
-        trayWidth: width,
-      });
-    }
-    return trayBand({
-      dock: this.trayDock,
-      viewportHeight,
-      contentHeight,
-      userHeight: this.trayUserHeight,
-      collapsed: this.trayCollapsed,
-    });
+    void viewportHeight;
+    void layout;
+    return { top: 0, height: 0 };
+  }
+
+  private calendarFrame(viewportHeight: number): {
+    readonly top: number;
+    readonly height: number;
+  } {
+    const tray = this.currentTray(viewportHeight, this.interactionLayout());
+    const header = this.focusOpen ? 0 : TRACK_HEADER_PX;
+    const trayTop = this.trayDock === "top" ? tray.height : 0;
+    return {
+      top: trayTop + header,
+      height: Math.max(1, viewportHeight - tray.height - header),
+    };
   }
 
   private updateCanvasCursor(event: PointerEvent): void {
@@ -2352,11 +2404,11 @@ export class PlanBoard {
               return `${component.id}:${String(scroll)}`;
             })
             .join(",");
-    const scene = this.host.parentElement;
-    if (scene === null) return;
+    const scene = this.host.closest(".scene-frame");
+    if (!(scene instanceof HTMLElement)) return;
     scene.style.setProperty("--wt-tray-height", `${String(tray.height)}px`);
     scene.dataset.trayCollapsed = this.trayCollapsed ? "true" : "false";
-    scene.dataset.trayDock = this.trayDock;
+    scene.dataset.trayDock = tray.height > 0 ? this.trayDock : "right";
   }
 
   private glideToUb(target: PlanUbTarget): void {
@@ -2526,6 +2578,7 @@ export class PlanBoard {
     this.hostObserver?.disconnect();
     this.hostObserver = null;
     this.columnListener = null;
+    this.hudListener = null;
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("pointermove", this.onPointerMove);

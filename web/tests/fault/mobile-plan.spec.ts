@@ -1,10 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
-  TRAY_COMPONENT_GAP,
-  TRAY_HANDLE_CONTENT_INSET,
-  TRAY_NODE_HEIGHT,
-} from "../../src/scene/tray-layout.ts";
-import {
   addGoal,
   calendarSurface,
   closeFocusForPlanning,
@@ -115,7 +110,7 @@ test("mobile Plan keeps a single-row header, readable tracks, and Calendar Focus
   await expect(focusSurface(page)).toHaveAttribute("aria-pressed", "true");
   await openFocus(page);
   await closeFocusForPlanning(page);
-  await expect(page.locator("#add-goal-fab")).toBeVisible();
+  await expect(page.locator("#tray-drawer-handle")).toBeVisible();
 });
 
 test("mobile Plan touch tap opens the cycle card", async ({ page }) => {
@@ -133,7 +128,7 @@ test("mobile Plan touch tap opens the cycle card", async ({ page }) => {
     page,
     pointerId: 1,
     x: canvasBox.x + canvasBox.width * 0.5,
-    y: canvasBox.y + canvasBox.height * 0.48,
+    y: canvasBox.y + canvasBox.height * 0.56,
   });
   await expect(page.locator("#cycle-card")).toBeVisible();
 });
@@ -154,7 +149,7 @@ test("mobile Plan page.tap keeps the cycle card open until a later outside tap",
   await page.tap(".plan-board-canvas", {
     position: {
       x: canvasBox.width * 0.5,
-      y: canvasBox.height * 0.48,
+      y: canvasBox.height * 0.56,
     },
   });
   const card = page.locator("#cycle-card");
@@ -253,7 +248,7 @@ test("mobile Now edge tick glides back on touch and peeks switch tracks", async 
     page,
     pointerId: 3,
     x: canvasBox.x + 88,
-    y: canvasBox.y + 12,
+    y: canvasBox.y + 44,
   });
   await expect(board).toHaveAttribute("data-scale-focus", "0");
   await expect(board).toHaveAttribute("data-scale-label", leftPeek ?? "");
@@ -281,17 +276,11 @@ test("mobile Now edge tick glides back on touch and peeks switch tracks", async 
     if ((await board.getAttribute("data-now-tick")) === "true") break;
   }
   await expect(board).toHaveAttribute("data-now-tick", "true");
-  const tickY = Number(await board.getAttribute("data-now-tick-y"));
-  expect(tickY).toBeGreaterThanOrEqual(36);
-  const tickX = Number(await board.getAttribute("data-now-tick-x"));
+  const hud = page.locator(".wt-now-hud");
+  await expect(hud).toBeVisible();
   const pannedInstant = await board.getAttribute("data-viewed-instant");
   expect(pannedInstant).not.toBe(beforeInstant);
-  await touchTap({
-    page,
-    pointerId: 5,
-    x: canvasBox.x + tickX,
-    y: canvasBox.y + tickY,
-  });
+  await hud.click();
   await expect
     .poll(async () => board.getAttribute("data-viewed-instant"))
     .not.toBe(pannedInstant);
@@ -307,44 +296,34 @@ test("mobile Backlog touch scroll stays on the tree under the finger", async ({
   await addGoal(page, "Alpha child", "");
   await addGoal(page, "Bravo parent", "");
   await addGoal(page, "Bravo child", "");
+  await addGoal(page, "Charlie parent", "");
+  await addGoal(page, "Charlie child", "");
+  await addGoal(page, "Delta parent", "");
+  await addGoal(page, "Delta child", "");
+  await addGoal(page, "Echo parent", "");
+  await addGoal(page, "Echo child", "");
+  await addGoal(page, "Foxtrot parent", "");
+  await addGoal(page, "Foxtrot child", "");
+  await addGoal(page, "Golf parent", "");
+  await addGoal(page, "Golf child", "");
   await setParent(page, "Alpha child", "Alpha parent");
   await setParent(page, "Bravo child", "Bravo parent");
+  await setParent(page, "Charlie child", "Charlie parent");
+  await setParent(page, "Delta child", "Delta parent");
+  await setParent(page, "Echo child", "Echo parent");
+  await setParent(page, "Foxtrot child", "Foxtrot parent");
+  await setParent(page, "Golf child", "Golf parent");
 
-  const board = page.locator("#plan-board");
-  const canvas = page.locator(".plan-board-canvas");
-  await expect(canvas).toBeVisible();
-  const canvasBox = await canvas.boundingBox();
-  expect(canvasBox).not.toBeNull();
-  if (canvasBox === null) return;
-
-  const trayHeight = Number.parseFloat(
-    await page
-      .locator(".scene-frame")
-      .evaluate((node) =>
-        getComputedStyle(node).getPropertyValue("--wt-tray-height"),
-      ),
-  );
-  expect(Number.isFinite(trayHeight)).toBe(true);
-  const secondTreeY =
-    canvasBox.y +
-    canvasBox.height -
-    trayHeight +
-    TRAY_HANDLE_CONTENT_INSET +
-    TRAY_NODE_HEIGHT +
-    TRAY_COMPONENT_GAP +
-    16;
-  const startX = canvasBox.x + canvasBox.width * 0.7;
-  await touchDrag({
-    page,
-    pointerId: 1,
-    fromX: startX,
-    fromY: secondTreeY,
-    toX: startX - 120,
-    toY: secondTreeY,
-  });
-
-  await expect.poll(async () => trayScrollFor(board, 1)).toBeGreaterThan(0);
-  expect(await trayScrollFor(board, 0)).toBe(0);
+  await page.locator("#tray-drawer-handle").click();
+  const tray = page.locator("#backlog-tray");
+  await expect(tray).toBeVisible();
+  const trayBody = page.locator("#backlog-tray .wt-tray-body");
+  await expect(trayBody).toBeVisible();
+  await trayBody.hover();
+  await page.mouse.wheel(0, 240);
+  await expect
+    .poll(async () => trayBody.evaluate((node) => node.scrollTop))
+    .toBeGreaterThan(0);
 });
 
 async function expectFirstLoadFourTrackFrame(
@@ -518,8 +497,29 @@ async function touchDrag(input: {
   readonly toX: number;
   readonly toY: number;
 }): Promise<void> {
-  await dispatchTouch(
+  await touchDragOn({
+    page: input.page,
+    selector: ".plan-board-canvas",
+    pointerId: input.pointerId,
+    fromX: input.fromX,
+    fromY: input.fromY,
+    toX: input.toX,
+    toY: input.toY,
+  });
+}
+
+async function touchDragOn(input: {
+  readonly page: Page;
+  readonly selector: string;
+  readonly pointerId: number;
+  readonly fromX: number;
+  readonly fromY: number;
+  readonly toX: number;
+  readonly toY: number;
+}): Promise<void> {
+  await dispatchTouchOn(
     input.page,
+    input.selector,
     "pointerdown",
     input.pointerId,
     input.fromX,
@@ -529,10 +529,18 @@ async function touchDrag(input: {
   for (let step = 1; step <= steps; step += 1) {
     const x = input.fromX + ((input.toX - input.fromX) * step) / steps;
     const y = input.fromY + ((input.toY - input.fromY) * step) / steps;
-    await dispatchTouch(input.page, "pointermove", input.pointerId, x, y);
+    await dispatchTouchOn(
+      input.page,
+      input.selector,
+      "pointermove",
+      input.pointerId,
+      x,
+      y,
+    );
   }
-  await dispatchTouch(
+  await dispatchTouchOn(
     input.page,
+    input.selector,
     "pointerup",
     input.pointerId,
     input.toX,
@@ -577,13 +585,31 @@ async function dispatchTouch(
   clientX: number,
   clientY: number,
 ): Promise<void> {
+  await dispatchTouchOn(
+    page,
+    ".plan-board-canvas",
+    type,
+    pointerId,
+    clientX,
+    clientY,
+  );
+}
+
+async function dispatchTouchOn(
+  page: Page,
+  selector: string,
+  type: "pointerdown" | "pointermove" | "pointerup",
+  pointerId: number,
+  clientX: number,
+  clientY: number,
+): Promise<void> {
   await page.evaluate(
     (sample) => {
-      const canvas = document.querySelector(".plan-board-canvas");
-      if (!(canvas instanceof HTMLElement)) {
-        throw new Error("missing plan canvas");
+      const node = document.querySelector(sample.selector);
+      if (!(node instanceof HTMLElement)) {
+        throw new Error("missing touch target");
       }
-      const target = sample.type === "pointerdown" ? canvas : window;
+      const target = sample.type === "pointerdown" ? node : window;
       target.dispatchEvent(
         new PointerEvent(sample.type, {
           bubbles: true,
@@ -597,22 +623,6 @@ async function dispatchTouch(
         }),
       );
     },
-    { type, pointerId, clientX, clientY },
+    { selector, type, pointerId, clientX, clientY },
   );
-}
-
-async function trayScrollFor(
-  board: ReturnType<Page["locator"]>,
-  componentIndex: number,
-): Promise<number> {
-  const raw = await board.getAttribute("data-tray-component-scroll");
-  if (raw === null || raw.length === 0) return 0;
-  for (const part of raw.split(",")) {
-    const split = part.split(":");
-    const indexText = split[0];
-    const valueText = split[1];
-    if (indexText === undefined || valueText === undefined) continue;
-    if (Number(indexText) === componentIndex) return Number(valueText);
-  }
-  return 0;
 }
