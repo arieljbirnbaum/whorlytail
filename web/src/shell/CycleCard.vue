@@ -22,6 +22,7 @@ import {
   exclusiveEndFromStartStyleInstant,
   intervalFromEndpointText,
   intervalFromInstants,
+  intervalKeepingStoredEndpoints,
   parseCycleEndEndpoint,
   parseCycleEndpoint,
   wallInstantsForEndpoint,
@@ -145,13 +146,21 @@ function persistFrom(field: "start" | "end" | "duration"): void {
 function applyDraft(field: "start" | "end" | "duration"): void {
   const found = placement.value;
   if (found === null) return;
-  let interval = intervalFromEndpointText({
-    startText: startText.value,
-    endText: endText.value,
-    timeZone: props.timeZone,
-  });
+  const current = cycleInterval();
+  let interval =
+    current === null
+      ? intervalFromEndpointText({
+          startText: startText.value,
+          endText: endText.value,
+          timeZone: props.timeZone,
+        })
+      : intervalKeepingStoredEndpoints({
+          startText: startText.value,
+          endText: endText.value,
+          timeZone: props.timeZone,
+          current,
+        });
   if (field === "duration") {
-    const current = cycleInterval();
     if (current === null) return;
     interval = intervalFromDuration(current, durationText.value);
   }

@@ -279,14 +279,34 @@ test("plan rename, accent, track delete confirm, cycle resize, and goal outcome 
   await expect
     .poll(async () => queryCycleStartMs(page))
     .toBe(Date.parse("2026-10-25T01:30:00.000Z"));
-  await start.fill("25 Oct 2026 · 02:30");
-  await start.blur();
-  await expect(cycle.getByRole("button", { name: /1st$/ })).toBeVisible();
-  await cycle.getByRole("button", { name: /1st$/ }).click();
+  const end = cycle.getByLabel("Cycle end");
+  await end.fill("27 Oct 2026 · 09:00");
+  await end.blur();
   await expect
     .poll(async () => queryCycleStartMs(page))
-    .toBe(Date.parse("2026-10-25T00:30:00.000Z"));
+    .toBe(Date.parse("2026-10-25T01:30:00.000Z"));
   await cycle.getByRole("button", { name: "Close" }).click();
+  await openTracks(page);
+  const tracksEnd = page
+    .locator("#tracks-panel")
+    .getByLabel(/Cycle end /)
+    .first();
+  const versionBeforeBlur = await page
+    .locator("#plan-detail")
+    .getAttribute("data-backlog-version");
+  await tracksEnd.focus();
+  await tracksEnd.blur();
+  await expect
+    .poll(async () => queryCycleStartMs(page))
+    .toBe(Date.parse("2026-10-25T01:30:00.000Z"));
+  await expect(page.locator("#plan-detail")).toHaveAttribute(
+    "data-backlog-version",
+    versionBeforeBlur ?? "",
+  );
+  await page
+    .locator("#tracks-panel")
+    .getByRole("button", { name: "Close" })
+    .click();
 
   await chooseAddGoalFromFab(page);
   const draft = page.locator("#goal-edit-modal");

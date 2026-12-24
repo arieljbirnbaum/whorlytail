@@ -140,6 +140,38 @@ export function intervalFromInstants(input: {
   return { startTime, endTime };
 }
 
+export function intervalKeepingStoredEndpoints(input: {
+  readonly startText: string;
+  readonly endText: string;
+  readonly timeZone: string;
+  readonly current: CycleInterval;
+}): CycleInterval | null {
+  const drafts = endpointDraftsFromInterval(input.current, input.timeZone);
+  if (drafts === null) {
+    return intervalFromEndpointText({
+      startText: input.startText,
+      endText: input.endText,
+      timeZone: input.timeZone,
+    });
+  }
+  const storedStart = resolveInstantMs(input.current.startTime);
+  const storedEnd = resolveInstantMs(input.current.endTime);
+  const startMs =
+    input.startText === drafts.start && storedStart !== null
+      ? storedStart
+      : parseCycleEndpoint(input.startText, input.timeZone);
+  const endMs =
+    input.endText === drafts.end && storedEnd !== null
+      ? storedEnd
+      : parseCycleEndEndpoint(input.endText, input.timeZone);
+  if (startMs === null || endMs === null) return null;
+  return intervalFromInstants({
+    startMs,
+    endMs,
+    timeZone: input.timeZone,
+  });
+}
+
 export function exclusiveEndFromStartStyleInstant(
   instantMs: number,
   timeZone: string,

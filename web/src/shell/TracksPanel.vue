@@ -18,6 +18,7 @@ import type { ViewActions } from "../ui/contract.ts";
 import {
   endpointDraftsFromInterval,
   intervalFromEndpointText,
+  intervalKeepingStoredEndpoints,
 } from "../ui/cycle-endpoints.ts";
 import { cycleSpanLabel, trackHeading } from "../ui/labels.ts";
 import ConfirmDeleteModal from "./ConfirmDeleteModal.vue";
@@ -170,11 +171,22 @@ function onRemoveCycle(cycle: string): void {
 function persistInterval(cycle: string): void {
   const draft = intervalDrafts[cycle];
   if (draft === undefined) return;
-  const interval = intervalFromEndpointText({
-    startText: draft.start,
-    endText: draft.end,
-    timeZone: props.timeZone,
-  });
+  const currentRow = props.tracks
+    .flatMap((row) => row.cycles)
+    .find((item) => item.cycle === cycle);
+  const interval =
+    currentRow === undefined
+      ? intervalFromEndpointText({
+          startText: draft.start,
+          endText: draft.end,
+          timeZone: props.timeZone,
+        })
+      : intervalKeepingStoredEndpoints({
+          startText: draft.start,
+          endText: draft.end,
+          timeZone: props.timeZone,
+          current: currentRow.interval,
+        });
   if (interval === null) {
     intervalErrors[cycle] = "Use dates like 15 Dec 2026 · 09:00.";
     return;

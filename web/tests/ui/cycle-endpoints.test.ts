@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resolveInstantMs } from "../../src/domain/datetime.ts";
 import {
+  endpointDraftsFromInterval,
   formatCycleEndEndpoint,
   formatCycleEndpoint,
   intervalFromEndpointText,
   intervalFromInstants,
+  intervalKeepingStoredEndpoints,
   parseCycleEndEndpoint,
   parseCycleEndpoint,
   wallInstantsForEndpoint,
@@ -94,4 +96,29 @@ test("fall-back DST lists both matching instants in order", () => {
   assert.equal(laterStart - earlierStart, 3_600_000);
   assert.equal("fixed" in earlier.startTime, true);
   assert.equal("fixed" in later.startTime, true);
+  const kept = intervalKeepingStoredEndpoints({
+    startText: "25 Oct 2026 · 02:30",
+    endText: "27 Oct 2026 · 09:00",
+    timeZone: zone,
+    current: later,
+  });
+  assert.notEqual(kept, null);
+  if (kept === null) return;
+  assert.equal(resolveInstantMs(kept.startTime), second.instantMs);
+  const drafts = endpointDraftsFromInterval(later, zone);
+  assert.notEqual(drafts, null);
+  if (drafts === null) return;
+  const unchanged = intervalKeepingStoredEndpoints({
+    startText: drafts.start,
+    endText: drafts.end,
+    timeZone: zone,
+    current: later,
+  });
+  assert.notEqual(unchanged, null);
+  if (unchanged === null) return;
+  assert.equal(resolveInstantMs(unchanged.startTime), second.instantMs);
+  assert.equal(
+    resolveInstantMs(unchanged.endTime),
+    second.instantMs + 3_600_000,
+  );
 });
