@@ -202,11 +202,11 @@ chmod +x "$start/bin/wrangler"
 test "$(cat "$rel_stamp")" = "$(cd "$out" && pwd)"
 python3 - <<'PY'
 from pathlib import Path
-text = Path("deploy/site/publish.sh").read_text()
+text = Path("deploy/site/pages-upload.sh").read_text()
 resolve = text.find("absolute.sh")
 change = text.find('cd "$output_real"')
 if resolve < 0 or change < 0 or resolve > change:
-    raise SystemExit("publish.sh resolves WRANGLER after it changes directory")
+    raise SystemExit("pages-upload.sh resolves WRANGLER after it changes directory")
 PY
 
 preview_dist=$work/preview-dist
