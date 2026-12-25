@@ -1,6 +1,6 @@
 # 06 · Sign-Off Reference Scenarios & Playwright Contract Matrix
 
-Each scenario maps to Storybook stories under **Reference Scenarios** in `web/stories/reference/scenarios.stories.ts`, and forms the baseline for later production Playwright coverage. Open Storybook with `npm run storybook` from `web/`. Sub-stories keep the viewport free of harness chrome: `S02b Now Off-screen`, `S07a Goal Detail`, `S07b Cycle Editor`, `S07c Plan Editor`, and `S10b Blast-Radius Delete`.
+Each scenario maps to Storybook stories under **Reference Scenarios** in `design/stories/reference/scenarios.stories.ts`, and forms the baseline for later production Playwright coverage. Open Storybook with `npm run storybook` from `design/`. Sub-stories keep the viewport free of harness chrome: `S02b Now Off-screen`, `S07a Goal Detail`, `S07b Cycle Editor`, `S07c Plan Editor`, and `S10b Blast-Radius Delete`.
 
 | ID | Story | Viewport(s) | What to Feel-Test & Assert |
 |---|---|---|---|

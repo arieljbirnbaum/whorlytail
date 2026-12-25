@@ -30,6 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.classify.outputs.code }}
+      web: ${{ steps.present.outputs.web }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +55,15 @@ jobs:
             head=$PUSH_SHA
           fi
           .github/scripts/classify-changes.sh "$EVENT_NAME" "$base" "$head" >> "$GITHUB_OUTPUT"
+
+      - id: present
+        run: |
+          set -euo pipefail
+          if [ -f web/package.json ]; then
+            echo "web=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "web=false" >> "$GITHUB_OUTPUT"
+          fi
 
   docs:
     name: docs
@@ -145,6 +155,7 @@ jobs:
         run: |
           mkdir -p artifact
           cp "$(cabal list-bin exe:whorlytail-server)" artifact/whorlytail-server
+          chmod +x artifact/whorlytail-server
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success() && github.event_name != 'push'
@@ -153,6 +164,10 @@ jobs:
           path: artifact/whorlytail-server
           if-no-files-found: error
           retention-days: 7
+
+      - name: Seed preview fixtures against the server
+        if: success() && github.event_name != 'push'
+        run: deploy/preview/check-seed-live.sh artifact/whorlytail-server
 
   architecture:
     name: architecture
@@ -480,10 +495,78 @@ jobs:
       - name: Check
         run: npm run check
 
+  design:
+    name: design
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: write
+    defaults:
+      run:
+        working-directory: design
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: design/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Format and lint
+        run: npm run check
+
+      - name: TypeScript standards
+        run: npm run lint:standards
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Install ripgrep
+        run: command -v rg >/dev/null || (sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ripgrep)
+
+      - name: Design language invariants
+        run: npm run lint:design
+
+      - name: Storybook
+        run: npm run build-storybook
+
+  wire:
+    name: wire fixtures
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: wire/package-lock.json
+
+      - name: Install
+        working-directory: wire
+        run: npm ci
+
+      - name: Wire schema fixtures
+        run: npm run check-fixtures
+        working-directory: wire
+
   web:
     name: web client
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # actions: write is the npm cache scope. contents stays read-only.
@@ -516,21 +599,8 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Install ripgrep
-        run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ripgrep
-
-      - name: Design language invariants
-        run: npm run lint:design
-
-      - name: Storybook
-        run: npm run build-storybook
-
       - name: Unit tests
         run: npm test
-
-      - name: Wire schema fixtures
-        if: success() && github.event_name != 'push'
-        run: npm run check-wire
 
       - name: Config writer
         run: |
@@ -604,7 +674,7 @@ jobs:
     needs:
       - changes
       - core
-    if: needs.changes.outputs.code == 'true' && github.event_name != 'push' && needs.core.result == 'success'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.web == 'true' && github.event_name != 'push' && needs.core.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -643,9 +713,6 @@ jobs:
           WHORLYTAIL_SERVER: ${{ github.workspace }}/artifact/whorlytail-server
           PLAYWRIGHT_PORT: "8443"
         run: npm run e2e:integration
-
-      - name: Seed preview fixtures against the server
-        run: deploy/preview/check-seed-live.sh artifact/whorlytail-server
 
   site:
     name: site publisher

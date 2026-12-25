@@ -3,9 +3,9 @@
 `publish.sh` uploads a built Storybook directory to the existing Cloudflare Pages project. It maps `CLOUDFLARE_STORYBOOK_PAGES_PROJECT` onto the shared Pages upload helper in `deploy/site/pages-upload.sh`. The project name, the account id, and the API token are environment variables. This tree does not contain them.
 
 ```sh
-(cd web && npm run build-storybook)
-# writes web/storybook-static
-deploy/storybook/publish.sh /path/to/wrangler web/storybook-static BRANCH COMMIT MESSAGE
+(cd design && npm run build-storybook)
+# writes design/storybook-static
+deploy/storybook/publish.sh /path/to/wrangler design/storybook-static BRANCH COMMIT MESSAGE
 ```
 
 The Storybook build uses Vite `base` `/`. `OUTPUT_DIR` must contain `index.html` and `iframe.html`. An assembled site directory is refused. `pages-upload.sh` then validates the Cloudflare settings, checks that the Pages production branch is `BRANCH`, and runs Wrangler. Wrangler is the executable from `deploy/site` (`npm ci` there installs the pinned version). A project that does not exist is not created. `BRANCH` must be the Pages production branch.
@@ -14,7 +14,7 @@ The public host is `whorlytail-storybook.ailurid.app`. The Pages project is a Di
 
 ## What CI runs
 
-Pushing the default branch runs the full [CI](../../.github/workflows/ci.yml) suite, including `npm run build-storybook` in the web job and this publish check. A pull request that only changes non-code paths skips the heavy CI jobs, including this check.
+Pushing the default branch runs the full [CI](../../.github/workflows/ci.yml) suite, including `npm run build-storybook` in the design job and this publish check. A pull request that only changes non-code paths skips the heavy CI jobs, including this check.
 
 [Publish Storybook](../../.github/workflows/publish-storybook.yml) runs on a push to the default branch that changes Storybook files or this publisher, and on `workflow_dispatch`. Docs under `docs/design/` are not Storybook build inputs and do not start this workflow. The job runs only when the ref is the repository's default branch. It publishes nothing unless the merged pull request into master that introduced the commit has a successful CI run on its head, and that head's tree is the commit's tree. The run is the newest `pull_request` or `workflow_dispatch` CI run of that head. A commit with no such pull request publishes nothing unless the newest `workflow_dispatch` CI run of that exact commit succeeded; the refusal says to dispatch CI on that commit. If master moved after that pull request's last CI run, the tree-equality gate fails and nothing is published. Recover with a fresh pull request CI run whose head tree matches the master commit, or with `workflow_dispatch` after that matching CI run exists. The workflow then builds Storybook again and runs `publish.sh`. The build is repeated here so the published files are produced at publish time and are not taken from a CI artifact.
 

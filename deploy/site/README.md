@@ -3,12 +3,12 @@
 `assemble.sh` builds the directory that is published. `publish.sh` uploads that directory to the existing Cloudflare Pages project. The project name, the account id, and the API token are environment variables. This tree does not contain them.
 
 ```sh
-deploy/site/assemble.sh site web/dist /path/to/output
-deploy/site/assemble-preview.sh web/dist /path/to/output SLUG
+deploy/site/assemble.sh site DIST_DIR /path/to/output
+deploy/site/assemble-preview.sh DIST_DIR /path/to/output SLUG
 deploy/site/publish.sh /path/to/wrangler /path/to/output BRANCH COMMIT MESSAGE MODE
 ```
 
-`assemble.sh` copies `site/` to the output root and `web/dist` to `app/`. `/` is the coming-soon page. `/app/` is the built client. `/app` redirects to `/app/`. `OUTPUT_DIR` must not already exist. The client's `config.json` is the one already written in `web/dist` by `web/write-config.sh`. The committed `web/public/config.json` stays empty. A run that is missing either page, or that would publish an empty config, writes nothing.
+`assemble.sh` copies `site/` to the output root and `DIST_DIR` to `app/`. `/` is the coming-soon page. `/app/` is the built client. `/app` redirects to `/app/`. `OUTPUT_DIR` must not already exist. The client's `config.json` is the one already written in `DIST_DIR`. While `web/` is absent, publish workflows skip and do not assemble a client tree. A run that is missing either page, or that would publish an empty config, writes nothing.
 
 `assemble-preview.sh` builds the path-prefixed preview tree: the client at `r/SLUG/app/`, a short root index that links there, and a matching redirect. The Vite build must have used `WHORLYTAIL_WEB_BASE=/r/SLUG/app/`. See [preview README](../preview/README.md).
 
@@ -18,9 +18,9 @@ deploy/site/publish.sh /path/to/wrangler /path/to/output BRANCH COMMIT MESSAGE M
 
 Pushing the default branch runs the full [CI](../../.github/workflows/ci.yml) suite, including this assembly check. That push does not publish. A pull request that only changes non-code paths skips the heavy CI jobs, including this assembly check.
 
-[Web client files](../../.github/workflows/web-client.yml) is `workflow_dispatch` only. It builds the client, writes `config.json`, and uploads the `whorlytail-web-dist` artifact. It does not check that CI succeeded, and it does not copy the files to a host.
+[Web client files](../../.github/workflows/web-client.yml) is `workflow_dispatch` only. When `web/` is present it builds the client, writes `config.json`, and uploads the `whorlytail-web-dist` artifact. When `web/` is absent it publishes nothing. It does not check that CI succeeded, and it does not copy the files to a host.
 
-[Publish site](../../.github/workflows/publish-site.yml) is `workflow_dispatch` only, and the job runs only when the selected ref is the repository's default branch. It publishes nothing unless the merged pull request into master that introduced the commit has a successful CI run on its head, and that head's tree is the commit's tree. The run is the newest `pull_request` or `workflow_dispatch` CI run of that head. The publish gate still reads those two events. A commit with no such pull request publishes nothing unless the newest `workflow_dispatch` CI run of that exact commit succeeded; the refusal says to dispatch CI on that commit. It then builds the client again with `WHORLYTAIL_WEB_BASE=/app/`, writes `dist/config.json` from the `server` environment, assembles the site, and runs `publish.sh` in production mode. The client build is repeated here so the published config is written at publish time and is not taken from a CI artifact.
+[Publish site](../../.github/workflows/publish-site.yml) is `workflow_dispatch` only, and the job runs only when the selected ref is the repository's default branch. When `web/` is absent it publishes nothing. It publishes nothing unless the merged pull request into master that introduced the commit has a successful CI run on its head, and that head's tree is the commit's tree. The run is the newest `pull_request` or `workflow_dispatch` CI run of that head. The publish gate still reads those two events. A commit with no such pull request publishes nothing unless the newest `workflow_dispatch` CI run of that exact commit succeeded; the refusal says to dispatch CI on that commit. It then builds the client again with `WHORLYTAIL_WEB_BASE=/app/`, writes `dist/config.json` from the `server` environment, assembles the site, and runs `publish.sh` in production mode. The client build is repeated here so the published config is written at publish time and is not taken from a CI artifact.
 
 [Publish site preview](../../.github/workflows/publish-preview.yml) and [Preview pull request](../../.github/workflows/preview-pr.yml) are documented under [preview README](../preview/README.md).
 

@@ -3,7 +3,7 @@
  * Validates wire fixtures, web protocol request builders, and stub samples
  * against the sealed JSON Schemas under wire/schema. Drift fails the process.
  */
-import { readFile, readdir } from "node:fs/promises";
+import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
@@ -13,8 +13,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
 const schemaDir = path.join(here, "schema");
 const fixturesDir = path.join(here, "fixtures");
+const webProtocolDir = path.join(root, "web", "src", "protocol");
 
-const require = createRequire(path.join(root, "web", "package.json"));
+const require = createRequire(import.meta.url);
 const Ajv2020 = require("ajv/dist/2020.js").default;
 const addFormats = require("ajv-formats");
 
@@ -123,15 +124,24 @@ async function validateFixtureFile(fileName) {
   return count;
 }
 
+async function webProtocolPresent() {
+  try {
+    await access(path.join(webProtocolDir, "account.ts"));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function validateProtocolBuilders() {
   const account = await import(
-    pathToFileURL(path.join(root, "web", "src", "protocol", "account.ts")).href
+    pathToFileURL(path.join(webProtocolDir, "account.ts")).href
   );
   const plans = await import(
-    pathToFileURL(path.join(root, "web", "src", "protocol", "plans.ts")).href
+    pathToFileURL(path.join(webProtocolDir, "plans.ts")).href
   );
   const backlog = await import(
-    pathToFileURL(path.join(root, "web", "src", "protocol", "backlog.ts")).href
+    pathToFileURL(path.join(webProtocolDir, "backlog.ts")).href
   );
 
   const checks = [
@@ -323,7 +333,12 @@ async function main() {
   await loadSchemas();
   const requestCount = await validateFixtureFile("requests.json");
   const responseCount = await validateFixtureFile("responses.json");
-  const protocolCount = await validateProtocolBuilders();
+  let protocolCount = 0;
+  if (await webProtocolPresent()) {
+    protocolCount = await validateProtocolBuilders();
+  } else {
+    console.log("web protocol builders skipped; web/ is absent");
+  }
   const stubCount = await validateStubSamples();
   console.log(
     `validated fixtures requests=${requestCount} responses=${responseCount} protocol=${protocolCount} stub=${stubCount}`,

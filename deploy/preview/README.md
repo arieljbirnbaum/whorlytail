@@ -52,7 +52,8 @@ left unpublished so it cannot replace the shared preview site.
 The workflow file that handles `workflow_run` is the copy on the default branch.
 Scripts that SSH, seed, or publish therefore come from the default-branch
 checkout. The web client is built from the pull request head SHA
-(`github.event.workflow_run.head_sha`). After a successful publish the workflow
+(`github.event.workflow_run.head_sha`). When that head has no `web/package.json`,
+the job publishes nothing. After a successful publish the workflow
 posts or updates one sticky comment marked `<!-- whorlytail-preview -->` with
 the preview URL, the deployed commit, whether the preview server binary was
 updated or reused, and a demo-account dataset note. The comment never includes
@@ -183,7 +184,7 @@ not touch production paths unless the environment points there by mistake.
 | `verify-cookie-login.mjs` | Playwright cookie log-in against a live site/API (for agents that can pass Cloudflare). Password on stdin; writes screenshots. |
 | `ci-verify.sh` | Idempotent delete of `demo`, on-host seed, loopback cookie proof; writes report + password file for a separate SPA screenshot step. Uses `DEMO_PASSWORD` when set. |
 | `pr-comment.sh` | Post or replace the sticky `<!-- whorlytail-preview -->` pull request comment. |
-| `check-seed-live.sh` | Start a throwaway local server and run `seed-fixtures.py` against it. CI's web-integration job runs this. |
+| `check-seed-live.sh` | Start a throwaway local server and run `seed-fixtures.py` against it. CI's core job runs this after the server build. |
 | `check.sh` | Local refusals only; no SSH and no network. |
 
 Export the same SSH and service variables the preview deploy uses (or write them
