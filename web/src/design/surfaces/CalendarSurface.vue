@@ -33,7 +33,9 @@ const nowVisible = ref(!props.nowOffscreen);
 const nowDir = ref<"up" | "down">(props.nowOffscreen ? "up" : "down");
 const scrollTop = ref(0);
 const hudLeft = ref(8);
+const userMovedScroll = ref(false);
 let resizeObserver: ResizeObserver | null = null;
+let placingScroll = false;
 
 const tracks = computed(() =>
   props.tracks.filter((track) => track.visibility !== "hide"),
@@ -130,20 +132,32 @@ function jumpToNow(): void {
   refreshNowVisibility();
 }
 
-async function placeInitialScroll(): Promise<void> {
-  await nextTick();
-  const node = scroller.value;
-  if (node === null) return;
-  if (node.clientHeight === 0) {
+async function waitForScrollerHeight(node: HTMLElement): Promise<void> {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    if (node.clientHeight > 0) return;
     await new Promise<void>((resolve) => {
       requestAnimationFrame(() => resolve());
     });
   }
+}
+
+async function placeInitialScroll(): Promise<void> {
+  await nextTick();
+  const node = scroller.value;
+  if (node === null) return;
+  await waitForScrollerHeight(node);
+  placingScroll = true;
   if (props.nowOffscreen) {
     node.scrollTop = nowLineTop + 72;
   } else {
-    node.scrollTop = Math.max(0, nowLineTop - node.clientHeight * 0.62);
+    node.scrollTop = Math.max(0, nowLineTop - node.clientHeight / 2);
   }
+  refreshNowVisibility();
+  placingScroll = false;
+}
+
+function onCalendarScroll(): void {
+  if (!placingScroll) userMovedScroll.value = true;
   refreshNowVisibility();
 }
 
@@ -152,6 +166,10 @@ onMounted(async () => {
   const node = scroller.value;
   if (node === null) return;
   resizeObserver = new ResizeObserver(() => {
+    if (!userMovedScroll.value) {
+      void placeInitialScroll();
+      return;
+    }
     refreshNowVisibility();
   });
   resizeObserver.observe(node);
@@ -168,7 +186,7 @@ onUnmounted(() => {
     <section
       ref="scroller"
       class="wt-calendar"
-      @scroll="refreshNowVisibility"
+      @scroll="onCalendarScroll"
     >
       <div class="wt-tracks" :style="{ height: `${canvasHeight}px` }">
         <p v-if="tracks.length === 0" class="wt-empty">
@@ -216,7 +234,7 @@ onUnmounted(() => {
           >
             <span class="wt-cycle-head">
               <h3>{{ cycle.title }}</h3>
-              <p>{{ cycle.when }}</p>
+              <p v-if="cycle.when !== cycle.title">{{ cycle.when }}</p>
             </span>
             <ul>
               <li v-for="goal in cycle.goals" :key="goal">

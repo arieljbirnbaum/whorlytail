@@ -27,6 +27,7 @@ import WtIcon from "../design/ui/WtIcon.vue";
 import WtToast from "../design/ui/WtToast.vue";
 import WtTopBar from "../design/ui/WtTopBar.vue";
 import { resolveInstantMs } from "../domain/datetime.ts";
+import type { DependencyEdge } from "../domain/dependencies.ts";
 import {
   browserPlanVisibilityStorage,
   loadPlanVisibility,
@@ -96,7 +97,9 @@ const surface = ref<"calendar" | "focus" | "review">("calendar");
 const selectedCycleId = ref<string | null>(null);
 const selectedGoalId = ref<string | null>(null);
 const modal = ref<"none" | "goal" | "cycle">("none");
-const logOpen = ref(true);
+const logOpen = ref(!mobile.value);
+const leftDrawer = ref(false);
+const rightDrawer = ref(false);
 const chronoPeek = ref(0);
 const wrapNotes = ref("");
 const visibilityEpoch = ref(0);
@@ -141,6 +144,15 @@ const trayGoals = computed(() =>
     nowMs: nowMs.value,
   }),
 );
+const trayBlocks = computed((): DependencyEdge[] => {
+  const edges: DependencyEdge[] = [];
+  for (const board of calendarBoards.value) {
+    for (const edge of board.blocks) {
+      edges.push(edge);
+    }
+  }
+  return edges;
+});
 const focusGoals = computed(() =>
   focusGoalsFromBoards({
     boards: calendarBoards.value,
@@ -287,8 +299,18 @@ const reviewHeading = computed(() => {
 function syncMobile(): void {
   if (media === null) return;
   const next = media.matches;
-  if (next && !mobile.value) trayOpen.value = false;
-  if (!next) trayOpen.value = true;
+  if (next && !mobile.value) {
+    trayOpen.value = false;
+    logOpen.value = false;
+    leftDrawer.value = false;
+    rightDrawer.value = false;
+  }
+  if (!next) {
+    trayOpen.value = true;
+    logOpen.value = true;
+    leftDrawer.value = false;
+    rightDrawer.value = false;
+  }
   mobile.value = next;
 }
 
@@ -552,6 +574,7 @@ watch(mode, (next) => {
             <BacklogTray
               v-if="!mobile || trayOpen"
               :goals="trayGoals"
+              :blocks="trayBlocks"
               :query="searchQuery"
               :tray-open="trayOpen"
               :mobile="mobile"
@@ -581,9 +604,10 @@ watch(mode, (next) => {
           </template>
           <template v-else-if="surface === 'focus'">
             <ChronographRail
+              v-if="!mobile || leftDrawer"
               :tracks="tracks"
               :mobile="mobile"
-              :left-drawer="true"
+              :left-drawer="leftDrawer"
               :chrono-peek="chronoPeek"
               @update:chrono-peek="chronoPeek = $event"
             />
@@ -594,13 +618,49 @@ watch(mode, (next) => {
               @toggle-state="ignoreGoalToggle"
             />
             <CycleLogRail
-              v-if="logOpen"
+              v-if="(!mobile && logOpen) || rightDrawer"
               :logs="[]"
-              :open="logOpen"
+              :open="logOpen || rightDrawer"
               :mobile="mobile"
-              @close="logOpen = false"
+              @close="logOpen = false; rightDrawer = false"
               @add-log="ignoreLogAdd"
             />
+            <button
+              v-if="mobile"
+              type="button"
+              class="wt-drawer-handle wt-drawer-left"
+              :data-open="leftDrawer ? 'true' : 'false'"
+              :aria-label="leftDrawer ? 'Close Chronograph' : 'Open Chronograph'"
+              :aria-expanded="leftDrawer ? 'true' : 'false'"
+              @click="leftDrawer = !leftDrawer"
+            >
+              <WtIcon name="chevron" :size-px="12" />
+            </button>
+            <button
+              v-if="mobile && !rightDrawer"
+              type="button"
+              class="wt-drawer-handle wt-drawer-right"
+              aria-label="Open Cycle Log"
+              @click="rightDrawer = true"
+            >
+              <WtIcon name="chevron" :size-px="12" />
+            </button>
+            <button
+              v-if="mobile && (leftDrawer || rightDrawer)"
+              type="button"
+              class="wt-drawer-scrim"
+              aria-label="Close Focus drawer"
+              @click="leftDrawer = false; rightDrawer = false"
+            />
+            <button
+              v-if="!mobile && !logOpen"
+              type="button"
+              class="wt-drawer-handle wt-drawer-right"
+              aria-label="Open Cycle Log"
+              @click="logOpen = true"
+            >
+              <WtIcon name="chevron" :size-px="12" />
+            </button>
           </template>
           <ReviewSurface
             v-else

@@ -3,6 +3,15 @@
   flex: 0 0 auto;
 }
 
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--wt-primary);
+  outline-offset: 2px;
+}
+
 .wt-topbar {
   position: sticky;
   top: 0;

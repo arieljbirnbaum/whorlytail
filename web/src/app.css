@@ -106,7 +106,15 @@ button.primary-act:hover {
 }
 
 button[aria-current="true"] {
-  outline: 2px solid var(--wt-ink);
+  box-shadow: inset 0 0 0 1px var(--wt-primary);
+}
+
+.wt-plans-menu button:focus {
+  outline: none;
+}
+
+.wt-plans-menu button:focus-visible {
+  outline: 2px solid var(--wt-primary);
   outline-offset: 2px;
 }
 
@@ -1697,6 +1705,10 @@ body:has(#goal-edit-modal) .plan-board-canvas,
   font: inherit;
   cursor: pointer;
   text-align: left;
+}
+
+.wt-plan-open:focus {
+  outline: none;
 }
 
 .wt-plan-open:focus-visible {

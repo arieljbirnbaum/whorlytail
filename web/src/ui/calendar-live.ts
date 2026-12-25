@@ -33,6 +33,7 @@ import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { WireTrackRow } from "../domain/tracks.ts";
 import type { PlanVisibility } from "../persist/plan-visibility.ts";
 import {
+  chronometerTrackLabel,
   cycleSpanLabel,
   formatTrackScaleLabel,
   remainingTimeLabel,
@@ -294,7 +295,7 @@ function cyclesForTrack(input: {
       bounds.endMs <= input.nowMs && !input.finished.has(cycle.cycle);
     cycles.push({
       id: cycle.cycle,
-      title: cycleSpanLabel({
+      title: chronometerTrackLabel({
         startMs: bounds.startMs,
         endMs: bounds.endMs,
         timeZone: input.timeZone,

@@ -17,6 +17,7 @@ import WtBanner from "../../src/design/ui/WtBanner.vue";
 import WtIcon from "../../src/design/ui/WtIcon.vue";
 import WtToast from "../../src/design/ui/WtToast.vue";
 import WtTopBar from "../../src/design/ui/WtTopBar.vue";
+import type { DependencyEdge } from "../../src/domain/dependencies.ts";
 import type { ModalId, ScenarioId } from "./model.ts";
 import {
   addLog,
@@ -85,6 +86,10 @@ onUnmounted(() => {
 
 const tracks = computed(() => calendarTracks(store));
 const trayGoals = computed(() => visibleGoals(store));
+const trayBlocks: readonly DependencyEdge[] = [
+  { blocker: "g5", blocked: "g1" },
+  { blocker: "g2", blocked: "g3" },
+];
 const chronoUnfinishedPip = computed(() => {
   if (!store.layout.mobile || store.leftDrawer) return false;
   const visible = new Set(
@@ -265,6 +270,7 @@ function onAddLog(body: string): void {
         <BacklogTray
           v-if="!store.layout.mobile || store.trayOpen"
           :goals="trayGoals"
+          :blocks="trayBlocks"
           :query="store.query"
           :tray-open="store.trayOpen"
           :mobile="store.layout.mobile"
@@ -294,6 +300,7 @@ function onAddLog(body: string): void {
       </template>
       <template v-else-if="store.surface === 'focus'">
         <ChronographRail
+          v-if="!store.layout.mobile || store.leftDrawer"
           :tracks="tracks"
           :mobile="store.layout.mobile"
           :left-drawer="store.leftDrawer"

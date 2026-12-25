@@ -28,11 +28,13 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
+  overflow-x: auto;
   background: var(--wt-canvas);
 }
 
 .wt-tracks {
   display: flex;
+  width: max-content;
   min-width: max-content;
   position: relative;
   padding-top: 8px;
@@ -66,7 +68,9 @@
 
 .wt-track {
   position: relative;
+  flex: 0 0 196px;
   width: 196px;
+  min-width: 196px;
   border-right: 1px solid var(--wt-gridline);
   padding: 10px 8px 24px;
 }
@@ -78,12 +82,14 @@
 .wt-track-label {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 5;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 0;
-  background: var(--wt-canvas);
+  margin: -10px -8px 8px;
+  padding: 8px 8px 6px;
+  background: var(--wt-surface);
+  border-bottom: 1px solid var(--wt-border);
   font-family: var(--wt-font-ui);
   font-size: var(--wt-text-xs);
   font-weight: 800;
@@ -106,9 +112,10 @@
   position: absolute;
   left: 60px;
   right: 8px;
+  z-index: 1;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   justify-content: flex-start;
   padding: 8px;
   border-radius: var(--wt-radius-md);
@@ -127,10 +134,23 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
+  width: 100%;
   max-width: 100%;
   padding-bottom: 2px;
   background: inherit;
+}
+
+.wt-cycle h3,
+.wt-cycle p,
+.wt-cycle li {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.wt-cycle li {
+  min-width: 0;
+  white-space: normal;
 }
 
 .wt-cycle[data-unfinished="true"] {
@@ -154,6 +174,7 @@
   margin: 4px 0 0;
   padding: 0;
   list-style: none;
+  width: 100%;
   max-width: 100%;
   overflow: hidden;
 }
@@ -236,6 +257,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
   z-index: var(--wt-z-drawer);
 }
 
@@ -413,21 +435,22 @@
 
 .wt-blocks {
   position: absolute;
-  right: 4px;
-  top: 48px;
-  width: 40px;
-  height: 240px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   color: var(--wt-primary);
   opacity: 0.72;
   pointer-events: none;
-  overflow: visible;
+  overflow: hidden;
   z-index: 2;
 }
 
 .wt-chrono {
   box-sizing: border-box;
   width: auto;
-  flex: 0 0 auto;
+  max-width: min(32rem, 42vw);
+  flex: 0 1 auto;
+  min-width: 0;
   border-right: 1px solid var(--wt-border);
   background: var(--wt-canvas);
   overflow: auto;
@@ -559,8 +582,8 @@
 }
 
 .wt-focus {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 22rem;
+  min-width: 22rem;
   overflow: auto;
   padding: var(--wt-space-4);
 }
@@ -611,6 +634,7 @@
 
 .wt-log {
   box-sizing: border-box;
+  flex: 0 0 280px;
   width: 280px;
   min-width: 0;
   max-width: 280px;
@@ -908,7 +932,7 @@
 .wt-drawer-handle {
   position: absolute;
   top: 42%;
-  z-index: calc(var(--wt-z-drawer) + 1);
+  z-index: calc(var(--wt-z-drawer) + 4);
   width: var(--wt-drawer-handle-w);
   height: var(--wt-drawer-handle-h);
   display: inline-flex;
@@ -981,13 +1005,7 @@
 }
 
 .wt-app[data-mobile="true"] .wt-chrono {
-  box-sizing: border-box;
-  width: 136px;
-  max-width: 136px;
-  overflow: visible;
-  padding-left: 8px;
-  position: relative;
-  z-index: 1;
+  display: none;
 }
 
 .wt-app[data-mobile="true"] .wt-chrono-track {
@@ -1025,6 +1043,7 @@
 }
 
 .wt-app[data-mobile="true"] .wt-chrono[data-pulled="true"] {
+  display: block;
   position: absolute;
   top: 0;
   left: 0;
@@ -1036,9 +1055,9 @@
   z-index: calc(var(--wt-z-drawer) + 2);
 }
 
-.wt-app[data-mobile="true"] .wt-chrono[data-empty="true"] {
-  width: 136px;
-  min-width: 136px;
+.wt-app[data-mobile="true"] .wt-chrono[data-empty="true"][data-pulled="true"] {
+  width: min(280px, 86%);
+  min-width: 0;
 }
 
 .wt-app[data-mobile="true"] .wt-now-hud {
@@ -1047,7 +1066,9 @@
 }
 
 .wt-app[data-mobile="true"] .wt-track {
-  width: 148px;
+  flex-basis: 176px;
+  width: 176px;
+  min-width: 176px;
 }
 
 .wt-app[data-mobile="true"] .wt-log[data-mobile="true"] {
@@ -1062,8 +1083,11 @@
 .wt-app[data-mobile="true"] .wt-focus {
   position: relative;
   z-index: 2;
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
   background: var(--wt-canvas);
-  padding: 12px 40px 12px 8px;
+  padding: 12px 36px;
 }
 
 .wt-app[data-mobile="true"] .wt-focus-row {

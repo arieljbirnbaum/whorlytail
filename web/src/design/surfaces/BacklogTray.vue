@@ -1,12 +1,22 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+} from "vue";
+import type { DependencyEdge } from "../../domain/dependencies.ts";
 import type { GoalView } from "../model.ts";
+import { type TrayArc, type TrayCardBox, trayArcs } from "../tray-arcs.ts";
 import WtIcon from "../ui/WtIcon.vue";
 import WtSparkBeacon from "../ui/WtSparkBeacon.vue";
 import WtStateGlyph from "../ui/WtStateGlyph.vue";
 
 const props = defineProps<{
   goals: ReadonlyArray<GoalView>;
+  blocks: ReadonlyArray<DependencyEdge>;
   query: string;
   trayOpen: boolean;
   mobile: boolean;
@@ -23,6 +33,11 @@ const emit = defineEmits<{
 
 const searchOpen = ref(props.query.length > 0);
 const searchInput = ref<HTMLInputElement | null>(null);
+const trayBody = ref<HTMLElement | null>(null);
+const arcs = ref<TrayArc[]>([]);
+const arcWidth = ref(0);
+const arcHeight = ref(0);
+let resizeObserver: ResizeObserver | null = null;
 
 const visible = computed(() => {
   const needle = props.query.trim().toLowerCase();
@@ -49,6 +64,58 @@ function onQuery(event: Event): void {
   if (!(target instanceof HTMLInputElement)) return;
   emit("update:query", target.value);
 }
+
+function measureArcs(): void {
+  const body = trayBody.value;
+  if (body === null) {
+    arcs.value = [];
+    return;
+  }
+  const bodyBox = body.getBoundingClientRect();
+  const cards = new Map<string, TrayCardBox>();
+  for (const node of body.querySelectorAll("[data-goal-id]")) {
+    if (!(node instanceof HTMLElement)) continue;
+    const goalId = node.dataset.goalId;
+    if (goalId === undefined || goalId.length === 0) continue;
+    const box = node.getBoundingClientRect();
+    cards.set(goalId, {
+      right: box.right - bodyBox.left + body.scrollLeft,
+      midY: box.top - bodyBox.top + body.scrollTop + box.height / 2,
+    });
+  }
+  const width = Math.max(body.clientWidth, 1);
+  const height = Math.max(body.scrollHeight, body.clientHeight, 1);
+  const gutterX = Math.max(8, width - 14);
+  arcWidth.value = width;
+  arcHeight.value = height;
+  arcs.value = trayArcs({
+    edges: props.blocks,
+    cards,
+    gutterX,
+    maxX: width - 6,
+  });
+}
+
+onMounted(async () => {
+  await nextTick();
+  measureArcs();
+  const body = trayBody.value;
+  if (body === null) return;
+  resizeObserver = new ResizeObserver(() => {
+    measureArcs();
+  });
+  resizeObserver.observe(body);
+});
+
+onUnmounted(() => {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+});
+
+watch([visible, () => props.blocks], async () => {
+  await nextTick();
+  measureArcs();
+});
 </script>
 
 <template>
@@ -99,7 +166,11 @@ function onQuery(event: Event): void {
         </div>
       </div>
     </header>
-    <div class="wt-tray-body">
+    <div
+      ref="trayBody"
+      class="wt-tray-body"
+      @scroll="measureArcs"
+    >
       <p v-if="visible.length === 0" class="wt-empty">
         <strong>No goals yet</strong>
         Goals here can be dragged onto any cycle.
@@ -108,6 +179,7 @@ function onQuery(event: Event): void {
         v-for="goal in visible"
         :key="goal.id"
         class="wt-goal"
+        :data-goal-id="goal.id"
         :data-queued="goal.queued ? 'true' : 'false'"
       >
         <div class="wt-goal-row">
@@ -127,13 +199,17 @@ function onQuery(event: Event): void {
         <span v-if="goal.queued" class="wt-tag">Queued locally</span>
       </article>
       <svg
-        v-if="visible.length > 1"
+        v-if="arcs.length > 0"
         class="wt-blocks"
-        viewBox="0 0 40 240"
+        :viewBox="`0 0 ${arcWidth} ${arcHeight}`"
+        :width="arcWidth"
+        :height="arcHeight"
         aria-hidden="true"
       >
         <path
-          d="M8 16 C 34 64, 34 168, 8 216"
+          v-for="arc in arcs"
+          :key="arc.key"
+          :d="arc.d"
           fill="none"
           stroke="currentColor"
           stroke-dasharray="3 5"

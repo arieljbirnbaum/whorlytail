@@ -111,4 +111,7 @@ test("calendar tracks include live cycles from a plan board", () => {
   assert.notEqual(cycle, undefined);
   if (cycle === undefined) return;
   assert.deepEqual(cycle.goals, ["Alpha"]);
+  assert.equal(cycle.title, "15–21 Jun");
+  assert.equal(cycle.when, "Week of 15 Jun");
+  assert.notEqual(cycle.title, cycle.when);
 });
