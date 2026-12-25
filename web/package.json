@@ -16,13 +16,13 @@
     "format": "biome format --write .",
     "check": "biome check .",
     "lint:standards": "eslint .",
-    "test": "node --experimental-strip-types --test tests/domain/*.test.ts tests/model/*.test.ts tests/protocol/*.test.ts tests/app/*.test.ts tests/scene/*.test.ts tests/ui/*.test.ts tests/receipt.test.ts",
+    "test": "node --experimental-strip-types --test tests/domain/*.test.ts tests/model/*.test.ts tests/protocol/*.test.ts tests/app/*.test.ts tests/ui/*.test.ts tests/receipt.test.ts",
     "e2e": "PLAYWRIGHT_PORT=8443 playwright test",
     "e2e:integration": "PLAYWRIGHT_PORT=8443 playwright test -c playwright.integration.config.ts",
     "check-wire": "node --experimental-strip-types ../wire/check-fixtures.mjs",
     "storybook": "STORYBOOK=1 storybook dev -p 6006",
     "build-storybook": "STORYBOOK=1 storybook build",
-    "lint:design": "bash ../scripts/check-design-invariants.sh src && bash ../scripts/check-design-invariants.sh stories && bash ../scripts/check-design-invariants.sh .storybook"
+    "lint:design": "bash ../scripts/check-design-invariants.sh src && bash ../scripts/check-design-invariants.sh stories && bash ../scripts/check-design-invariants.sh .storybook && bash ../scripts/check-ui-source.sh"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
@@ -46,7 +46,6 @@
     "@tiptap/core": "^3.35.2",
     "@tiptap/pm": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
-    "pixi.js": "^8.23.0",
     "ts-pattern": "^5.9.2",
     "vue": "^3.5.47",
     "zod": "^4.6.7"

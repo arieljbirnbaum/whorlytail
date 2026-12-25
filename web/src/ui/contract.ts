@@ -118,6 +118,9 @@ export type View = {
   setQueuedGoals(goals: ReadonlySet<string>): void;
   paintPlans(plans: readonly PlanRecord[], openPlan: string | null): void;
   showPlan(plan: PlanRecord | null, phase: PlanPhase): void;
+  paintCalendarBoards(
+    boards: readonly import("./calendar-live.ts").CalendarBoard[],
+  ): void;
   paintGoals(
     goals: ReadonlyMap<string, GoalRecord>,
     blocks: readonly DependencyEdge[],

@@ -186,7 +186,12 @@ export async function hydrateSession(
   const listed = await pullPlans(session, sink, session.plans.version);
   if (session.disposed || !listed) return;
   const loaded = session.loaded;
-  if (loaded === null) return;
+  if (loaded === null) {
+    const first = session.plans.plans[0];
+    if (first === undefined) return;
+    await loadPlan(session, sink, first.plan);
+    return;
+  }
   await pullBacklog(session, sink, loaded, loaded.backlog.version);
 }
 

@@ -522,6 +522,9 @@ jobs:
       - name: Design language invariants
         run: npm run lint:design
 
+      - name: UI source of truth
+        run: bash ../scripts/check-ui-source.sh
+
       - name: Storybook
         run: npm run build-storybook
 

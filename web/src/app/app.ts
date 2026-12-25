@@ -12,12 +12,15 @@ import {
   logInBody,
   logOutBody,
   postSessionRpc,
+  queryPlanSnapshot,
   queryProfile,
+  recordsFromWire,
   requestEmailChangeBody,
   requestPasswordResetBody,
   signUpBody,
   verifyEmailBody,
 } from "../protocol/index.ts";
+import type { CalendarBoard } from "../ui/calendar-live.ts";
 import type { View } from "../ui/contract.ts";
 import { messageFor } from "./messages.ts";
 import {
@@ -45,6 +48,8 @@ export class ClientApp {
   private loadBusy = false;
   private bootHeld = false;
   private loadFailed = false;
+  private calendarBusy = false;
+  private calendarQueued = false;
 
   constructor(
     private readonly config: ClientConfig,
@@ -624,6 +629,7 @@ export class ClientApp {
         emptyReviewPlanNotes(),
         null,
       );
+      this.view.paintCalendarBoards([]);
       return;
     }
     const selected = selectedPlan(session);
@@ -682,6 +688,50 @@ export class ClientApp {
         timeZone,
       );
     }
+    this.kickCalendar(session);
+  }
+
+  private kickCalendar(session: Session): void {
+    if (this.calendarBusy) {
+      this.calendarQueued = true;
+      return;
+    }
+    this.calendarBusy = true;
+    void this.loadCalendar(session).finally(() => {
+      this.calendarBusy = false;
+      if (!this.calendarQueued) return;
+      this.calendarQueued = false;
+      const current = this.session;
+      if (current !== null) this.kickCalendar(current);
+    });
+  }
+
+  private async loadCalendar(session: Session): Promise<void> {
+    const plans = paintedPlans(session);
+    const boards: CalendarBoard[] = [];
+    for (const plan of plans) {
+      if (!hasConfirmedPlan(session.plans, plan.plan)) continue;
+      const read = await retryNetworkFailure(
+        () => queryPlanSnapshot(session.config.apiOrigin, plan.plan, null),
+        NETWORK_RETRY_DELAY_MS,
+      );
+      if (this.session !== session || session.disposed) return;
+      if (read.kind !== "ok") continue;
+      if (read.value.kind !== "snapshot") continue;
+      const snapshot = read.value.snapshot;
+      boards.push({
+        plan,
+        goals: recordsFromWire(snapshot.goals),
+        tracks: snapshot.tracks,
+        schedule: snapshot.schedule,
+        parents: snapshot.parents,
+        dues: snapshot.dues,
+        cycleReviews: snapshot.cycleReviews,
+        goalOutcomes: snapshot.goalOutcomes,
+      });
+    }
+    if (this.session !== session) return;
+    this.view.paintCalendarBoards(boards);
   }
 }
 

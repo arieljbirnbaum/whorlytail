@@ -1,13 +1,7 @@
 import { type ComputedRef, computed, type Ref, ref } from "vue";
-import { planAccentOverride } from "../design/plan-accent.ts";
 import type { PlanAccentId } from "../design/tokens.ts";
-import {
-  boardHasNoCycles,
-  emptyTracksBesidePopulated,
-} from "../domain/board-empty.ts";
 import type { DependencyEdge } from "../domain/dependencies.ts";
 import { type DoExperiments, initialDoExperiments } from "../domain/do.ts";
-import { reviewableCycles } from "../domain/focus.ts";
 import type { GoalRecord } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
 import type { PlanRecord } from "../domain/plans.ts";
@@ -28,8 +22,7 @@ import {
   browserPlanAccentStorage,
   loadPlanAccent,
 } from "../persist/plan-accent.ts";
-import type { BoardPaintInput } from "../scene/board.ts";
-import { matchingGoalIds } from "../scene/tray-layout.ts";
+import type { CalendarBoard } from "./calendar-live.ts";
 import type { NoticeTone, PlanPhase } from "./contract.ts";
 import { cyclePlaceLabel } from "./labels.ts";
 
@@ -71,17 +64,14 @@ export type UiModel = {
   readonly schedule: Ref<readonly SchedulePlacement[]>;
   readonly dues: Ref<readonly DueRow[]>;
   readonly timeZone: Ref<string | null>;
-  readonly boardPaint: ComputedRef<BoardPaintInput | null>;
+  readonly calendarBoards: Ref<readonly CalendarBoard[]>;
   readonly planReady: ComputedRef<boolean>;
-  readonly showBoardEmpty: ComputedRef<boolean>;
-  readonly showEmptyTrackHints: ComputedRef<boolean>;
-  readonly emptyTracks: ComputedRef<readonly WireTrackRow[]>;
-  readonly boardEmptyCopy: ComputedRef<string>;
   readonly reviewHeading: ComputedRef<string>;
   readonly finishedCycles: ComputedRef<ReadonlySet<string>>;
   readonly goalCount: ComputedRef<number>;
   readonly searchMatches: ComputedRef<readonly string[]>;
   readonly searchFocusGoal: ComputedRef<string | null>;
+  setCalendarBoards(boards: readonly CalendarBoard[]): void;
   readonly undoStack: UndoStack;
   readonly canUndo: ComputedRef<boolean>;
   readonly canRedo: ComputedRef<boolean>;
@@ -138,6 +128,7 @@ export function createUiModel(): UiModel {
   const schedule = ref<readonly SchedulePlacement[]>([]);
   const dues = ref<readonly DueRow[]>([]);
   const timeZone = ref<string | null>(null);
+  const calendarBoards = ref<readonly CalendarBoard[]>([]);
   const undoStack = new UndoStack();
   const undoEpoch = ref(0);
   let hintTimer: ReturnType<typeof setTimeout> | null = null;
@@ -162,13 +153,15 @@ export function createUiModel(): UiModel {
 
   const goalCount = computed(() => goals.value.size);
 
-  const searchMatches = computed((): readonly string[] =>
-    matchingGoalIds({
-      goals: goals.value,
-      schedule: schedule.value,
-      query: searchQuery.value,
-    }),
-  );
+  const searchMatches = computed((): readonly string[] => {
+    const needle = searchQuery.value.trim().toLowerCase();
+    if (needle.length === 0) return [];
+    const matches: string[] = [];
+    for (const [id, record] of goals.value) {
+      if (record.title.toLowerCase().includes(needle)) matches.push(id);
+    }
+    return matches;
+  });
 
   const searchFocusGoal = computed((): string | null => {
     const matches = searchMatches.value;
@@ -183,59 +176,6 @@ export function createUiModel(): UiModel {
   const finishedCycles = computed(
     (): ReadonlySet<string> => finishedCycleIds(reviewNotes.value),
   );
-
-  const boardPaint = computed((): BoardPaintInput | null => {
-    const zone = timeZone.value;
-    if (!planReady.value || zone === null) return null;
-    const reviewable = new Set(
-      reviewableCycles({
-        tracks: tracks.value,
-        schedule: schedule.value,
-        goals: goals.value,
-        nowMs: Date.now(),
-        finishedCycles: finishedCycles.value,
-      }).map((entry) => entry.cycle),
-    );
-    const openPlan = plan.value;
-    if (openPlan === null) return null;
-    return {
-      planId: openPlan.plan,
-      planAccent: planAccentOverride(openPlan.plan, planAccents.value),
-      goals: goals.value,
-      blocks: blocks.value,
-      parents: parents.value,
-      tracks: tracks.value,
-      schedule: schedule.value,
-      dues: dues.value,
-      timeZone: zone,
-      nowMs: Date.now(),
-      searchQuery: searchQuery.value,
-      searchFocusGoal: searchFocusGoal.value,
-      selectedGoal: selectedGoal.value,
-      reviewableCycles: reviewable,
-    };
-  });
-
-  const showBoardEmpty = computed((): boolean => {
-    if (!planReady.value || focusOpen.value) return false;
-    return boardHasNoCycles(tracks.value);
-  });
-
-  const emptyTracks = computed((): readonly WireTrackRow[] =>
-    tracks.value.filter((row) => row.cycles.length === 0),
-  );
-
-  const showEmptyTrackHints = computed(
-    () =>
-      planReady.value &&
-      !focusOpen.value &&
-      emptyTracksBesidePopulated(tracks.value),
-  );
-
-  const boardEmptyCopy = computed((): string => {
-    if (tracks.value.length === 0) return "No tracks on this calendar yet.";
-    return "No cycles on this track yet.";
-  });
 
   const reviewHeading = computed((): string => {
     const cycle = reviewCycle.value;
@@ -351,6 +291,10 @@ export function createUiModel(): UiModel {
     undoStack.clear();
   }
 
+  function setCalendarBoards(boards: readonly CalendarBoard[]): void {
+    calendarBoards.value = boards;
+  }
+
   function clearNotice(): void {
     noticeText.value = "";
     noticeTone.value = "clear";
@@ -417,17 +361,14 @@ export function createUiModel(): UiModel {
     schedule,
     dues,
     timeZone,
-    boardPaint,
+    calendarBoards,
     planReady,
-    showBoardEmpty,
-    showEmptyTrackHints,
-    emptyTracks,
-    boardEmptyCopy,
     reviewHeading,
     finishedCycles,
     goalCount,
     searchMatches,
     searchFocusGoal,
+    setCalendarBoards,
     undoStack,
     canUndo,
     canRedo,

@@ -154,6 +154,9 @@ export function createView(document: Document): View {
       }
       model.setOpenPlan(plan, phase);
     },
+    paintCalendarBoards(boards) {
+      model.setCalendarBoards(boards);
+    },
     paintGoals(
       listed,
       blocks,

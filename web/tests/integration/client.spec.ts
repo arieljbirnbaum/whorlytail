@@ -41,7 +41,10 @@ test("signs up on a narrow screen", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signUp(page, invite, "ada", password, zone);
   await createPlan(page, "Home");
-  await expect(page.locator("#tray-drawer-handle")).toBeVisible();
+  await expect(page.locator(".wt-calendar")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Open Backlog" }),
+  ).toBeVisible();
 });
 
 test("keeps the workspace after a fast sign-up during boot session cleanup", async ({
@@ -76,7 +79,7 @@ test("keeps the workspace after a fast sign-up during boot session cleanup", asy
   await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
-  await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
+  await expect(page.locator(".wt-calendar")).toBeVisible();
   await page.waitForFunction(
     () => Reflect.get(window, "__whorlytailDatabasesDelayDone") === true,
     undefined,
@@ -85,7 +88,7 @@ test("keeps the workspace after a fast sign-up during boot session cleanup", asy
   await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
-  await expect(page.getByRole("form", { name: "Create plan" })).toBeVisible();
+  await expect(page.locator(".wt-calendar")).toBeVisible();
   expect(await storedUsername(page, "ada")).toBe("ada");
 });
 

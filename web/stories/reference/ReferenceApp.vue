@@ -1,32 +1,43 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, provide } from "vue";
+import { computed, onMounted, onUnmounted, provide, ref } from "vue";
+import type { GoalFixture } from "../../src/design/model.ts";
+import BacklogTray from "../../src/design/surfaces/BacklogTray.vue";
+import CalendarSurface from "../../src/design/surfaces/CalendarSurface.vue";
+import ChronographRail from "../../src/design/surfaces/ChronographRail.vue";
+import ConfirmDeleteModal from "../../src/design/surfaces/ConfirmDeleteModal.vue";
+import CycleEditorModal from "../../src/design/surfaces/CycleEditorModal.vue";
+import CycleLogRail from "../../src/design/surfaces/CycleLogRail.vue";
+import FocusSurface from "../../src/design/surfaces/FocusSurface.vue";
+import GoalDetailModal from "../../src/design/surfaces/GoalDetailModal.vue";
+import PlanEditorModal from "../../src/design/surfaces/PlanEditorModal.vue";
+import ReviewSurface from "../../src/design/surfaces/ReviewSurface.vue";
+import SettingsModal from "../../src/design/surfaces/SettingsModal.vue";
 import { THEMES, type ThemeId } from "../../src/design/tokens.ts";
 import WtBanner from "../../src/design/ui/WtBanner.vue";
 import WtIcon from "../../src/design/ui/WtIcon.vue";
 import WtToast from "../../src/design/ui/WtToast.vue";
 import WtTopBar from "../../src/design/ui/WtTopBar.vue";
-import BacklogTray from "./BacklogTray.vue";
-import CalendarSurface from "./CalendarSurface.vue";
-import ChronographRail from "./ChronographRail.vue";
-import ConfirmDeleteModal from "./ConfirmDeleteModal.vue";
-import CycleEditorModal from "./CycleEditorModal.vue";
-import CycleLogRail from "./CycleLogRail.vue";
-import FocusSurface from "./FocusSurface.vue";
-import GoalDetailModal from "./GoalDetailModal.vue";
 import type { ModalId, ScenarioId } from "./model.ts";
-import PlanEditorModal from "./PlanEditorModal.vue";
-import ReviewSurface from "./ReviewSurface.vue";
-import SettingsModal from "./SettingsModal.vue";
 import {
+  addLog,
   applyStoreTheme,
+  calendarTracks,
+  confirmDeletePlan,
   createReferenceStore,
+  cycleGoalState,
+  deleteGoal,
+  deleteLog,
   filteredTracks,
   REFERENCE_STORE_KEY,
+  readDocumentTheme,
   redo,
+  selectedGoal,
+  setGoalField,
   setPlanVisibility,
   undo,
+  visibleGoals,
 } from "./store.ts";
-import "./reference.css";
+import "../../src/design/ui/surfaces.css";
 
 const props = defineProps<{
   scenario: ScenarioId;
@@ -53,6 +64,8 @@ const store = createReferenceStore({
 provide(REFERENCE_STORE_KEY, store);
 
 let media: MediaQueryList | null = null;
+const theme = ref<ThemeId>(readDocumentTheme());
+const wrapNotes = ref("Design system finally feels cohesive.");
 
 function syncMobile(): void {
   if (media === null) return;
@@ -70,6 +83,8 @@ onUnmounted(() => {
   media.removeEventListener("change", syncMobile);
 });
 
+const tracks = computed(() => calendarTracks(store));
+const trayGoals = computed(() => visibleGoals(store));
 const chronoUnfinishedPip = computed(() => {
   if (!store.layout.mobile || store.leftDrawer) return false;
   const visible = new Set(
@@ -83,21 +98,78 @@ const chronoUnfinishedPip = computed(() => {
   );
 });
 
+const selected = computed(() => selectedGoal(store));
+const parentGoal = computed((): GoalFixture | null => {
+  const current = selected.value;
+  if (current === null || current.parentId.length === 0) return null;
+  const match = store.goals.find((entry) => entry.id === current.parentId);
+  if (match === undefined) return null;
+  return match;
+});
+const childGoals = computed(() => {
+  const current = selected.value;
+  if (current === null) return [];
+  return store.goals.filter((entry) => entry.parentId === current.id);
+});
+const blockedBy = computed(() => {
+  const match = store.goals.find((entry) => entry.id === "g5");
+  if (match === undefined) return [];
+  return [match];
+});
+const blocksGoals = computed(() => {
+  const match = store.goals.find((entry) => entry.id === "g7");
+  if (match === undefined) return [];
+  return [match];
+});
+
+const selectedCycle = computed(() => {
+  for (const track of store.tracks) {
+    const cycle = track.cycles.find((entry) => entry.id === store.selectedCycleId);
+    if (cycle !== undefined) {
+      return { cycle, track };
+    }
+  }
+  return null;
+});
+
+const planTracks = computed(() =>
+  store.tracks
+    .filter((track) => track.planId === "my-plan")
+    .map((track) => ({
+      label: track.label,
+      cadence: `${track.scale} · ${track.label}`,
+    })),
+);
+
 function setSurface(surface: "calendar" | "focus"): void {
   store.surface = surface;
   if (surface === "calendar") store.beaconCalendar = false;
 }
 
-function chooseTheme(theme: ThemeId): void {
-  applyStoreTheme(theme);
+function chooseTheme(next: ThemeId): void {
+  applyStoreTheme(next);
+  theme.value = next;
 }
 
-function themeSwatch(theme: ThemeId): string {
-  if (theme === "bamboo") return "var(--wt-plan-emerald-solid)";
-  if (theme === "cobalt") return "var(--wt-plan-cobalt-solid)";
+function themeSwatch(next: ThemeId): string {
+  if (next === "bamboo") return "var(--wt-plan-emerald-solid)";
+  if (next === "cobalt") return "var(--wt-plan-cobalt-solid)";
   return "var(--wt-plan-teal-solid)";
 }
-</script>
+
+function onSelectCycle(cycleId: string): void {
+  store.selectedCycleId = cycleId;
+  store.modal = "cycle";
+}
+
+function onOpenGoal(goalId: string): void {
+  store.selectedGoalId = goalId;
+  store.modal = "goal";
+}
+
+function onAddLog(body: string): void {
+  addLog(store, body);
+}</script>
 
 <template>
   <div
@@ -130,13 +202,13 @@ function themeSwatch(theme: ThemeId): string {
         Theme
         <span class="wt-theme-dots">
           <button
-            v-for="theme in THEMES"
-            :key="theme.id"
+            v-for="entry in THEMES"
+            :key="entry.id"
             type="button"
-            :aria-label="theme.label"
-            :style="{ background: themeSwatch(theme.id) }"
-            :data-theme-pick="theme.id"
-            @click="chooseTheme(theme.id)"
+            :aria-label="entry.label"
+            :style="{ background: themeSwatch(entry.id) }"
+            :data-theme-pick="entry.id"
+            @click="chooseTheme(entry.id)"
           />
         </span>
       </div>
@@ -182,8 +254,27 @@ function themeSwatch(theme: ThemeId): string {
     />
     <div class="wt-stage">
       <template v-if="store.surface === 'calendar'">
-        <CalendarSurface />
-        <BacklogTray v-if="!store.layout.mobile || store.trayOpen" />
+        <CalendarSurface
+          :tracks="tracks"
+          now-label="Now · 15:30"
+          :mobile="store.layout.mobile"
+          :tray-open="store.trayOpen"
+          :now-offscreen="store.layout.nowOffscreen"
+          @select-cycle="onSelectCycle"
+        />
+        <BacklogTray
+          v-if="!store.layout.mobile || store.trayOpen"
+          :goals="trayGoals"
+          :query="store.query"
+          :tray-open="store.trayOpen"
+          :mobile="store.layout.mobile"
+          :plus-open="store.plusOpen"
+          :beacon-plus="store.beaconPlus"
+          @update:query="store.query = $event"
+          @toggle-plus="store.plusOpen = !store.plusOpen; store.beaconPlus = false"
+          @toggle-state="cycleGoalState(store, $event)"
+          @open-goal="onOpenGoal"
+        />
         <button
           v-if="store.layout.mobile && !store.trayOpen"
           type="button"
@@ -202,10 +293,26 @@ function themeSwatch(theme: ThemeId): string {
         />
       </template>
       <template v-else-if="store.surface === 'focus'">
-        <ChronographRail />
-        <FocusSurface />
+        <ChronographRail
+          :tracks="tracks"
+          :mobile="store.layout.mobile"
+          :left-drawer="store.leftDrawer"
+          :chrono-peek="store.chronoPeek"
+          @update:chrono-peek="store.chronoPeek = $event"
+        />
+        <FocusSurface
+          :goals="store.goals"
+          :later-ids="['g7']"
+          @toggle-state="cycleGoalState(store, $event)"
+          @open-review="store.reviewFrom = 'focus'; store.surface = 'review'"
+        />
         <CycleLogRail
           v-if="(!store.layout.mobile && store.logOpen) || store.rightDrawer"
+          :logs="store.logs"
+          :open="store.logOpen || store.rightDrawer"
+          :mobile="store.layout.mobile"
+          @close="store.logOpen = false; store.rightDrawer = false"
+          @add-log="onAddLog"
         />
         <button
           v-if="store.layout.mobile"
@@ -232,13 +339,74 @@ function themeSwatch(theme: ThemeId): string {
           <WtIcon name="chevron" :size-px="12" />
         </button>
       </template>
-      <ReviewSurface v-else />
+      <ReviewSurface
+        v-else
+        heading="Review · W52 Design Freeze"
+        :goals="store.goals.filter((goal) => goal.id !== 'g7')"
+        :logs="store.logs"
+        :wrap-notes="wrapNotes"
+        @back="store.surface = store.reviewFrom"
+        @edit-cycle="store.modal = 'cycle'"
+        @toggle-state="cycleGoalState(store, $event)"
+        @add-log="onAddLog"
+        @delete-log="deleteLog(store, $event)"
+        @update:wrap-notes="wrapNotes = $event"
+      />
     </div>
-    <GoalDetailModal v-if="store.modal === 'goal'" />
-    <CycleEditorModal v-if="store.modal === 'cycle'" />
-    <PlanEditorModal v-if="store.modal === 'plan'" />
-    <SettingsModal v-if="store.modal === 'settings'" />
-    <ConfirmDeleteModal v-if="store.modal === 'delete'" />
+    <GoalDetailModal
+      v-if="store.modal === 'goal' && selected !== null"
+      :goal="selected"
+      :parent="parentGoal"
+      :children="childGoals"
+      :blocked-by="blockedBy"
+      :blocks="blocksGoals"
+      plan-title="My Plan"
+      previous-title="Implement Review UX"
+      next-title="Fix calendar jank"
+      cycle-label="Cycle · W52 · Design Freeze"
+      due-label="Due · Sun Oct 25 · 02:30"
+      @close="store.modal = 'none'"
+      @remove="selected !== null && deleteGoal(store, selected.id)"
+      @toggle-state="cycleGoalState(store, $event)"
+      @update-field="(field, value) => selected !== null && setGoalField(store, selected.id, field, value)"
+      @open-goal="onOpenGoal"
+    />
+    <CycleEditorModal
+      v-if="store.modal === 'cycle'"
+      :title="selectedCycle === null ? 'Alpha 1 Design Freeze' : selectedCycle.cycle.title"
+      :track-label="selectedCycle === null ? 'Week' : selectedCycle.track.label"
+      start="Dec 21"
+      end="Dec 28"
+      duration="8 days"
+      @close="store.modal = 'none'"
+      @remove="store.modal = 'none'"
+      @review="store.surface = 'review'; store.modal = 'none'"
+    />
+    <PlanEditorModal
+      v-if="store.modal === 'plan'"
+      title="My Plan"
+      accent="teal"
+      :tracks="planTracks"
+      @close="store.modal = 'none'"
+      @remove="store.modal = 'delete'"
+    />
+    <SettingsModal
+      v-if="store.modal === 'settings'"
+      who="ariel.j.birnbaum"
+      time-zone="Europe/Berlin"
+      week-starts-on="Monday"
+      :theme="theme"
+      @close="store.modal = 'none'"
+      @choose-theme="chooseTheme"
+      @sign-out="store.modal = 'none'"
+    />
+    <ConfirmDeleteModal
+      v-if="store.modal === 'delete'"
+      plan-title="My Plan"
+      summary="Removes 4 tracks, 12 cycles, and 18 goals in this plan."
+      @close="store.modal = 'none'"
+      @confirm="confirmDeletePlan(store)"
+    />
     <WtToast
       v-if="store.toast !== null"
       :message="store.toast.message"

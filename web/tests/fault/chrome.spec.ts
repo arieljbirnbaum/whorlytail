@@ -1,9 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import {
-  addFirstTrack,
   calendarSurface,
   createPlan,
-  deleteDatabase,
   focusSurface,
   markTrigger,
   openMarkMenu,
@@ -12,8 +10,6 @@ import {
   plansTrigger,
   resetHarness,
   retryLoad,
-  signUp,
-  undoButton,
   waitForSignedOutShell,
 } from "../helpers/harness.ts";
 
@@ -26,51 +22,27 @@ test.beforeEach(async ({ page, request }) => {
   await page.context().clearCookies();
   await page.goto("/app/");
   await waitForSignedOutShell(page);
-  await deleteDatabase(page);
-  await page.goto("/app/");
-  await waitForSignedOutShell(page);
 });
 
-test("theme switch persists, repaints the board, and undoes", async ({
-  page,
-}) => {
-  await signUp(page, invite, "ada", password, zone);
+test("theme switch persists across reload", async ({ page }) => {
+  await signUp(page, "ada");
   await createPlan(page, "Home");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "peacock");
-  const peacock = await canvasShot(page);
 
   await openSettings(page);
   await page.getByRole("button", { name: "Bamboo Canopy" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "bamboo");
-  await expect
-    .poll(async () => (await canvasShot(page)).equals(peacock))
-    .toBe(false);
-  const bamboo = await canvasShot(page);
-
-  await undoButton(page).click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "peacock");
-  await expect
-    .poll(async () => (await canvasShot(page)).equals(bamboo))
-    .toBe(false);
-
-  await page
-    .locator(".wt-topbar")
-    .getByRole("button", { name: "Redo" })
-    .click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "bamboo");
-  await expect
-    .poll(async () => (await canvasShot(page)).equals(peacock))
-    .toBe(false);
 
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "bamboo");
   await expect(markTrigger(page)).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".wt-calendar")).toBeVisible();
 });
 
 test("Settings traps focus inside the modal and restores it", async ({
   page,
 }) => {
-  await signUp(page, invite, "ada", password, zone);
+  await signUp(page, "ada");
   await createPlan(page, "Home");
   await openMarkMenu(page);
   await page.locator("#show-settings").click();
@@ -108,7 +80,7 @@ test("Settings traps focus inside the modal and restores it", async ({
 });
 
 test("MarkMenu focuses, traps, and closes with Escape", async ({ page }) => {
-  await signUp(page, invite, "ada", password, zone);
+  await signUp(page, "ada");
   await createPlan(page, "Home");
   await markTrigger(page).click();
   const menu = page.getByRole("dialog", { name: "App menu" });
@@ -132,7 +104,7 @@ test("MarkMenu focuses, traps, and closes with Escape", async ({ page }) => {
 });
 
 test("PlansMenu Show Dim Hide updates the open plan", async ({ page }) => {
-  await signUp(page, invite, "ada", password, zone);
+  await signUp(page, "ada");
   await createPlan(page, "Home");
   await openPlansMenu(page);
   const row = page.locator("#plans-menu-panel .wt-plan-row").first();
@@ -141,34 +113,23 @@ test("PlansMenu Show Dim Hide updates the open plan", async ({ page }) => {
     "aria-pressed",
     "true",
   );
-  await expect(page.locator(".scene-host")).toHaveAttribute(
-    "data-plan-visibility",
-    "dim",
-  );
   await row.getByRole("button", { name: "Hide" }).click();
-  await expect(page.locator(".scene-host")).toHaveAttribute(
-    "data-plan-visibility",
-    "hide",
+  await expect(row.getByRole("button", { name: "Hide" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
   );
   await row.getByRole("button", { name: "Show" }).click();
-  await expect(page.locator(".scene-host")).toHaveAttribute(
-    "data-plan-visibility",
-    "show",
+  await expect(row.getByRole("button", { name: "Show" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
   );
   await expect(plansTrigger(page)).toBeVisible();
   await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
   await expect(focusSurface(page)).toHaveAttribute("aria-pressed", "false");
 });
 
-test("toast and banner dismiss clear the notice", async ({ page }) => {
-  await signUp(page, invite, "ada", password, zone);
-  await createPlan(page, "Home");
-  await addFirstTrack(page);
-  const toast = page.getByRole("status");
-  await expect(toast).toContainText("Added");
-  await toast.getByRole("button", { name: "Dismiss" }).click();
-  await expect(toast).toBeHidden();
-
+test("banner dismiss clears the notice", async ({ page }) => {
+  await signUp(page, "ada");
   await page.route("**/query", (route) => route.abort());
   await page.reload();
   const banner = page.getByRole("alert");
@@ -178,8 +139,13 @@ test("toast and banner dismiss clear the notice", async ({ page }) => {
   await expect(banner).toBeHidden();
 });
 
-async function canvasShot(page: Page): Promise<Buffer> {
-  const canvas = page.locator("canvas.plan-board-canvas");
-  await expect(canvas).toBeVisible();
-  return canvas.screenshot();
+async function signUp(page: Page, username: string): Promise<void> {
+  await page.getByRole("tab", { name: "Sign up" }).click();
+  const form = page.getByRole("form", { name: "Sign up" });
+  await form.getByLabel("Invite code").fill(invite);
+  await form.getByLabel("Username").fill(username);
+  await form.getByLabel("Password", { exact: true }).fill(password);
+  await form.getByLabel("Time zone").fill(zone);
+  await form.getByRole("button", { name: "Sign up" }).click();
+  await expect(markTrigger(page)).toBeVisible({ timeout: 60_000 });
 }

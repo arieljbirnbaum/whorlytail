@@ -1,6 +1,7 @@
 @import "./design/tokens.css";
 @import "./design/ui/primitives.css";
 @import "./design/ui/scene.css";
+@import "./design/ui/surfaces.css";
 
 @font-face {
   font-family: "Nunito";
@@ -454,6 +455,9 @@ label {
 .scene-host {
   position: absolute;
   inset: 0;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
 }
 
 .scene-host > .saving {

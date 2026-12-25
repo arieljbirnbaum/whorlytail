@@ -67,66 +67,6 @@ export default defineConfig(({ command }) => {
           codeSplitting: {
             groups: [
               {
-                name: "pixi-accessibility",
-                test: /node_modules[\\/]pixi\.js[\\/]lib[\\/]accessibility[\\/]/,
-                priority: 20,
-              },
-              {
-                name: "pixi-advanced-blend-modes",
-                test: /node_modules[\\/]pixi\.js[\\/]lib[\\/]advanced-blend-modes[\\/]/,
-                priority: 20,
-              },
-              {
-                name: "pixi-app",
-                test: /node_modules[\\/]pixi\.js[\\/]lib[\\/]app[\\/]/,
-                priority: 20,
-              },
-              {
-                name: "pixi-assets",
-                test: /node_modules[\\/]pixi\.js[\\/]lib[\\/]assets[\\/]/,
-                priority: 20,
-              },
-              {
-                name: "pixi-compressed-textures",
-                test: /node_modules[\\/]pixi\.js[\\/]lib[\\/]compressed-textures[\\/]/,
-                priority: 20,
-              },
-              {
-                name: "pixi-culling",
-                test: /node_modules[\\/]pixi\.js[\\/]lib[\\/]culling[\\/]/,
-                priority: 20,
-              },
-              {
-                name: "pixi-dom",
-                test: /node_modules[\\/]pixi\.js[\\/]lib[\\/]dom[\\/]/,
-                priority: 20,
-              },
-              {
-                name: "pixi-environment-browser",
-                test: /node_modules[\\/]pixi\.js[\\/]lib[\\/]environment-browser[\\/]/,
-                priority: 20,
-              },
-              {
-                name: "pixi-environment-webworker",
-                test: /node_modules[\\/]pixi\.js[\\/]lib[\\/]environment-webworker[\\/]/,
-                priority: 20,
-              },
-              {
-                name: "pixi-filters",
-                test: /node_modules[\\/]pixi\.js[\\/]lib[\\/]filters[\\/]/,
-                priority: 20,
-              },
-              {
-                name: "pixi-index",
-                test: /node_modules[\\/]pixi\.js[\\/]lib[\\/][^\\/]+$/,
-                priority: 20,
-              },
-              {
-                name: "pixi",
-                test: /node_modules[\\/](pixi\.js|@pixi)[\\/]/,
-                priority: 10,
-              },
-              {
                 name: "vendor-vue",
                 test: /node_modules[\\/](@vue|vue)[\\/]/,
                 priority: 8,

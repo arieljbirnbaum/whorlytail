@@ -2,74 +2,47 @@
 import {
   computed,
   inject,
-  onBeforeUnmount,
+  nextTick,
   onMounted,
+  onUnmounted,
   ref,
   useTemplateRef,
   watch,
 } from "vue";
+import type { GoalFixture } from "../design/model.ts";
 import { persistAndApplyTheme } from "../design/mount.ts";
-import { planAccentOverride } from "../design/plan-accent.ts";
-import { type PlanAccentId, THEMES, type ThemeId } from "../design/tokens.ts";
-import {
-  pointerInsideId,
-  rememberFocus,
-  restoreFocus,
-  topModalHoldsPointer,
-  topModalOpen,
-} from "../design/ui/overlay-a11y.ts";
+import BacklogTray from "../design/surfaces/BacklogTray.vue";
+import CalendarSurface from "../design/surfaces/CalendarSurface.vue";
+import ChronographRail from "../design/surfaces/ChronographRail.vue";
+import CycleEditorModal from "../design/surfaces/CycleEditorModal.vue";
+import CycleLogRail from "../design/surfaces/CycleLogRail.vue";
+import FocusSurface from "../design/surfaces/FocusSurface.vue";
+import GoalDetailModal from "../design/surfaces/GoalDetailModal.vue";
+import ReviewSurface from "../design/surfaces/ReviewSurface.vue";
+import type { ThemeId } from "../design/tokens.ts";
+import { restoreFocus } from "../design/ui/overlay-a11y.ts";
 import WtBanner from "../design/ui/WtBanner.vue";
-import WtDrawerHandle from "../design/ui/WtDrawerHandle.vue";
 import WtIcon from "../design/ui/WtIcon.vue";
 import WtToast from "../design/ui/WtToast.vue";
 import WtTopBar from "../design/ui/WtTopBar.vue";
 import {
-  cycleIntervalMs,
-  findCyclePlacement,
-  findTrackRow,
-  trackOverlapsInterval,
-} from "../domain/cycle-geometry.ts";
-import { resolveInstantMs } from "../domain/datetime.ts";
-import { findCurrentCycles } from "../domain/do.ts";
-import { nextCycleForPunt, reviewableCycles } from "../domain/focus.ts";
-import type { GoalState } from "../domain/goals.ts";
-import { isFinished } from "../domain/goals.ts";
-import type { CycleRemark } from "../domain/review.ts";
-import type { CycleInterval } from "../domain/tracks.ts";
-import { findCycleTrack } from "../domain/tracks.ts";
-import {
-  beaconDismissed,
-  browserBeaconStorage,
-  dismissBeacon,
-} from "../persist/beacon.ts";
-import {
   browserPlanVisibilityStorage,
   loadPlanVisibility,
-  type PlanVisibility,
   savePlanVisibility,
 } from "../persist/plan-visibility.ts";
 import { browserThemeStorage, loadTheme } from "../persist/theme.ts";
-import type { BoardHudState } from "../scene/board.ts";
 import AuthPanel from "../shell/AuthPanel.vue";
-import BacklogTray, { type TrayAddMode } from "../shell/BacklogTray.vue";
-import CalendarHud from "../shell/CalendarHud.vue";
-import ChronographRail from "../shell/ChronographRail.vue";
-import CycleCard from "../shell/CycleCard.vue";
-import CycleLogRail from "../shell/CycleLogRail.vue";
-import FocusPanel from "../shell/FocusPanel.vue";
-import GoalEditCard from "../shell/GoalEditCard.vue";
 import MarkMenu from "../shell/MarkMenu.vue";
-import type { BoardColumnRect } from "../shell/PlanBoardLeaf.vue";
-import PlanBoardLeaf from "../shell/PlanBoardLeaf.vue";
-import PlanSetup from "../shell/PlanSetup.vue";
-import PlansDrawer from "../shell/PlansDrawer.vue";
 import PlansMenu from "../shell/PlansMenu.vue";
-import ReviewPanel from "../shell/ReviewPanel.vue";
 import SettingsModal from "../shell/SettingsModal.vue";
-import TracksPanel from "../shell/TracksPanel.vue";
+import {
+  calendarTracksFromBoards,
+  focusGoalsFromBoards,
+  trayGoalsFromBoards,
+} from "./calendar-live.ts";
 import type { SignUpInput } from "./contract.ts";
 import { intentBusKey, uiModelKey, viewActionsKey } from "./keys.ts";
-import { cyclePlaceLabel } from "./labels.ts";
+import { formatNowClock } from "./labels.ts";
 
 const injectedModel = inject(uiModelKey);
 const injectedBus = inject(intentBusKey);
@@ -82,7 +55,6 @@ if (
   throw new Error("App requires ui model, intent bus, and view actions");
 }
 const model = injectedModel;
-const bus = injectedBus;
 const actionsRef = injectedActions;
 
 const mode = model.mode;
@@ -97,309 +69,152 @@ const settingsOpen = model.settingsOpen;
 const plans = model.plans;
 const openPlanId = model.openPlanId;
 const plansVersion = model.plansVersion;
-const plan = model.plan;
-const planPhase = model.planPhase;
-const backlogVersion = model.backlogVersion;
-const focusOpen = model.focusOpen;
-const reviewCycle = model.reviewCycle;
-const reviewNotes = model.reviewNotes;
-const finishedCycles = model.finishedCycles;
-const selectedGoal = model.selectedGoal;
-const goalEdit = model.goalEdit;
-const searchQuery = model.searchQuery;
-const experiments = model.experiments;
-const goals = model.goals;
-const blocks = model.blocks;
-const parents = model.parents;
-const tracks = model.tracks;
-const schedule = model.schedule;
-const dues = model.dues;
-const timeZone = model.timeZone;
-const boardPaint = model.boardPaint;
-const boardEmptyCopy = model.boardEmptyCopy;
-const showBoardEmpty = model.showBoardEmpty;
-const showEmptyTrackHints = model.showEmptyTrackHints;
-const emptyTracks = model.emptyTracks;
-const reviewHeading = model.reviewHeading;
-const searchMatches = model.searchMatches;
-const searchFocusGoal = model.searchFocusGoal;
-const canUndo = model.canUndo;
-const canRedo = model.canRedo;
 const queuedWrites = model.queuedWrites;
 const queuedGoals = model.queuedGoals;
+const canUndo = model.canUndo;
+const canRedo = model.canRedo;
+const experiments = model.experiments;
+const timeZone = model.timeZone;
+const calendarBoards = model.calendarBoards;
 
-let settingsReturnFocus: HTMLElement | null = null;
-let cycleChromeReturnFocus: HTMLElement | null = null;
-const boardLeaf = useTemplateRef<{
-  ensureGoalVisible: (goal: string) => void;
-  dropGoalFromClient: (goal: string, clientX: number, clientY: number) => void;
-} | null>("boardLeaf");
-const plansMenuOpen = ref(false);
-const markMenuOpen = ref(false);
 const theme = ref<ThemeId>(loadTheme(browserThemeStorage()));
-const visibilityEpoch = ref(0);
-const planVisibilityStorage = browserPlanVisibilityStorage();
-const inspectedCycle = ref<string | null>(null);
-const devMode = new URLSearchParams(window.location.search).get("dev") === "1";
-const searchOpen = ref(false);
-const trayOpen = ref(false);
-const plansDrawerOpen = ref(false);
-const mobilePlan = ref(window.matchMedia("(max-width: 767px)").matches);
-const chronoPeek = ref(0);
-const chronoPulled = ref(false);
-const logOpen = ref(true);
-const logDrawer = ref(false);
-const focusEmpty = ref(false);
-const focusUnfinished = ref(false);
-const reviewFrom = ref<"calendar" | "focus">("focus");
-const backlogTray = useTemplateRef<{
-  focusSearch: () => void;
-  scrollGoalIntoView: (goal: string) => void;
-} | null>("backlogTray");
-const boardHud = ref<BoardHudState>({
-  nowOffscreen: false,
-  nowDirection: "up",
-  nowMs: Date.now(),
-});
+const markMenuOpen = ref(false);
+const plansMenuOpen = ref(false);
+const mobile = ref(
+  typeof window !== "undefined" &&
+    window.matchMedia("(max-width: 767px)").matches,
+);
+const trayOpen = ref(!mobile.value);
+const searchQuery = ref("");
+const plusOpen = ref(false);
 const nowMs = ref(Date.now());
-const CLOCK_TICK_MS = 30_000;
-let clockTimer: ReturnType<typeof setInterval> | undefined;
+const surface = ref<"calendar" | "focus" | "review">("calendar");
+const selectedCycleId = ref<string | null>(null);
+const selectedGoalId = ref<string | null>(null);
+const modal = ref<"none" | "goal" | "cycle">("none");
+const logOpen = ref(true);
+const chronoPeek = ref(0);
+const wrapNotes = ref("");
+const visibilityEpoch = ref(0);
+const visibilityStorage = browserPlanVisibilityStorage();
+const online = ref(typeof navigator === "undefined" ? true : navigator.onLine);
+const authQuery = new URLSearchParams(window.location.search);
+const resetToken = ref(authQuery.get("reset"));
+const devMode = new URLSearchParams(window.location.search).get("dev") === "1";
 const topBar = useTemplateRef<{
   markTrigger: HTMLButtonElement | null;
   plansTrigger: HTMLButtonElement | null;
 }>("topBar");
 const markTrigger = computed(() => topBar.value?.markTrigger ?? null);
 const plansTrigger = computed(() => topBar.value?.plansTrigger ?? null);
-let stopInspect: (() => void) | null = null;
-let stopReviewOpen: (() => void) | null = null;
-let stopEndpoints: (() => void) | null = null;
-let stopSchedule: (() => void) | null = null;
-let stopUnschedule: (() => void) | null = null;
-let stopCreateCycle: (() => void) | null = null;
-let stopPlaceCycle: (() => void) | null = null;
-const authQuery = new URLSearchParams(window.location.search);
-const resetToken = ref(authQuery.get("reset"));
-const tracksOpen = ref(false);
-const online = ref(typeof navigator === "undefined" ? true : navigator.onLine);
-const beaconEpoch = ref(0);
-const beaconStorage = browserBeaconStorage();
 const actions = computed(() => actionsRef.value);
-const planId = computed(() => plan.value?.plan ?? null);
-const planName = computed(() => plan.value?.name ?? "");
-const planVisible = computed(() => plan.value !== null);
-const surface = computed((): "calendar" | "focus" | "review" => {
-  if (reviewCycle.value !== null) return "review";
-  if (focusOpen.value) return "focus";
-  return "calendar";
-});
-const showFocusChrome = computed(
-  () => focusOpen.value && reviewCycle.value === null,
-);
-const logVisible = computed(() => {
-  if (!showFocusChrome.value) return false;
-  if (mobilePlan.value) return logDrawer.value;
-  return logOpen.value;
-});
-const logCycle = computed((): string | null => {
-  const instant = nowMs.value;
-  const current = findCurrentCycles(tracks.value, instant);
-  const firstCurrent = current[0];
-  if (firstCurrent !== undefined) return firstCurrent.cycle;
-  const reviewable = reviewableCycles({
-    tracks: tracks.value,
-    schedule: schedule.value,
-    goals: goals.value,
-    nowMs: instant,
-    finishedCycles: finishedCycles.value,
-  });
-  const firstReviewable = reviewable[0];
-  return firstReviewable === undefined ? null : firstReviewable.cycle;
-});
-const logCycleLabel = computed((): string => {
-  const cycle = logCycle.value;
-  const zone = timeZone.value;
-  if (cycle === null || zone === null) return "";
-  return cyclePlaceLabel({
-    tracks: tracks.value,
-    cycle,
-    timeZone: zone,
-  });
-});
-const beaconKind = computed((): "calendar" | "plans" | "plus" | null => {
-  void beaconEpoch.value;
-  const open = planId.value;
-  if (open === null || !model.planReady.value) return null;
-  if (showFocusChrome.value && focusEmpty.value) {
-    if (beaconDismissed(open, "calendar", beaconStorage)) return null;
-    return "calendar";
-  }
-  if (focusOpen.value || reviewCycle.value !== null) return null;
-  if (tracks.value.length === 0) {
-    if (beaconDismissed(open, "plans", beaconStorage)) return null;
-    return "plans";
-  }
-  if (goals.value.size === 0) {
-    if (beaconDismissed(open, "plus", beaconStorage)) return null;
-    return "plus";
-  }
-  return null;
-});
-const beaconCalendar = computed(() => beaconKind.value === "calendar");
-const beaconPlans = computed(() => beaconKind.value === "plans");
-const beaconPlus = computed(() => beaconKind.value === "plus");
-const openPlanVisibility = computed((): PlanVisibility => {
-  void visibilityEpoch.value;
-  const open = openPlanId.value;
-  if (open === null) return "show";
-  return loadPlanVisibility(open, planVisibilityStorage);
-});
-const tracksAvailable = computed(
-  () => planVisible.value && !focusOpen.value && reviewCycle.value === null,
-);
-const cycleChromeOpen = computed(() => inspectedCycle.value !== null);
-const boardOverlayOpen = computed(
-  () =>
-    goalEdit.value !== null ||
-    reviewCycle.value !== null ||
-    inspectedCycle.value !== null ||
-    tracksOpen.value ||
-    settingsOpen.value,
-);
-const showTrayChrome = computed(
-  () =>
-    model.planReady.value && !focusOpen.value && reviewCycle.value === null,
-);
+const zone = computed(() => timeZone.value ?? "UTC");
 const plansVersionAttr = computed(() =>
   plansVersion.value === null ? undefined : String(plansVersion.value),
 );
-const backlogVersionAttr = computed(() =>
-  backlogVersion.value === null ? undefined : String(backlogVersion.value),
+
+let clockTimer: ReturnType<typeof setInterval> | undefined;
+let media: MediaQueryList | null = null;
+
+function visibilityOf(plan: string) {
+  void visibilityEpoch.value;
+  return loadPlanVisibility(plan, visibilityStorage);
+}
+
+const tracks = computed(() =>
+  calendarTracksFromBoards({
+    boards: calendarBoards.value,
+    accents: model.planAccents.value,
+    visibilityOf,
+    nowMs: nowMs.value,
+    timeZone: zone.value,
+  }),
 );
-const zone = computed(() => timeZone.value);
-const trackColumns = ref<readonly BoardColumnRect[]>([]);
-const trayVisible = computed(
-  () => showTrayChrome.value && (!mobilePlan.value || trayOpen.value),
+const trayGoals = computed(() =>
+  trayGoalsFromBoards({
+    boards: calendarBoards.value,
+    queuedGoals: queuedGoals.value,
+    nowMs: nowMs.value,
+  }),
 );
-const unfinishedPip = computed(() => {
-  const instant = nowMs.value;
-  const scheduled = new Set(schedule.value.map((row) => row.goal));
-  for (const row of dues.value) {
-    if (scheduled.has(row.goal)) continue;
-    const record = goals.value.get(row.goal);
-    if (record === undefined || isFinished(record.state)) continue;
-    const dueMs = resolveInstantMs(row.due);
-    if (dueMs !== null && dueMs < instant) return true;
-  }
-  return false;
-});
-const cycleCard = computed(() => {
-  const cycle = inspectedCycle.value;
-  const plan = planId.value;
-  const timeZone = zone.value;
-  if (cycle === null || plan === null || timeZone === null) {
-    return null;
-  }
-  if (focusOpen.value && reviewCycle.value === null) {
-    return null;
-  }
-  return { cycle, plan, timeZone };
-});
-const showTracksPanel = computed(
-  () =>
-    tracksOpen.value &&
-    model.planReady.value &&
-    !focusOpen.value &&
-    planId.value !== null &&
-    zone.value !== null,
+const focusGoals = computed(() =>
+  focusGoalsFromBoards({
+    boards: calendarBoards.value,
+    queuedGoals: queuedGoals.value,
+    nowMs: nowMs.value,
+  }),
 );
-
-
-watch(planVisible, (visible) => {
-  if (!visible) {
-    plansMenuOpen.value = false;
-    markMenuOpen.value = false;
-    tracksOpen.value = false;
+const nowLabel = computed(() =>
+  formatNowClock({ instantMs: nowMs.value, timeZone: zone.value }),
+);
+const selectedGoal = computed((): GoalFixture | null => {
+  const id = selectedGoalId.value;
+  if (id === null) return null;
+  const match = [...trayGoals.value, ...focusGoals.value].find(
+    (goal) => goal.id === id,
+  );
+  return match === undefined ? null : match;
+});
+const selectedCycle = computed(() => {
+  const id = selectedCycleId.value;
+  if (id === null) return null;
+  for (const track of tracks.value) {
+    const cycle = track.cycles.find((entry) => entry.id === id);
+    if (cycle !== undefined) return { cycle, track };
   }
+  return null;
+});
+const reviewHeading = computed(() => {
+  const cycle = selectedCycle.value;
+  if (cycle === null) return "Review";
+  return `Review · ${cycle.cycle.title}`;
 });
 
-watch(mode, (next) => {
-  if (next !== "workspace") {
-    plansMenuOpen.value = false;
-    markMenuOpen.value = false;
-    tracksOpen.value = false;
-    settingsOpen.value = false;
-  }
-});
+function syncMobile(): void {
+  if (media === null) return;
+  const next = media.matches;
+  if (next && !mobile.value) trayOpen.value = false;
+  if (!next) trayOpen.value = true;
+  mobile.value = next;
+}
 
-watch(focusOpen, (open) => {
-  if (open) {
-    searchOpen.value = false;
-    tracksOpen.value = false;
-    inspectedCycle.value = null;
-    markMenuOpen.value = false;
-    trayOpen.value = false;
-    plansDrawerOpen.value = false;
-    chronoPeek.value = 0;
-    chronoPulled.value = false;
-    logOpen.value = true;
-    logDrawer.value = false;
-    return;
-  }
-  chronoPeek.value = 0;
-  chronoPulled.value = false;
-  logDrawer.value = false;
-});
-
-watch(reviewCycle, (cycle) => {
-  if (cycle === null) return;
-  searchOpen.value = false;
-  tracksOpen.value = false;
-  inspectedCycle.value = null;
+function closeWorkspaceOverlays(): void {
+  settingsOpen.value = false;
   markMenuOpen.value = false;
-  trayOpen.value = false;
-  chronoPulled.value = false;
-  logDrawer.value = false;
+  plansMenuOpen.value = false;
+  modal.value = "none";
+}
+
+onMounted(() => {
+  media = window.matchMedia("(max-width: 767px)");
+  syncMobile();
+  media.addEventListener("change", syncMobile);
+  clockTimer = setInterval(() => {
+    nowMs.value = Date.now();
+  }, 30_000);
+  window.addEventListener("online", onOnline);
+  window.addEventListener("offline", onOffline);
 });
 
-watch(settingsOpen, (open) => {
-  if (open) {
-    const previous = rememberFocus();
-    settingsReturnFocus =
-      previous !== null && previous.closest("#mark-menu") !== null
-        ? markTrigger.value
-        : previous;
-    return;
-  }
-  restoreFocus(settingsReturnFocus);
-  settingsReturnFocus = null;
+onUnmounted(() => {
+  if (media !== null) media.removeEventListener("change", syncMobile);
+  if (clockTimer !== undefined) clearInterval(clockTimer);
+  window.removeEventListener("online", onOnline);
+  window.removeEventListener("offline", onOffline);
 });
 
-watch(cycleChromeOpen, (open, wasOpen) => {
-  if (open && !wasOpen) {
-    cycleChromeReturnFocus = rememberFocus();
-    return;
-  }
-  if (!open && wasOpen) {
-    restoreFocus(cycleChromeReturnFocus);
-    cycleChromeReturnFocus = null;
-  }
-});
+function onOnline(): void {
+  online.value = true;
+}
 
-watch(tracks, (rows) => {
-  const cycle = inspectedCycle.value;
-  if (cycle !== null) {
-    const alive = rows.some((track) =>
-      track.cycles.some((row) => row.cycle === cycle),
-    );
-    if (!alive) inspectedCycle.value = null;
-  }
-});
+function onOffline(): void {
+  online.value = false;
+}
 
-watch(searchFocusGoal, (goal) => {
-  if (goal === null) return;
-  if (mobilePlan.value) trayOpen.value = true;
-  backlogTray.value?.scrollGoalIntoView(goal);
-});
+function chooseTheme(next: ThemeId): void {
+  persistAndApplyTheme(document, next);
+  theme.value = next;
+}
 
 function onLogIn(username: string, password: string): void {
   actions.value?.logIn(username, password);
@@ -419,6 +234,7 @@ function onCompletePasswordReset(token: string, newPassword: string): void {
 }
 
 function onLogOut(): void {
+  closeWorkspaceOverlays();
   actions.value?.logOut();
 }
 
@@ -430,79 +246,25 @@ function onEmailSubmit(email: string): void {
   actions.value?.requestEmailChange(email);
 }
 
-function onOpenPlan(next: string): void {
-  plansDrawerOpen.value = false;
-  actions.value?.openPlan(next);
-}
-
-function onPlanAccentChanged(accent: PlanAccentId): void {
-  const open = planId.value;
-  if (open === null) return;
-  model.setPlanAccent(open, accent);
+function onRetryLoad(): void {
+  actions.value?.retryLoad();
 }
 
 function onCreatePlan(name: string): void {
   actions.value?.createPlan(name);
 }
 
-function dismissActiveBeacon(kind: "calendar" | "plans" | "plus"): void {
-  const open = planId.value;
-  if (open === null) return;
-  if (beaconKind.value !== kind) return;
-  dismissBeacon(open, kind, beaconStorage);
-  beaconEpoch.value += 1;
+function onOpenPlan(plan: string): void {
+  actions.value?.openPlan(plan);
+  plansMenuOpen.value = false;
 }
 
-function onSetSurface(next: "calendar" | "focus"): void {
-  if (next === "calendar") dismissActiveBeacon("calendar");
-  if (reviewCycle.value !== null) bus.publish({ kind: "closeReview" });
-  const wantFocus = next === "focus";
-  if (focusOpen.value === wantFocus) return;
-  bus.publish({ kind: "setFocus", open: wantFocus });
-}
-
-function visibilityOf(plan: string): PlanVisibility {
-  void visibilityEpoch.value;
-  return loadPlanVisibility(plan, planVisibilityStorage);
-}
-
-function onSetVisibility(plan: string, visibility: PlanVisibility): void {
-  savePlanVisibility(plan, visibility, planVisibilityStorage);
+function onSetVisibility(
+  plan: string,
+  visibility: "show" | "dim" | "hide",
+): void {
+  savePlanVisibility(plan, visibility, visibilityStorage);
   visibilityEpoch.value += 1;
-}
-
-function chooseTheme(next: ThemeId): void {
-  const previous = theme.value;
-  if (previous === next) return;
-  persistAndApplyTheme(document, next);
-  theme.value = next;
-  const chosen = THEMES.find((entry) => entry.id === next);
-  if (chosen !== undefined) {
-    model.flashInfo(`Switched theme to ${chosen.label}`);
-  }
-  model.undoStack.push({
-    label: "Theme",
-    undo: () => {
-      persistAndApplyTheme(document, previous);
-      theme.value = previous;
-    },
-    redo: () => {
-      persistAndApplyTheme(document, next);
-      theme.value = next;
-    },
-  });
-}
-
-function onToggleMark(): void {
-  const next = !markMenuOpen.value;
-  markMenuOpen.value = next;
-  if (next) dismissChrome("mark");
-}
-
-function onOpenSettings(): void {
-  markMenuOpen.value = false;
-  settingsOpen.value = true;
-  dismissChrome("settings");
 }
 
 function onUndo(): void {
@@ -513,548 +275,54 @@ function onRedo(): void {
   model.redo();
 }
 
-function dismissChrome(
-  keep: "plans" | "tracks" | "settings" | "mark" | "cycle",
+function onSelectCycle(cycleId: string): void {
+  selectedCycleId.value = cycleId;
+  modal.value = "cycle";
+}
+
+function onOpenGoal(goalId: string): void {
+  selectedGoalId.value = goalId;
+  modal.value = "goal";
+}
+
+function ignoreGoalToggle(goalId: string): void {
+  void goalId;
+}
+
+function ignoreGoalField(
+  field: "title" | "description" | "outcome",
+  value: string,
 ): void {
-  if (keep !== "plans") plansMenuOpen.value = false;
-  if (keep !== "tracks") tracksOpen.value = false;
-  if (keep !== "settings") settingsOpen.value = false;
-  if (keep !== "mark") markMenuOpen.value = false;
-  if (keep !== "cycle") inspectedCycle.value = null;
+  void field;
+  void value;
 }
 
-function onPlansMenu(open: boolean): void {
-  plansMenuOpen.value = open;
-  if (open) {
-    dismissActiveBeacon("plans");
-    dismissChrome("plans");
-  }
+function ignoreLogAdd(): void {
+  return;
 }
 
-function onOpenTracks(): void {
-  plansMenuOpen.value = false;
-  onToggleTracks();
+function ignoreLogDelete(logId: string): void {
+  void logId;
 }
 
-function onHistoryKey(event: KeyboardEvent): void {
-  if (event.key === "Escape" && mode.value === "workspace") {
-    if (topModalOpen()) return;
-    if (settingsOpen.value) return;
-    const chromeOpen =
-      plansMenuOpen.value ||
-      markMenuOpen.value ||
-      tracksOpen.value ||
-      inspectedCycle.value !== null;
-    if (chromeOpen) {
-      plansMenuOpen.value = false;
-      markMenuOpen.value = false;
-      tracksOpen.value = false;
-      inspectedCycle.value = null;
-      return;
-    }
-    if (reviewCycle.value !== null) {
-      onCloseReview();
-      return;
-    }
-    if (
-      trayOpen.value ||
-      plansDrawerOpen.value ||
-      chronoPulled.value ||
-      logDrawer.value
-    ) {
-      trayOpen.value = false;
-      plansDrawerOpen.value = false;
-      chronoPulled.value = false;
-      logDrawer.value = false;
-      return;
-    }
-  }
-  if (mode.value !== "workspace") return;
-  const meta = event.metaKey || event.ctrlKey;
-  if (!meta || event.altKey) return;
-  const key = event.key.toLowerCase();
-  if (key === "z" && !event.shiftKey) {
-    if (!canUndo.value) return;
-    event.preventDefault();
-    model.undo();
-    return;
-  }
-  if ((key === "z" && event.shiftKey) || key === "y") {
-    if (!canRedo.value) return;
-    event.preventDefault();
-    model.redo();
-  }
-}
-
-function onBarPointer(event: PointerEvent): void {
-  const target = event.target;
-  if (!(target instanceof Node)) return;
-  if (topModalHoldsPointer(target)) return;
-  if (target instanceof Element) {
-    if (target.closest(".wt-modal-scrim") !== null) return;
-    if (target.closest(".wt-topbar") !== null) return;
-    if (target.closest(".wt-toast") !== null) return;
-  }
-  if (tracksOpen.value) {
-    const panel = document.getElementById("tracks-panel");
-    if (panel !== null && !panel.contains(target)) {
-      const trigger = document.getElementById("show-tracks");
-      if (trigger === null || !trigger.contains(target)) tracksOpen.value = false;
-    }
-  }
-  if (inspectedCycle.value !== null) {
-    const inCard = pointerInsideId("cycle-card", target);
-    if (!inCard) onCycleChromeOutside();
-  }
-}
-
-onMounted(() => {
-  syncMobilePlan();
-  nowMs.value = Date.now();
-  clockTimer = setInterval(() => {
-    nowMs.value = Date.now();
-  }, CLOCK_TICK_MS);
-  window.addEventListener("resize", syncMobilePlan);
-  window.addEventListener("keydown", onHistoryKey);
-  window.addEventListener("pointerdown", onBarPointer);
-  window.addEventListener("online", onOnline);
-  window.addEventListener("offline", onOffline);
-  stopReviewOpen = bus.subscribe({
-    kind: "openCycleReview",
-    listener: () => {
-      reviewFrom.value = focusOpen.value ? "focus" : "calendar";
-    },
-  });
-  stopInspect = bus.subscribe({
-    kind: "inspectCycle",
-    listener: (intent) => {
-      dismissChrome("cycle");
-      inspectedCycle.value = intent.cycle;
-    },
-  });
-  stopEndpoints = bus.subscribe({
-    kind: "openCycleEndpoints",
-    listener: (intent) => {
-      dismissChrome("cycle");
-      inspectedCycle.value = intent.cycle;
-    },
-  });
-  stopSchedule = bus.subscribe({
-    kind: "scheduleGoal",
-    listener: (intent) => {
-      const open = planId.value;
-      if (open === null) return;
-      actions.value?.setSchedule(open, intent.goal, intent.cycle);
-    },
-  });
-  stopUnschedule = bus.subscribe({
-    kind: "unscheduleGoal",
-    listener: (intent) => {
-      const open = planId.value;
-      if (open === null) return;
-      actions.value?.unsetSchedule(open, intent.goal);
-    },
-  });
-  stopCreateCycle = bus.subscribe({
-    kind: "createCycle",
-    listener: (intent) => {
-      applyCreateCycle(intent.track, intent.interval);
-    },
-  });
-  stopPlaceCycle = bus.subscribe({
-    kind: "placeCycle",
-    listener: (intent) => {
-      applyPlaceCycle(intent.cycle, intent.track, intent.interval);
-    },
-  });
+watch(settingsOpen, async (open) => {
+  if (open) return;
+  await nextTick();
+  restoreFocus(markTrigger.value);
 });
 
-onBeforeUnmount(() => {
-  if (clockTimer !== undefined) {
-    clearInterval(clockTimer);
-    clockTimer = undefined;
-  }
-  window.removeEventListener("resize", syncMobilePlan);
-  window.removeEventListener("keydown", onHistoryKey);
-  window.removeEventListener("pointerdown", onBarPointer);
-  window.removeEventListener("online", onOnline);
-  window.removeEventListener("offline", onOffline);
-  stopInspect?.();
-  stopInspect = null;
-  stopReviewOpen?.();
-  stopReviewOpen = null;
-  stopEndpoints?.();
-  stopEndpoints = null;
-  stopSchedule?.();
-  stopSchedule = null;
-  stopUnschedule?.();
-  stopUnschedule = null;
-  stopCreateCycle?.();
-  stopCreateCycle = null;
-  stopPlaceCycle?.();
-  stopPlaceCycle = null;
+watch(mode, (next) => {
+  if (next === "workspace") return;
+  closeWorkspaceOverlays();
 });
-
-function onToggleTracks(): void {
-  if (focusOpen.value) return;
-  const next = !tracksOpen.value;
-  tracksOpen.value = next;
-  if (next) dismissChrome("tracks");
-}
-
-function onCloseTracks(): void {
-  tracksOpen.value = false;
-}
-
-function onCloseCycle(): void {
-  inspectedCycle.value = null;
-}
-
-function onCycleChromeOutside(): void {
-  inspectedCycle.value = null;
-}
-
-function applyCreateCycle(track: string, interval: CycleInterval): void {
-  const open = planId.value;
-  if (open === null) return;
-  const row = findTrackRow(tracks.value, track);
-  const span = cycleIntervalMs(interval);
-  if (row === null || span === null) return;
-  if (
-    trackOverlapsInterval({
-      track: row,
-      interval: span,
-      ignoreCycle: null,
-    })
-  )
-    return;
-  actions.value?.addCycleInterval(open, track, interval);
-}
-
-function applyPlaceCycle(
-  cycle: string,
-  track: string,
-  interval: CycleInterval,
-): void {
-  const open = planId.value;
-  if (open === null) return;
-  const row = findTrackRow(tracks.value, track);
-  const span = cycleIntervalMs(interval);
-  if (row === null || span === null) return;
-  if (
-    trackOverlapsInterval({
-      track: row,
-      interval: span,
-      ignoreCycle: cycle,
-    })
-  )
-    return;
-  const current = findCycleTrack(tracks.value, cycle);
-  const existing = findCyclePlacement(tracks.value, cycle);
-  const intervalChanged =
-    existing === null ||
-    existing.interval.startMs !== span.startMs ||
-    existing.interval.endMs !== span.endMs;
-  if (current !== null && current !== track) {
-    const origin = findTrackRow(tracks.value, current);
-    const originFitsNew =
-      origin !== null &&
-      !trackOverlapsInterval({
-        track: origin,
-        interval: span,
-        ignoreCycle: cycle,
-      });
-    const destFitsOld =
-      existing !== null &&
-      !trackOverlapsInterval({
-        track: row,
-        interval: existing.interval,
-        ignoreCycle: cycle,
-      });
-    if (intervalChanged && !originFitsNew) {
-      if (!destFitsOld) return;
-      actions.value?.moveCycle(open, cycle, track);
-      actions.value?.setCycleInterval(open, cycle, interval);
-      return;
-    }
-    if (intervalChanged) {
-      actions.value?.setCycleInterval(open, cycle, interval);
-    }
-    actions.value?.moveCycle(open, cycle, track);
-    return;
-  }
-  if (intervalChanged) {
-    actions.value?.setCycleInterval(open, cycle, interval);
-  }
-}
-
-function onCycleGoal(goal: string): void {
-  bus.publish({ kind: "selectGoal", goal });
-  bus.publish({ kind: "openGoalEdit", goal });
-}
-
-const pendingTrayAdd = ref<{
-  readonly mode: TrayAddMode;
-  readonly anchor: string | null;
-} | null>(null);
-
-function onAddGoalFab(mode: TrayAddMode): void {
-  dismissActiveBeacon("plus");
-  pendingTrayAdd.value = {
-    mode,
-    anchor: selectedGoal.value,
-  };
-  bus.publish({ kind: "openGoalEdit", goal: null });
-}
-
-function applyPendingTrayAdd(created: string): void {
-  const pending = pendingTrayAdd.value;
-  pendingTrayAdd.value = null;
-  if (pending === null) return;
-  const open = planId.value;
-  const current = actions.value;
-  const anchor = pending.anchor;
-  if (open === null || current === null || anchor === null) return;
-  if (pending.mode === "subgoal") {
-    current.setParent(open, created, anchor);
-    return;
-  }
-  if (pending.mode !== "sequence") return;
-  const parent = parents.value.find((link) => link.child === anchor);
-  if (parent === undefined) return;
-  current.setParent(open, created, parent.parent);
-}
-
-function onRetryLoad(): void {
-  actions.value?.retryLoad();
-}
-
-function onOpenSearch(): void {
-  searchOpen.value = true;
-}
-
-function onCloseSearch(): void {
-  searchOpen.value = false;
-  model.setSearchQuery("");
-}
-
-function onSearchQuery(value: string): void {
-  model.setSearchQuery(value);
-}
-
-function onCloseGoalEdit(): void {
-  pendingTrayAdd.value = null;
-  bus.publish({ kind: "closeGoalEdit" });
-}
-
-function onGoalCreated(goal: string): void {
-  model.selectedGoal.value = goal;
-  model.goalEdit.value = { kind: "edit", goal };
-  applyPendingTrayAdd(goal);
-}
-
-function onBoardColumns(columns: readonly BoardColumnRect[]): void {
-  trackColumns.value = columns;
-}
-
-function onBoardHud(hud: BoardHudState): void {
-  boardHud.value = hud;
-  nowMs.value = hud.nowMs;
-}
-
-function onDropTrayGoal(goal: string, clientX: number, clientY: number): void {
-  boardLeaf.value?.dropGoalFromClient(goal, clientX, clientY);
-}
-
-function onToggleTrayDrawer(): void {
-  const next = !trayOpen.value;
-  trayOpen.value = next;
-  if (next) plansDrawerOpen.value = false;
-}
-
-function onTogglePlansDrawer(): void {
-  const next = !plansDrawerOpen.value;
-  plansDrawerOpen.value = next;
-  if (next) trayOpen.value = false;
-}
-
-function onTrayGoalState(goal: string, state: GoalState): void {
-  const open = planId.value;
-  if (open === null || actions.value === null) return;
-  actions.value.setGoalState(open, goal, state);
-}
-
-function onOnline(): void {
-  online.value = true;
-  if (queuedWrites.value > 0) model.flashInfo("Reconnecting…");
-}
-
-function onOffline(): void {
-  online.value = false;
-}
-
-function syncMobilePlan(): void {
-  const nextMobile = window.matchMedia("(max-width: 767px)").matches;
-  if (nextMobile === mobilePlan.value) {
-    if (!nextMobile) trayOpen.value = true;
-    return;
-  }
-  mobilePlan.value = nextMobile;
-  trayOpen.value = !nextMobile;
-  plansDrawerOpen.value = false;
-}
-
-function emptyTrackHintStyle(track: string): {
-  readonly left: string;
-  readonly width: string;
-  readonly display: string;
-} {
-  const column = trackColumns.value.find((row) => row.track === track);
-  if (column === undefined || !column.visible)
-    return { left: "0px", width: "0px", display: "none" };
-  return {
-    left: `${String(column.x)}px`,
-    width: `${String(column.width)}px`,
-    display: "grid",
-  };
-}
-
-function onCloseReview(): void {
-  bus.publish({ kind: "closeReview" });
-  if (reviewFrom.value === "calendar") {
-    bus.publish({ kind: "setFocus", open: false });
-    return;
-  }
-  bus.publish({ kind: "setFocus", open: true });
-}
-
-function onRemoveRemark(cycle: string, remark: CycleRemark): void {
-  const open = planId.value;
-  if (open === null || actions.value === null) return;
-  actions.value.removeCycleRemark(open, cycle, remark);
-}
-
-function onReplaceRemark(
-  cycle: string,
-  previous: CycleRemark,
-  text: string,
-): void {
-  const open = planId.value;
-  if (open === null || actions.value === null) return;
-  actions.value.replaceCycleRemark(open, cycle, previous, text);
-}
-
-function onEditCycle(cycle: string): void {
-  inspectedCycle.value = cycle;
-}
-
-function onReviewInspectedCycle(): void {
-  const cycle = inspectedCycle.value;
-  inspectedCycle.value = null;
-  if (cycle === null) return;
-  reviewFrom.value = "calendar";
-  bus.publish({ kind: "openCycleReview", cycle });
-}
-
-function onPlanNext(cycle: string): void {
-  const open = planId.value;
-  if (open === null || actions.value === null) return;
-  actions.value.finishCycle(open, cycle);
-  bus.publish({ kind: "closeReview" });
-  bus.publish({ kind: "setFocus", open: false });
-  bus.publish({ kind: "jumpToCycle", cycle });
-}
-
-function onToggleChronoDrawer(): void {
-  const next = !chronoPulled.value;
-  chronoPulled.value = next;
-  if (next) logDrawer.value = false;
-  if (!next) chronoPeek.value = 0;
-}
-
-function onToggleLogDrawer(): void {
-  const next = !logDrawer.value;
-  logDrawer.value = next;
-  if (next) chronoPulled.value = false;
-}
-
-function onFocusEmpty(empty: boolean): void {
-  focusEmpty.value = empty;
-}
-
-function onFocusUnfinished(hasUnfinished: boolean): void {
-  focusUnfinished.value = hasUnfinished;
-}
-
-function onCycleOutcome(cycle: string, outcome: string): void {
-  const open = planId.value;
-  if (open === null || actions.value === null) return;
-  actions.value.setCycleOutcome(open, cycle, outcome);
-}
-
-function onAppendRemark(cycle: string, text: string): void {
-  const open = planId.value;
-  if (open === null || actions.value === null) return;
-  actions.value.appendCycleRemark(open, cycle, {
-    atMs: Date.now(),
-    text,
-  });
-}
-
-function onFinishCycle(cycle: string): void {
-  const open = planId.value;
-  if (open === null || actions.value === null) return;
-  actions.value.finishCycle(open, cycle);
-  onCloseReview();
-}
-
-function onCloseLog(): void {
-  if (mobilePlan.value) {
-    logDrawer.value = false;
-    return;
-  }
-  logOpen.value = false;
-}
-
-function onReviewState(goal: string, state: GoalState): void {
-  const open = planId.value;
-  if (open === null || actions.value === null) return;
-  actions.value.setGoalState(open, goal, state);
-}
-
-function onReviewPunt(goal: string): void {
-  const open = planId.value;
-  if (open === null || actions.value === null) return;
-  const record = goals.value.get(goal);
-  if (record === undefined) return;
-  const scheduled = schedule.value.find((row) => row.goal === goal);
-  const fromCycle = scheduled === undefined ? null : scheduled.cycle;
-  const cycle = nextCycleForPunt({
-    tracks: tracks.value,
-    nowMs: nowMs.value,
-    fromCycle,
-  });
-  actions.value.puntGoal(open, {
-    cancelGoal: goal,
-    deferredTitle: record.title,
-    deferredDescription: record.description,
-    cycle,
-    due: null,
-    link: null,
-  });
-}
-
 </script>
 
 <template>
   <div
-    class="shell"
+    class="shell wt-app"
     :data-mode="mode"
-    :data-focus="focusOpen ? 'open' : 'closed'"
     :data-surface="surface"
-    :data-log="logVisible ? 'open' : 'closed'"
-    :data-chrono-peek="chronoPeek > 0 || chronoPulled ? 'true' : 'false'"
-    :style="{ '--focus-chrono-tracks': String(Math.max(tracks.length, 1)) }"
+    :data-mobile="mobile ? 'true' : 'false'"
   >
     <div v-if="mode === 'workspace'" class="bar-slot">
       <WtTopBar
@@ -1066,11 +334,11 @@ function onReviewPunt(goal: string): void {
         :can-redo="canRedo"
         :offline-queued="queuedWrites"
         :offline="!online"
-        :beacon-calendar="beaconCalendar"
-        :beacon-plans="beaconPlans"
-        @toggle-mark="onToggleMark"
-        @toggle-plans="onPlansMenu(!plansMenuOpen)"
-        @set-surface="onSetSurface"
+        :beacon-calendar="false"
+        :beacon-plans="false"
+        @toggle-mark="markMenuOpen = !markMenuOpen; plansMenuOpen = false"
+        @toggle-plans="plansMenuOpen = !plansMenuOpen; markMenuOpen = false"
+        @set-surface="surface = $event"
         @undo="onUndo"
         @redo="onRedo"
       />
@@ -1080,7 +348,7 @@ function onReviewPunt(goal: string): void {
         :theme="theme"
         :trigger="markTrigger"
         @close="markMenuOpen = false"
-        @open-settings="onOpenSettings"
+        @open-settings="settingsOpen = true; markMenuOpen = false"
         @choose-theme="chooseTheme"
         @sign-out="onLogOut"
       />
@@ -1089,14 +357,14 @@ function onReviewPunt(goal: string): void {
         :open-plan-id="openPlanId"
         :menu-open="plansMenuOpen"
         :visibility-of="visibilityOf"
-        :tracks-available="tracksAvailable"
+        :tracks-available="false"
         :trigger="plansTrigger"
         :plan-accents="model.planAccents.value"
-        @update:menu-open="onPlansMenu"
+        @update:menu-open="plansMenuOpen = $event"
         @open-plan="onOpenPlan"
         @create-plan="onCreatePlan"
         @set-visibility="onSetVisibility"
-        @open-tracks="onOpenTracks"
+        @open-tracks="plansMenuOpen = false"
       />
     </div>
 
@@ -1148,319 +416,124 @@ function onReviewPunt(goal: string): void {
       </div>
 
       <div
-        class="workspace"
+        class="workspace wt-stage"
         id="workspace"
         :hidden="mode !== 'workspace'"
         :data-plans-version="plansVersionAttr"
       >
-        <PlanSetup
-          v-if="!planVisible"
-          :plans="plans"
-          @open-plan="onOpenPlan"
-          @create-plan="onCreatePlan"
-        />
-
         <section
-          v-else
           class="scene-host"
           id="plan-detail"
-          :data-plan="planId ?? undefined"
-          :data-focus="focusOpen ? 'open' : 'closed'"
-          :data-backlog-version="backlogVersionAttr"
-          :data-plan-visibility="openPlanVisibility"
+          :data-plan="openPlanId ?? undefined"
         >
-          <h2 id="plan-heading" class="visually-hidden">{{ planName }}</h2>
-          <p class="saving" id="plan-saving" :hidden="planPhase !== 'saving'">
-            Saving this plan…
-          </p>
-          <p class="saving" id="plan-loading" :hidden="planPhase !== 'loading'">
-            Loading goals…
-          </p>
-          <div class="scene-frame" data-tray-dock="right">
-            <ChronographRail
-              v-if="showFocusChrome"
+          <template v-if="surface === 'calendar'">
+            <CalendarSurface
               :tracks="tracks"
-              :schedule="schedule"
-              :goals="goals"
-              :now-ms="nowMs"
-              :time-zone="zone"
-              :plan-id="planId"
-              :plan-accents="model.planAccents.value"
-              :mobile="mobilePlan"
-              :pulled="chronoPulled"
-              :peek="chronoPeek"
-              @update:peek="chronoPeek = $event"
+              :now-label="nowLabel"
+              :mobile="mobile"
+              :tray-open="trayOpen"
+              :now-offscreen="false"
+              @select-cycle="onSelectCycle"
             />
-            <div class="wt-calendar-wrap" :hidden="surface !== 'calendar'">
-              <PlanBoardLeaf
-                ref="boardLeaf"
-                :bus="bus"
-                :focus-open="false"
-                :overlay-open="boardOverlayOpen"
-                :paint="boardPaint"
-                :theme="theme"
-                @columns="onBoardColumns"
-                @hud="onBoardHud"
-              >
-                <div
-                  class="board-empty"
-                  id="board-empty"
-                  :hidden="!showBoardEmpty"
-                >
-                  <p class="board-empty-copy" id="board-empty-copy">
-                    {{ boardEmptyCopy }}
-                  </p>
-                </div>
-                <div
-                  class="empty-track-hints"
-                  id="empty-track-hints"
-                  :hidden="!showEmptyTrackHints"
-                >
-                  <article
-                    v-for="row in emptyTracks"
-                    :key="row.track"
-                    class="empty-track-hint"
-                    :data-track="row.track"
-                    :style="emptyTrackHintStyle(row.track)"
-                  >
-                    <p class="empty-track-copy">No cycles here yet</p>
-                  </article>
-                </div>
-              </PlanBoardLeaf>
-              <CalendarHud
-                v-if="showTrayChrome"
-                :columns="trackColumns"
-                :tracks="tracks"
-                :time-zone="zone"
-                :plan-id="planId"
-                :plan-accents="model.planAccents.value"
-                :now-offscreen="boardHud.nowOffscreen"
-                :now-direction="boardHud.nowDirection"
-                :now-ms="nowMs"
-                :bus="bus"
-              />
-            </div>
-
             <BacklogTray
-              v-if="showTrayChrome"
-              ref="backlogTray"
-              :goals="goals"
-              :parents="parents"
-              :blocks="blocks"
-              :schedule="schedule"
-              :dues="dues"
-              :search-query="searchQuery"
-              :search-matches="searchMatches"
-              :search-open="searchOpen"
-              :now-ms="nowMs"
-              :mobile="mobilePlan"
-              :open="trayVisible"
-              :beacon-plus="beaconPlus"
-              :queued-goals="queuedGoals"
-              :selected-goal="selectedGoal"
-              @open-search="onOpenSearch"
-              @close-search="onCloseSearch"
-              @update:search-query="onSearchQuery"
-              @add-goal="onAddGoalFab"
-              @open-goal="onCycleGoal"
-              @toggle-state="onTrayGoalState"
-              @drop-goal="onDropTrayGoal"
+              v-if="!mobile || trayOpen"
+              :goals="trayGoals"
+              :query="searchQuery"
+              :tray-open="trayOpen"
+              :mobile="mobile"
+              :plus-open="plusOpen"
+              :beacon-plus="false"
+              @update:query="searchQuery = $event"
+              @toggle-plus="plusOpen = !plusOpen"
+              @open-goal="onOpenGoal"
+              @toggle-state="ignoreGoalToggle"
             />
-
-            <PlansDrawer
-              v-if="mobilePlan && showTrayChrome"
-              :plans="plans"
-              :open-plan-id="openPlanId"
-              :open="plansDrawerOpen"
-              :plan-accents="model.planAccents.value"
-              @open-plan="onOpenPlan"
-            />
-
             <button
-              v-if="mobilePlan && (trayOpen || plansDrawerOpen) && showTrayChrome"
+              v-if="mobile && !trayOpen"
+              type="button"
+              class="wt-drawer-handle wt-drawer-right"
+              aria-label="Open Backlog"
+              @click="trayOpen = true"
+            >
+              <WtIcon name="chevron" :size-px="12" />
+            </button>
+            <button
+              v-if="mobile && trayOpen"
               type="button"
               class="wt-drawer-scrim"
-              aria-label="Close drawer"
-              @click="trayOpen = false; plansDrawerOpen = false"
+              aria-label="Close Backlog"
+              @click="trayOpen = false"
             />
-
-            <WtDrawerHandle
-              v-if="mobilePlan && showTrayChrome && plansDrawerOpen"
-              id="plans-drawer-handle"
-              side="left"
-              :open="plansDrawerOpen"
-              label="Close plans drawer"
-              :unfinished="false"
-              @toggle="onTogglePlansDrawer"
-            />
-            <WtDrawerHandle
-              v-if="mobilePlan && showTrayChrome"
-              id="tray-drawer-handle"
-              side="right"
-              :open="trayOpen"
-              :label="trayOpen ? 'Close backlog drawer' : 'Open backlog drawer'"
-              :unfinished="unfinishedPip"
-              @toggle="onToggleTrayDrawer"
-            />
-
-            <FocusPanel
-              v-show="showFocusChrome"
-              :plan="planId"
-              :open="showFocusChrome"
-              :goals="goals"
-              :blocks="blocks"
-              :parents="parents"
+          </template>
+          <template v-else-if="surface === 'focus'">
+            <ChronographRail
               :tracks="tracks"
-              :schedule="schedule"
-              :dues="dues"
-              :time-zone="zone"
-              :experiments="experiments"
-              :selected-goal="selectedGoal"
-              :finished-cycles="finishedCycles"
-              :notes="reviewNotes"
-              :now-ms="nowMs"
-              :bus="bus"
-              :actions="actions"
-              @update:selected-goal="selectedGoal = $event"
-              @empty="onFocusEmpty"
-              @unfinished="onFocusUnfinished"
+              :mobile="mobile"
+              :left-drawer="true"
+              :chrono-peek="chronoPeek"
+              @update:chrono-peek="chronoPeek = $event"
             />
-
+            <FocusSurface
+              :goals="focusGoals"
+              :later-ids="[]"
+              @open-review="surface = 'review'"
+              @toggle-state="ignoreGoalToggle"
+            />
             <CycleLogRail
-              v-if="showFocusChrome"
-              :cycle="logCycle"
-              :label="logCycleLabel"
-              :notes="reviewNotes"
-              :time-zone="zone"
-              :mobile="mobilePlan"
-              :open="logVisible"
-              @close="onCloseLog"
-              @append-remark="onAppendRemark"
-              @remove-remark="onRemoveRemark"
-              @replace-remark="onReplaceRemark"
+              v-if="logOpen"
+              :logs="[]"
+              :open="logOpen"
+              :mobile="mobile"
+              @close="logOpen = false"
+              @add-log="ignoreLogAdd"
             />
-
-            <WtDrawerHandle
-              v-if="mobilePlan && showFocusChrome"
-              id="chrono-drawer-handle"
-              side="left"
-              :open="chronoPulled"
-              :label="chronoPulled ? 'Close Chronograph' : 'Open Chronograph'"
-              :unfinished="!chronoPulled && focusUnfinished"
-              @toggle="onToggleChronoDrawer"
-            />
-            <WtDrawerHandle
-              v-if="mobilePlan && showFocusChrome && !logDrawer && !chronoPulled"
-              id="log-drawer-handle"
-              side="right"
-              :open="logDrawer"
-              :label="logDrawer ? 'Close Cycle Log' : 'Open Cycle Log'"
-              :unfinished="false"
-              @toggle="onToggleLogDrawer"
-            />
-            <WtDrawerHandle
-              v-if="!mobilePlan && showFocusChrome && !logOpen"
-              id="log-reopen-handle"
-              side="right"
-              :open="false"
-              label="Open Cycle Log"
-              :unfinished="false"
-              @toggle="logOpen = true"
-            />
-            <button
-              v-if="mobilePlan && (chronoPulled || logDrawer) && showFocusChrome"
-              type="button"
-              class="wt-drawer-scrim"
-              aria-label="Close drawer"
-              @click="chronoPulled = false; logDrawer = false; chronoPeek = 0"
-            />
-
-            <ReviewPanel
-              v-if="reviewCycle !== null"
-              :cycle="reviewCycle"
-              :heading="reviewHeading"
-              :plan="planId"
-              :goals="goals"
-              :parents="parents"
-              :schedule="schedule"
-              :dues="dues"
-              :tracks="tracks"
-              :notes="reviewNotes"
-              :time-zone="zone"
-              :now-ms="nowMs"
-              @close="onCloseReview"
-              @update:cycle-outcome="onCycleOutcome"
-              @append-remark="onAppendRemark"
-              @remove-remark="onRemoveRemark"
-              @replace-remark="onReplaceRemark"
-              @finish="onFinishCycle"
-              @follow-up="onReviewPunt"
-              @update:state="onReviewState"
-              @edit-cycle="onEditCycle"
-              @plan-next="onPlanNext"
-            />
-          </div>
+          </template>
+          <ReviewSurface
+            v-else
+            :heading="reviewHeading"
+            :goals="focusGoals"
+            :logs="[]"
+            :wrap-notes="wrapNotes"
+            @back="surface = 'focus'"
+            @edit-cycle="modal = 'cycle'"
+            @toggle-state="ignoreGoalToggle"
+            @add-log="ignoreLogAdd"
+            @delete-log="ignoreLogDelete"
+            @update:wrap-notes="wrapNotes = $event"
+          />
         </section>
       </div>
     </main>
 
-    <div
-      v-if="showTracksPanel && planId !== null && zone !== null"
-      class="wt-modal-layer"
-    >
-      <TracksPanel
-        :plan="planId"
-        :plan-name="planName"
-        :time-zone="zone"
-        :tracks="tracks"
-        :actions="actions"
-        :plan-accent="
-          planId === null
-            ? null
-            : planAccentOverride(planId, model.planAccents.value)
-        "
-        @close="onCloseTracks"
-        @accent-changed="onPlanAccentChanged"
-      />
-    </div>
-
-    <div v-if="cycleCard !== null" class="wt-modal-layer cycle-chrome-layer">
-      <CycleCard
-        :cycle="cycleCard.cycle"
-        :plan="cycleCard.plan"
-        :time-zone="cycleCard.timeZone"
-        :tracks="tracks"
-        :schedule="schedule"
-        :goals="goals"
-        :actions="actions"
-        @close="onCloseCycle"
-        @open-goal="onCycleGoal"
-        @review="onReviewInspectedCycle"
-      />
-    </div>
-
-    <div
-      v-if="goalEdit !== null && planId !== null && zone !== null"
-      class="wt-modal-layer"
-    >
-      <GoalEditCard
-        :target="goalEdit"
-        :plan="planId"
-        :plan-name="planName"
-        :time-zone="zone"
-        :notes="reviewNotes"
-        :goals="goals"
-        :blocks="blocks"
-        :parents="parents"
-        :tracks="tracks"
-        :schedule="schedule"
-        :dues="dues"
-        :actions="actions"
-        @close="onCloseGoalEdit"
-        @created="onGoalCreated"
-        @open-goal="onCycleGoal"
-      />
-    </div>
+    <GoalDetailModal
+      v-if="modal === 'goal' && selectedGoal !== null"
+      :goal="selectedGoal"
+      :parent="null"
+      :children="[]"
+      :blocked-by="[]"
+      :blocks="[]"
+      plan-title=""
+      previous-title=""
+      next-title=""
+      cycle-label=""
+      due-label=""
+      @close="modal = 'none'"
+      @remove="modal = 'none'"
+      @toggle-state="ignoreGoalToggle"
+      @update-field="ignoreGoalField"
+      @open-goal="onOpenGoal"
+    />
+    <CycleEditorModal
+      v-if="modal === 'cycle' && selectedCycle !== null"
+      :title="selectedCycle.cycle.title"
+      :track-label="selectedCycle.track.label"
+      :start="selectedCycle.cycle.when"
+      :end="selectedCycle.cycle.when"
+      :duration="selectedCycle.cycle.remaining"
+      @close="modal = 'none'"
+      @remove="modal = 'none'"
+      @review="surface = 'review'; modal = 'none'"
+    />
 
     <div
       v-if="settingsOpen"

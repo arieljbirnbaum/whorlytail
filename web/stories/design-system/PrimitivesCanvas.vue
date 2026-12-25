@@ -12,7 +12,7 @@ import WtModalShell from "../../src/design/ui/WtModalShell.vue";
 import WtSparkBeacon from "../../src/design/ui/WtSparkBeacon.vue";
 import WtStateGlyph from "../../src/design/ui/WtStateGlyph.vue";
 import WtToast from "../../src/design/ui/WtToast.vue";
-import "../reference/reference.css";
+import "../../src/design/ui/surfaces.css";
 
 const planIds: ReadonlyArray<PlanAccentId> = [
   "teal",

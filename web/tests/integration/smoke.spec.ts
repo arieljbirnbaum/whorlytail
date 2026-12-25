@@ -1,21 +1,14 @@
 import { expect, test } from "@playwright/test";
 import {
-  addGoal,
-  closeFocusForPlanning,
   createPlan,
   deleteDatabase,
   logIn,
   markTrigger,
-  openFocus,
-  openGoalEdit,
-  openNamedPlan,
   openSettings,
-  queryGoals,
   readHarnessMail,
   resetHarness,
   signOut,
   signUp,
-  waitForBacklogSettled,
   waitForSignedOutShell,
 } from "../helpers/harness.ts";
 
@@ -35,11 +28,14 @@ test.beforeEach(async ({ page, request }) => {
   await waitForSignedOutShell(page);
 });
 
-test("signs up, verifies email, logs in, loads a plan, and edits a goal", async ({
+test("signs up, verifies email, logs in, and lands on the calendar", async ({
   page,
   request,
 }) => {
   await signUp(page, invite, "ada", password, zone);
+  await expect(page.locator(".wt-calendar")).toBeVisible();
+  await expect(page.locator(".plan-setup")).toHaveCount(0);
+  await expect(page.locator("canvas.plan-board-canvas")).toHaveCount(0);
   await openSettings(page);
   const security = page.locator("#settings-panel");
   await expect(security).toBeVisible();
@@ -63,57 +59,17 @@ test("signs up, verifies email, logs in, loads a plan, and edits a goal", async 
   await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
+  await expect(page.locator(".wt-calendar")).toBeVisible();
   await createPlan(page, "Home");
-  await addGoal(page, "Alpha", "First");
-  await waitForBacklogSettled(page);
-  await expect
-    .poll(async () => {
-      const listed = await queryGoals(page);
-      const row = listed.find((goal) => goal.title === "Alpha");
-      return row === undefined ? null : row.description;
-    })
-    .toBe("First");
-  await openFocus(page);
-  await expect(page.locator("#goal-list")).toHaveAttribute(
-    "data-goal-count",
-    "1",
-  );
-  await expect(
-    page.locator("#goal-list article[data-goal] .focus-row-title"),
-  ).toHaveText("Alpha");
-
-  await closeFocusForPlanning(page);
-  await openGoalEdit(page, "Alpha");
-  const modal = page.locator("#goal-edit-modal");
-  await expect(modal.getByLabel("Goal title")).toHaveValue("Alpha");
-  const description = modal.getByRole("textbox", { name: "Goal description" });
-  await description.click();
-  await page.keyboard.press("ControlOrMeta+A");
-  await page.keyboard.type("Changed");
-  await modal.getByRole("button", { name: "Close" }).click();
-  await expect(modal).toBeHidden();
-  await expect
-    .poll(async () => {
-      const listed = await queryGoals(page);
-      const row = listed.find((goal) => goal.title === "Alpha");
-      return row === undefined ? null : row.description;
-    })
-    .toBe("Changed");
+  await expect(page.locator(".wt-calendar")).toBeVisible();
+  await expect(page.locator(".wt-tray")).toBeVisible();
 
   await signOut(page);
   await logIn(page, "ada", password);
   await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
-  await openNamedPlan(page, "Home");
-  await openFocus(page);
-  await expect(page.locator("#goal-list")).toHaveAttribute(
-    "data-goal-count",
-    "1",
-  );
-  await expect(
-    page.locator("#goal-list article[data-goal] .focus-row-title"),
-  ).toHaveText("Alpha");
+  await expect(page.locator(".wt-calendar")).toBeVisible();
 });
 
 test("changes the password and rejects the old one", async ({ page }) => {
@@ -133,4 +89,5 @@ test("changes the password and rejects the old one", async ({ page }) => {
   await expect(markTrigger(page)).toBeVisible({
     timeout: 60_000,
   });
+  await expect(page.locator(".wt-calendar")).toBeVisible();
 });

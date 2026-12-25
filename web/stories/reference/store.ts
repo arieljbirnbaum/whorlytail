@@ -6,6 +6,7 @@ import {
 } from "../../src/design/tokens.ts";
 import { logEntries, plansFor, tracksFor, trayGoals } from "./fixtures.ts";
 import {
+  type CalendarTrack,
   type GoalFixture,
   type GoalState,
   type LogEntry,
@@ -19,6 +20,7 @@ import {
   scenarioRoot,
   type ToastState,
   type TrackFixture,
+  ticksFor,
 } from "./model.ts";
 
 export type ReferenceSnapshot = {
@@ -242,6 +244,27 @@ export function filteredTracks(store: ReferenceStore): TrackFixture[] {
     if (plan === null) return false;
     return plan.visibility !== "hide";
   });
+}
+
+export function calendarTracks(store: ReferenceStore): CalendarTrack[] {
+  return filteredTracks(store).map((track) => {
+    const plan = planForTrack(store, track);
+    return {
+      id: track.id,
+      planId: track.planId,
+      label: track.label,
+      scale: track.scale,
+      cadence: track.cadence,
+      cycles: track.cycles,
+      accent: plan === null ? "teal" : plan.accent,
+      visibility: plan === null ? "show" : plan.visibility,
+      ticks: ticksFor(track.cadence),
+    };
+  });
+}
+
+export function trayGoalsVisible(store: ReferenceStore): GoalFixture[] {
+  return visibleGoals(store);
 }
 
 export function setGoalField(

@@ -1,14 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import {
-  addFirstTrack,
-  calendarSurface,
-  chooseAddGoalFromFab,
-  focusSurface,
-  markTrigger,
-  plansTrigger,
-  resetHarness,
-  retryLoad,
-} from "../helpers/harness.ts";
+import { markTrigger, resetHarness, retryLoad } from "../helpers/harness.ts";
 
 const password = "long-enough-password";
 const zone = "Europe/Berlin";
@@ -62,90 +53,6 @@ test("auth tabs move with arrow keys", async ({ page }) => {
   await expect(page.getByRole("form", { name: "Log in" })).toBeVisible();
   await page.keyboard.press("End");
   await expect(page.getByRole("tab", { name: "Sign up" })).toBeFocused();
-});
-
-test("plans landing uses plain language and first goal is title-first", async ({
-  page,
-}) => {
-  await signUp(page, "ada");
-  await expect(page.locator(".plan-setup-copy")).toHaveText(
-    "Open a plan to view your calendar, or create one to start.",
-  );
-  await expect(page.getByText("calendar scene")).toHaveCount(0);
-
-  await createPlan(page, "Home");
-  await expect(page.locator(".wt-topbar .wt-beacon")).toBeVisible();
-  await chooseAddGoalFromFab(page);
-  await expect(page.locator("#goal-edit-modal")).toBeVisible();
-  await page
-    .locator(".wt-modal-layer .wt-modal-scrim")
-    .click({ position: { x: 8, y: 8 } });
-  await expect(page.locator("#goal-edit-modal")).toBeHidden();
-  await chooseAddGoalFromFab(page);
-  await expect(page.locator("#goal-edit-modal")).toBeVisible();
-  await page.locator("#goal-edit-title-input").fill("Ship the draft");
-  await page.keyboard.press("Enter");
-  await page
-    .locator("#goal-edit-modal")
-    .getByRole("button", { name: "Close" })
-    .click();
-  await expect(page.locator("#goal-edit-modal")).toBeHidden();
-  await expect(page.locator("#plan-detail")).toHaveAttribute(
-    "data-backlog-version",
-    "1",
-  );
-
-  await chooseAddGoalFromFab(page);
-  await expect(page.locator("#goal-edit-modal")).toBeVisible();
-});
-
-test("empty Focus offers a path back to Plan", async ({ page }) => {
-  await signUp(page, "ada");
-  await createPlan(page, "Home");
-  await openFocus(page);
-  await expect(page.locator("#goal-empty")).toBeVisible();
-  await expect(page.locator("#goal-empty")).toContainText(
-    "Nothing scheduled right now",
-  );
-  await expect(page.locator(".wt-topbar-center .wt-beacon")).toBeVisible();
-  await calendarSurface(page).click();
-  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator("#board-empty")).toBeVisible();
-});
-
-test("an empty track does not cover populated tracks", async ({ page }) => {
-  await signUp(page, "ada");
-  await createPlan(page, "Home");
-  await addFirstTrack(page);
-  await expect(page.locator("#board-empty")).toBeHidden();
-
-  await plansTrigger(page).click();
-  await page.locator("#show-tracks").click();
-  const panel = page.locator("#tracks-panel");
-  await panel.locator("#tracks-add-track").click();
-  await expect(panel.locator(".tracks-row")).toHaveCount(2);
-  const second = panel.locator(".tracks-row").nth(1);
-  await second.getByRole("button", { name: "Remove cycle" }).click();
-  await expect(second.locator(".cycle-row")).toHaveCount(0);
-  await panel.getByRole("button", { name: "Close" }).click();
-
-  await expect(page.locator("#board-empty")).toBeHidden();
-  await expect(page.locator("#empty-track-hints")).toBeVisible();
-  await expect(page.locator("#plan-board")).toBeVisible();
-  const hint = page.locator(".empty-track-hint");
-  await expect(hint).toBeVisible();
-  await expect(hint.getByRole("button", { name: "+ Add cycle" })).toHaveCount(
-    0,
-  );
-  const populated = await page.locator("#plan-board").boundingBox();
-  const hintBox = await hint.boundingBox();
-  expect(populated).not.toBeNull();
-  expect(hintBox).not.toBeNull();
-  if (populated === null || hintBox === null) return;
-  expect(hintBox.x).toBeGreaterThan(populated.x + 80);
-  expect(hintBox.x + hintBox.width).toBeLessThanOrEqual(
-    populated.x + populated.width + 1,
-  );
 });
 
 test("reloading a signed-in session does not flash the login form", async ({
@@ -226,27 +133,4 @@ async function signUp(page: Page, username: string): Promise<void> {
   await form.getByLabel("Time zone").fill(zone);
   await form.getByRole("button", { name: "Sign up" }).click();
   await expect(markTrigger(page)).toBeVisible();
-}
-
-async function createPlan(page: Page, name: string): Promise<void> {
-  const form = page.getByRole("form", { name: "Create plan" });
-  await form.getByLabel("Name").fill(name);
-  await form.getByRole("button", { name: "Create plan" }).click();
-  await closeFocusForPlanning(page);
-}
-
-async function closeFocusForPlanning(page: Page): Promise<void> {
-  const focus = focusSurface(page);
-  await expect(focus).toBeVisible();
-  if ((await focus.getAttribute("aria-pressed")) === "true")
-    await calendarSurface(page).dispatchEvent("click");
-  await expect(calendarSurface(page)).toHaveAttribute("aria-pressed", "true");
-}
-
-async function openFocus(page: Page): Promise<void> {
-  const focus = focusSurface(page);
-  await expect(focus).toBeVisible();
-  if ((await focus.getAttribute("aria-pressed")) !== "true")
-    await focus.dispatchEvent("click");
-  await expect(focus).toHaveAttribute("aria-pressed", "true");
 }

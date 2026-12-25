@@ -353,7 +353,10 @@ function sameParts(left: LocalParts, right: LocalParts): boolean {
   );
 }
 
-function resolveLocalStamp(parts: LocalParts, timeZone: string): number | null {
+export function resolveLocalStamp(
+  parts: LocalParts,
+  timeZone: string,
+): number | null {
   return resolveInstantMs({
     wall: {
       local: `${pad4(parts.year)}-${pad2(parts.month)}-${pad2(parts.day)}T${pad2(parts.hour)}:${pad2(parts.minute)}:${pad2(parts.second)}`,

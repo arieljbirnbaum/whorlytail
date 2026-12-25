@@ -21,7 +21,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   forbidOnly: process.env.CI !== undefined,
-  // Argon2id sign-up on the real server plus TipTap/Pixi setup needs headroom.
+  // Argon2id sign-up on the real server needs headroom.
   timeout: 120_000,
   expect: { timeout: 20_000 },
   retries: process.env.CI !== undefined ? 1 : 0,

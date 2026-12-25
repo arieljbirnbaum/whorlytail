@@ -279,10 +279,11 @@ export async function openFocus(page: Page): Promise<void> {
 }
 
 export async function createPlan(page: Page, name: string): Promise<void> {
+  await openPlansMenu(page);
   const form = page.getByRole("form", { name: "Create plan" });
   await form.getByLabel("Name").fill(name);
   await form.getByRole("button", { name: "Create plan" }).click();
-  await closeFocusForPlanning(page);
+  await expect(page.locator(".wt-calendar")).toBeVisible();
 }
 
 export async function addGoal(
