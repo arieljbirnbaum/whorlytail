@@ -42,8 +42,20 @@ jobs:
           path: pr-src
           fetch-depth: 0
 
+      - name: Skip when the web client is absent
+        id: web
+        run: |
+          set -euo pipefail
+          if [ -f pr-src/web/package.json ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "web/ is absent; nothing was published"
+          fi
+
       - name: Resolve the same-repo pull request
         id: pull
+        if: steps.web.outputs.present == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -55,7 +67,7 @@ jobs:
             >> "$GITHUB_OUTPUT"
 
       - name: Require green checks for this commit
-        if: steps.pull.outputs.skip != 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -66,7 +78,7 @@ jobs:
             "nothing was published"
 
       - name: Classify the pull request diff
-        if: steps.pull.outputs.skip != 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true'
         id: paths
         run: |
           set -euo pipefail
@@ -96,7 +108,7 @@ jobs:
           echo "server=$server" >> "$GITHUB_OUTPUT"
 
       - name: Download the server built for this commit
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true' && steps.paths.outputs.server == 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true' && steps.paths.outputs.server == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -107,7 +119,7 @@ jobs:
             artifact
 
       - name: Check glibc
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true' && steps.paths.outputs.server == 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true' && steps.paths.outputs.server == 'true'
         env:
           SERVER_GLIBC: ${{ vars.SERVER_GLIBC }}
         run: |
@@ -130,7 +142,7 @@ jobs:
           ops/deploy/server/check-glibc.sh aarch64-linux-gnu-objdump artifact/whorlytail-server "$SERVER_GLIBC"
 
       - name: Deploy preview server
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true' && steps.paths.outputs.server == 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true' && steps.paths.outputs.server == 'true'
         env:
           SSH_HOST: ${{ vars.SSH_HOST }}
           SSH_USER: ${{ vars.SSH_USER }}
@@ -183,7 +195,7 @@ jobs:
           ops/deploy/server/deploy.sh artifact/whorlytail-server "$hash"
 
       - name: Reseed demo when DEMO_PASSWORD is set
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         id: seed
         env:
           SSH_HOST: ${{ vars.SSH_HOST }}
@@ -232,14 +244,14 @@ jobs:
           echo "dataset=$dataset" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: pr-src/web/package-lock.json
 
       - name: Require the host settings
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         working-directory: pr-src/web
         env:
           WHORLYTAIL_API_ORIGIN: ${{ vars.WHORLYTAIL_API_ORIGIN }}
@@ -250,7 +262,7 @@ jobs:
           rm -f /tmp/whorlytail-web-config.json
 
       - name: Require the Pages settings
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -282,21 +294,21 @@ jobs:
           esac
 
       - name: Install
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         working-directory: pr-src/web
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
         run: npm ci
 
       - name: Build
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         working-directory: pr-src/web
         env:
           WHORLYTAIL_WEB_BASE: /r/${{ steps.pull.outputs.slug }}/app/
         run: npm run build
 
       - name: Write config.json
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         working-directory: pr-src/web
         env:
           WHORLYTAIL_API_ORIGIN: ${{ vars.WHORLYTAIL_API_ORIGIN }}
@@ -304,7 +316,7 @@ jobs:
         run: ./write-config.sh dist/config.json
 
       - name: Assemble the preview site
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         id: site
         run: |
           set -euo pipefail
@@ -314,12 +326,12 @@ jobs:
           echo "directory=$out" >> "$GITHUB_OUTPUT"
 
       - name: Install Wrangler
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         working-directory: ops/deploy/site
         run: npm ci
 
       - name: Publish preview
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -338,7 +350,7 @@ jobs:
             preview
 
       - name: Comment the preview URL
-        if: steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
+        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true' && steps.paths.outputs.code == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ steps.pull.outputs.number }}

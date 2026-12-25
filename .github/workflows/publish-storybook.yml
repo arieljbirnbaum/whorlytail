@@ -21,13 +21,14 @@ on:
       - "deploy/site/package.json"
       - "deploy/site/package-lock.json"
       - "deploy/site/pages-upload.sh"
-      - "web/.storybook/**"
-      - "web/package.json"
-      - "web/package-lock.json"
-      - "web/src/design/**"
-      - "web/stories/**"
-      - "web/tsconfig.json"
-      - "web/vite.config.ts"
+      - "design/.storybook/**"
+      - "design/assets/**"
+      - "design/package.json"
+      - "design/package-lock.json"
+      - "design/src/**"
+      - "design/stories/**"
+      - "design/tsconfig.json"
+      - "design/vite.config.ts"
   workflow_dispatch:
 
 permissions:
@@ -65,7 +66,7 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: |
-            web/package-lock.json
+            design/package-lock.json
             deploy/site/package-lock.json
 
       - name: Require the Pages settings
@@ -89,13 +90,11 @@ jobs:
           fi
 
       - name: Install
-        working-directory: web
-        env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        working-directory: design
         run: npm ci
 
       - name: Build
-        working-directory: web
+        working-directory: design
         run: npm run build-storybook
 
       - name: Install Wrangler
@@ -113,7 +112,7 @@ jobs:
           message=$(git log -1 --format=%s)
           deploy/storybook/publish.sh \
             deploy/site/node_modules/.bin/wrangler \
-            web/storybook-static \
+            design/storybook-static \
             "$PUBLISH_BRANCH" \
             "$GITHUB_SHA" \
             "$message"

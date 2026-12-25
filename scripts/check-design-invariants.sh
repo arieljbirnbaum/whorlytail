@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Static CI guardrail for Whorlytail design invariants.
-# Usage: ./scripts/check-design-invariants.sh <web-src-dir>
+# Usage: ./scripts/check-design-invariants.sh <design-src-dir>
 set -euo pipefail
 
-TARGET="${1:-web/src}"
+TARGET="${1:-design/src}"
 FAILED=0
 
 if [ ! -d "$TARGET" ]; then

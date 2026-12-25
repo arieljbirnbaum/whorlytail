@@ -1,0 +1,34 @@
+{
+  "name": "whorlytail-design",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build",
+    "typecheck": "vue-tsc --noEmit",
+    "format": "biome format --write .",
+    "check": "biome check .",
+    "lint:standards": "eslint .",
+    "lint:design": "bash ../scripts/check-design-invariants.sh src && bash ../scripts/check-design-invariants.sh stories && bash ../scripts/check-design-invariants.sh .storybook"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@storybook/vue3-vite": "^10.6.11",
+    "@types/node": "^26.6.11",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "storybook": "^10.6.11",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.1",
+    "vue-eslint-parser": "^10.5.1",
+    "vue-tsc": "^3.4.1"
+  },
+  "dependencies": {
+    "vue": "^3.5.47"
+  }
+}
