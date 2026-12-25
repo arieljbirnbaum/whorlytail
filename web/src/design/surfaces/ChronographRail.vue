@@ -4,7 +4,7 @@ import {
   accentVar,
   type CalendarTrack,
   CHRONO_CANVAS_PX,
-  type CycleFixture,
+  type CycleView,
   cadenceOf,
   durationToPx,
   NOW_MIN,
@@ -80,15 +80,15 @@ function onPeekEnd(): void {
   peekOrigin.value = null;
 }
 
-function isPast(cycle: CycleFixture): boolean {
+function isPast(cycle: CycleView): boolean {
   return cycle.startMin + cycle.durationMin < NOW_MIN;
 }
 
-function isFuture(cycle: CycleFixture): boolean {
+function isFuture(cycle: CycleView): boolean {
   return cycle.startMin > NOW_MIN;
 }
 
-function fluidFill(cycle: CycleFixture): number {
+function fluidFill(cycle: CycleView): number {
   const end = cycle.startMin + cycle.durationMin;
   if (isPast(cycle) || isFuture(cycle)) return 0;
   if (NOW_MIN <= cycle.startMin) return 0;
@@ -111,7 +111,7 @@ function vesselHeight(
 }
 
 function fluidHeightPx(
-  cycle: CycleFixture,
+  cycle: CycleView,
   cadence: ReturnType<typeof cadenceOf>,
 ): number {
   if (fluidFill(cycle) === 0) return 0;
@@ -121,7 +121,7 @@ function fluidHeightPx(
 }
 
 function fluidTopPx(
-  cycle: CycleFixture,
+  cycle: CycleView,
   cadence: ReturnType<typeof cadenceOf>,
 ): number {
   if (fluidFill(cycle) === 0) {
@@ -131,7 +131,7 @@ function fluidTopPx(
 }
 
 function fillPercent(
-  cycle: CycleFixture,
+  cycle: CycleView,
   cadence: ReturnType<typeof cadenceOf>,
 ): number {
   const height = vesselHeight(cadence, cycle.durationMin);

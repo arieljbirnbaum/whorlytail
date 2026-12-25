@@ -1,6 +1,11 @@
 import { match } from "ts-pattern";
+import type { PlanRecord } from "../domain/plans.ts";
 import { queuedGoalIdsFromMutations } from "../domain/queued.ts";
-import { emptyReviewPlanNotes } from "../domain/review.ts";
+import {
+  cycleReviewRows,
+  emptyReviewPlanNotes,
+  goalOutcomeRows,
+} from "../domain/review.ts";
 import { sweepServerCaches } from "../persist.ts";
 import type { Profile } from "../protocol/index.ts";
 import {
@@ -50,6 +55,13 @@ export class ClientApp {
   private loadFailed = false;
   private calendarBusy = false;
   private calendarQueued = false;
+  private calendarSession: Session | null = null;
+  private calendarFingerprint = "";
+  private calendarInFlight = "";
+  private readonly calendarCache = new Map<
+    string,
+    { readonly version: number; readonly board: CalendarBoard }
+  >();
 
   constructor(
     private readonly config: ClientConfig,
@@ -630,6 +642,7 @@ export class ClientApp {
         null,
       );
       this.view.paintCalendarBoards([]);
+      this.resetCalendar();
       return;
     }
     const selected = selectedPlan(session);
@@ -688,16 +701,38 @@ export class ClientApp {
         timeZone,
       );
     }
+    this.syncCalendarSession(session);
+    this.view.paintCalendarBoards(this.cachedCalendarBoards(session));
     this.kickCalendar(session);
   }
 
+  private resetCalendar(): void {
+    this.calendarCache.clear();
+    this.calendarSession = null;
+    this.calendarFingerprint = "";
+    this.calendarInFlight = "";
+    this.calendarQueued = false;
+  }
+
+  private syncCalendarSession(session: Session): void {
+    if (this.calendarSession === session) return;
+    this.calendarCache.clear();
+    this.calendarSession = session;
+    this.calendarFingerprint = "";
+    this.calendarInFlight = "";
+    this.calendarQueued = false;
+  }
+
   private kickCalendar(session: Session): void {
+    const fingerprint = calendarLoadFingerprint(session);
     if (this.calendarBusy) {
-      this.calendarQueued = true;
+      if (fingerprint !== this.calendarInFlight) this.calendarQueued = true;
       return;
     }
+    if (fingerprint === this.calendarFingerprint) return;
     this.calendarBusy = true;
-    void this.loadCalendar(session).finally(() => {
+    this.calendarInFlight = fingerprint;
+    void this.loadCalendar(session, fingerprint).finally(() => {
       this.calendarBusy = false;
       if (!this.calendarQueued) return;
       this.calendarQueued = false;
@@ -706,33 +741,110 @@ export class ClientApp {
     });
   }
 
-  private async loadCalendar(session: Session): Promise<void> {
-    const plans = paintedPlans(session);
+  private cachedCalendarBoards(session: Session): CalendarBoard[] {
     const boards: CalendarBoard[] = [];
-    for (const plan of plans) {
+    const selected = selectedPlan(session);
+    for (const plan of paintedPlans(session)) {
       if (!hasConfirmedPlan(session.plans, plan.plan)) continue;
-      const read = await retryNetworkFailure(
-        () => queryPlanSnapshot(session.config.apiOrigin, plan.plan, null),
-        NETWORK_RETRY_DELAY_MS,
-      );
-      if (this.session !== session || session.disposed) return;
-      if (read.kind !== "ok") continue;
-      if (read.value.kind !== "snapshot") continue;
-      const snapshot = read.value.snapshot;
-      boards.push({
+      if (selected === plan.plan) {
+        const painted = boardFromPainted(session, plan);
+        if (painted !== null) {
+          boards.push(painted);
+          continue;
+        }
+      }
+      const cached = this.calendarCache.get(plan.plan);
+      if (cached !== undefined) boards.push(cached.board);
+    }
+    return boards;
+  }
+
+  private async loadCalendar(
+    session: Session,
+    fingerprint: string,
+  ): Promise<void> {
+    const selected = selectedPlan(session);
+    const confirmed = paintedPlans(session).filter((plan) =>
+      hasConfirmedPlan(session.plans, plan.plan),
+    );
+    await Promise.all(
+      confirmed.map((plan) => this.loadCalendarPlan(session, plan, selected)),
+    );
+    if (this.session !== session || session.disposed) return;
+    this.calendarFingerprint = fingerprint;
+    this.view.paintCalendarBoards(this.cachedCalendarBoards(session));
+  }
+
+  private async loadCalendarPlan(
+    session: Session,
+    plan: PlanRecord,
+    selected: string | null,
+  ): Promise<void> {
+    if (selected === plan.plan) {
+      const painted = boardFromPainted(session, plan);
+      if (painted !== null && session.loaded !== null) {
+        this.calendarCache.set(plan.plan, {
+          version: session.loaded.backlog.version,
+          board: painted,
+        });
+        return;
+      }
+    }
+    const cached = this.calendarCache.get(plan.plan);
+    const version = cached === undefined ? null : cached.version;
+    const read = await retryNetworkFailure(
+      () => queryPlanSnapshot(session.config.apiOrigin, plan.plan, version),
+      NETWORK_RETRY_DELAY_MS,
+    );
+    if (this.session !== session || session.disposed) return;
+    if (read.kind !== "ok") return;
+    if (read.value.kind === "unmodified") return;
+    const snapshot = read.value.snapshot;
+    this.calendarCache.set(plan.plan, {
+      version: read.value.version,
+      board: {
         plan,
         goals: recordsFromWire(snapshot.goals),
         tracks: snapshot.tracks,
         schedule: snapshot.schedule,
         parents: snapshot.parents,
+        blocks: snapshot.blocks,
         dues: snapshot.dues,
         cycleReviews: snapshot.cycleReviews,
         goalOutcomes: snapshot.goalOutcomes,
-      });
-    }
-    if (this.session !== session) return;
-    this.view.paintCalendarBoards(boards);
+      },
+    });
   }
+}
+
+function calendarLoadFingerprint(session: Session): string {
+  const confirmed = paintedPlans(session)
+    .filter((plan) => hasConfirmedPlan(session.plans, plan.plan))
+    .map((plan) => plan.plan)
+    .join(",");
+  const loaded = session.loaded;
+  const loadedPart =
+    loaded === null ? "" : `${loaded.plan}:${String(loaded.backlog.version)}`;
+  return `${String(session.plans.version)}|${confirmed}|${loadedPart}`;
+}
+
+function boardFromPainted(
+  session: Session,
+  plan: PlanRecord,
+): CalendarBoard | null {
+  if (session.loaded === null || session.loaded.plan !== plan.plan) return null;
+  const painted = paintedGoals(session, plan.plan);
+  return {
+    plan,
+    goals: painted.goals,
+    tracks: painted.tracks,
+    schedule: painted.schedule,
+    parents: painted.parents,
+    blocks: painted.blocks,
+    dues: painted.dues,
+    cycleReviews: cycleReviewRows(painted.notes),
+    goalOutcomes: goalOutcomeRows(painted.notes),
+  };
 }
 
 function ended(failure: Failure): boolean {

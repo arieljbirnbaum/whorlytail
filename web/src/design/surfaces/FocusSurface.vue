@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { GoalFixture } from "../model.ts";
+import type { GoalView } from "../model.ts";
 import WtStateGlyph from "../ui/WtStateGlyph.vue";
 
 const props = defineProps<{
-  goals: ReadonlyArray<GoalFixture>;
+  goals: ReadonlyArray<GoalView>;
   laterIds: ReadonlyArray<string>;
 }>();
 

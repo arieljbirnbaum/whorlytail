@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
-import type { GoalFixture } from "../model.ts";
+import type { GoalView } from "../model.ts";
 import WtIcon from "../ui/WtIcon.vue";
 import WtSparkBeacon from "../ui/WtSparkBeacon.vue";
 import WtStateGlyph from "../ui/WtStateGlyph.vue";
 
 const props = defineProps<{
-  goals: ReadonlyArray<GoalFixture>;
+  goals: ReadonlyArray<GoalView>;
   query: string;
   trayOpen: boolean;
   mobile: boolean;

@@ -16,19 +16,21 @@ export type ModalId =
 
 export type Cadence = "year" | "month" | "week" | "sprint" | "day" | "hour";
 
-export type TrackFixture = {
+export type TrackView = {
   id: string;
   planId: string;
   label: string;
   scale: string;
   cadence: Cadence;
-  cycles: ReadonlyArray<CycleFixture>;
+  cycles: ReadonlyArray<CycleView>;
 };
 
-export type CycleFixture = {
+export type CycleView = {
   id: string;
   title: string;
   when: string;
+  startLabel: string;
+  endLabel: string;
   goals: ReadonlyArray<string>;
   remaining: string;
   unfinished: boolean;
@@ -36,7 +38,7 @@ export type CycleFixture = {
   durationMin: number;
 };
 
-export type PlanFixture = {
+export type PlanView = {
   id: string;
   title: string;
   accent: PlanAccentId;
@@ -44,7 +46,7 @@ export type PlanFixture = {
   tracks: number;
 };
 
-export type GoalFixture = {
+export type GoalView = {
   id: string;
   title: string;
   state: GoalState;
@@ -72,20 +74,20 @@ export type CadenceTick = {
   major: boolean;
 };
 
-export type CalendarTrack = TrackFixture & {
+export type CalendarTrack = TrackView & {
   accent: PlanAccentId;
   visibility: PlanVisibility;
   ticks: ReadonlyArray<CadenceTick>;
 };
 
-export const NOW_MIN = 1440 + 15 * 60 + 30;
+export const NOW_MIN = 0;
 export const CALENDAR_CANVAS_PX = 1080;
 export const CALENDAR_SCROLL_PAD_PX = 720;
 export const CHRONO_CANVAS_PX = 720;
 export const NOW_FRACTION = 0.52;
 export const TRACK_HEADER_PX = 36;
 
-export function cadenceOf(track: TrackFixture): Cadence {
+export function cadenceOf(track: TrackView): Cadence {
   return track.cadence;
 }
 
@@ -122,48 +124,6 @@ export function durationToPx(
   canvasPx: number,
 ): number {
   return (durationMin / cadenceSpanMin(cadence)) * canvasPx;
-}
-
-export function ticksFor(cadence: Cadence): ReadonlyArray<CadenceTick> {
-  if (cadence === "hour") {
-    return [
-      { label: "14:00", atMin: 24 * 60 + 14 * 60, major: true },
-      { label: "15:00", atMin: 24 * 60 + 15 * 60, major: false },
-      { label: "16:00", atMin: 24 * 60 + 16 * 60, major: false },
-    ];
-  }
-  if (cadence === "day") {
-    return [
-      { label: "TUE 22", atMin: 0, major: true },
-      { label: "06:00", atMin: 6 * 60, major: false },
-      { label: "12:00", atMin: 12 * 60, major: false },
-      { label: "18:00", atMin: 18 * 60, major: false },
-      { label: "WED 23", atMin: 24 * 60, major: true },
-      { label: "06:00", atMin: 30 * 60, major: false },
-      { label: "12:00", atMin: 36 * 60, major: false },
-      { label: "18:00", atMin: 42 * 60, major: false },
-      { label: "THU 24", atMin: 48 * 60, major: true },
-      { label: "FRI 25", atMin: 72 * 60, major: true },
-    ];
-  }
-  if (cadence === "week" || cadence === "sprint") {
-    return [
-      { label: "W51", atMin: -11520, major: true },
-      { label: "W52", atMin: -1440, major: true },
-      { label: "W01", atMin: 8640, major: true },
-    ];
-  }
-  if (cadence === "month") {
-    return [
-      { label: "NOV", atMin: -73440, major: true },
-      { label: "DEC", atMin: -30240, major: true },
-      { label: "JAN", atMin: 14400, major: true },
-    ];
-  }
-  return [
-    { label: "2026", atMin: -511200, major: true },
-    { label: "2027", atMin: 14400, major: true },
-  ];
 }
 
 export function accentVar(accent: PlanAccentId): string {

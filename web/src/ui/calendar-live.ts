@@ -1,12 +1,12 @@
 import type {
-  GoalFixture as DesignGoal,
+  GoalView as DesignGoal,
   GoalState as DesignGoalState,
 } from "../design/model.ts";
 import {
   type Cadence,
   type CadenceTick,
   type CalendarTrack,
-  type CycleFixture,
+  type CycleView,
   NOW_MIN,
 } from "../design/model.ts";
 import { planAccentId, planAccentOverride } from "../design/plan-accent.ts";
@@ -15,6 +15,7 @@ import { cycleIntervalMs } from "../domain/cycle-geometry.ts";
 import {
   addLocalDaysMs,
   floorLocalHoursMs,
+  isoWeekNumber,
   localPartsInZone,
   MS_PER_DAY,
   MS_PER_HOUR,
@@ -22,6 +23,7 @@ import {
   startOfLocalDayMs,
   startOfLocalIsoWeekMs,
 } from "../domain/datetime.ts";
+import type { DependencyEdge } from "../domain/dependencies.ts";
 import type { GoalRecord, GoalState } from "../domain/goals.ts";
 import { isFinished } from "../domain/goals.ts";
 import type { ParentLink } from "../domain/parents.ts";
@@ -45,6 +47,7 @@ export type CalendarBoard = {
   readonly tracks: readonly WireTrackRow[];
   readonly schedule: readonly SchedulePlacement[];
   readonly parents: readonly ParentLink[];
+  readonly blocks: readonly DependencyEdge[];
   readonly dues: readonly DueRow[];
   readonly cycleReviews: readonly CycleReviewRow[];
   readonly goalOutcomes: readonly GoalOutcomeRow[];
@@ -278,8 +281,8 @@ function cyclesForTrack(input: {
   readonly finished: ReadonlySet<string>;
   readonly nowMs: number;
   readonly timeZone: string;
-}): CycleFixture[] {
-  const cycles: CycleFixture[] = [];
+}): CycleView[] {
+  const cycles: CycleView[] = [];
   for (const cycle of input.track.cycles) {
     const bounds = cycleIntervalMs(cycle.interval);
     if (bounds === null) continue;
@@ -301,6 +304,16 @@ function cyclesForTrack(input: {
         endMs: bounds.endMs,
         timeZone: input.timeZone,
       }),
+      startLabel: cycleSpanLabel({
+        startMs: bounds.startMs,
+        endMs: bounds.startMs,
+        timeZone: input.timeZone,
+      }),
+      endLabel: cycleSpanLabel({
+        startMs: bounds.endMs,
+        endMs: bounds.endMs,
+        timeZone: input.timeZone,
+      }),
       goals,
       remaining: remainingTimeLabel({
         endMs: bounds.endMs,
@@ -312,6 +325,22 @@ function cyclesForTrack(input: {
     });
   }
   return cycles;
+}
+
+export function goalViewFromBoard(input: {
+  readonly board: CalendarBoard;
+  readonly goalId: string;
+  readonly queued: boolean;
+  readonly nowMs: number;
+}): DesignGoal | null {
+  const record = input.board.goals.get(input.goalId);
+  if (record === undefined) return null;
+  return toDesignGoal({
+    record,
+    board: input.board,
+    queued: input.queued,
+    unfinished: unfinishedGoalIds(input.board, input.nowMs).has(input.goalId),
+  });
 }
 
 function toDesignGoal(input: {
@@ -440,13 +469,8 @@ function monthLabel(month: number): string {
 }
 
 function weekLabel(instantMs: number, timeZone: string): string {
-  const parts = localPartsInZone(instantMs, timeZone);
-  if (parts === null) return "W";
-  const start = Date.UTC(parts.year, 0, 1);
-  const day = Math.floor(
-    (Date.UTC(parts.year, parts.month - 1, parts.day) - start) / MS_PER_DAY,
-  );
-  const week = Math.floor(day / 7) + 1;
+  const week = isoWeekNumber(instantMs, timeZone);
+  if (week === null) return "W";
   return `W${pad(week)}`;
 }
 

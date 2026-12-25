@@ -7,27 +7,27 @@ import {
 import { logEntries, plansFor, tracksFor, trayGoals } from "./fixtures.ts";
 import {
   type CalendarTrack,
-  type GoalFixture,
   type GoalState,
+  type GoalView,
   type LogEntry,
   type ModalId,
   nextState,
-  type PlanFixture,
+  type PlanView,
   type PlanVisibility,
   type ScenarioId,
   type StoryLayout,
   type Surface,
   scenarioRoot,
   type ToastState,
-  type TrackFixture,
+  type TrackView,
   ticksFor,
 } from "./model.ts";
 
 export type ReferenceSnapshot = {
   surface: Surface;
   reviewFrom: Surface;
-  plans: ReadonlyArray<PlanFixture>;
-  goals: ReadonlyArray<GoalFixture>;
+  plans: ReadonlyArray<PlanView>;
+  goals: ReadonlyArray<GoalView>;
   logs: ReadonlyArray<LogEntry>;
 };
 
@@ -38,8 +38,8 @@ export type ReferenceStore = {
   reviewFrom: Surface;
   plansOpen: boolean;
   markOpen: boolean;
-  plans: PlanFixture[];
-  goals: GoalFixture[];
+  plans: PlanView[];
+  goals: GoalView[];
   logs: LogEntry[];
   query: string;
   plusOpen: boolean;
@@ -58,17 +58,17 @@ export type ReferenceStore = {
   bannerOpen: boolean;
   undoStack: ReferenceSnapshot[];
   redoStack: ReferenceSnapshot[];
-  tracks: ReadonlyArray<TrackFixture>;
+  tracks: ReadonlyArray<TrackView>;
 };
 
 export const REFERENCE_STORE_KEY: InjectionKey<ReferenceStore> =
   Symbol("reference-store");
 
-function clonePlans(plans: ReadonlyArray<PlanFixture>): PlanFixture[] {
+function clonePlans(plans: ReadonlyArray<PlanView>): PlanView[] {
   return plans.map((plan) => ({ ...plan }));
 }
 
-function cloneGoals(goals: ReadonlyArray<GoalFixture>): GoalFixture[] {
+function cloneGoals(goals: ReadonlyArray<GoalView>): GoalView[] {
   return goals.map((goal) => ({ ...goal }));
 }
 
@@ -213,7 +213,7 @@ export function readDocumentTheme(): ThemeId {
   return DEFAULT_THEME;
 }
 
-export function visibleGoals(store: ReferenceStore): GoalFixture[] {
+export function visibleGoals(store: ReferenceStore): GoalView[] {
   const query = store.query.trim().toLowerCase();
   if (query.length === 0) {
     return store.goals.filter((goal) => goal.id !== "g7");
@@ -223,7 +223,7 @@ export function visibleGoals(store: ReferenceStore): GoalFixture[] {
   );
 }
 
-export function selectedGoal(store: ReferenceStore): GoalFixture | null {
+export function selectedGoal(store: ReferenceStore): GoalView | null {
   const match = store.goals.find((goal) => goal.id === store.selectedGoalId);
   if (match === undefined) return null;
   return match;
@@ -231,14 +231,14 @@ export function selectedGoal(store: ReferenceStore): GoalFixture | null {
 
 export function planForTrack(
   store: ReferenceStore,
-  track: TrackFixture,
-): PlanFixture | null {
+  track: TrackView,
+): PlanView | null {
   const match = store.plans.find((plan) => plan.id === track.planId);
   if (match === undefined) return null;
   return match;
 }
 
-export function filteredTracks(store: ReferenceStore): TrackFixture[] {
+export function filteredTracks(store: ReferenceStore): TrackView[] {
   return store.tracks.filter((track) => {
     const plan = planForTrack(store, track);
     if (plan === null) return false;
@@ -263,7 +263,7 @@ export function calendarTracks(store: ReferenceStore): CalendarTrack[] {
   });
 }
 
-export function trayGoalsVisible(store: ReferenceStore): GoalFixture[] {
+export function trayGoalsVisible(store: ReferenceStore): GoalView[] {
   return visibleGoals(store);
 }
 

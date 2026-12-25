@@ -29,6 +29,19 @@ test("minutesFromNow uses the design now origin", () => {
   assert.equal(minutesFromNow(nowMs, nowMs), NOW_MIN);
 });
 
+test("week ticks use ISO-8601 week numbers across the year boundary", () => {
+  const boundaryMs = Date.parse("2025-12-29T12:00:00Z");
+  const ticks = liveTicks({
+    cadence: "week",
+    nowMs: boundaryMs,
+    timeZone: zone,
+  });
+  const labels = ticks.map((tick) => tick.label);
+  assert.equal(labels.includes("W01"), true);
+  assert.equal(labels.includes("W53"), false);
+  assert.equal(labels.includes("W00"), false);
+});
+
 test("calendar tracks include live cycles from a plan board", () => {
   const tracks = calendarTracksFromBoards({
     boards: [
@@ -77,6 +90,7 @@ test("calendar tracks include live cycles from a plan board", () => {
         ],
         schedule: [{ goal: "goal-alpha", cycle: "cycle-week" }],
         parents: [],
+        blocks: [],
         dues: [],
         cycleReviews: [],
         goalOutcomes: [],

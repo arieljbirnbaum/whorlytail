@@ -7,7 +7,6 @@ import type { ParentLink } from "../domain/parents.ts";
 import type { PlanRecord } from "../domain/plans.ts";
 import {
   emptyReviewPlanNotes,
-  finishedCycleIds,
   type ReviewPlanNotes,
 } from "../domain/review.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
@@ -24,7 +23,6 @@ import {
 } from "../persist/plan-accent.ts";
 import type { CalendarBoard } from "./calendar-live.ts";
 import type { NoticeTone, PlanPhase } from "./contract.ts";
-import { cyclePlaceLabel } from "./labels.ts";
 
 export type GoalEditTarget =
   | { readonly kind: "create" }
@@ -54,8 +52,6 @@ export type UiModel = {
   readonly reviewNotes: Ref<ReviewPlanNotes>;
   readonly selectedGoal: Ref<string | null>;
   readonly goalEdit: Ref<GoalEditTarget | null>;
-  readonly searchQuery: Ref<string>;
-  readonly searchFocusIndex: Ref<number>;
   readonly experiments: Ref<DoExperiments>;
   readonly goals: Ref<ReadonlyMap<string, GoalRecord>>;
   readonly blocks: Ref<readonly DependencyEdge[]>;
@@ -66,11 +62,6 @@ export type UiModel = {
   readonly timeZone: Ref<string | null>;
   readonly calendarBoards: Ref<readonly CalendarBoard[]>;
   readonly planReady: ComputedRef<boolean>;
-  readonly reviewHeading: ComputedRef<string>;
-  readonly finishedCycles: ComputedRef<ReadonlySet<string>>;
-  readonly goalCount: ComputedRef<number>;
-  readonly searchMatches: ComputedRef<readonly string[]>;
-  readonly searchFocusGoal: ComputedRef<string | null>;
   setCalendarBoards(boards: readonly CalendarBoard[]): void;
   readonly undoStack: UndoStack;
   readonly canUndo: ComputedRef<boolean>;
@@ -82,7 +73,6 @@ export type UiModel = {
   closeReview(): void;
   openGoalEdit(goal: string | null): void;
   closeGoalEdit(): void;
-  setSearchQuery(query: string): void;
   hydratePlanAccents(listed: readonly PlanRecord[]): void;
   setPlanAccent(plan: string, accent: PlanAccentId): void;
   clearPlanAccents(): void;
@@ -118,8 +108,6 @@ export function createUiModel(): UiModel {
   const reviewNotes = ref<ReviewPlanNotes>(emptyReviewPlanNotes());
   const selectedGoal = ref<string | null>(null);
   const goalEdit = ref<GoalEditTarget | null>(null);
-  const searchQuery = ref("");
-  const searchFocusIndex = ref(0);
   const experiments = ref<DoExperiments>(initialDoExperiments());
   const goals = ref<ReadonlyMap<string, GoalRecord>>(new Map());
   const blocks = ref<readonly DependencyEdge[]>([]);
@@ -151,44 +139,6 @@ export function createUiModel(): UiModel {
     () => plan.value !== null && planPhase.value === "ready",
   );
 
-  const goalCount = computed(() => goals.value.size);
-
-  const searchMatches = computed((): readonly string[] => {
-    const needle = searchQuery.value.trim().toLowerCase();
-    if (needle.length === 0) return [];
-    const matches: string[] = [];
-    for (const [id, record] of goals.value) {
-      if (record.title.toLowerCase().includes(needle)) matches.push(id);
-    }
-    return matches;
-  });
-
-  const searchFocusGoal = computed((): string | null => {
-    const matches = searchMatches.value;
-    if (matches.length === 0) return null;
-    const index =
-      ((searchFocusIndex.value % matches.length) + matches.length) %
-      matches.length;
-    const goal = matches[index];
-    return goal === undefined ? null : goal;
-  });
-
-  const finishedCycles = computed(
-    (): ReadonlySet<string> => finishedCycleIds(reviewNotes.value),
-  );
-
-  const reviewHeading = computed((): string => {
-    const cycle = reviewCycle.value;
-    if (cycle === null) return "Review";
-    const zone = timeZone.value;
-    if (zone === null) return "Review";
-    return `Review · ${cyclePlaceLabel({
-      tracks: tracks.value,
-      cycle,
-      timeZone: zone,
-    })}`;
-  });
-
   function setOpenPlan(next: PlanRecord | null, phase: PlanPhase | null): void {
     const previousId = plan.value?.plan ?? null;
     const nextId = next?.plan ?? null;
@@ -201,8 +151,6 @@ export function createUiModel(): UiModel {
       reviewNotes.value = emptyReviewPlanNotes();
       selectedGoal.value = null;
       goalEdit.value = null;
-      searchQuery.value = "";
-      searchFocusIndex.value = 0;
       goals.value = new Map();
       blocks.value = [];
       parents.value = [];
@@ -271,11 +219,6 @@ export function createUiModel(): UiModel {
   function clearPlanAccents(): void {
     if (planAccents.value.size === 0) return;
     planAccents.value = new Map();
-  }
-
-  function setSearchQuery(query: string): void {
-    searchQuery.value = query;
-    searchFocusIndex.value = 0;
   }
 
   function undo(): void {
@@ -351,8 +294,6 @@ export function createUiModel(): UiModel {
     reviewNotes,
     selectedGoal,
     goalEdit,
-    searchQuery,
-    searchFocusIndex,
     experiments,
     goals,
     blocks,
@@ -363,11 +304,6 @@ export function createUiModel(): UiModel {
     timeZone,
     calendarBoards,
     planReady,
-    reviewHeading,
-    finishedCycles,
-    goalCount,
-    searchMatches,
-    searchFocusGoal,
     setCalendarBoards,
     undoStack,
     canUndo,
@@ -379,7 +315,6 @@ export function createUiModel(): UiModel {
     closeReview,
     openGoalEdit,
     closeGoalEdit,
-    setSearchQuery,
     hydratePlanAccents,
     setPlanAccent,
     clearPlanAccents,

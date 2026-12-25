@@ -219,6 +219,42 @@ export function startOfLocalIsoWeekMs(
   });
 }
 
+export function isoWeekNumber(
+  instantMs: number,
+  timeZone: string,
+): number | null {
+  const weekStart = startOfLocalIsoWeekMs(instantMs, timeZone);
+  if (weekStart === null) return null;
+  const thursday = addLocalDaysMs({
+    instantMs: weekStart,
+    days: 3,
+    timeZone,
+  });
+  if (thursday === null) return null;
+  const thursdayParts = localPartsInZone(thursday, timeZone);
+  if (thursdayParts === null) return null;
+  const jan4 = resolveLocalStamp(
+    {
+      year: thursdayParts.year,
+      month: 1,
+      day: 4,
+      hour: 0,
+      minute: 0,
+      second: 0,
+    },
+    timeZone,
+  );
+  if (jan4 === null) return null;
+  const week1Monday = startOfLocalIsoWeekMs(jan4, timeZone);
+  if (week1Monday === null) return null;
+  const startParts = localPartsInZone(weekStart, timeZone);
+  const week1Parts = localPartsInZone(week1Monday, timeZone);
+  if (startParts === null || week1Parts === null) return null;
+  const startDay = civilDayNumber(startParts);
+  const week1Day = civilDayNumber(week1Parts);
+  return (startDay - week1Day) / 7 + 1;
+}
+
 export function floorLocalHoursMs(input: {
   readonly instantMs: number;
   readonly stepHours: number;
@@ -381,6 +417,12 @@ function shiftCivilDays(parts: LocalParts, days: number): LocalParts {
 
 function civilWeekdaySunday0(parts: LocalParts): number {
   return new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay();
+}
+
+function civilDayNumber(parts: LocalParts): number {
+  return Math.floor(
+    Date.UTC(parts.year, parts.month - 1, parts.day) / MS_PER_DAY,
+  );
 }
 
 function pad2(value: number): string {

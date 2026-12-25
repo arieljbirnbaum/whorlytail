@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fail when the legacy Pixi board, Plans picker, or duplicate Storybook
-# surfaces reappear. Storybook and production must import the same Vue
-# components from web/src/design/.
+# or shell surfaces reappear. Storybook and production must import the
+# same Vue components from web/src/design/.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -52,16 +52,24 @@ for name in $surface_names; do
   fi
 done
 
-if [ -d "$web/stories" ]; then
+scan_duplicate_surfaces() {
+  local dir=$1
+  local label=$2
+  if [ ! -d "$dir" ]; then
+    return
+  fi
   while IFS= read -r file; do
     base=$(basename "$file")
     for name in $surface_names; do
       if [ "$base" = "$name" ]; then
-        fail "web/stories defines duplicate surface $file instead of importing from web/src/design/"
+        fail "$label defines duplicate surface $file instead of importing from web/src/design/"
       fi
     done
-  done < <(find "$web/stories" -type f -name '*.vue' | sort)
-fi
+  done < <(find "$dir" -type f -name '*.vue' | sort)
+}
+
+scan_duplicate_surfaces "$web/stories" "web/stories"
+scan_duplicate_surfaces "$web/src/shell" "web/src/shell"
 
 if [ "$failed" -ne 0 ]; then
   exit 1

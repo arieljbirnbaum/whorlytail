@@ -1,14 +1,15 @@
 import type {
-  CycleFixture,
-  GoalFixture,
+  CycleView,
+  GoalView,
   LogEntry,
-  PlanFixture,
+  PlanView,
   ScenarioId,
-  TrackFixture,
+  TrackView,
 } from "./model.ts";
 import { scenarioRoot } from "./model.ts";
+import { storyStartMin } from "./ticks.ts";
 
-export function firstRunTracks(): ReadonlyArray<TrackFixture> {
+export function firstRunTracks(): ReadonlyArray<TrackView> {
   return [
     track("year", "my-plan", "Year", "2026", "year", [
       cycle(
@@ -52,7 +53,7 @@ export function firstRunTracks(): ReadonlyArray<TrackFixture> {
   ];
 }
 
-export function populatedTracks(): ReadonlyArray<TrackFixture> {
+export function populatedTracks(): ReadonlyArray<TrackView> {
   return [
     track("month", "my-plan", "Month", "NOV–JAN", "month", [
       cycle(
@@ -166,15 +167,17 @@ function cycle(
   unfinished: boolean,
   startMin: number,
   durationMin: number,
-): CycleFixture {
+): CycleView {
   return {
     id,
     title,
     when,
+    startLabel: when,
+    endLabel: when,
     goals,
     remaining,
     unfinished,
-    startMin,
+    startMin: storyStartMin(startMin),
     durationMin,
   };
 }
@@ -184,13 +187,13 @@ function track(
   planId: string,
   label: string,
   scale: string,
-  cadence: TrackFixture["cadence"],
-  cycles: ReadonlyArray<CycleFixture>,
-): TrackFixture {
+  cadence: TrackView["cadence"],
+  cycles: ReadonlyArray<CycleView>,
+): TrackView {
   return { id, planId, label, scale, cadence, cycles };
 }
 
-export function plansFor(scenario: ScenarioId): ReadonlyArray<PlanFixture> {
+export function plansFor(scenario: ScenarioId): ReadonlyArray<PlanView> {
   const root = scenarioRoot(scenario);
   if (root === "s01") {
     return [
@@ -228,7 +231,7 @@ export function plansFor(scenario: ScenarioId): ReadonlyArray<PlanFixture> {
   ];
 }
 
-export function trayGoals(scenario: ScenarioId): ReadonlyArray<GoalFixture> {
+export function trayGoals(scenario: ScenarioId): ReadonlyArray<GoalView> {
   const root = scenarioRoot(scenario);
   if (root === "s01" || root === "s09") {
     return [];
@@ -310,13 +313,13 @@ export function trayGoals(scenario: ScenarioId): ReadonlyArray<GoalFixture> {
 function goal(
   id: string,
   title: string,
-  state: GoalFixture["state"],
+  state: GoalView["state"],
   queued: boolean,
   parentId: string,
   sequence: string,
   description: string,
   outcome: string,
-): GoalFixture {
+): GoalView {
   return { id, title, state, queued, parentId, sequence, description, outcome };
 }
 
@@ -335,7 +338,7 @@ export function logEntries(): ReadonlyArray<LogEntry> {
   ];
 }
 
-export function emptyFocusTracks(): ReadonlyArray<TrackFixture> {
+export function emptyFocusTracks(): ReadonlyArray<TrackView> {
   return [
     track("month", "my-plan", "Month", "Dec", "month", []),
     track("week", "my-plan", "Week", "W52", "week", []),
@@ -343,7 +346,7 @@ export function emptyFocusTracks(): ReadonlyArray<TrackFixture> {
   ];
 }
 
-export function tracksFor(scenario: ScenarioId): ReadonlyArray<TrackFixture> {
+export function tracksFor(scenario: ScenarioId): ReadonlyArray<TrackView> {
   const root = scenarioRoot(scenario);
   if (root === "s09") return emptyFocusTracks();
   if (root === "s01") return firstRunTracks();

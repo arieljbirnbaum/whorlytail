@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { GoalFixture } from "../model.ts";
+import type { GoalView } from "../model.ts";
 import WtIcon from "../ui/WtIcon.vue";
 import WtModalShell from "../ui/WtModalShell.vue";
 import WtStateGlyph from "../ui/WtStateGlyph.vue";
 
 const props = defineProps<{
-  goal: GoalFixture;
-  parent: GoalFixture | null;
-  children: ReadonlyArray<GoalFixture>;
-  blockedBy: ReadonlyArray<GoalFixture>;
-  blocks: ReadonlyArray<GoalFixture>;
+  goal: GoalView;
+  parent: GoalView | null;
+  children: ReadonlyArray<GoalView>;
+  blockedBy: ReadonlyArray<GoalView>;
+  blocks: ReadonlyArray<GoalView>;
   planTitle: string;
   previousTitle: string;
   nextTitle: string;

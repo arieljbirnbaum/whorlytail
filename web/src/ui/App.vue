@@ -9,7 +9,7 @@ import {
   useTemplateRef,
   watch,
 } from "vue";
-import type { GoalFixture } from "../design/model.ts";
+import type { GoalView } from "../design/model.ts";
 import { persistAndApplyTheme } from "../design/mount.ts";
 import BacklogTray from "../design/surfaces/BacklogTray.vue";
 import CalendarSurface from "../design/surfaces/CalendarSurface.vue";
@@ -19,12 +19,14 @@ import CycleLogRail from "../design/surfaces/CycleLogRail.vue";
 import FocusSurface from "../design/surfaces/FocusSurface.vue";
 import GoalDetailModal from "../design/surfaces/GoalDetailModal.vue";
 import ReviewSurface from "../design/surfaces/ReviewSurface.vue";
+import SettingsModal from "../design/surfaces/SettingsModal.vue";
 import type { ThemeId } from "../design/tokens.ts";
 import { restoreFocus } from "../design/ui/overlay-a11y.ts";
 import WtBanner from "../design/ui/WtBanner.vue";
 import WtIcon from "../design/ui/WtIcon.vue";
 import WtToast from "../design/ui/WtToast.vue";
 import WtTopBar from "../design/ui/WtTopBar.vue";
+import { resolveInstantMs } from "../domain/datetime.ts";
 import {
   browserPlanVisibilityStorage,
   loadPlanVisibility,
@@ -32,17 +34,19 @@ import {
 } from "../persist/plan-visibility.ts";
 import { browserThemeStorage, loadTheme } from "../persist/theme.ts";
 import AuthPanel from "../shell/AuthPanel.vue";
+import DoExperimentsPanel from "../shell/DoExperimentsPanel.vue";
 import MarkMenu from "../shell/MarkMenu.vue";
 import PlansMenu from "../shell/PlansMenu.vue";
-import SettingsModal from "../shell/SettingsModal.vue";
 import {
+  type CalendarBoard,
   calendarTracksFromBoards,
   focusGoalsFromBoards,
+  goalViewFromBoard,
   trayGoalsFromBoards,
 } from "./calendar-live.ts";
 import type { SignUpInput } from "./contract.ts";
 import { intentBusKey, uiModelKey, viewActionsKey } from "./keys.ts";
-import { formatNowClock } from "./labels.ts";
+import { cyclePlaceLabel, dueTetherLabel, formatNowClock } from "./labels.ts";
 
 const injectedModel = inject(uiModelKey);
 const injectedBus = inject(intentBusKey);
@@ -100,7 +104,7 @@ const visibilityStorage = browserPlanVisibilityStorage();
 const online = ref(typeof navigator === "undefined" ? true : navigator.onLine);
 const authQuery = new URLSearchParams(window.location.search);
 const resetToken = ref(authQuery.get("reset"));
-const devMode = new URLSearchParams(window.location.search).get("dev") === "1";
+const devMode = authQuery.get("dev") === "1";
 const topBar = useTemplateRef<{
   markTrigger: HTMLButtonElement | null;
   plansTrigger: HTMLButtonElement | null;
@@ -147,13 +151,123 @@ const focusGoals = computed(() =>
 const nowLabel = computed(() =>
   formatNowClock({ instantMs: nowMs.value, timeZone: zone.value }),
 );
-const selectedGoal = computed((): GoalFixture | null => {
+const selectedBoard = computed((): CalendarBoard | null => {
   const id = selectedGoalId.value;
   if (id === null) return null;
-  const match = [...trayGoals.value, ...focusGoals.value].find(
-    (goal) => goal.id === id,
-  );
-  return match === undefined ? null : match;
+  const board = calendarBoards.value.find((entry) => entry.goals.has(id));
+  return board === undefined ? null : board;
+});
+const selectedGoal = computed((): GoalView | null => {
+  const id = selectedGoalId.value;
+  const board = selectedBoard.value;
+  if (id === null || board === null) return null;
+  return goalViewFromBoard({
+    board,
+    goalId: id,
+    queued: queuedGoals.value.has(id),
+    nowMs: nowMs.value,
+  });
+});
+const selectedParent = computed((): GoalView | null => {
+  const goal = selectedGoal.value;
+  const board = selectedBoard.value;
+  if (goal === null || board === null || goal.parentId.length === 0) return null;
+  return goalViewFromBoard({
+    board,
+    goalId: goal.parentId,
+    queued: queuedGoals.value.has(goal.parentId),
+    nowMs: nowMs.value,
+  });
+});
+const selectedChildren = computed((): readonly GoalView[] => {
+  const goal = selectedGoal.value;
+  const board = selectedBoard.value;
+  if (goal === null || board === null) return [];
+  const children: GoalView[] = [];
+  for (const link of board.parents) {
+    if (link.parent !== goal.id) continue;
+    const child = goalViewFromBoard({
+      board,
+      goalId: link.child,
+      queued: queuedGoals.value.has(link.child),
+      nowMs: nowMs.value,
+    });
+    if (child !== null) children.push(child);
+  }
+  return children;
+});
+const selectedBlockedBy = computed((): readonly GoalView[] => {
+  const goal = selectedGoal.value;
+  const board = selectedBoard.value;
+  if (goal === null || board === null) return [];
+  const blockedBy: GoalView[] = [];
+  for (const edge of board.blocks) {
+    if (edge.blocked !== goal.id) continue;
+    const blocker = goalViewFromBoard({
+      board,
+      goalId: edge.blocker,
+      queued: queuedGoals.value.has(edge.blocker),
+      nowMs: nowMs.value,
+    });
+    if (blocker !== null) blockedBy.push(blocker);
+  }
+  return blockedBy;
+});
+const selectedBlocks = computed((): readonly GoalView[] => {
+  const goal = selectedGoal.value;
+  const board = selectedBoard.value;
+  if (goal === null || board === null) return [];
+  const blocks: GoalView[] = [];
+  for (const edge of board.blocks) {
+    if (edge.blocker !== goal.id) continue;
+    const blocked = goalViewFromBoard({
+      board,
+      goalId: edge.blocked,
+      queued: queuedGoals.value.has(edge.blocked),
+      nowMs: nowMs.value,
+    });
+    if (blocked !== null) blocks.push(blocked);
+  }
+  return blocks;
+});
+const selectedPlanTitle = computed(() => selectedBoard.value?.plan.name ?? "");
+const selectedDueLabel = computed(() => {
+  const goal = selectedGoal.value;
+  const board = selectedBoard.value;
+  if (goal === null || board === null) return "";
+  const due = board.dues.find((row) => row.goal === goal.id);
+  if (due === undefined) return "";
+  const dueMs = resolveInstantMs(due.due);
+  if (dueMs === null) return "";
+  return dueTetherLabel({
+    dueMs,
+    nowMs: nowMs.value,
+    timeZone: zone.value,
+  });
+});
+const selectedCycleLabel = computed(() => {
+  const goal = selectedGoal.value;
+  const board = selectedBoard.value;
+  if (goal === null || board === null) return "";
+  const placement = board.schedule.find((row) => row.goal === goal.id);
+  if (placement === undefined) return "";
+  return cyclePlaceLabel({
+    tracks: board.tracks,
+    cycle: placement.cycle,
+    timeZone: zone.value,
+  });
+});
+const selectedNeighborTitles = computed(() => {
+  const goal = selectedGoal.value;
+  if (goal === null) return { previousTitle: "", nextTitle: "" };
+  const index = trayGoals.value.findIndex((entry) => entry.id === goal.id);
+  if (index < 0) return { previousTitle: "", nextTitle: "" };
+  const previous = trayGoals.value[index - 1];
+  const next = trayGoals.value[index + 1];
+  return {
+    previousTitle: previous === undefined ? "" : previous.title,
+    nextTitle: next === undefined ? "" : next.title,
+  };
 });
 const selectedCycle = computed(() => {
   const id = selectedCycleId.value;
@@ -508,15 +622,15 @@ watch(mode, (next) => {
     <GoalDetailModal
       v-if="modal === 'goal' && selectedGoal !== null"
       :goal="selectedGoal"
-      :parent="null"
-      :children="[]"
-      :blocked-by="[]"
-      :blocks="[]"
-      plan-title=""
-      previous-title=""
-      next-title=""
-      cycle-label=""
-      due-label=""
+      :parent="selectedParent"
+      :children="selectedChildren"
+      :blocked-by="selectedBlockedBy"
+      :blocks="selectedBlocks"
+      :plan-title="selectedPlanTitle"
+      :previous-title="selectedNeighborTitles.previousTitle"
+      :next-title="selectedNeighborTitles.nextTitle"
+      :cycle-label="selectedCycleLabel"
+      :due-label="selectedDueLabel"
       @close="modal = 'none'"
       @remove="modal = 'none'"
       @toggle-state="ignoreGoalToggle"
@@ -527,8 +641,8 @@ watch(mode, (next) => {
       v-if="modal === 'cycle' && selectedCycle !== null"
       :title="selectedCycle.cycle.title"
       :track-label="selectedCycle.track.label"
-      :start="selectedCycle.cycle.when"
-      :end="selectedCycle.cycle.when"
+      :start="selectedCycle.cycle.startLabel"
+      :end="selectedCycle.cycle.endLabel"
       :duration="selectedCycle.cycle.remaining"
       @close="modal = 'none'"
       @remove="modal = 'none'"
@@ -545,15 +659,20 @@ watch(mode, (next) => {
         :who="who"
         :verified-email="verifiedEmail"
         :time-zone="timeZone"
-        :experiments="experiments"
         :show-experiments="devMode"
         @close="settingsOpen = false"
         @choose-theme="chooseTheme"
         @sign-out="onLogOut"
         @request-email="onEmailSubmit"
         @change-password="onPasswordSubmit"
-        @update:experiments="experiments = $event"
-      />
+      >
+        <template #experiments>
+          <DoExperimentsPanel
+            :model-value="experiments"
+            @update:model-value="experiments = $event"
+          />
+        </template>
+      </SettingsModal>
     </div>
   </div>
 </template>

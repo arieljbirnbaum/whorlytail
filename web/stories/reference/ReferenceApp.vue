@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, provide, ref } from "vue";
-import type { GoalFixture } from "../../src/design/model.ts";
+import type { GoalView } from "../../src/design/model.ts";
 import BacklogTray from "../../src/design/surfaces/BacklogTray.vue";
 import CalendarSurface from "../../src/design/surfaces/CalendarSurface.vue";
 import ChronographRail from "../../src/design/surfaces/ChronographRail.vue";
@@ -99,7 +99,7 @@ const chronoUnfinishedPip = computed(() => {
 });
 
 const selected = computed(() => selectedGoal(store));
-const parentGoal = computed((): GoalFixture | null => {
+const parentGoal = computed((): GoalView | null => {
   const current = selected.value;
   if (current === null || current.parentId.length === 0) return null;
   const match = store.goals.find((entry) => entry.id === current.parentId);
@@ -393,12 +393,15 @@ function onAddLog(body: string): void {
     <SettingsModal
       v-if="store.modal === 'settings'"
       who="ariel.j.birnbaum"
+      verified-email="ariel.j.birnbaum@gmx.com"
       time-zone="Europe/Berlin"
-      week-starts-on="Monday"
       :theme="theme"
+      :show-experiments="false"
       @close="store.modal = 'none'"
       @choose-theme="chooseTheme"
       @sign-out="store.modal = 'none'"
+      @request-email="store.modal = 'none'"
+      @change-password="store.modal = 'none'"
     />
     <ConfirmDeleteModal
       v-if="store.modal === 'delete'"

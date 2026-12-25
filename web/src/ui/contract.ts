@@ -6,6 +6,7 @@ import type { PlanRecord } from "../domain/plans.ts";
 import type { CycleRemark, ReviewPlanNotes } from "../domain/review.ts";
 import type { DueRow, SchedulePlacement } from "../domain/schedule.ts";
 import type { CycleInterval, WireTrackRow } from "../domain/tracks.ts";
+import type { CalendarBoard } from "./calendar-live.ts";
 
 export type PuntGoalInput = {
   readonly deferredTitle: string;
@@ -118,9 +119,7 @@ export type View = {
   setQueuedGoals(goals: ReadonlySet<string>): void;
   paintPlans(plans: readonly PlanRecord[], openPlan: string | null): void;
   showPlan(plan: PlanRecord | null, phase: PlanPhase): void;
-  paintCalendarBoards(
-    boards: readonly import("./calendar-live.ts").CalendarBoard[],
-  ): void;
+  paintCalendarBoards(boards: readonly CalendarBoard[]): void;
   paintGoals(
     goals: ReadonlyMap<string, GoalRecord>,
     blocks: readonly DependencyEdge[],

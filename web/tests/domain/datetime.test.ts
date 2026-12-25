@@ -5,6 +5,7 @@ import {
   cycleContainsInstant,
   dateTimeFromInstant,
   floorLocalHoursMs,
+  isoWeekNumber,
   localPartsInZone,
   resolveInstantMs,
   sameLocalDay,
@@ -112,4 +113,12 @@ test("local day and ISO week starts follow the plan timezone", () => {
   const parts = localPartsInZone(berlinMidnight, "Europe/Berlin");
   if (parts === null) assert.fail("expected Berlin parts");
   assert.equal(parts.hour, 0);
+});
+
+test("ISO week numbers follow Thursday of the ISO week", () => {
+  const zone = "Europe/Berlin";
+  assert.equal(isoWeekNumber(Date.parse("2025-12-29T12:00:00Z"), zone), 1);
+  assert.equal(isoWeekNumber(Date.parse("2026-01-01T12:00:00Z"), zone), 1);
+  assert.equal(isoWeekNumber(Date.parse("2020-12-28T12:00:00Z"), zone), 53);
+  assert.equal(isoWeekNumber(Date.parse("2021-01-04T12:00:00Z"), zone), 1);
 });

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { GoalFixture, LogEntry } from "../model.ts";
+import type { GoalView, LogEntry } from "../model.ts";
 import WtIcon from "../ui/WtIcon.vue";
 import WtStateGlyph from "../ui/WtStateGlyph.vue";
 
 const props = defineProps<{
   heading: string;
-  goals: ReadonlyArray<GoalFixture>;
+  goals: ReadonlyArray<GoalView>;
   logs: ReadonlyArray<LogEntry>;
   wrapNotes: string;
 }>();
@@ -26,7 +26,7 @@ const roots = computed(() =>
   props.goals.filter((goal) => goal.parentId.length === 0),
 );
 
-function childrenOf(goalId: string): GoalFixture[] {
+function childrenOf(goalId: string): GoalView[] {
   return props.goals.filter((goal) => goal.parentId === goalId);
 }
 

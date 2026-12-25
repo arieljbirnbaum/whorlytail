@@ -2,16 +2,16 @@ export type {
   Cadence,
   CadenceTick,
   CalendarTrack,
-  CycleFixture,
-  GoalFixture,
+  CycleView,
   GoalState,
+  GoalView,
   LogEntry,
   ModalId,
-  PlanFixture,
+  PlanView,
   PlanVisibility,
   Surface,
   ToastState,
-  TrackFixture,
+  TrackView,
 } from "../../src/design/model.ts";
 export {
   accentBg,
@@ -30,9 +30,9 @@ export {
   nowCanvasPx,
   stateIcon,
   TRACK_HEADER_PX,
-  ticksFor,
   timeToPx,
 } from "../../src/design/model.ts";
+export { ticksFor } from "./ticks.ts";
 
 import type { ModalId } from "../../src/design/model.ts";
 
