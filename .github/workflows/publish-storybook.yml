@@ -22,7 +22,6 @@ on:
       - "deploy/site/package-lock.json"
       - "deploy/site/pages-upload.sh"
       - "design/.storybook/**"
-      - "design/assets/**"
       - "design/package.json"
       - "design/package-lock.json"
       - "design/src/**"

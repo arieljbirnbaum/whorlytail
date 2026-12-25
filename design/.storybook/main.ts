@@ -2,7 +2,6 @@ import type { StorybookConfig } from "@storybook/vue3-vite";
 
 const config: StorybookConfig = {
   stories: ["../stories/**/*.stories.ts"],
-  staticDirs: ["../assets"],
   framework: {
     name: "@storybook/vue3-vite",
     options: {

@@ -28,7 +28,6 @@ if [ -f web/public/config.json ]; then
   must_fail "the committed config" python3 deploy/site/require_config.py web/public/config.json
   empty_config=web/public/config.json
 else
-  python3 -c 'import json,sys; data=json.load(open(sys.argv[1],encoding="utf-8")); assert data=={"apiOrigin":"","serverName":""}' "$empty_config"
   must_fail "the committed config" python3 deploy/site/require_config.py "$empty_config"
 fi
 

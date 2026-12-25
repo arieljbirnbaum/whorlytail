@@ -1,19 +1,8 @@
 import type { Preview } from "@storybook/vue3-vite";
-import iconsSprite from "../src/icons.svg?raw";
+import { mountIconSprite } from "../src/mount";
 import { applyTheme, DEFAULT_THEME, type ThemeId } from "../src/tokens";
 import "../src/ui/primitives.css";
 import "./preview.css";
-
-function mountIconSprite(): void {
-  if (document.getElementById("wt-icon-sprite") !== null) {
-    return;
-  }
-  const host = document.createElement("div");
-  host.id = "wt-icon-sprite";
-  host.hidden = true;
-  host.innerHTML = iconsSprite;
-  document.body.append(host);
-}
 
 function readTheme(value: unknown): ThemeId {
   if (value === "bamboo" || value === "cobalt" || value === "peacock") {
@@ -91,7 +80,7 @@ const preview: Preview = {
       const root = document.documentElement;
       applyTheme(root, theme);
       root.setAttribute("data-reduced-motion", reducedMotion);
-      mountIconSprite();
+      mountIconSprite(document);
       return Story();
     },
   ],
