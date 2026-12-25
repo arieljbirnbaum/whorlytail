@@ -1,0 +1,29 @@
+name: Web client presence
+description: Detect whether the web client package file is present.
+inputs:
+  package:
+    description: Path to the web client package.json
+    required: true
+  absent-message:
+    description: Message printed when the package file is absent
+    required: true
+outputs:
+  present:
+    description: true when the package file exists
+    value: ${{ steps.detect.outputs.present }}
+runs:
+  using: composite
+  steps:
+    - id: detect
+      shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+        ABSENT_MESSAGE: ${{ inputs.absent-message }}
+      run: |
+        set -euo pipefail
+        if [ -f "$PACKAGE" ]; then
+          echo "present=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "present=false" >> "$GITHUB_OUTPUT"
+          echo "$ABSENT_MESSAGE"
+        fi

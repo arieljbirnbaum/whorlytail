@@ -17,5 +17,7 @@ CI regenerates the tree and fails when it drifts (`scripts/check-wire-schema.sh`
 ## Fixtures
 
 `wire/fixtures/` holds request and response samples. `wire/check-fixtures.mjs`
-validates those samples, the web protocol body builders, and representative stub
-payloads against the golden schemas (`npm run check-wire` in `web/`).
+validates those samples, representative stub payloads, and, when `web/` is
+present, the web protocol body builders against the golden schemas.
+`cd wire && npm ci && npm run check-fixtures` runs that check. CI's wire
+fixtures job runs the same command.

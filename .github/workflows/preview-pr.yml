@@ -42,16 +42,11 @@ jobs:
           path: pr-src
           fetch-depth: 0
 
-      - name: Skip when the web client is absent
+      - uses: ./ops/.github/actions/web-present
         id: web
-        run: |
-          set -euo pipefail
-          if [ -f pr-src/web/package.json ]; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "web/ is absent; nothing was published"
-          fi
+        with:
+          package: pr-src/web/package.json
+          absent-message: web/ is absent; nothing was published
 
       - name: Resolve the same-repo pull request
         id: pull
