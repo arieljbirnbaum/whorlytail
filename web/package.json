@@ -1,0 +1,40 @@
+{
+  "name": "whorlytail-web",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:e2e": "WHORLYTAIL_WEB_BASE=/app/ vite build",
+    "certificate": "openssl req -x509 -newkey rsa:2048 -nodes -keyout tests/key.pem -out tests/cert.pem -days 2 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1,DNS:localhost",
+    "typecheck": "tsc --noEmit",
+    "format": "biome format --write .",
+    "check": "biome check .",
+    "lint:standards": "eslint .",
+    "test": "vitest run",
+    "e2e": "PLAYWRIGHT_PORT=8443 playwright test",
+    "e2e:integration": "PLAYWRIGHT_PORT=8443 playwright test -c playwright.integration.config.ts"
+  },
+  "dependencies": {
+    "@reduxjs/toolkit": "^2.11.2",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3",
+    "react-redux": "^9.2.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.2",
+    "eslint": "^10.17.0",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.1",
+    "vitest": "^4.0.16"
+  }
+}

@@ -1,0 +1,23 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { Provider } from "react-redux";
+import { App } from "./App.tsx";
+import "./index.css";
+import { createMemoryRepository } from "./store/seed.ts";
+import { createWorkspaceStore } from "./store/store.ts";
+
+const rootNode = document.getElementById("root");
+if (rootNode === null) {
+  throw new Error("Missing #root");
+}
+
+const nowMs = Date.now();
+const store = createWorkspaceStore(createMemoryRepository(nowMs));
+
+createRoot(rootNode).render(
+  <StrictMode>
+    <Provider store={store}>
+      <App nowMs={nowMs} />
+    </Provider>
+  </StrictMode>,
+);
