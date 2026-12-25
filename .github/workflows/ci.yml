@@ -165,7 +165,7 @@ jobs:
       # hlint 3.10 is the newest release and parses with ghc-lib-parser 9.12.
       # Only the restrictions in .hlint.yaml are enforced; style hints are not.
       # Pin past v2: that tag still declares Node 20; main already runs on Node 24.
-      - uses: haskell-actions/hlint-setup@ea4c356b82c8b787b2274f194b4886c4534bb320 # past v2.4.10 (Node 24)
+      - uses: haskell-actions/hlint-setup@d48edb11e13bf486c0d72f3eb486b797a1cadd59 # past v2.4.10 (Node 24)
         with:
           version: "3.10"
 
@@ -238,7 +238,7 @@ jobs:
       # use-mathlib-cache still runs `lake exe cache get` before
       # `lake build`. With a restored package tree that is a cheap
       # fallback, not a full Mathlib download.
-      - uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
         with:
           lake-package-directory: spec
           build: "true"
