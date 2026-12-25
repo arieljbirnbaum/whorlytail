@@ -22,7 +22,7 @@ Pushing the default branch runs the full [CI](../../.github/workflows/ci.yml) su
 
 [Publish site](../../.github/workflows/publish-site.yml) is `workflow_dispatch` only, and the job runs only when the selected ref is the repository's default branch. It publishes nothing unless the merged pull request into master that introduced the commit has a successful CI run on its head, and that head's tree is the commit's tree. The run is the newest `pull_request` or `workflow_dispatch` CI run of that head. The publish gate still reads those two events. A commit with no such pull request publishes nothing unless the newest `workflow_dispatch` CI run of that exact commit succeeded; the refusal says to dispatch CI on that commit. It then builds the client again with `WHORLYTAIL_WEB_BASE=/app/`, writes `dist/config.json` from the `server` environment, assembles the site, and runs `publish.sh` in production mode. The client build is repeated here so the published config is written at publish time and is not taken from a CI artifact.
 
-[Publish site preview](../../.github/workflows/publish-preview.yml) is documented under [preview README](../preview/README.md).
+[Publish site preview](../../.github/workflows/publish-preview.yml) and [Preview pull request](../../.github/workflows/preview-pr.yml) are documented under [preview README](../preview/README.md).
 
 The Pages project can take this upload while it stays connected to Git. A later push that Cloudflare builds from Git still publishes only `site/`. That deployment replaces this one, and `/app/` is gone until this workflow is dispatched again. Turning off the project's production deployments from Git would stop that. This workflow does not change the project.
 

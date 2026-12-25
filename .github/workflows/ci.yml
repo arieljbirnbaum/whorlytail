@@ -606,7 +606,7 @@ jobs:
       - core
     if: needs.changes.outputs.code == 'true' && github.event_name != 'push' && needs.core.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: read
@@ -643,6 +643,9 @@ jobs:
           WHORLYTAIL_SERVER: ${{ github.workspace }}/artifact/whorlytail-server
           PLAYWRIGHT_PORT: "8443"
         run: npm run e2e:integration
+
+      - name: Seed preview fixtures against the server
+        run: deploy/preview/check-seed-live.sh artifact/whorlytail-server
 
   site:
     name: site publisher

@@ -221,6 +221,9 @@ test -f "$preview_out/r/demo-branch/app/index.html"
 test -f "$preview_out/r/demo-branch/app/config.json"
 printf '%s\n' '/r/demo-branch/app /r/demo-branch/app/ 301' > "$work/preview-redirects"
 cmp -s "$work/preview-redirects" "$preview_out/_redirects"
+pr_out=$work/pr-out
+deploy/site/assemble-preview.sh "$preview_dist" "$pr_out" pr-42
+test -f "$pr_out/r/pr-42/app/index.html"
 must_fail "a bad preview slug" deploy/site/assemble-preview.sh "$preview_dist" "$work/bad-slug" 'Bad_Slug'
 must_fail "preview publish of a production tree" \
   env CLOUDFLARE_API_TOKEN=local-test-token \
