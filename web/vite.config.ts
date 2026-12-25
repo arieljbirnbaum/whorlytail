@@ -1,5 +1,9 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+
+const webRoot = path.dirname(fileURLToPath(import.meta.url));
 
 function webBase(command: "serve" | "build"): string {
   const value = process.env.WHORLYTAIL_WEB_BASE;
@@ -18,6 +22,11 @@ function webBase(command: "serve" | "build"): string {
 export default defineConfig(({ command }) => ({
   base: webBase(command),
   plugins: [react()],
+  server: {
+    fs: {
+      allow: [webRoot, path.resolve(webRoot, "..")],
+    },
+  },
   build: {
     outDir: "dist",
     emptyOutDir: true,

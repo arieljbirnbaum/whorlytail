@@ -1,8 +1,8 @@
-import type { Camera, ScreenPoint, WorldPoint } from "./types.ts";
+import type { IdealizedCamera, ScreenPoint, WorldPoint } from "./types.ts";
 
 export function idealizedProject(
   point: WorldPoint,
-  camera: Camera,
+  camera: IdealizedCamera,
 ): ScreenPoint {
   if (point.s <= 0 || camera.s0 <= 0) {
     throw new Error("Scale coordinates must be positive");
@@ -15,7 +15,7 @@ export function idealizedProject(
 
 export function idealizedInverse(
   screen: ScreenPoint,
-  camera: Camera,
+  camera: IdealizedCamera,
 ): WorldPoint {
   if (camera.s0 <= 0 || camera.zs === 0 || camera.zt === 0) {
     throw new Error("Camera zooms and scale must be non-zero");

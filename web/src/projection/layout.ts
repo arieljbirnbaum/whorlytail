@@ -66,6 +66,9 @@ export function contentXToScale(layout: ScaleLayout, contentX: number): number {
       continue;
     }
     if (contentX > band.contentRight && contentX < next.contentLeft) {
+      if (band.scale === next.scale) {
+        return band.scale;
+      }
       const span = next.contentLeft - band.contentRight;
       const fraction = (contentX - band.contentRight) / span;
       const logScale =
@@ -96,6 +99,9 @@ export function scaleToContentX(layout: ScaleLayout, scale: number): number {
     }
     const next = layout.bands[index + 1];
     if (next === undefined) {
+      continue;
+    }
+    if (band.scale === next.scale) {
       continue;
     }
     const low = Math.min(band.scale, next.scale);

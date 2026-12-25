@@ -1,4 +1,3 @@
-import { WEEK_MS } from "../domain/scale.ts";
 import {
   cameraAfterCursorZoom,
   cameraAfterPan,
@@ -6,6 +5,7 @@ import {
   cameraAfterWheelPan,
   cameraCenteredOnNow,
   cameraTowardNow,
+  fittedReferenceScale,
   type GestureKind,
   initialZooms,
   lockPinch,
@@ -42,18 +42,22 @@ export class CameraController {
   private pointers: Map<number, { x: number; y: number }>;
   private animatingNow: boolean;
   private sized: boolean;
+  private disposed: boolean;
 
   constructor(layout: ScaleLayout, nowMs: number) {
     this.layout = layout;
     this.nowMs = nowMs;
     this.viewport = viewportFromSize(1440, 900, HEADER_HEIGHT);
     const fitted = cameraCenteredOnNow(
-      { s0: WEEK_MS, t0: nowMs, zs: 1, zt: 1 },
+      { x0: 0, t0: nowMs, zs: 1, zt: 1 },
       nowMs,
       layout,
       this.viewport,
     );
-    const zooms = initialZooms(this.viewport, fitted.s0);
+    const zooms = initialZooms(
+      this.viewport,
+      fittedReferenceScale(fitted, layout),
+    );
     this.camera = { ...fitted, zs: zooms.zs, zt: zooms.zt };
     this.gesture = "idle";
     this.listeners = new Set();
@@ -63,6 +67,7 @@ export class CameraController {
     this.pointers = new Map();
     this.animatingNow = false;
     this.sized = false;
+    this.disposed = false;
   }
 
   getSnapshot(): CameraSnapshot {
@@ -103,7 +108,10 @@ export class CameraController {
         this.layout,
         this.viewport,
       );
-      const zooms = initialZooms(this.viewport, fitted.s0);
+      const zooms = initialZooms(
+        this.viewport,
+        fittedReferenceScale(fitted, this.layout),
+      );
       this.camera = { ...fitted, zs: zooms.zs, zt: zooms.zt };
       this.sized = true;
     }
@@ -114,6 +122,16 @@ export class CameraController {
     this.animatingNow = true;
     this.gesture = "animate";
     this.scheduleFrame();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.animatingNow = false;
+    if (this.frame !== null) {
+      cancelAnimationFrame(this.frame);
+      this.frame = null;
+    }
+    this.listeners.clear();
   }
 
   pointerDown(pointerId: number, x: number, y: number): void {
@@ -240,7 +258,7 @@ export class CameraController {
   }
 
   private scheduleFrame(): void {
-    if (this.frame !== null) {
+    if (this.disposed || this.frame !== null) {
       return;
     }
     this.frame = requestAnimationFrame(() => {
@@ -250,7 +268,7 @@ export class CameraController {
   }
 
   private tickAnimation(): void {
-    if (!this.animatingNow) {
+    if (this.disposed || !this.animatingNow) {
       return;
     }
     const remaining = Math.abs(this.nowMs - this.camera.t0);
@@ -267,6 +285,9 @@ export class CameraController {
   }
 
   private emit(): void {
+    if (this.disposed) {
+      return;
+    }
     for (const listener of this.listeners) {
       listener();
     }

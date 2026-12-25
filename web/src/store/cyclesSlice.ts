@@ -1,7 +1,9 @@
 import { createEntityAdapter, createSlice } from "@reduxjs/toolkit";
-import type { Cycle } from "../domain/types.ts";
+import type { CycleRow } from "../domain/types.ts";
 
-export const cyclesAdapter = createEntityAdapter<Cycle>();
+export const cyclesAdapter = createEntityAdapter<CycleRow, string>({
+  selectId: (cycle) => cycle.cycle,
+});
 
 export const cyclesSlice = createSlice({
   name: "cycles",

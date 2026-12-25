@@ -1,9 +1,5 @@
-import { useDispatch, useSelector } from "react-redux";
-import type { AppDispatch, RootState } from "./store.ts";
-
-export function useAppDispatch(): AppDispatch {
-  return useDispatch<AppDispatch>();
-}
+import { useSelector } from "react-redux";
+import type { RootState } from "./store.ts";
 
 export function useAppSelector<T>(selector: (state: RootState) => T): T {
   return useSelector(selector);

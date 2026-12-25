@@ -1,5 +1,5 @@
 import { contentXToScale } from "./layout.ts";
-import { contentXFromScreenX, inverseScreen } from "./screen.ts";
+import { cameraScale, contentXFromScreenX, inverseScreen } from "./screen.ts";
 import type {
   Camera,
   ScaleLayout,
@@ -44,6 +44,7 @@ export type PanLock = {
 export type PinchLock = {
   readonly first: PanLock;
   readonly second: PanLock;
+  readonly midpoint: PanLock;
   readonly startDistanceX: number;
   readonly startDistanceY: number;
   readonly startCamera: Camera;
@@ -64,7 +65,7 @@ export function lockPointer(
   viewport: Viewport,
 ): PanLock {
   return {
-    contentX: contentXFromScreenX(screen.x, camera, layout, viewport),
+    contentX: contentXFromScreenX(screen.x, camera, viewport),
     world: inverseScreen(screen, camera, layout, viewport),
   };
 }
@@ -76,12 +77,12 @@ export function cameraAfterPan(
   layout: ScaleLayout,
   viewport: Viewport,
 ): Camera {
-  const contentX0 = lock.contentX - (screen.x - viewport.centerX) / camera.zs;
-  const s0 = contentXToScale(layout, contentX0);
+  const x0 = lock.contentX - (screen.x - viewport.centerX) / camera.zs;
+  const s0 = contentXToScale(layout, x0);
   const t0 =
     lock.world.t -
     ((screen.y - viewport.centerY) * lock.world.s) / (camera.zt * s0);
-  return { ...camera, s0, t0 };
+  return { ...camera, x0, t0 };
 }
 
 export function lockPinch(
@@ -91,9 +92,14 @@ export function lockPinch(
   layout: ScaleLayout,
   viewport: Viewport,
 ): PinchLock {
+  const midpoint: ScreenPoint = {
+    x: (first.x + second.x) / 2,
+    y: (first.y + second.y) / 2,
+  };
   return {
     first: lockPointer(first, camera, layout, viewport),
     second: lockPointer(second, camera, layout, viewport),
+    midpoint: lockPointer(midpoint, camera, layout, viewport),
     startDistanceX: second.x - first.x,
     startDistanceY: second.y - first.y,
     startCamera: camera,
@@ -141,14 +147,7 @@ export function cameraAfterPinch(
     x: (first.x + second.x) / 2,
     y: (first.y + second.y) / 2,
   };
-  const midLock: PanLock = {
-    contentX: (lock.first.contentX + lock.second.contentX) / 2,
-    world: {
-      s: (lock.first.world.s + lock.second.world.s) / 2,
-      t: (lock.first.world.t + lock.second.world.t) / 2,
-    },
-  };
-  return cameraAfterPan(midLock, midpoint, zoomed, layout, viewport);
+  return cameraAfterPan(lock.midpoint, midpoint, zoomed, layout, viewport);
 }
 
 export function wheelIntent(
@@ -212,8 +211,7 @@ export function cameraCenteredOnNow(
   if (fittedWidth > viewport.width - 24) {
     contentAtCenter = layout.contentMin - (12 - viewport.centerX) / camera.zs;
   }
-  const s0 = contentXToScale(layout, contentAtCenter);
-  return { ...camera, s0, t0: nowMs };
+  return { ...camera, x0: contentAtCenter, t0: nowMs };
 }
 
 export function cameraTowardNow(
@@ -235,4 +233,11 @@ export function initialZooms(
   const usable = Math.max(240, viewport.height - 48);
   const zt = clampTimeZoom(usable / (referenceScale * 3));
   return { zs: 1, zt };
+}
+
+export function fittedReferenceScale(
+  camera: Camera,
+  layout: ScaleLayout,
+): number {
+  return cameraScale(layout, camera);
 }

@@ -7,22 +7,24 @@ import type {
   WorldPoint,
 } from "./types.ts";
 
+export function cameraScale(layout: ScaleLayout, camera: Camera): number {
+  return contentXToScale(layout, camera.x0);
+}
+
 export function projectScreen(
   point: WorldPoint,
   camera: Camera,
   layout: ScaleLayout,
   viewport: Viewport,
 ): ScreenPoint {
-  if (point.s <= 0 || camera.s0 <= 0 || camera.zs === 0 || camera.zt === 0) {
+  const s0 = cameraScale(layout, camera);
+  if (point.s <= 0 || s0 <= 0 || camera.zs === 0 || camera.zt === 0) {
     throw new Error("Projection requires positive scale and non-zero zooms");
   }
   const contentX = scaleToContentX(layout, point.s);
-  const contentX0 = scaleToContentX(layout, camera.s0);
   return {
-    x: viewport.centerX + camera.zs * (contentX - contentX0),
-    y:
-      viewport.centerY +
-      camera.zt * (camera.s0 / point.s) * (point.t - camera.t0),
+    x: viewport.centerX + camera.zs * (contentX - camera.x0),
+    y: viewport.centerY + camera.zt * (s0 / point.s) * (point.t - camera.t0),
   };
 }
 
@@ -32,48 +34,43 @@ export function inverseScreen(
   layout: ScaleLayout,
   viewport: Viewport,
 ): WorldPoint {
-  if (camera.s0 <= 0 || camera.zs === 0 || camera.zt === 0) {
+  const s0 = cameraScale(layout, camera);
+  if (s0 <= 0 || camera.zs === 0 || camera.zt === 0) {
     throw new Error(
       "Inverse projection requires positive scale and non-zero zooms",
     );
   }
-  const contentX0 = scaleToContentX(layout, camera.s0);
-  const contentX = contentX0 + (screen.x - viewport.centerX) / camera.zs;
+  const contentX = camera.x0 + (screen.x - viewport.centerX) / camera.zs;
   const s = contentXToScale(layout, contentX);
-  const t =
-    camera.t0 + ((screen.y - viewport.centerY) * s) / (camera.zt * camera.s0);
+  const t = camera.t0 + ((screen.y - viewport.centerY) * s) / (camera.zt * s0);
   return { s, t };
 }
 
 export function contentXFromScreenX(
   screenX: number,
   camera: Camera,
-  layout: ScaleLayout,
   viewport: Viewport,
 ): number {
-  const contentX0 = scaleToContentX(layout, camera.s0);
-  return contentX0 + (screenX - viewport.centerX) / camera.zs;
+  return camera.x0 + (screenX - viewport.centerX) / camera.zs;
 }
 
 export function screenXFromContentX(
   contentX: number,
   camera: Camera,
-  layout: ScaleLayout,
   viewport: Viewport,
 ): number {
-  const contentX0 = scaleToContentX(layout, camera.s0);
-  return viewport.centerX + camera.zs * (contentX - contentX0);
+  return viewport.centerX + camera.zs * (contentX - camera.x0);
 }
 
 export function screenYFromTime(
   timeMs: number,
   scale: number,
   camera: Camera,
+  layout: ScaleLayout,
   viewport: Viewport,
 ): number {
-  return (
-    viewport.centerY + camera.zt * (camera.s0 / scale) * (timeMs - camera.t0)
-  );
+  const s0 = cameraScale(layout, camera);
+  return viewport.centerY + camera.zt * (s0 / scale) * (timeMs - camera.t0);
 }
 
 export function isochroneY(
@@ -89,7 +86,7 @@ export function isochroneY(
     layout,
     viewport,
   );
-  return screenYFromTime(timeMs, world.s, camera, viewport);
+  return screenYFromTime(timeMs, world.s, camera, layout, viewport);
 }
 
 export function viewportFromSize(

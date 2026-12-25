@@ -1,7 +1,8 @@
 import { createEntityAdapter, createSlice } from "@reduxjs/toolkit";
-import type { Track } from "../domain/types.ts";
+import type { TrackLayout } from "../domain/types.ts";
 
-export const tracksAdapter = createEntityAdapter<Track>({
+export const tracksAdapter = createEntityAdapter<TrackLayout, string>({
+  selectId: (track) => track.track,
   sortComparer: (left, right) => left.order - right.order,
 });
 

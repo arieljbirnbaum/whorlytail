@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { dependencyArcAnchors } from "../../src/calendar/arcs.ts";
+import { startOfTick } from "../../src/calendar/ticks.ts";
 import {
   DAY_MS,
   MONTH_MS,
@@ -20,15 +22,18 @@ import {
 import {
   buildScaleLayout,
   contentXToScale,
+  scaleToContentX,
 } from "../../src/projection/layout.ts";
 import {
+  cameraScale,
+  contentXFromScreenX,
   inverseScreen,
   isochroneY,
   projectScreen,
   screenXFromContentX,
   viewportFromSize,
 } from "../../src/projection/screen.ts";
-import type { Camera } from "../../src/projection/types.ts";
+import type { Camera, IdealizedCamera } from "../../src/projection/types.ts";
 
 const layout = buildScaleLayout([
   { id: "day", scale: "day", order: 0 },
@@ -37,14 +42,34 @@ const layout = buildScaleLayout([
   { id: "quarter", scale: "quarter", order: 3 },
 ]);
 
-const camera: Camera = {
-  s0: WEEK_MS,
+const duplicateLayout = buildScaleLayout([
+  { id: "studio-week", scale: "week", order: 0 },
+  { id: "garden-week", scale: "week", order: 1 },
+  { id: "garden-month", scale: "month", order: 2 },
+]);
+
+const viewport = viewportFromSize(1440, 900, 36);
+
+function cameraOnLayout(
+  target: typeof layout,
+  scale: number,
+  rest: Omit<Camera, "x0">,
+): Camera {
+  return { ...rest, x0: scaleToContentX(target, scale) };
+}
+
+const camera = cameraOnLayout(layout, WEEK_MS, {
   t0: 1_000_000,
   zs: 1,
   zt: 0.000002,
-};
+});
 
-const viewport = viewportFromSize(1440, 900, 36);
+const idealized: IdealizedCamera = {
+  s0: WEEK_MS,
+  t0: camera.t0,
+  zs: camera.zs,
+  zt: camera.zt,
+};
 
 function almostEqual(left: number, right: number, epsilon: number): void {
   expect(Math.abs(left - right)).toBeLessThan(epsilon);
@@ -53,8 +78,8 @@ function almostEqual(left: number, right: number, epsilon: number): void {
 describe("idealized projection", () => {
   it("round-trips world points", () => {
     const point = { s: DAY_MS, t: camera.t0 + DAY_MS };
-    const screen = idealizedProject(point, camera);
-    const back = idealizedInverse(screen, camera);
+    const screen = idealizedProject(point, idealized);
+    const back = idealizedInverse(screen, idealized);
     almostEqual(back.s, point.s, 1e-6);
     almostEqual(back.t, point.t, 1e-6);
   });
@@ -94,18 +119,8 @@ describe("piecewise screen projection", () => {
       if (band === undefined || next === undefined) {
         throw new Error("missing band");
       }
-      const xLeft = screenXFromContentX(
-        band.contentRight,
-        camera,
-        layout,
-        viewport,
-      );
-      const xRight = screenXFromContentX(
-        next.contentLeft,
-        camera,
-        layout,
-        viewport,
-      );
+      const xLeft = screenXFromContentX(band.contentRight, camera, viewport);
+      const xRight = screenXFromContentX(next.contentLeft, camera, viewport);
       const yBand = isochroneY(xLeft, time, camera, layout, viewport);
       const yGutterStart = isochroneY(
         xLeft + 0.0001,
@@ -138,6 +153,74 @@ describe("gestures", () => {
     const recovered = inverseScreen(moved, next, layout, viewport);
     almostEqual(recovered.s, lock.world.s, 1e-6);
     almostEqual(recovered.t, lock.world.t, 1e-3);
+    almostEqual(
+      contentXFromScreenX(moved.x, next, viewport),
+      lock.contentX,
+      1e-6,
+    );
+  });
+
+  it("keeps content-space pan inside duplicate-scale track bands", () => {
+    const studio = duplicateLayout.bands[0];
+    const garden = duplicateLayout.bands[1];
+    if (studio === undefined || garden === undefined) {
+      throw new Error("missing duplicate week bands");
+    }
+    const startCamera = cameraOnLayout(duplicateLayout, WEEK_MS, {
+      t0: 1_000_000,
+      zs: 1,
+      zt: 0.000002,
+    });
+    const startX = screenXFromContentX(
+      studio.contentLeft + 24,
+      startCamera,
+      viewport,
+    );
+    const start = { x: startX, y: 380 };
+    const lock = lockPointer(start, startCamera, duplicateLayout, viewport);
+    const moved = { x: startX + 48, y: 380 };
+    const next = cameraAfterPan(
+      lock,
+      moved,
+      startCamera,
+      duplicateLayout,
+      viewport,
+    );
+    almostEqual(
+      contentXFromScreenX(moved.x, next, viewport),
+      lock.contentX,
+      1e-6,
+    );
+
+    const gardenCamera: Camera = {
+      ...startCamera,
+      x0: (garden.contentLeft + garden.contentRight) / 2,
+    };
+    expect(cameraScale(duplicateLayout, gardenCamera)).toBe(WEEK_MS);
+    const gardenStart = {
+      x: screenXFromContentX(garden.contentLeft + 20, gardenCamera, viewport),
+      y: 400,
+    };
+    const gardenLock = lockPointer(
+      gardenStart,
+      gardenCamera,
+      duplicateLayout,
+      viewport,
+    );
+    const gardenMoved = { x: gardenStart.x - 36, y: 400 };
+    const gardenNext = cameraAfterPan(
+      gardenLock,
+      gardenMoved,
+      gardenCamera,
+      duplicateLayout,
+      viewport,
+    );
+    almostEqual(
+      contentXFromScreenX(gardenMoved.x, gardenNext, viewport),
+      gardenLock.contentX,
+      1e-6,
+    );
+    expect(gardenNext.x0).not.toBe(startCamera.x0);
   });
 
   it("locks a two-point pinch and stays stable on a degenerate axis", () => {
@@ -189,6 +272,65 @@ describe("gestures", () => {
     almostEqual(afterTall.zs, camera.zs, 1e-12);
   });
 
+  it("locks pinch to the screen midpoint across two tracks", () => {
+    const day = layout.bands[0];
+    const week = layout.bands[1];
+    if (day === undefined || week === undefined) {
+      throw new Error("missing bands");
+    }
+    const first = {
+      x: screenXFromContentX(
+        (day.contentLeft + day.contentRight) / 2,
+        camera,
+        viewport,
+      ),
+      y: 320,
+    };
+    const second = {
+      x: screenXFromContentX(
+        (week.contentLeft + week.contentRight) / 2,
+        camera,
+        viewport,
+      ),
+      y: 520,
+    };
+    const lock = lockPinch(first, second, camera, layout, viewport);
+    const midpoint = {
+      x: (first.x + second.x) / 2,
+      y: (first.y + second.y) / 2,
+    };
+    almostEqual(
+      lock.midpoint.contentX,
+      lockPointer(midpoint, camera, layout, viewport).contentX,
+      1e-9,
+    );
+    almostEqual(
+      lock.midpoint.world.t,
+      lockPointer(midpoint, camera, layout, viewport).world.t,
+      1e-6,
+    );
+    const movedFirst = { x: first.x - 20, y: first.y - 10 };
+    const movedSecond = { x: second.x + 30, y: second.y + 16 };
+    const next = cameraAfterPinch(
+      lock,
+      movedFirst,
+      movedSecond,
+      layout,
+      viewport,
+    );
+    const movedMid = {
+      x: (movedFirst.x + movedSecond.x) / 2,
+      y: (movedFirst.y + movedSecond.y) / 2,
+    };
+    const recovered = inverseScreen(movedMid, next, layout, viewport);
+    almostEqual(recovered.t, lock.midpoint.world.t, 1e-2);
+    almostEqual(
+      contentXFromScreenX(movedMid.x, next, viewport),
+      lock.midpoint.contentX,
+      1e-6,
+    );
+  });
+
   it("maps wheel modifiers to pan and cursor zoom", () => {
     const pan = wheelIntent(
       4,
@@ -237,5 +379,34 @@ describe("layout scales", () => {
       throw new Error("missing day band");
     }
     expect(contentXToScale(layout, day.contentLeft + 4)).toBe(DAY_MS);
+  });
+
+  it("keeps equal-scale gutters finite", () => {
+    const studio = duplicateLayout.bands[0];
+    const garden = duplicateLayout.bands[1];
+    if (studio === undefined || garden === undefined) {
+      throw new Error("missing duplicate week bands");
+    }
+    const gutter = (studio.contentRight + garden.contentLeft) / 2;
+    expect(contentXToScale(duplicateLayout, gutter)).toBe(WEEK_MS);
+  });
+});
+
+describe("local ticks and arcs", () => {
+  it("aligns day ticks to local midnight", () => {
+    const sample = Date.parse("2026-12-25T15:04:00+01:00");
+    const midnight = startOfTick(sample, "day");
+    const local = new Date(midnight);
+    expect(local.getHours()).toBe(0);
+    expect(local.getMinutes()).toBe(0);
+  });
+
+  it("anchors same-track dependencies vertically", () => {
+    const anchors = dependencyArcAnchors(
+      { left: 40, top: 80, width: 120, height: 40 },
+      { left: 44, top: 180, width: 120, height: 40 },
+    );
+    expect(anchors.y1).toBe(120);
+    expect(anchors.y2).toBe(180);
   });
 });

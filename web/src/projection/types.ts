@@ -1,4 +1,11 @@
 export type Camera = {
+  readonly x0: number;
+  readonly t0: number;
+  readonly zs: number;
+  readonly zt: number;
+};
+
+export type IdealizedCamera = {
   readonly s0: number;
   readonly t0: number;
   readonly zs: number;

@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
+import "../../design/src/tokens.css";
 import { App } from "./App.tsx";
 import "./index.css";
 import { createMemoryRepository } from "./store/seed.ts";

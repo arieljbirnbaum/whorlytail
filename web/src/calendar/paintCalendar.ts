@@ -1,61 +1,28 @@
 import type { CameraSnapshot } from "../camera/CameraController.ts";
 import { TRACK_HEADER_HEIGHT } from "../camera/CameraController.ts";
-import { planAccent } from "../domain/planAccent.ts";
-import { DAY_MS, MONTH_MS, WEEK_MS } from "../domain/scale.ts";
-import type { Cycle, Plan, Track } from "../domain/types.ts";
+import type { PlanAccentId } from "../domain/planAccent.ts";
+import { instantMs } from "../domain/time.ts";
+import type {
+  CycleMembership,
+  CycleRow,
+  TrackLayout,
+} from "../domain/types.ts";
+import { bandForTrack } from "../projection/layout.ts";
 import {
+  cameraScale,
   isochroneY,
   screenXFromContentX,
   screenYFromTime,
 } from "../projection/screen.ts";
 import type { ScaleLayout } from "../projection/types.ts";
+import type { CalendarColors } from "./colors.ts";
+import { formatTick, nextTick, startOfTick, tickKind } from "./ticks.ts";
 
 export type PaintModel = {
-  readonly tracks: readonly Track[];
-  readonly plans: ReadonlyMap<string, Plan>;
-  readonly cycles: readonly Cycle[];
+  readonly tracks: readonly TrackLayout[];
+  readonly accentsByPlan: ReadonlyMap<string, PlanAccentId>;
   readonly layout: ScaleLayout;
 };
-
-function tickStepMs(scaleMs: number, pixelsPerMs: number): number {
-  const targetPx = 56;
-  const raw = targetPx / Math.max(pixelsPerMs, 1e-12);
-  if (scaleMs <= DAY_MS) {
-    if (raw < 3_600_000) return 3_600_000;
-    if (raw < 6 * 3_600_000) return 6 * 3_600_000;
-    return DAY_MS;
-  }
-  if (scaleMs <= WEEK_MS) {
-    if (raw < DAY_MS) return DAY_MS;
-    return WEEK_MS;
-  }
-  if (scaleMs <= MONTH_MS) {
-    if (raw < WEEK_MS) return WEEK_MS;
-    return MONTH_MS;
-  }
-  if (raw < MONTH_MS) return MONTH_MS;
-  return 3 * MONTH_MS;
-}
-
-function formatTick(timeMs: number, stepMs: number): string {
-  const date = new Date(timeMs);
-  if (stepMs < DAY_MS) {
-    return date.toLocaleTimeString("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  }
-  if (stepMs < WEEK_MS) {
-    return date.toLocaleDateString("en-GB", {
-      weekday: "short",
-      day: "numeric",
-    });
-  }
-  if (stepMs < MONTH_MS) {
-    return date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  }
-  return date.toLocaleDateString("en-GB", { month: "short", year: "2-digit" });
-}
 
 function drawIsochrone(
   context: CanvasRenderingContext2D,
@@ -86,66 +53,62 @@ export function paintCalendar(
   context: CanvasRenderingContext2D,
   camera: CameraSnapshot,
   model: PaintModel,
+  colors: CalendarColors,
 ): void {
-  const { viewport, layout } = {
-    viewport: camera.viewport,
-    layout: model.layout,
-  };
+  const viewport = camera.viewport;
+  const layout = model.layout;
+  const s0 = cameraScale(layout, camera);
   context.clearRect(0, 0, viewport.width, viewport.height);
-  context.fillStyle = "#F7F4EC";
+  context.fillStyle = colors.canvas;
   context.fillRect(0, 0, viewport.width, viewport.height);
 
   for (const track of model.tracks) {
-    const band = layout.bands.find((entry) => entry.trackId === track.id);
-    if (band === undefined) {
-      continue;
+    const band = bandForTrack(layout, track.track);
+    const accent = model.accentsByPlan.get(track.plan);
+    const vapor =
+      accent === undefined
+        ? colors.planVapor.get("slate")
+        : colors.planVapor.get(accent);
+    if (vapor === undefined) {
+      throw new Error("Missing plan vapor color");
     }
-    const plan = model.plans.get(track.planId);
-    const accent =
-      plan === undefined ? planAccent("slate") : planAccent(plan.accent);
-    const left = screenXFromContentX(
-      band.contentLeft,
-      camera,
-      layout,
-      viewport,
-    );
-    const right = screenXFromContentX(
-      band.contentRight,
-      camera,
-      layout,
-      viewport,
-    );
-    context.fillStyle = `${accent.solid}1F`;
+    const left = screenXFromContentX(band.contentLeft, camera, viewport);
+    const right = screenXFromContentX(band.contentRight, camera, viewport);
+    context.fillStyle = vapor;
     context.fillRect(left, TRACK_HEADER_HEIGHT, right - left, viewport.height);
 
-    const pixelsPerMs = (camera.zt * camera.s0) / band.scale;
-    const step = tickStepMs(band.scale, pixelsPerMs);
+    const pixelsPerMs = (camera.zt * s0) / band.scale;
+    const kind = tickKind(band.scale, pixelsPerMs);
     const topTime =
       camera.t0 +
       ((TRACK_HEADER_HEIGHT - viewport.centerY) * band.scale) /
-        (camera.zt * camera.s0);
+        (camera.zt * s0);
     const bottomTime =
       camera.t0 +
-      ((viewport.height - viewport.centerY) * band.scale) /
-        (camera.zt * camera.s0);
-    const start = Math.floor(Math.min(topTime, bottomTime) / step) * step;
-    const end = Math.max(topTime, bottomTime);
-    context.fillStyle = "rgba(24, 32, 34, 0.48)";
+      ((viewport.height - viewport.centerY) * band.scale) / (camera.zt * s0);
+    const rangeStart = Math.min(topTime, bottomTime);
+    const rangeEnd = Math.max(topTime, bottomTime);
+    context.fillStyle = colors.inkSubtle;
     context.font = "11px Inter, sans-serif";
-    for (let time = start; time <= end + step; time += step) {
-      const y = screenYFromTime(time, band.scale, camera, viewport);
-      if (y < TRACK_HEADER_HEIGHT || y > viewport.height) {
-        continue;
+    let time = startOfTick(rangeStart, kind);
+    while (time <= rangeEnd) {
+      const y = screenYFromTime(time, band.scale, camera, layout, viewport);
+      if (y >= TRACK_HEADER_HEIGHT && y <= viewport.height) {
+        context.strokeStyle = colors.gridline;
+        context.lineWidth = 1;
+        context.beginPath();
+        context.moveTo(left, y);
+        context.lineTo(right, y);
+        context.stroke();
+        if (right - left >= 72) {
+          context.fillText(formatTick(time, kind), left + 6, y - 4);
+        }
       }
-      context.strokeStyle = "rgba(24, 32, 34, 0.06)";
-      context.lineWidth = 1;
-      context.beginPath();
-      context.moveTo(left, y);
-      context.lineTo(right, y);
-      context.stroke();
-      if (right - left >= 72) {
-        context.fillText(formatTick(time, step), left + 6, y - 4);
+      const following = nextTick(time, kind);
+      if (following <= time) {
+        break;
       }
+      time = following;
     }
   }
 
@@ -155,37 +118,36 @@ export function paintCalendar(
       camera,
       layout,
       camera.t0,
-      "rgba(24, 32, 34, 0.18)",
+      colors.viewedIsochrone,
       1,
     );
   }
-  drawIsochrone(context, camera, layout, camera.nowMs, "#F5A623", 2);
+  drawIsochrone(context, camera, layout, camera.nowMs, colors.spark, 2);
 }
 
 export function cycleScreenRect(
-  cycle: Cycle,
-  track: Track,
+  cycle: CycleRow,
+  membership: CycleMembership,
   camera: CameraSnapshot,
   layout: ScaleLayout,
 ): { left: number; top: number; width: number; height: number } | null {
-  const band = layout.bands.find((entry) => entry.trackId === track.id);
-  if (band === undefined) {
-    return null;
-  }
+  const band = bandForTrack(layout, membership.track);
   const left =
-    screenXFromContentX(band.contentLeft, camera, layout, camera.viewport) + 8;
+    screenXFromContentX(band.contentLeft, camera, camera.viewport) + 8;
   const right =
-    screenXFromContentX(band.contentRight, camera, layout, camera.viewport) - 8;
+    screenXFromContentX(band.contentRight, camera, camera.viewport) - 8;
   const top = screenYFromTime(
-    cycle.startMs,
+    instantMs(cycle.interval.startTime),
     band.scale,
     camera,
+    layout,
     camera.viewport,
   );
   const bottom = screenYFromTime(
-    cycle.endMs,
+    instantMs(cycle.interval.endTime),
     band.scale,
     camera,
+    layout,
     camera.viewport,
   );
   const width = right - left;
