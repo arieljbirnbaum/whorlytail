@@ -1,0 +1,13 @@
+[Unit]
+Description=Firewall of the Whorlytail pull request preview servers
+Documentation=https://github.com/arieljbirnbaum/whorlytail/tree/master/deploy/preview
+# The packaged nftables.service deletes every rule when it starts.
+After=nftables.service
+StartLimitIntervalSec=0
+
+# Every start of an instance runs this again, and so does the timer of the same name.
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft -f /etc/whorlytail-preview-proxy/firewall.nft
+# Failures only. A start every half minute would fill the host's journal.
+LogLevelMax=notice

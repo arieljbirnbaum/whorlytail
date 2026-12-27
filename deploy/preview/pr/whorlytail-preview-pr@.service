@@ -1,0 +1,72 @@
+[Unit]
+Description=Whorlytail preview server for pull request %i
+Documentation=https://github.com/arieljbirnbaum/whorlytail/tree/master/deploy/preview
+Requires=local-fs.target whorlytail-preview-firewall.service
+After=local-fs.target whorlytail-preview-firewall.service
+# The data directory is a filesystem of its own, which limits how much an instance can store.
+RequiresMountsFor=/srv/whorlytail-preview/prs/pr-%i/data
+
+[Service]
+Type=simple
+User=whorlytail-preview-pr
+Group=whorlytail-preview-pr
+EnvironmentFile=/etc/whorlytail-preview/prs/pr-%i.env
+ExecStart=/srv/whorlytail-preview/prs/pr-%i/bin/whorlytail-server serve
+Restart=on-failure
+RestartSec=5
+Slice=whorlytail-preview-prs.slice
+LogNamespace=whorlytail-preview-prs
+
+# Every instance runs as the same user. An instance has its own process namespace, so it
+# cannot signal the others, and an IPC namespace, so it shares no memory with them.
+PrivatePIDs=yes
+PrivateIPC=yes
+# The server is process 1 there, and the kernel drops a SIGTERM that such a process does not handle.
+KillSignal=SIGINT
+TimeoutStopSec=10
+# A drop-in of each instance allows its own port.
+SocketBindDeny=any
+# Preview mail goes to the log, so an instance needs no other host. The firewall unit keeps it from
+# the other servers on this machine's loopback address.
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+# An instance sees only its own directory in /srv.
+TemporaryFileSystem=/srv:ro
+BindReadOnlyPaths=/srv/whorlytail-preview/prs/pr-%i
+BindPaths=/srv/whorlytail-preview/prs/pr-%i/data
+ReadWritePaths=/srv/whorlytail-preview/prs/pr-%i/data
+ProtectHome=yes
+# In memory, so that MemoryMax limits it. PrivateTmp=yes would keep /var/tmp on the host's disk.
+PrivateTmp=disconnected
+PrivateDevices=yes
+# Without AF_UNIX: the firewall does not cover the sockets of other services in the file system,
+# nor the abstract ones that instances could talk to each other through.
+RestrictAddressFamilies=AF_INET AF_INET6
+MemoryMax=512M
+
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

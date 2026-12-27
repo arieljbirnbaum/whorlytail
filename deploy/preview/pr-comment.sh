@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # Post or replace the sticky preview comment on one pull request.
-#   deploy/preview/pr-comment.sh REPOSITORY PR_NUMBER SLUG COMMIT SERVER_ACTION DATASET SERVER_NAME
-# SERVER_ACTION is updated or reused. DATASET is a non-secret seed summary.
-# SERVER_NAME is the preview site host. The comment never includes a password
-# or other secret.
+#   deploy/preview/pr-comment.sh REPOSITORY PR_NUMBER SLUG COMMIT DATASET SERVER_NAME API_URL
+# DATASET is a non-secret seed summary. SERVER_NAME is the preview site host. API_URL is the
+# pull request's own API. The comment never includes a password or other secret.
 set -euo pipefail
 
 if [ "$#" -ne 7 ]; then
-  echo "usage: pr-comment.sh REPOSITORY PR_NUMBER SLUG COMMIT SERVER_ACTION DATASET SERVER_NAME" >&2
+  echo "usage: pr-comment.sh REPOSITORY PR_NUMBER SLUG COMMIT DATASET SERVER_NAME API_URL" >&2
   exit 2
 fi
 
@@ -15,12 +14,12 @@ repository=$1
 pr_number=$2
 slug=$3
 commit=$4
-server_action=$5
-dataset=$6
-server_name=$7
+dataset=$5
+server_name=$6
+api_url=$7
 marker='<!-- whorlytail-preview -->'
 
-if [ -z "$repository" ] || [ -z "$pr_number" ] || [ -z "$slug" ] || [ -z "$commit" ] || [ -z "$server_action" ] || [ -z "$dataset" ] || [ -z "$server_name" ]; then
+if [ -z "$repository" ] || [ -z "$pr_number" ] || [ -z "$slug" ] || [ -z "$commit" ] || [ -z "$dataset" ] || [ -z "$server_name" ] || [ -z "$api_url" ]; then
   echo "pr-comment.sh: every argument must be non-empty" >&2
   exit 2
 fi
@@ -36,13 +35,6 @@ if [[ ! $commit =~ ^[0-9a-f]{40}$ ]]; then
   echo "pr-comment.sh: COMMIT must be 40 lowercase hex digits" >&2
   exit 2
 fi
-case $server_action in
-  updated|reused) ;;
-  *)
-    echo "pr-comment.sh: SERVER_ACTION must be updated or reused" >&2
-    exit 2
-    ;;
-esac
 case $dataset in
   *$'\n'*|*[Pp]assword*|*[Ii]nvite*)
     echo "pr-comment.sh: DATASET must be a single non-secret line" >&2
@@ -57,16 +49,22 @@ case $server_name in
     ;;
 esac
 
+if [[ ! $api_url =~ ^https://[a-z0-9.:-]+/r/pr-${pr_number}$ ]]; then
+  echo "pr-comment.sh: API_URL must be the API of pull request $pr_number" >&2
+  exit 2
+fi
+
 preview_url="https://${server_name}/r/${slug}/app/"
 body=$(cat <<EOF
 ${marker}
 Preview: ${preview_url}
+The page answers from sample data in the browser. Open ${preview_url}?api=live to use this pull request's own API instead. The page has no sign-in screen yet, so it shows as signed out there.
+
+API: ${api_url}
 
 Commit: \`${commit}\`
 
-Preview server binary: ${server_action}
-
-Demo account: \`demo\`. ${dataset} Log in with the known preview demo password. The password is not posted here.
+Demo account on that API: \`demo\`. ${dataset} The password is not posted here.
 EOF
 )
 

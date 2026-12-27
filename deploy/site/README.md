@@ -4,13 +4,13 @@
 
 ```sh
 deploy/site/assemble.sh site DIST_DIR /path/to/output
-deploy/site/assemble-preview.sh DIST_DIR /path/to/output SLUG
+deploy/site/assemble-preview.sh CLIENTS_DIR /path/to/output
 deploy/site/publish.sh /path/to/wrangler /path/to/output BRANCH COMMIT MESSAGE MODE
 ```
 
 `assemble.sh` copies `site/` to the output root and `DIST_DIR` to `app/`. `/` is the coming-soon page. `/app/` is the built client. `/app` redirects to `/app/`. `OUTPUT_DIR` must not already exist. The client's `config.json` is the one already written in `DIST_DIR`. While `web/` is absent, publish workflows skip and do not assemble a client tree. A run that is missing either page, or that would publish an empty config, writes nothing.
 
-`assemble-preview.sh` builds the path-prefixed preview tree: the client at `r/SLUG/app/`, a short root index that links there, and a matching redirect. The Vite build must have used `WHORLYTAIL_WEB_BASE=/r/SLUG/app/`. See [preview README](../preview/README.md).
+`assemble-preview.sh` builds the preview site from `CLIENTS_DIR`, which has one built client per slug. The client in `CLIENTS_DIR/SLUG` lands at `r/SLUG/app/`, with a redirect, and a short root index links to each one. The Vite build must have used `WHORLYTAIL_WEB_BASE=/r/SLUG/app/`. The `apiOrigin` of a `pr-<number>` slug must end in `/r/pr-<number>`, the path of that pull request's API. Every other slug, and the production site, must name a whole host. See [preview README](../preview/README.md).
 
 `publish.sh` takes `MODE` `production` or `preview`. It checks that `OUTPUT_DIR` is an assembled site, then calls `pages-upload.sh`. Production uploads only when `BRANCH` is the Pages production branch. Preview uploads only when `BRANCH` is not that production branch (the shared preview custom domain). A project that does not exist is not created. Wrangler is the executable from `deploy/site` (`npm ci` there installs the pinned version). Storybook uploads use the same helper; see [Storybook README](../storybook/README.md).
 

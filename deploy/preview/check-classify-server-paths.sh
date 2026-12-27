@@ -111,13 +111,21 @@ cabal_file=$(git rev-parse HEAD)
 must_print "cabal file" "server=true" \
   "$classify" pull_request "$cabal_project" "$cabal_file"
 
+mkdir -p wire/schema
+printf '%s\n' schema >wire/schema/CommandRequest.json
+git add wire/schema/CommandRequest.json
+git commit -q -m wire
+wire_change=$(git rev-parse HEAD)
+must_print "wire path" "server=true" \
+  "$classify" pull_request "$cabal_file" "$wire_change"
+
 mkdir -p deploy/server
 printf '%s\n' readme >deploy/server/README.md
 git add deploy/server/README.md
 git commit -q -m server-readme
 server_readme=$(git rev-parse HEAD)
 must_print "deploy/server markdown" "server=false" \
-  "$classify" pull_request "$cabal_file" "$server_readme"
+  "$classify" pull_request "$wire_change" "$server_readme"
 
 printf '%s\n' cabal-readme >core/README.md
 git add core/README.md
@@ -126,4 +134,31 @@ core_readme=$(git rev-parse HEAD)
 must_print "core README.md" "server=true" \
   "$classify" pull_request "$server_readme" "$core_readme"
 
-echo "classify-server-paths ok"
+preview_paths=$root/deploy/preview/classify-preview-paths.sh
+must_fail "classify-preview-paths without args" "$preview_paths"
+
+must_classify() {
+  local label=$1
+  local expected=$2
+  local path=$3
+  local before
+  before=$(git rev-parse HEAD)
+  mkdir -p "$(dirname "$path")"
+  printf '%s\n' "$label" >>"$path"
+  git add "$path"
+  git commit -q -m "$label"
+  must_print "$label" "$expected" "$preview_paths" "$before" HEAD
+}
+
+must_classify "a web path" "preview=true" web/main.ts
+must_classify "a deploy path without the server" "preview=true" deploy/site/publish.sh
+must_classify "a server path" "preview=true" server/Main.hs
+must_classify "a core path" "preview=true" core/Main.hs
+must_classify "a wire path" "preview=true" wire/schema/QueryRequest.json
+must_classify "a workflow" "preview=false" .github/workflows/ci.yml
+must_classify "docs" "preview=false" docs/design/notes.md
+must_classify "web markdown" "preview=false" web/README.md
+must_classify "a deploy README" "preview=false" deploy/preview/README.md
+must_classify "a path that only starts like web" "preview=false" website/index.html
+
+echo "preview path classification ok"

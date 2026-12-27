@@ -35,6 +35,8 @@ preview_ssh() {
     -o IdentitiesOnly=yes \
     -o BatchMode=yes \
     -o ConnectTimeout=20 \
+    -o ServerAliveInterval=15 \
+    -o ServerAliveCountMax=4 \
     -p "$SSH_PORT" \
     "$SSH_USER@$SSH_HOST" \
     "$@"

@@ -47,31 +47,24 @@ case $mode in
       echo "publish.sh: OUTPUT_DIR is missing the /app redirect" >&2
       exit 1
     fi
-    python3 "$here/require_config.py" "$output/app/config.json"
+    python3 "$here/require_config.py" "$output/app/config.json" ""
     ;;
   preview)
-    python3 - "$output" <<'PY'
-import pathlib
-import sys
-
-root = pathlib.Path(sys.argv[1])
-redirects = (root / "_redirects").read_text(encoding="utf-8").rstrip("\n")
-r_dir = root / "r"
-if not r_dir.is_dir():
-    sys.exit("publish.sh: preview OUTPUT_DIR needs r/<slug>/app/")
-slugs = sorted(path.name for path in r_dir.iterdir() if path.is_dir())
-if len(slugs) != 1:
-    sys.exit("publish.sh: preview OUTPUT_DIR must contain exactly one slug under r/")
-slug = slugs[0]
-app = r_dir / slug / "app"
-if not (app / "index.html").is_file() or not (app / "config.json").is_file():
-    sys.exit("publish.sh: preview OUTPUT_DIR is missing r/" + slug + "/app/")
-expected = "/r/" + slug + "/app /r/" + slug + "/app/ 301"
-if redirects != expected:
-    sys.exit("publish.sh: preview OUTPUT_DIR is missing the /r/" + slug + "/app redirect")
-PY
-    preview_config=$(find "$output/r" -mindepth 3 -maxdepth 3 -path '*/app/config.json' -type f | head -n 1)
-    python3 "$here/require_config.py" "$preview_config"
+    expected_redirects=
+    for app in "$output"/r/*/app; do
+      [ -d "$app" ] || continue
+      slug=$(basename "$(dirname "$app")")
+      if [ ! -f "$app/index.html" ] || [ ! -f "$app/config.json" ]; then
+        echo "publish.sh: preview OUTPUT_DIR has an incomplete r/$slug/app/" >&2
+        exit 1
+      fi
+      python3 "$here/require_config.py" "$app/config.json" "$("$here/preview-api-path.sh" "$slug")"
+      expected_redirects+="/r/$slug/app /r/$slug/app/ 301"$'\n'
+    done
+    if [ "$(cat "$output/_redirects")" != "${expected_redirects%$'\n'}" ] || [ -e "$output/app" ]; then
+      echo "publish.sh: OUTPUT_DIR must be an assembled preview site" >&2
+      exit 1
+    fi
     ;;
 esac
 

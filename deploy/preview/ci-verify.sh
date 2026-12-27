@@ -81,10 +81,12 @@ fi
 rm -f "$delete_err"
 
 seed_log=$out_dir/seed-summary.txt
-"$here/seed-demo-on-host.sh" \
+invite=$("$here/issue-invite.sh")
+printf '%s\n%s\n' "$invite" "$(cat "$password_file")" | "$here/seed-demo-on-host.sh" \
+  "$loopback_api" \
   "$server_name" \
   "$username" \
-  "$time_zone" < "$password_file" | tee "$seed_log"
+  "$time_zone" | tee "$seed_log"
 
 preview_ssh_put "$here/verify-cookie-localhost.py" \
   /tmp/whorlytail-preview-verify/verify-cookie-localhost.py

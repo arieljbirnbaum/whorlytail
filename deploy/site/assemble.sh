@@ -87,7 +87,7 @@ if [ -n "$links" ]; then
   exit 1
 fi
 
-python3 "$here/require_config.py" "$dist_real/config.json"
+python3 "$here/require_config.py" "$dist_real/config.json" ""
 
 stage=$(mktemp -d "$output_parent_real/assemble.XXXXXX")
 cleanup() {
@@ -112,7 +112,7 @@ same() {
 same "$site_real/index.html" "$stage/index.html"
 same "$dist_real/index.html" "$stage/app/index.html"
 same "$dist_real/config.json" "$stage/app/config.json"
-python3 "$here/require_config.py" "$stage/app/config.json"
+python3 "$here/require_config.py" "$stage/app/config.json" ""
 if [ "$(cat "$stage/_redirects")" != "/app /app/ 301" ]; then
   echo "assemble.sh: the /app redirect was not written" >&2
   exit 1
