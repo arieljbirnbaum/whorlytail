@@ -58,6 +58,10 @@ no CI test that compares pins.
 - An ambiguous time (repeated by a backward transition) is its first occurrence: 02:30 in Berlin
   on 2026-10-25 is 00:30 UTC.
 
+The web client resolves `Wall` times by the same rule in the zone each one names, never the
+browser's zone (`web/src/domain/time.ts`). It uses the browser's tz data. A zone that data does
+not know is read as UTC.
+
 The date picker is meant to warn about gaps and ask about ambiguous times; the rule is for what
 the picker cannot ask, such as recurrences.
 

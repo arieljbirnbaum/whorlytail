@@ -4,87 +4,52 @@ What the Whorlytail web client contains, and what the data-layout design still l
 The path on the site is `/app/`. `site/index.html` stays the coming-soon page. The name `/app/`
 is still open. The session cookie is host-wide, so the path does not split the session.
 
-The client is a TypeScript and Vite app in `web/`. It does not use a UI framework. A goal row
-is updated when that goal's record is a different object, which is enough for one changed goal.
+The client is a React, TypeScript, Vite, and Redux Toolkit app in `web/`. How it is put together
+is in [web-client-architecture.md](web-client-architecture.md).
+
 `web/public/config.json` names the two settings the page reads (`apiOrigin`, `serverName`) and
-leaves both empty, so a build that has not been given host settings does not start the client.
-The committed file has no deployment host names. A build writes `web/dist` with Vite `base`
-`/app/`. `web/write-config.sh` replaces `web/dist/config.json` from `WHORLYTAIL_API_ORIGIN` and
-`WHORLYTAIL_SERVER_NAME`. Those are GitHub Actions variables on the `server` environment, the
-same place as the server's host settings, and they are not credentials. `WHORLYTAIL_SERVER_NAME`
-is the variable the server deploy already uses. `WHORLYTAIL_API_ORIGIN` is only for this file.
+leaves both empty, which sends requests to the page's own origin. The committed file has no
+deployment host names. A build writes `web/dist` with Vite `base` `/app/`. `web/write-config.sh`
+replaces `web/dist/config.json` from `WHORLYTAIL_API_ORIGIN` and `WHORLYTAIL_SERVER_NAME`. Those
+are GitHub Actions variables on the `server` environment, the same place as the server's host
+settings, and they are not credentials. `WHORLYTAIL_SERVER_NAME` is the variable the server deploy
+already uses. `WHORLYTAIL_API_ORIGIN` is only for this file.
 
 ## Implemented in this client
 
-- Cookie sessions only. Sign-up, log-in, log-out, and change password. `signUp` and `logIn` send
-  `deliverSessionAs: "cookie"`. Later calls use `credentials: 'include'` and do not read
+- The open-plan calendar: every plan's tracks side by side, with pan, zoom, and the `Now` latch.
+- A typed client for the whole wire contract, generated from `wire/schema/`. An answer with an
+  unknown or missing field is refused.
+- The plan list, the account profile, and one `snapshot` query per plan. Each read sends the
+  version the client holds, and `{"unmodified": null, "version": …}` leaves the stored data as is.
+- A copy of the last confirmed state in IndexedDB, and a durable outbox of unsent commands. Both
+  survive a reload, a lost connection, and an ended session, and are kept per account.
+- Every plan and backlog command, applied locally before the server answers. No screen issues
+  them yet.
+- Sync states with their screens: slow, offline, server error, rate limit, ended session, a
+  rejected edit, and a conflict that asks which version to keep.
+- Cookie sessions. Requests use `credentials: 'include'`, and the client never reads
   `__Host-session`.
-- Sign-up sends an invite code, because the server redeems one, and a time zone. The field starts
-  with the browser's zone so it can be confirmed or replaced. There is no separate app-settings
-  zone above the account zone.
-- The plan list and `createPlan`. Reads and writes for that list use `accounts.revision`.
-- The plan `goals`, `blocks`, and `parents` queries for one open plan, and `setGoal`, `setState`,
-  `removeGoal`, `addDependencyEdge`, `removeDependencyEdge`, `setParent`, and `unsetParent`.
-  Removing a dependency that carried a parent also drops that parent link locally.
-- Conditional `tracks`, `schedule`, and `dues` queries for the same plan log, with track, cycle,
-  schedule, and due commands (including `bulk` and a client-side punt composition).
-- The open plan paints as the Do view (Plan / Do / Review): Past / Now / Next / further bands,
-  detail budgets, signposts, current-cycle prominence, overdue strain markers, and a hidden
-  Experiments panel for the UX candidates in [plan-do-review/do.md](plan-do-review/do.md).
-  Opening still does not scroll to Now (past can fill the first frame). Visual hierarchy is flat
-  enough that experiments are hard to judge; both are presentation debt in
-  [plan-do-review/ui-draft.md](plan-do-review/ui-draft.md) until bare function and the full model
-  are in hand.
-- Goal records live in a map keyed by goal id. The screen reads that map, not the wire array.
-  Wire goals are `{goal, state, title, description}`. Dependency edges are `{blocker, blocked}`.
-  Parent links are `{child, parent}`. Tracks nest cycles with `interval` `DateTime` bounds;
-  schedule rows are `{goal, cycle}`; dues are `{goal, due}`.
-- Two copies for one plan: the confirmed snapshot and its `version`, and the visible copy, which
-  is the confirmed goals, blocks, parents, tracks, schedule, and dues plus commands this tab has
-  sent and not had confirmed. The screen binds to the visible copy.
-- An accepted write is `{"accepted": null, "version": ...}`. The client applies the command
-  itself. Commands for one plan go out one at a time, each with its own `idempotencyKey` and the
-  confirmed version. A refusal drops that command. HTTP 412 refetches the full `goals`, `blocks`,
-  `parents`, `tracks`, `schedule`, and `dues` results (the request omits `version`) and replays
-  the commands still waiting.
-- A fresh snapshot merges by goal id and keeps the same object when the fields did not change.
-  Unchanged edges, parent links, and track/schedule/due rows keep object identity the same way.
-- The confirmed plan list and the confirmed goals, blocks, parents, tracks, schedule, and dues of
-  the open plan, with their versions, are stored in IndexedDB (`whorlytail`), not `localStorage`.
-  A reload checks the session before it paints that copy, then sends a conditional read. A
-  matching version answers `{"unmodified": null, "version": …}` and the painted data stays.
-  Log-out deletes the database. A session that has ended, and a request the server answers as not
-  signed in, delete it too, so the stored copy is not shown first.
-- Parsers of server responses and of the stored copy reject an object that has a field they do
-  not name. A missing field is rejected the same way. A version match is tagged `unmodified`
-  and has no `result`. An accepted write may omit `version` when the command is not a
-  working-data command.
-- `sessionExpired` (401), rate-limit refusals (429 and 503, using `Retry-After` when the browser
-  exposes it), and 403 `originNotAllowed` each show their own message. A wrong password stays
-  distinct from a session that ended.
-- Fault-injection browser tests use `harness/web/stub.mjs` (armed errors, write/query delays,
-  out-of-band mutate). Happy-path Playwright flows run against the real `whorlytail-server`
-  (`delivery.kind: log`) through `harness/web/integration-front.mjs`.
+- A simulated server with sample plans and a fault switcher, in pull request previews only.
 
 Local trial, from `web/`, after `npm ci` and `npm run certificate`:
 
-- `WHORLYTAIL_WEB_BASE=/app/ npm run build` then `npm run serve`, and open
-  `https://127.0.0.1:8443/app/`. The invite printed by the stub is `dev-invite`. The certificate is
-  local. The stub covers fault-injection cases only; full account and plan flows need the real
-  server (below).
-- Or `npm run dev-api` in one shell and `npm run dev` in another. The dev server is
-  `https://127.0.0.1:5173/app/` and proxies `/rpc` and `/query`.
+- `WHORLYTAIL_WEB_BASE=/r/pr-0/app/ npm run dev` runs the client against the simulated server.
+- `npm run e2e` runs the browser tests against `harness/web/stub.mjs`, which can arm errors and
+  delays. It covers the default build and the preview build in Chromium, Firefox, and WebKit.
 - Against the real server: build `exe:whorlytail-server`, set `WHORLYTAIL_SERVER` to that binary,
-  then `npm run e2e:integration`. The HTTPS front boots the server with
+  then `npm run e2e:integration`. `harness/web/integration-front.mjs` boots the server with
   `harness/web/integration-config.yaml` and serves `dist`.
 
-`npm test` is the in-memory model. `npm run e2e` runs fault-injection browsers against the stub.
-`npm run e2e:integration` runs the happy-path suite against the Haskell server.
+`npm test` runs the unit tests.
 
 ## Designed and not in this client
 
-- Dependency indexes in both directions beyond the flat `blocks` list the screen already paints.
-- Plan and Review screens (Do is the open-plan surface; mode chrome names Do only). Specs under
+- Sign-up, log-in, log-out, and account settings. The client uses a session that already exists;
+  `Sign in to sync` only checks again whether there is one.
+- Any screen that edits: goals, schedule, dependencies, tracks, and cycles.
+- Dependency indexes in both directions beyond the flat `blocks` list.
+- Plan, Do, and Review screens. Specs under
   [plan-do-review/](plan-do-review/): [plan.md](plan-do-review/plan.md),
   [plan-ui.md](plan-do-review/plan-ui.md) (desktop Plan locks),
   [do.md](plan-do-review/do.md), [do-ui.md](plan-do-review/do-ui.md) (desktop Do locks),
@@ -92,14 +57,11 @@ Local trial, from `web/`, after `npm ci` and `npm run certificate`:
   [review-ui.md](plan-do-review/review-ui.md) (desktop Review locks),
   [00-modes.md](plan-do-review/00-modes.md), [modes-ui.md](plan-do-review/modes-ui.md)
   (shell / Focus chrome), [ui-draft.md](plan-do-review/ui-draft.md).
-- Punting gestures beyond the session `puntGoal` composition helper (no drag/swipe on the screen yet).
+- Punting gestures.
 - A distinct “missed” past reading beyond finished and cancelled goals.
 - Packed copies for a timeline, a hierarchy, or a goal detail. Those wait until the views exist.
   The web UX and UI tickets are still empty, so which fields each screen reads together is open.
 - Interning UUID goal ids to dense integers.
-- One removal updating every derived index before render. Local overlay clears edges and parent
-  links that touch a removed goal, clears schedule and due for that goal, and clears schedule
-  rows for a removed cycle.
 - Profile `setTimeZone`, plan rename, and plan zone.
 - `Clear-Site-Data` on log-out.
 - A version per goal, and returning the operations after a sequence. A stale write refetches the

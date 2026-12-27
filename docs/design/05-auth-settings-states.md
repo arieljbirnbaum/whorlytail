@@ -12,7 +12,7 @@
 - **Account & Calendar:** Email + verification status pill, Time zone selector (rounded open chevron), Week starts on selector (rounded open chevron), and bottom-left **Sign out**.
 
 ## 3. Offline & Sync Error States
-- Non-blocking amber **`Offline · N queued`** pill in the global top bar beside `[Plans ⌄]`.
+- Non-blocking **`Offline · N queued`** pill (`surface`, `border-strong`, `ink`) in the global top bar beside `[Plans ⌄]`.
 - Dismissible inline error banner with **`Retry now`** button.
 - Locally modified items remain visible and tagged **`Queued locally`** in place until synced.
 

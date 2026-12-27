@@ -19,7 +19,7 @@ All shared primitives consume `tokens.css` and `icons.svg` / `icons.ts`.
 
 ## 2. Global Top Bar (`height: 48px`)
 - Identical control order on desktop and mobile (no separate `AB` avatar):
-  - Left: `[mark ⌄]` pill trigger + `[Plans ⌄]` pill trigger + conditional amber `Offline · N queued` pill.
+  - Left: `[mark ⌄]` pill trigger + `[Plans ⌄]` pill trigger + conditional `Offline · N queued` pill.
   - Center: `Calendar | Focus` segmented switcher (`Focus` carries subtle warm `--wt-spark-soft` active pill).
   - Right: `Undo (↩)` and `Redo (↪)` icon buttons.
 - **States:** `default`, `hover` (`--wt-surface-hover`), `focus-visible` (`2px solid --wt-primary` ring), `active/open` (chevron rotates `180deg`, `150ms ease-out`), `disabled` (`opacity: 0.38`, pointer-events none).
