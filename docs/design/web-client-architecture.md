@@ -8,41 +8,76 @@ client. Surface locks: [plan-do-review/modes-ui.md](plan-do-review/modes-ui.md),
 chrome, empty states, palette): [web-client-visual-structure.md](web-client-visual-structure.md).
 Inventory of what exists today: [web-client-inventory.md](web-client-inventory.md).
 
-Decisions of 2026-12-13. Visual-structure amendments of 2026-12-14 are in
+Decisions of 2026-12-25 supersede the 2026-12-13 Vue 3 + Pixi host. Visual-structure
+amendments of 2026-12-14 are in
 [web-client-visual-structure.md](web-client-visual-structure.md) (they win where noted).
 
-## Composition: Pixi + DOM hybrid
+## Composition: React + Canvas2D / DOM hybrid
 
 The open-plan surface is a **hybrid**:
 
 | Layer | Owns |
 | --- | --- |
-| **Pixi** | Spatial calendar ground, track wells, cycle cells, camera (pan / zoom), Backlog tray graph, schedule-drag continuum, Focus-occlude of the tray as a scene layer |
-| **DOM** | Shell chrome (Focus toggle, settings), Focus band list chrome, **goal depth editor** (selection-tracking dialog — see visual structure), Review forms, account / plan list, a11y text entry |
+| **Canvas2D** | Spatial calendar ground, track surfaces, per-track tick rails and gridlines, and the viewed-time isochrone |
+| **DOM / SVG** | Virtualized GPU-translated cycle cards, the `Now` polyline above them, opaque sticky track headers, Now pill, shell chrome, Focus band list chrome, **goal depth editor**, Review forms, account / plan list, a11y text entry |
 
-Pixi and DOM share one intent bus and one plan model. Camera and tray live in the scene so
-gesture juice (magnets, quest pulses, drag goal → cycle) stays one animation pipeline. DOM is
-for typed editing and form chrome, not for faking the spatial board.
+**React + TypeScript + Vite** is the app composition root. **Redux Toolkit** holds
+normalized slices for plans, tracks, cycles, goals, schedule, and dependency edges.
+Those slices hydrate from a typed `WorkspaceRepository`. The planned persistence path is
+**Redux → IndexedDB → Haskell**; the first scaffold seeds the repository in memory with
+wire vocabulary (`PlanListing`, `TrackRow` membership, `CycleRow`, `Goal`,
+`DependencyEdge`).
 
-**Vue 3 Composition API** is the single app composition root (Vite/TS remains the toolchain).
-**Pixi** is one leaf component: imperative scene graph inside, no deep mirroring into Vue
-`ref`s. TipTap stays `@tiptap/core` on a Vue-owned host node. Seal Vue after enough dogfood
-iterations; reconsider Svelte only if concrete Vue pain appears. React and Flutter stay out.
+Camera pan and zoom stay off Redux. A non-Redux 60fps `CameraController` owns
+`(x0, t0, z_s, z_t)` and gesture state (`getSnapshot` / `subscribe` / rAF). Horizontal
+position is content-space `x0`. Panning and zooming never dispatch Redux actions or
+re-render React per frame.
 
-## Backlog tray: Pixi scene layer
+**Vertical mapping.** Each track `i` with scale `s_i` maps time as
+`y_i(t) = centerY + (z_t / s_i) * (t - t0)`, so `z_t` is pixels per cycle and is the same on
+every track. Horizontal pan only translates columns: it never changes `z_t` or any track's
+pixels per millisecond. A vertical drag or wheel moves `t0` at the scale under the pointer.
+Gutters interpolate `1 / s` linearly between their two tracks, which keeps the pointer
+mapping continuous and makes every isochrone an exact polyline: flat across each track,
+straight across each gutter, and flat out to the viewport edges.
 
-The Backlog tray is a **Pixi layer on the same camera** as the calendar.
+**Layers**, bottom to top: canvas, cycle cards, `Now` polyline (non-interactive, with a light
+halo), sticky track headers, `Now` pill.
 
-- Tray ↔ cell drag is one gesture pipeline.
-- Focus open **hides / occludes that layer**; it does not tear down a parallel DOM world.
-- Topology labels and add-goal may still use small DOM overlays when text entry needs them;
-  the graph itself stays in Pixi.
+**Tick rail.** Every track reserves a rail on its left edge (44px, or 38px below a 640px
+viewport) and cards start past it, so labels are never covered. Neighbors that share a scale
+each keep their rail, so cards stay the same width and no track loses its axis when the
+other one scrolls away.
+
+**Ticks.** Tick times are local calendar boundaries: midnight, ISO Monday, the 1st of the
+month, the 1st of the quarter, and 1 January. A track always shows its own unit's boundaries
+and adds finer ticks where they fit. Each label sits in a micro-pill, and two ticks are never
+closer than the pill height plus its gap: a finer tick gives way, or the unit coarsens.
+Pills take the gutter color, so a wide label that reaches past the rail recedes into the
+gutter. Month ticks are bare names (`Dec`, `Jan`); the `Now` pill carries the year.
+
+**First view.** Tracks run coarse to fine, left to right, in track order. When they do not
+all fit, the view opens on the finest track at the right end, with its neighbor peeking in.
+
+**Pinch.** Each axis scales with its finger separation. An axis holds its zoom while the
+separation is under 12px and then continues from that zoom, so crossing fingers never snap it.
+
+**Dependencies.** The idle calendar draws no dependency arcs. Edges stay in the store for
+hover and selection.
+
+Canvas2D and DOM share one plan model. DOM is for typed editing, cards, and form chrome.
+The calendar ground is Canvas2D.
+
+## Backlog tray
+
+The Backlog tray shares the calendar camera. Tray ↔ cell drag stays one gesture pipeline.
+Focus open hides / occludes that layer; it does not tear down a parallel world.
+Topology labels and add-goal may still use small DOM overlays when text entry needs them.
 
 **Rejected for alpha:**
 
-- **DOM tray** as the primary graph — weaker continuum with pan/zoom and schedule-drag.
-- **SVG tray synced to the Pixi camera** — only revisit if brace grammar proves painful in
-  Pixi; transform lockstep is the tax.
+- **DOM tray** as the only graph if it cannot stay locked to pan/zoom.
+- A second independent camera for the tray.
 
 ## Focus editing: hybrid bands + depth dialog
 
@@ -64,16 +99,15 @@ the Focus row.
 
 ## Editor kit: TipTap on a DOM host
 
-The depth editor is **TipTap** via `@tiptap/core` mounted on a DOM element (Vue owns the host
+The depth editor is **TipTap** via `@tiptap/core` mounted on a DOM element (React owns the host
 node; TipTap stays vanilla `@tiptap/core` for now).
 
 - Start **minimal** (paragraph, lists, placeholders). Grow extensions only when a lock needs
   them.
-- `@tiptap/vue-3` is optional later — do not adopt it merely to “use Vue more.”
+- A React TipTap wrapper is optional later — do not adopt it merely to “use React more.”
 
 **Rejected for alpha:**
 
-- **Lexical** — React-first; wrong grain for this host.
 - **ProseMirror direct** — more ceremony than needed for a Notion-like start.
 - **Full Notion clones** (BlockNote / Novel skins) — opinionated chrome and weight before the
   board works.
@@ -82,20 +116,22 @@ node; TipTap stays vanilla `@tiptap/core` for now).
 
 ## Locked
 
-- Pixi + DOM hybrid; **Vue 3 Composition API** app host; Pixi owns calendar / tray / camera
-  inside one board leaf.
-- Shared reactive UI model for shell / Focus / selection / Review; session stays data owner.
-- Intent port at the Pixi board boundary (no host mutation of Vue-owned row DOM).
-- Backlog tray in Pixi on the shared camera; Focus occludes that layer.
-- Focus = scannable bands + TipTap depth **dialog** (`@tiptap/core` on a Vue-owned host).
-- TipTap minimal; no Lexical / full Notion chrome for alpha.
+- Canvas2D + DOM hybrid; **React + TypeScript + Vite + Redux Toolkit** app host.
+- Normalized RTK slices behind `WorkspaceRepository` on the path Redux → IndexedDB → Haskell.
+- Non-Redux 60fps `CameraController` for pan / zoom.
+- Canvas2D owns calendar ground, tick rails, and gridlines; DOM / SVG owns cards, the `Now`
+  polyline, headers, and the Now pill.
+- Vertical zoom is independent of horizontal position.
+- Shared plan model for shell / Focus / selection / Review; session stays data owner.
+- Focus = scannable bands + TipTap depth **dialog** (`@tiptap/core` on a React-owned host).
+- TipTap minimal; no full Notion chrome for alpha.
 - Visual structure (shell, empty states, palette, Review HUD): see
   [web-client-visual-structure.md](web-client-visual-structure.md).
 
 ## Provisional
 
-- **Vue 3** sealed only after dogfood. Svelte is the fallback only if Vue shows concrete
-  change-cost pain. No React / Flutter shell.
+- Persist the in-memory repository through IndexedDB, then the Haskell HTTP API.
+- Tray rendering may stay DOM-overlaid until schedule-drag needs a shared canvas layer.
 
 ## Out of scope here
 
