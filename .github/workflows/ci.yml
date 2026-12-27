@@ -668,6 +668,49 @@ jobs:
           cat "$webkit_log"
           exit "$status"
 
+  # The client that Preview pull request publishes for this pull request. That workflow has the
+  # preview secrets, so it takes this build and runs none of the pull request's code itself.
+  preview-client:
+    name: preview client
+    needs: changes
+    if: >
+      needs.changes.outputs.code == 'true' &&
+      needs.changes.outputs.web == 'true' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install
+        working-directory: web
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+
+      - name: Build
+        working-directory: web
+        env:
+          WHORLYTAIL_WEB_BASE: /r/pr-${{ github.event.pull_request.number }}/app/
+        run: npm run build
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-client-pr-${{ github.event.pull_request.number }}
+          path: web/dist/
+          if-no-files-found: error
+          retention-days: 7
+
   # Playwright against the real whorlytail-server (delivery.kind: log), not the Node stub.
   # The stub job above keeps fault-injection cases that are hard to provoke on the real server.
   # The server binary is the one core already built (same pattern as spec → differential).

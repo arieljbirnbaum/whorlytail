@@ -2,8 +2,11 @@ name: Preview pull request
 
 # A successful same-repo pull request CI run gives that pull request its own API on
 # the preview host and its own page on the Pages preview. Fork heads never enter this
-# job, so preview secrets stay unavailable to them. Production hosts and the
-# production tag are not touched. Close pull request preview removes both again.
+# job, so preview secrets stay unavailable to them, and neither do Dependabot's updates.
+# The job holds the preview secrets, so it runs nothing from the pull request: the client
+# and the server come from that CI run, and every script is the default branch's.
+# Production hosts and the production tag are not touched. Close pull request preview
+# removes both again.
 # Manual dispatch of Publish site preview and Deploy preview server remains
 # the operator fallback.
 on:
@@ -24,6 +27,7 @@ jobs:
     if: >
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.actor.login != 'dependabot[bot]' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -42,12 +46,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: ops
+          persist-credentials: false
 
+      # Read for its diff, its commit message and its server settings. Nothing in it is run.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           path: pr-src
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: ./ops/.github/actions/web-present
         id: web
@@ -85,7 +92,6 @@ jobs:
         working-directory: pr-src
         run: |
           set -euo pipefail
-          git fetch origin "${{ steps.pull.outputs.base }}"
           "$GITHUB_WORKSPACE/ops/deploy/preview/classify-preview-paths.sh" \
             "${{ steps.pull.outputs.base }}" \
             "${{ steps.pull.outputs.head }}" \
@@ -103,7 +109,6 @@ jobs:
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Require the Pages settings
-        if: steps.paths.outputs.preview == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -134,12 +139,17 @@ jobs:
               ;;
           esac
 
+      # Also when this pull request gets no preview: it may have closed while this run waited,
+      # and then this run has taken the place of its teardown in the queue.
       - name: Remove the previews of closed pull requests
-        if: steps.paths.outputs.preview == 'true'
+        id: closed
         env:
           GH_TOKEN: ${{ github.token }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-        run: ops/deploy/preview/with-ssh.sh ops/deploy/preview/pr/remove-closed.sh "$GITHUB_REPOSITORY"
+        run: |
+          set -euo pipefail
+          ops/deploy/preview/with-ssh.sh \
+            ops/deploy/preview/pr/remove-closed.sh "$GITHUB_REPOSITORY" | tee -a "$GITHUB_OUTPUT"
 
       - name: Download the server built for this commit
         if: steps.paths.outputs.preview == 'true'
@@ -182,9 +192,11 @@ jobs:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          # From the commit and not from the checkout, where it could be a link to another file.
+          git -C pr-src show HEAD:deploy/preview/config.yaml > "$RUNNER_TEMP/server-config.yaml"
           ops/deploy/preview/with-ssh.sh \
             ops/deploy/preview/pr/run-on-host.sh deploy "$PR_NUMBER" \
-            artifact pr-src/deploy/preview/config.yaml
+            artifact "$RUNNER_TEMP/server-config.yaml"
 
       - name: Seed the demo account
         if: steps.paths.outputs.preview == 'true'
@@ -210,26 +222,17 @@ jobs:
           ' "$RUNNER_TEMP/seed")
           echo "dataset=$dataset" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Download the client built for this commit
         if: steps.paths.outputs.preview == 'true'
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: pr-src/web/package-lock.json
-
-      - name: Install
-        if: steps.paths.outputs.preview == 'true'
-        working-directory: pr-src/web
         env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-        run: npm ci
-
-      - name: Build
-        if: steps.paths.outputs.preview == 'true'
-        working-directory: pr-src/web
-        env:
-          WHORLYTAIL_WEB_BASE: /r/${{ steps.pull.outputs.slug }}/app/
-        run: npm run build
+          GH_TOKEN: ${{ github.token }}
+          PR_SLUG: ${{ steps.pull.outputs.slug }}
+        run: |
+          set -euo pipefail
+          gh run download "${{ github.event.workflow_run.id }}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --name "preview-client-$PR_SLUG" \
+            --dir "clients/$PR_SLUG"
 
       - name: Store the client on the preview host
         if: steps.paths.outputs.preview == 'true'
@@ -240,22 +243,26 @@ jobs:
           WHORLYTAIL_API_ORIGIN: ${{ steps.api.outputs.url }}
         run: |
           set -euo pipefail
-          ops/web/write-config.sh pr-src/web/dist/config.json
-          clients=$(mktemp -d)
-          mv pr-src/web/dist "$clients/$PR_SLUG"
+          ops/web/write-config.sh "clients/$PR_SLUG/config.json"
           # A client that cannot be published must not reach the uploads of other pull requests.
-          ops/deploy/site/assemble-preview.sh "$clients" "$RUNNER_TEMP/checked-site"
-          tar -C "$clients/$PR_SLUG" -czf "$RUNNER_TEMP/client.tar.gz" .
+          ops/deploy/site/assemble-preview.sh clients "$RUNNER_TEMP/checked-site"
+          tar -C "clients/$PR_SLUG" -czf "$RUNNER_TEMP/client.tar.gz" .
           ops/deploy/preview/with-ssh.sh \
             ops/deploy/preview/pr/run-on-host.sh store-site "$PR_NUMBER" < "$RUNNER_TEMP/client.tar.gz"
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.paths.outputs.preview == 'true' || steps.closed.outputs.removed == 'true'
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
       - name: Install Wrangler
-        if: steps.paths.outputs.preview == 'true'
+        if: steps.paths.outputs.preview == 'true' || steps.closed.outputs.removed == 'true'
         working-directory: ops/deploy/site
         run: npm ci
 
       - name: Publish every open pull request
-        if: steps.paths.outputs.preview == 'true'
+        if: steps.paths.outputs.preview == 'true' || steps.closed.outputs.removed == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -269,7 +276,7 @@ jobs:
             ops/deploy/preview/pr/publish-sites.sh \
             ops/deploy/site/node_modules/.bin/wrangler \
             "$CLOUDFLARE_PAGES_PREVIEW_BRANCH" \
-            "${{ steps.pull.outputs.head }}" \
+            "${{ github.event.workflow_run.head_sha }}" \
             "$message" \
             "$(mktemp -d)"
 

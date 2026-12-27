@@ -1,12 +1,11 @@
 name: Close pull request preview
 
 # Removes the API and the page of a closed pull request. Fork pull requests never had
-# them and never enter the job. Dependabot pull requests get no preview either, and a
-# run that Dependabot starts has no secrets. The scripts are the default branch's.
-# GitHub does not start this for a pull request with merge conflicts; the next run of
-# Preview pull request removes what is left of it.
+# them and never enter the job. pull_request_target takes this file from the default
+# branch, so a pull request cannot change what runs here with the preview secrets.
+# Nothing from the pull request is checked out.
 on:
-  pull_request:
+  pull_request_target:
     types:
       - closed
 
@@ -16,10 +15,7 @@ permissions:
 jobs:
   close:
     name: remove pull request preview
-    if: >
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]' &&
-      github.actor != 'dependabot[bot]'
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: preview
@@ -36,6 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
 
       - name: Remove the API and the stored page
         id: remove
@@ -63,8 +60,7 @@ jobs:
         if: steps.site.outputs.changed == 'true'
         with:
           node-version: "22"
-          cache: npm
-          cache-dependency-path: deploy/site/package-lock.json
+          package-manager-cache: false
 
       - name: Install Wrangler
         if: steps.site.outputs.changed == 'true'
