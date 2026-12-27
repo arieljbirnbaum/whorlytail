@@ -30,3 +30,14 @@ export function scaleLabel(scale: TrackScale): string {
       return "Quarters";
   }
 }
+
+const SCALES: readonly TrackScale[] = ["day", "week", "month", "quarter"];
+
+/** Nearest by ratio, so a 10-day cycle is a week and not a month. */
+export function scaleOfDuration(durationMs: number): TrackScale {
+  const distance = (scale: TrackScale): number =>
+    Math.abs(Math.log(durationMs / scaleDurationMs(scale)));
+  return SCALES.reduce((nearest, scale) =>
+    distance(scale) < distance(nearest) ? scale : nearest,
+  );
+}
