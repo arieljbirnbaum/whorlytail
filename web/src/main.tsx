@@ -29,7 +29,9 @@ const store = createWorkspaceStore();
 const repository = createWorkspaceRepository({
   client: createProtocolClient(
     preview?.transport ??
-      createHttpTransport(`${import.meta.env.BASE_URL}config.json`),
+      createHttpTransport(`${import.meta.env.BASE_URL}config.json`, () =>
+        Date.now(),
+      ),
   ),
   store: createIndexedDbReplicaStore(deploymentName),
   environment: createBrowserEnvironment(deploymentName),

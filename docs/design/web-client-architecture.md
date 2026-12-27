@@ -24,7 +24,10 @@ The open-plan surface is a **hybrid**:
 **React + TypeScript + Vite** is the app composition root. **Redux Toolkit** holds
 normalized slices for plans, tracks, cycles, goals, schedule, and dependency edges.
 Those slices hydrate from a typed `WorkspaceRepository`, on the path
-**Redux → IndexedDB → Haskell** described in [Sync](#sync).
+**Redux → IndexedDB → Haskell** described in [Sync](#sync). There is one slice per table, and
+all of them update from the same `workspace/hydrated` action, so no render sees half an update.
+Separate slices keep a table's identity when only another table changed, which is what the
+memoized calendar selectors compare.
 
 Camera pan and zoom stay off Redux. A non-Redux 60fps `CameraController` owns
 `(x0, t0, z_s, z_t)` and gesture state (`getSnapshot` / `subscribe` / rAF). Horizontal
@@ -145,6 +148,11 @@ belongs to. Nothing polls.
 Edits go out in order, one at a time. A Web Lock lets one tab send at a time, and a
 `BroadcastChannel` tells the other tabs when L2 changes.
 
+**Scheduling.** `sync/scheduler.ts` is a pure step function over `loading`, `resting`, `syncing`,
+`paused` and `stopped`. It alone decides when a sync starts, and `WorkspaceRepository` carries out
+the step. The retry timer belongs to `paused` and ends with it. A connection lost during a sync
+still counts after that sync succeeds.
+
 **Answers.**
 
 | Answer | Effect | Next attempt |
@@ -154,9 +162,11 @@ Edits go out in order, one at a time. A Web Lock lets one tab send at a time, an
 | 429 | `error` | after exactly the server's `retryAfterSeconds` |
 | 503 | `error` | the longer of `retryAfterSeconds` and backoff, or Retry |
 | Other 5xx | `error` | backoff, or Retry |
+| `config.json` missing or unreadable | `error`, not `offline` | backoff, or Retry |
 | `rejected` | that edit alone is undone, with a toast | at once, for the next edit |
 | 412 | read the plan, then replay or park | at once |
 
+A proxy's `Retry-After` header counts when the body carries no wire error, as seconds or as a date.
 Backoff is 1, 2, 4, 8, 16, 32, then 60 seconds, each shortened by up to 25% at random.
 
 **Conflicts.** After a 412, or any read that finds a newer version, each queued edit is compared
@@ -168,7 +178,8 @@ edit again under a new key. **Use server's** drops it.
 
 **Schema versions.** The IndexedDB version is the number of migrations. A released migration
 never changes; a new shape appends one. A stored plan that cannot be read is fetched again. An
-unsent edit that cannot be read is skipped and kept.
+unsent edit that cannot be read is kept but not sent, and the top bar counts it. A tab that still
+holds an older version open makes the start fail at once and retry, rather than hang.
 
 **Status.** The top bar shows nothing while sync is healthy. `Syncing` appears after 800ms. On a
 short viewport the corner mark carries the status as a dot and in its accessible name.

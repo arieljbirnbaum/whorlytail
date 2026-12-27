@@ -45,9 +45,7 @@ export function SyncPill(props: {
             <Icon name={indicator.icon} sizePx={14} />
           )}
           {indicator.label === "" ? null : <span>{indicator.label}</span>}
-          {sync.errorCause === "rateLimited" &&
-          sync.pausedAt !== null &&
-          sync.retryAfterMs !== null ? (
+          {sync.status === "error" && sync.cause === "rateLimited" ? (
             <RetryCountdown retryAt={sync.pausedAt + sync.retryAfterMs} />
           ) : null}
           {indicator.action === null ? null : (

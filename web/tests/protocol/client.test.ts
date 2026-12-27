@@ -182,14 +182,13 @@ describe("failures", () => {
       { kind: "reply", status: 429, body: null, retryAfterSeconds: 5 },
       { kind: "rateLimited", retryAfterMs: 5_000 },
     ],
+    [reply(404, { error: { planNotFound: PLAN } }), { kind: "planGone" }],
     [
-      reply(404, { error: { planNotFound: PLAN } }),
-      { kind: "refused", error: { planNotFound: PLAN } },
+      reply(413, { error: { payloadTooLarge: { maxBytes: 1 } } }),
+      { kind: "unsendable", problem: "tooLarge" },
     ],
-    [
-      reply(403, { error: { originNotAllowed: {} } }),
-      { kind: "refused", error: { originNotAllowed: {} } },
-    ],
+    [{ kind: "misconfigured" }, { kind: "misconfigured" }],
+    [reply(403, { error: { originNotAllowed: {} } }), { kind: "refused" }],
     [reply(200, "<html>"), { kind: "unexpectedReply", status: 200 }],
   ] satisfies [WireReply, object][])("%j", async (wireReply, outcome) => {
     expect(await write(answering(wireReply).client)).toEqual(outcome);

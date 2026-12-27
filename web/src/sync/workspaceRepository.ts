@@ -13,8 +13,8 @@ import type {
 import {
   changeSubject,
   describeConflict,
-  refusalReason,
   rejectionReason,
+  unsendableReason,
 } from "../replica/describe.ts";
 import {
   applyChange,
@@ -34,14 +34,19 @@ import {
   type WorkspaceChange,
 } from "../replica/replica.ts";
 import type { ReplicaStore } from "../replica/replicaStore.ts";
-import { backoffDelayMs } from "./backoff.ts";
-import type { Cancel, SyncEnvironment } from "./syncEnvironment.ts";
 import {
-  INITIAL_SYNC_STATE,
-  type Rollback,
-  type SyncErrorCause,
-  type SyncState,
-} from "./syncState.ts";
+  INITIAL_SCHEDULER_STATE,
+  type Moment,
+  type Pause,
+  retryDelayMs,
+  type SchedulerEvent,
+  type SyncDepth,
+  type SyncOutcome,
+  shownPause,
+  stepScheduler,
+} from "./scheduler.ts";
+import type { Cancel, SyncEnvironment } from "./syncEnvironment.ts";
+import type { Rollback, SyncCondition, SyncState } from "./syncState.ts";
 
 export type ConflictChoice = "mine" | "server";
 
@@ -68,17 +73,6 @@ export type WorkspaceRepositoryDependencies = {
   readonly publishSync: (sync: SyncState) => void;
 };
 
-type Pause =
-  | { readonly kind: "offline"; readonly retryAfterMs: number | null }
-  | { readonly kind: "unauthenticated" }
-  | {
-      readonly kind: "error";
-      readonly cause: SyncErrorCause;
-      readonly retryAfterMs: number;
-    };
-
-type SyncDepth = "send" | "sendAndRead";
-
 /** What a step of the sync reports: go on, or stop with this failure. */
 type StepResult = RequestFailure | null;
 
@@ -91,6 +85,30 @@ type FreshReads = {
 
 const FOCUS_SYNC_INTERVAL_MS = 15_000;
 const MISMATCHES_BEFORE_PAUSE = 5;
+
+/** "Unmodified" answers only a request that names a version. */
+const UNASKED_UNMODIFIED: RequestFailure = {
+  kind: "unexpectedReply",
+  status: 200,
+};
+
+function conditionOf(pause: Pause): SyncCondition {
+  return match(pause)
+    .returnType<SyncCondition>()
+    .with({ kind: "offline" }, ({ pausedAt, retryAfterMs }) => ({
+      status: "offline",
+      pausedAt,
+      retryAfterMs,
+    }))
+    .with({ kind: "unauthenticated" }, () => ({ status: "unauthenticated" }))
+    .with({ kind: "error" }, ({ cause, pausedAt, retryAfterMs }) => ({
+      status: "error",
+      cause,
+      pausedAt,
+      retryAfterMs,
+    }))
+    .exhaustive();
+}
 
 /** Stores fresh server state and parks the edits that it collides with. */
 function fastForward(
@@ -160,39 +178,35 @@ export function createWorkspaceRepository(
   const { client, store, environment } = dependencies;
 
   let replica: Replica = EMPTY_REPLICA;
-  let pause: Pause | null = null;
-  let pausedAt: number | null = null;
-  let failures = 0;
+  let scheduler = INITIAL_SCHEDULER_STATE;
   let cancelRetry: Cancel | null = null;
   let lastRejection: Rollback | null = null;
-  let running = false;
-  let requested: SyncDepth | null = null;
-  let stopped = false;
-  let loaded = false;
-  let wentOfflineMidSync = false;
   let subscriptions: readonly Cancel[] = [];
   let storage: Promise<unknown> = Promise.resolve();
+
+  const isStopped = (): boolean => scheduler.phase === "stopped";
+
+  const moment = (): Moment => ({
+    now: environment.now(),
+    random: environment.random(),
+  });
 
   const publishSync = (): void => {
     const contents = optimisticContents(replica);
     const conflicts = replica.conflicts.map((conflict) =>
       describeConflict(conflict, contents),
     );
-    const blocked = pause?.kind ?? null;
+    const pause = shownPause(scheduler);
+    const isActive = scheduler.phase === "syncing";
+    const unpaused: SyncCondition = {
+      status: conflicts.length > 0 ? "conflict" : isActive ? "syncing" : "idle",
+    };
     dependencies.publishSync({
-      ...INITIAL_SYNC_STATE,
-      status:
-        blocked ??
-        (conflicts.length > 0 ? "conflict" : running ? "syncing" : "idle"),
-      errorCause: pause?.kind === "error" ? pause.cause : null,
-      isActive: running,
+      ...(pause === null ? unpaused : conditionOf(pause)),
+      isActive,
       pendingCount: replica.outbox.length,
+      unreadableEditCount: replica.unreadableEditCount,
       lastSyncedAt: replica.account?.lastSyncedAtMs ?? null,
-      retryAfterMs:
-        pause === null || pause.kind === "unauthenticated"
-          ? null
-          : pause.retryAfterMs,
-      pausedAt,
       lastRejection,
       conflicts,
       isWorkspaceKnown: (replica.account?.planList ?? null) !== null,
@@ -211,7 +225,7 @@ export function createWorkspaceRepository(
   /** One storage call at a time, so an older read never replaces a newer one. */
   const withStorage = (run: () => Promise<Replica>): Promise<void> => {
     const result = storage.then(async () => {
-      if (!stopped) {
+      if (!isStopped()) {
         adopt(await run());
       }
     });
@@ -233,52 +247,6 @@ export function createWorkspaceRepository(
     if (changed) {
       environment.announceChange();
     }
-  };
-
-  const clearRetry = (): void => {
-    cancelRetry?.();
-    cancelRetry = null;
-  };
-
-  const pauseWith = (next: Pause): void => {
-    clearRetry();
-    pause = next;
-    pausedAt = environment.now();
-    if (next.kind !== "unauthenticated" && next.retryAfterMs !== null) {
-      cancelRetry = environment.setTimer(next.retryAfterMs, () => {
-        requestSync("sendAndRead");
-      });
-    }
-  };
-
-  const pauseAfter = (failure: RequestFailure): void => {
-    failures += 1;
-    const backoffMs = backoffDelayMs(failures, environment.random());
-    pauseWith(
-      match(failure)
-        .returnType<Pause>()
-        .with({ kind: "unreachable" }, () => ({
-          kind: "offline",
-          retryAfterMs: backoffMs,
-        }))
-        .with({ kind: "unauthenticated" }, () => ({ kind: "unauthenticated" }))
-        .with({ kind: "rateLimited" }, ({ retryAfterMs }) => ({
-          kind: "error",
-          cause: "rateLimited",
-          retryAfterMs,
-        }))
-        .with({ kind: "serverError" }, ({ retryAfterMs }) => ({
-          kind: "error",
-          cause: "server",
-          retryAfterMs: Math.max(retryAfterMs ?? 0, backoffMs),
-        }))
-        .with({ kind: "refused" }, { kind: "unexpectedReply" }, () => ({
-          kind: "error",
-          cause: "refused",
-          retryAfterMs: backoffMs,
-        }))
-        .exhaustive(),
-    );
   };
 
   const rollBack = async (
@@ -311,6 +279,9 @@ export function createWorkspaceRepository(
             plans: rowsBy(list.result, ({ plan }) => plan),
           }
         : null;
+    if (planList === null && (replica.account?.planList ?? null) === null) {
+      return UNASKED_UNMODIFIED;
+    }
     const listed = Object.keys(
       planList?.plans ?? replica.account?.planList?.plans ?? {},
     );
@@ -331,10 +302,7 @@ export function createWorkspaceRepository(
           version: outcome.version,
           tables: tablesFromSnapshot(outcome.result),
         });
-      } else if (
-        outcome.kind !== "unmodified" &&
-        !(outcome.kind === "refused" && "planNotFound" in outcome.error)
-      ) {
+      } else if (outcome.kind !== "unmodified" && outcome.kind !== "planGone") {
         return outcome;
       }
     }
@@ -350,7 +318,7 @@ export function createWorkspaceRepository(
   ): Promise<StepResult> => {
     const outcome = await client.readSnapshot(plan, null);
     if (outcome.kind === "unmodified") {
-      return null;
+      return UNASKED_UNMODIFIED;
     }
     if (outcome.kind !== "read") {
       return outcome;
@@ -379,18 +347,21 @@ export function createWorkspaceRepository(
       ? readWorkspace(settledKey)
       : readPlan(change.plan, settledKey);
 
-  const send = ({
-    change,
-    idempotencyKey,
-  }: OutboxEntry): Promise<WriteOutcome> =>
+  /** Null until the server's state that the change builds on is stored. */
+  const confirmedVersion = (change: WorkspaceChange): number | null =>
     change.scope === "plans"
-      ? client.writePlanCommand(change.command, {
-          idempotencyKey,
-          version: replica.account?.planList?.version ?? 0,
-        })
+      ? (replica.account?.planList?.version ?? null)
+      : (replica.plans[change.plan]?.version ?? null);
+
+  const send = (
+    { change, idempotencyKey }: OutboxEntry,
+    version: number,
+  ): Promise<WriteOutcome> =>
+    change.scope === "plans"
+      ? client.writePlanCommand(change.command, { idempotencyKey, version })
       : client.writeBacklogCommand(change.plan, change.command, {
           idempotencyKey,
-          version: replica.plans[change.plan]?.version ?? 0,
+          version,
         });
 
   const settle = async (
@@ -430,21 +401,14 @@ export function createWorkspaceRepository(
     return null;
   };
 
-  const isUnsendable = (failure: RequestFailure): boolean =>
-    failure.kind === "refused" &&
-    ("planNotFound" in failure.error ||
-      "malformedRequest" in failure.error ||
-      "uri" in failure.error ||
-      "payloadTooLarge" in failure.error);
-
   const failOrRollBack = async (
     entry: OutboxEntry,
     failure: RequestFailure,
   ): Promise<StepResult> => {
-    if (failure.kind !== "refused" || !isUnsendable(failure)) {
+    if (failure.kind !== "planGone" && failure.kind !== "unsendable") {
       return failure;
     }
-    await rollBack(entry, refusalReason(failure.error));
+    await rollBack(entry, unsendableReason(failure));
     return null;
   };
 
@@ -452,13 +416,11 @@ export function createWorkspaceRepository(
     let mismatches = 0;
     for (;;) {
       const [entry] = replica.outbox;
-      if (entry === undefined || stopped) {
+      if (entry === undefined || isStopped()) {
         return null;
       }
-      const isPlanMissing =
-        entry.change.scope === "plan" &&
-        replica.plans[entry.change.plan] === undefined;
-      if (isPlanMissing) {
+      const version = confirmedVersion(entry.change);
+      if (version === null) {
         const failure = await refresh(entry, null);
         if (failure !== null) {
           const unresolved = await failOrRollBack(entry, failure);
@@ -468,7 +430,7 @@ export function createWorkspaceRepository(
         }
         continue;
       }
-      const outcome = await send(entry);
+      const outcome = await send(entry, version);
       let failure: StepResult;
       if (outcome.kind === "accepted") {
         mismatches = 0;
@@ -535,67 +497,41 @@ export function createWorkspaceRepository(
     return null;
   };
 
-  const runRequested = async (): Promise<void> => {
-    while (requested !== null && !stopped) {
-      const depth: SyncDepth = pause === null ? requested : "sendAndRead";
-      requested = null;
-      const failure = await syncOnce(depth);
-      if (failure === null) {
-        failures = 0;
-        pause = null;
-        pausedAt = null;
-        clearRetry();
-      } else {
-        requested = null;
-        pauseAfter(failure);
-      }
-    }
-  };
-
-  const requestSync = (depth: SyncDepth): void => {
-    if (stopped || !loaded) {
-      return;
-    }
-    requested = requested === "sendAndRead" ? requested : depth;
-    if (running) {
-      return;
-    }
-    running = true;
-    wentOfflineMidSync = false;
-    clearRetry();
-    publishSync();
+  const runSync = (depth: SyncDepth): void => {
+    let outcome: SyncOutcome = { kind: "storageUnavailable" };
     environment
-      .withSyncLock(runRequested)
+      .withSyncLock(async () => {
+        outcome = (await syncOnce(depth)) ?? { kind: "succeeded" };
+      })
       .catch((error: unknown) => {
+        outcome = { kind: "storageUnavailable" };
         console.error("Sync stopped on a local failure", error);
-        requested = null;
-        failures += 1;
-        pauseWith({
-          kind: "error",
-          cause: "storage",
-          retryAfterMs: backoffDelayMs(failures, environment.random()),
-        });
       })
       .finally(() => {
-        running = false;
-        if (wentOfflineMidSync && pause === null) {
-          pauseWith({ kind: "offline", retryAfterMs: null });
-        }
-        if (!stopped) {
-          publishSync();
-          if (requested !== null) {
-            requestSync(requested);
-          }
-        }
+        dispatch({ kind: "finished", outcome, moment: moment() });
       });
   };
 
-  const isRateLimited = (): boolean =>
-    pause?.kind === "error" && pause.cause === "rateLimited";
-
-  const requestUnlessRateLimited = (): void => {
-    if (!isRateLimited()) {
-      requestSync("sendAndRead");
+  /** The retry timer belongs to the paused state and ends with it. */
+  const dispatch = (event: SchedulerEvent): void => {
+    const { state, run } = stepScheduler(scheduler, event);
+    if (state === scheduler) {
+      return;
+    }
+    scheduler = state;
+    cancelRetry?.();
+    const delayMs = retryDelayMs(state);
+    cancelRetry =
+      delayMs === null
+        ? null
+        : environment.setTimer(delayMs, () => {
+            dispatch({ kind: "retryTimerElapsed" });
+          });
+    if (!isStopped()) {
+      publishSync();
+    }
+    if (run !== null) {
+      runSync(run);
     }
   };
 
@@ -613,42 +549,34 @@ export function createWorkspaceRepository(
       },
     }));
 
-  const sendUnlessPaused = (): void => {
-    if (pause === null && replica.outbox.length > 0) {
-      requestSync("send");
+  const sendStoredEdits = (): void => {
+    if (replica.outbox.length > 0) {
+      dispatch({ kind: "editStored" });
     }
   };
 
   const listen = (): readonly Cancel[] => [
     environment.onChangeElsewhere(() => {
-      withStorage(() => store.load()).then(sendUnlessPaused, reportStorage);
+      withStorage(() => store.load()).then(sendStoredEdits, reportStorage);
     }),
-    environment.onOnline(requestUnlessRateLimited),
+    environment.onOnline(() => {
+      dispatch({ kind: "retryRequested" });
+    }),
     environment.onOffline(() => {
-      wentOfflineMidSync = running;
-      pauseWith({ kind: "offline", retryAfterMs: null });
-      publishSync();
+      dispatch({ kind: "connectionLost", moment: moment() });
     }),
     environment.onFocus(() => {
-      if (running) {
-        return;
-      }
       const lastSyncedAt = replica.account?.lastSyncedAtMs ?? 0;
-      const isStale = environment.now() - lastSyncedAt > FOCUS_SYNC_INTERVAL_MS;
-      if (pause?.kind === "unauthenticated" || (pause === null && isStale)) {
-        requestSync("sendAndRead");
-      }
+      dispatch({
+        kind: "focused",
+        isStale: environment.now() - lastSyncedAt > FOCUS_SYNC_INTERVAL_MS,
+      });
     }),
   ];
 
   const reportStorage = (error: unknown): void => {
     console.error("The device's storage is unavailable", error);
-    pauseWith({
-      kind: "error",
-      cause: "storage",
-      retryAfterMs: backoffDelayMs(1, environment.random()),
-    });
-    publishSync();
+    dispatch({ kind: "storageFailed", moment: moment() });
   };
 
   const commitEdit = async (
@@ -660,7 +588,7 @@ export function createWorkspaceRepository(
       reportStorage(error);
       return;
     }
-    sendUnlessPaused();
+    sendStoredEdits();
   };
 
   return {
@@ -669,12 +597,10 @@ export function createWorkspaceRepository(
       try {
         await withStorage(() => store.load());
       } catch (error) {
-        loaded = true;
         reportStorage(error);
         return;
       }
-      loaded = true;
-      requestSync("sendAndRead");
+      dispatch({ kind: "loaded" });
     },
     enqueue: (change) =>
       commitEdit((current) => {
@@ -686,7 +612,9 @@ export function createWorkspaceRepository(
           ? []
           : enqueueAll([change], current);
       }),
-    retry: requestUnlessRateLimited,
+    retry: () => {
+      dispatch({ kind: "retryRequested" });
+    },
     resolveConflict: (id, choice) =>
       commitEdit((current) => {
         const conflict = current.conflicts.find((other) => other.id === id);
@@ -704,8 +632,7 @@ export function createWorkspaceRepository(
       publishSync();
     },
     stop: async () => {
-      stopped = true;
-      clearRetry();
+      dispatch({ kind: "stopped" });
       for (const unsubscribe of subscriptions) {
         unsubscribe();
       }

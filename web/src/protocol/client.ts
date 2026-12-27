@@ -25,16 +25,28 @@ import {
 import type { Transport, WireReply } from "./transport.ts";
 
 export type Rejection = RejectedAt["rejected"];
-export type WireError = ErrorBody["error"];
 
 /** Why a request got no usable answer. None of these change stored data. */
 export type RequestFailure =
   | { readonly kind: "unreachable" }
+  | { readonly kind: "misconfigured" }
   | { readonly kind: "unauthenticated" }
   | { readonly kind: "rateLimited"; readonly retryAfterMs: number }
   | { readonly kind: "serverError"; readonly retryAfterMs: number | null }
-  | { readonly kind: "refused"; readonly error: WireError }
+  | { readonly kind: "planGone" }
+  /** Sending the same request again can never work. */
+  | {
+      readonly kind: "unsendable";
+      readonly problem: "tooLarge" | "malformed";
+    }
+  | { readonly kind: "refused" }
   | { readonly kind: "unexpectedReply"; readonly status: number };
+
+/** Failures that end one edit instead of pausing the sync. */
+export type UnsendableFailure = Extract<
+  RequestFailure,
+  { readonly kind: "planGone" | "unsendable" }
+>;
 
 export type ReadOutcome<Result> =
   | { readonly kind: "unmodified"; readonly version: number }
@@ -111,17 +123,22 @@ function failureOf(reply: Reply): ErrorOutcome {
       kind: "serverError",
       retryAfterMs: null,
     }))
+    .with({ planNotFound: P._ }, () => ({ kind: "planGone" }))
+    .with({ payloadTooLarge: P._ }, () => ({
+      kind: "unsendable",
+      problem: "tooLarge",
+    }))
+    .with({ malformedRequest: P._ }, { uri: P._ }, () => ({
+      kind: "unsendable",
+      problem: "malformed",
+    }))
     .with(
-      { malformedRequest: P._ },
-      { uri: P._ },
       { unsupportedMediaType: P._ },
-      { payloadTooLarge: P._ },
       { notFound: P._ },
-      { planNotFound: P._ },
       { methodNotAllowed: P._ },
       { notAcceptable: P._ },
       { originNotAllowed: P._ },
-      (error) => ({ kind: "refused", error }),
+      () => ({ kind: "refused" }),
     )
     .exhaustive();
 }
@@ -148,7 +165,7 @@ export function decodeRead<Result>(
   reply: WireReply,
   resultSchema: z.ZodType<Result>,
 ): ReadOutcome<Result> {
-  if (reply.kind === "unreachable") {
+  if (reply.kind !== "reply") {
     return reply;
   }
   if (reply.status !== 200) {
@@ -171,7 +188,7 @@ export function decodeRead<Result>(
 }
 
 export function decodeWrite(reply: WireReply): WriteOutcome {
-  if (reply.kind === "unreachable") {
+  if (reply.kind !== "reply") {
     return reply;
   }
   if (reply.status === 200) {

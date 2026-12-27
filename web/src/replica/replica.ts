@@ -96,6 +96,8 @@ export type Replica = {
   readonly plans: Rows<PlanRecord>;
   readonly outbox: readonly OutboxEntry[];
   readonly conflicts: readonly ParkedConflict[];
+  /** Edits kept in storage that this version of the client cannot read. */
+  readonly unreadableEditCount: number;
 };
 
 export const EMPTY_REPLICA: Replica = {
@@ -103,6 +105,7 @@ export const EMPTY_REPLICA: Replica = {
   plans: {},
   outbox: [],
   conflicts: [],
+  unreadableEditCount: 0,
 };
 
 export type ReplicaChange =

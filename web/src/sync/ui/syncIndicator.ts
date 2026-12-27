@@ -14,6 +14,7 @@ const ERROR_LABELS: Readonly<Record<SyncErrorCause, string>> = {
   rateLimited: "Too many requests",
   server: "Server error",
   refused: "Sync failed",
+  misconfigured: "Server settings missing",
   storage: "Storage unavailable",
 };
 
@@ -21,38 +22,51 @@ function withQueue(label: string, pendingCount: number): string {
   return pendingCount === 0 ? label : `${label} · ${pendingCount} queued`;
 }
 
+/** Shown when nothing else is wrong, because those edits stay unsent. */
+function unreadableEdits(count: number): SyncIndicator | null {
+  return count === 0
+    ? null
+    : {
+        tone: "spark",
+        icon: "warning",
+        label:
+          count === 1 ? "1 edit can't be read" : `${count} edits can't be read`,
+        action: null,
+      };
+}
+
 export function syncIndicator(
   sync: SyncState,
   isSlow: boolean,
 ): SyncIndicator | null {
   const queued = (label: string): string => withQueue(label, sync.pendingCount);
-  return match(sync.status)
+  return match(sync)
     .returnType<SyncIndicator | null>()
-    .with("idle", () => null)
-    .with("syncing", () =>
+    .with({ status: "idle" }, () => unreadableEdits(sync.unreadableEditCount))
+    .with({ status: "syncing" }, () =>
       isSlow
         ? { tone: "neutral", icon: null, label: "Syncing", action: null }
-        : null,
+        : unreadableEdits(sync.unreadableEditCount),
     )
-    .with("offline", () => ({
+    .with({ status: "offline" }, () => ({
       tone: "neutral",
       icon: "offline",
       label: queued("Offline"),
       action: "Retry",
     }))
-    .with("unauthenticated", () => ({
+    .with({ status: "unauthenticated" }, () => ({
       tone: "primary",
       icon: null,
       label: sync.pendingCount === 0 ? "" : `${sync.pendingCount} queued`,
       action: "Sign in to sync",
     }))
-    .with("error", () => ({
+    .with({ status: "error" }, ({ cause }) => ({
       tone: "spark",
       icon: "warning",
-      label: queued(ERROR_LABELS[sync.errorCause ?? "server"]),
-      action: sync.errorCause === "rateLimited" ? null : "Retry",
+      label: queued(ERROR_LABELS[cause]),
+      action: cause === "rateLimited" ? null : "Retry",
     }))
-    .with("conflict", () => ({
+    .with({ status: "conflict" }, () => ({
       tone: "danger",
       icon: "warning",
       label:

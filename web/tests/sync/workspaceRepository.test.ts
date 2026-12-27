@@ -85,6 +85,15 @@ describe("reading", () => {
     expect(tab.sync().status).toBe("idle");
   });
 
+  test("a connection that comes back during a sync ends idle", async () => {
+    const tab = openTab(createWorld("ada"));
+    await tab.repository.start();
+    tab.emit("offline");
+    tab.emit("online");
+    await settled(tab);
+    expect(tab.sync().status).toBe("idle");
+  });
+
   test("a reload shows stored plans before the server answers", async () => {
     const world = createWorld("ada");
     await openSynced(world);
@@ -231,6 +240,36 @@ describe("the outbox", () => {
 });
 
 describe("failures", () => {
+  test("missing server settings are not shown as a lost connection", async () => {
+    const world = createWorld("ada");
+    const tab = await openSynced(world);
+    world.interfere = () => ({ kind: "misconfigured" });
+    tab.repository.retry();
+    await settled(tab);
+    expect(tab.sync()).toMatchObject({
+      status: "error",
+      cause: "misconfigured",
+      retryAfterMs: 1_000,
+    });
+  });
+
+  test("an edit that the server can never read is given up", async () => {
+    const world = createWorld("ada");
+    const tab = await openSynced(world);
+    world.interfere = (request) =>
+      "plan" in request && "command" in request.plan
+        ? failure(404, { planNotFound: STUDIO })
+        : null;
+    await edit(tab, retitle("Lost"));
+    await settled(tab);
+    expect(tab.sync()).toMatchObject({
+      status: "idle",
+      pendingCount: 0,
+      lastRejection: { reason: "The plan no longer exists" },
+    });
+    expect(tab.title(GOAL)).toBe(ORIGINAL);
+  });
+
   test("backoff doubles until a sync succeeds", async () => {
     const world = createWorld("ada");
     const tab = await openSynced(world);
@@ -241,7 +280,7 @@ describe("failures", () => {
       await settled(tab);
       expect(tab.sync()).toMatchObject({
         status: "error",
-        errorCause: "server",
+        cause: "server",
       });
       const [timer] = tab.timers.splice(0);
       delays.push(timer?.delayMs ?? 0);
@@ -253,11 +292,7 @@ describe("failures", () => {
     world.interfere = () => null;
     tab.repository.retry();
     await vi.waitFor(() => {
-      expect(tab.sync()).toMatchObject({
-        status: "idle",
-        errorCause: null,
-        retryAfterMs: null,
-      });
+      expect(tab.sync().status).toBe("idle");
     });
   });
 
@@ -270,7 +305,6 @@ describe("failures", () => {
     expect(tab.sync()).toMatchObject({
       status: "unauthenticated",
       pendingCount: 1,
-      retryAfterMs: null,
     });
     expect(tab.title(GOAL)).toBe("Kept");
     expect(tab.timers).toEqual([]);
@@ -293,7 +327,7 @@ describe("failures", () => {
     await settled(tab);
     expect(tab.sync()).toMatchObject({
       status: "error",
-      errorCause: "rateLimited",
+      cause: "rateLimited",
       retryAfterMs: 12_000,
     });
     world.interfere = () => null;

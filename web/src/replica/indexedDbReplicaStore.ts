@@ -1,3 +1,9 @@
+import {
+  type DBSchema,
+  type IDBPDatabase,
+  type IDBPTransaction,
+  openDB,
+} from "idb";
 import { match } from "ts-pattern";
 import { z } from "zod";
 import { rowsBy } from "../domain/rows.ts";
@@ -13,74 +19,105 @@ import {
 } from "./replica.ts";
 import type { ReplicaStore } from "./replicaStore.ts";
 
-const META = "meta";
-const ACCOUNTS = "accounts";
-const PLANS = "plans";
-const OUTBOX = "outbox";
-const CONFLICTS = "conflicts";
-const STORES = [META, ACCOUNTS, PLANS, OUTBOX, CONFLICTS];
-
-const BY_ACCOUNT = "byAccount";
 const ACTIVE_ACCOUNT_KEY = "activeAccount";
+
+/** Rows are read as unknown: an older or newer client may have written them. */
+type OwnedRows<Key extends IDBValidKey> = {
+  readonly key: Key;
+  readonly value: unknown;
+  readonly indexes: { readonly byAccount: string };
+};
+
+type ReplicaSchema = DBSchema & {
+  readonly meta: { readonly key: string; readonly value: unknown };
+  readonly accounts: { readonly key: string; readonly value: unknown };
+  readonly plans: OwnedRows<[string, string]>;
+  readonly outbox: OwnedRows<string>;
+  readonly conflicts: OwnedRows<string>;
+};
+
+type StoreName = "meta" | "accounts" | "plans" | "outbox" | "conflicts";
+type OwnedStoreName = "plans" | "outbox" | "conflicts";
+type Database = IDBPDatabase<ReplicaSchema>;
+type Transaction<Mode extends IDBTransactionMode> = IDBPTransaction<
+  ReplicaSchema,
+  StoreName[],
+  Mode
+>;
+
+const STORES: StoreName[] = [
+  "meta",
+  "accounts",
+  "plans",
+  "outbox",
+  "conflicts",
+];
 
 /**
  * The database version is the number of migrations. A released migration never
  * changes; a new shape appends one that converts the rows already stored.
  */
-const MIGRATIONS: readonly ((database: IDBDatabase) => void)[] = [
+const MIGRATIONS: readonly ((database: Database) => void)[] = [
   (database) => {
-    database.createObjectStore(META);
-    database.createObjectStore(ACCOUNTS);
+    database.createObjectStore("meta");
+    database.createObjectStore("accounts");
     database
-      .createObjectStore(PLANS, { keyPath: ["account", "value.plan"] })
-      .createIndex(BY_ACCOUNT, "account");
+      .createObjectStore("plans", { keyPath: ["account", "value.plan"] })
+      .createIndex("byAccount", "account");
     database
-      .createObjectStore(OUTBOX, { keyPath: "value.idempotencyKey" })
-      .createIndex(BY_ACCOUNT, "account");
+      .createObjectStore("outbox", { keyPath: "value.idempotencyKey" })
+      .createIndex("byAccount", "account");
     database
-      .createObjectStore(CONFLICTS, { keyPath: "value.id" })
-      .createIndex(BY_ACCOUNT, "account");
+      .createObjectStore("conflicts", { keyPath: "value.id" })
+      .createIndex("byAccount", "account");
   },
 ];
 
-function requestResult<Result>(request: IDBRequest<Result>): Promise<Result> {
+/**
+ * Rejects instead of waiting while another tab holds an older version open, so
+ * the app can start and retry. The late connection is closed once it arrives.
+ */
+function openDatabase(name: string, onLost: () => void): Promise<Database> {
   return new Promise((resolve, reject) => {
-    request.onsuccess = () => {
-      resolve(request.result);
-    };
-    request.onerror = () => {
-      reject(request.error ?? new Error("IndexedDB request failed"));
-    };
+    let isBlocked = false;
+    let connection: Database | null = null;
+    openDB<ReplicaSchema>(name, MIGRATIONS.length, {
+      upgrade: (database, oldVersion) => {
+        for (const migrate of MIGRATIONS.slice(oldVersion)) {
+          migrate(database);
+        }
+      },
+      blocked: () => {
+        isBlocked = true;
+        reject(new Error("Another tab holds an older version of the storage"));
+      },
+      blocking: () => {
+        connection?.close();
+        onLost();
+      },
+      terminated: onLost,
+    }).then((opened) => {
+      if (isBlocked) {
+        opened.close();
+        return;
+      }
+      connection = opened;
+      resolve(opened);
+    }, reject);
   });
 }
 
-function transactionDone(transaction: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    transaction.oncomplete = () => {
-      resolve();
-    };
-    transaction.onabort = () => {
-      reject(transaction.error ?? new Error("IndexedDB transaction aborted"));
-    };
-  });
-}
-
-function openDatabase(name: string): Promise<IDBDatabase> {
-  const request = indexedDB.open(name, MIGRATIONS.length);
-  request.onupgradeneeded = (event) => {
-    for (const migrate of MIGRATIONS.slice(event.oldVersion)) {
-      migrate(request.result);
-    }
-  };
-  return requestResult(request);
-}
+type ReadRows<Row> = {
+  readonly rows: readonly Row[];
+  readonly unreadableCount: number;
+};
 
 /** An unreadable row stays on the device; an unsent edit is never deleted. */
-function readableRows<Row>(
-  rows: readonly unknown[],
+function readRows<Row>(
+  stored: readonly unknown[],
   schema: z.ZodType<{ readonly account: string; readonly value: Row }>,
-): Row[] {
-  return rows.flatMap((row) => {
+): ReadRows<Row> {
+  const rows = stored.flatMap((row) => {
     const parsed = schema.safeParse(row);
     if (parsed.success) {
       return [parsed.data.value];
@@ -88,6 +125,7 @@ function readableRows<Row>(
     console.error("Skipped an unreadable stored row", parsed.error);
     return [];
   });
+  return { rows, unreadableCount: stored.length - rows.length };
 }
 
 function owned<Row extends z.ZodType>(value: Row) {
@@ -98,109 +136,102 @@ const ownedPlanSchema = owned(planRecordSchema);
 const ownedEntrySchema = owned(outboxEntrySchema);
 const ownedConflictSchema = owned(parkedConflictSchema);
 
-async function readReplica(
-  transaction: IDBTransaction,
+async function readReplica<Mode extends IDBTransactionMode>(
+  transaction: Transaction<Mode>,
   username: string,
 ): Promise<Replica> {
-  const rowsOf = (store: string): Promise<unknown[]> =>
-    requestResult(
-      transaction.objectStore(store).index(BY_ACCOUNT).getAll(username),
-    );
-  const [account, plans, outbox, conflicts] = await Promise.all([
-    requestResult<unknown>(transaction.objectStore(ACCOUNTS).get(username)),
-    rowsOf(PLANS),
-    rowsOf(OUTBOX),
-    rowsOf(CONFLICTS),
-  ]);
-  const parsedAccount = accountRecordSchema.safeParse(account);
+  const rowsOf = (store: OwnedStoreName): Promise<unknown[]> =>
+    transaction.objectStore(store).index("byAccount").getAll(username);
+  const [storedAccount, storedPlans, storedOutbox, storedConflicts] =
+    await Promise.all([
+      transaction.objectStore("accounts").get(username),
+      rowsOf("plans"),
+      rowsOf("outbox"),
+      rowsOf("conflicts"),
+    ]);
+  const account = accountRecordSchema.safeParse(storedAccount);
+  const plans = readRows(storedPlans, ownedPlanSchema);
+  const outbox = readRows(storedOutbox, ownedEntrySchema);
+  const conflicts = readRows(storedConflicts, ownedConflictSchema);
   return {
-    account: parsedAccount.success ? parsedAccount.data : null,
-    plans: rowsBy(readableRows(plans, ownedPlanSchema), ({ plan }) => plan),
-    outbox: readableRows(outbox, ownedEntrySchema).toSorted(
+    account: account.success ? account.data : null,
+    plans: rowsBy(plans.rows, ({ plan }) => plan),
+    outbox: outbox.rows.toSorted(
       (left, right) => left.sequence - right.sequence,
     ),
-    conflicts: readableRows(conflicts, ownedConflictSchema).toSorted(
+    conflicts: conflicts.rows.toSorted(
       (left, right) => left.parkedAtMs - right.parkedAtMs,
     ),
+    unreadableEditCount: outbox.unreadableCount + conflicts.unreadableCount,
   };
 }
 
-async function readActiveUsername(
-  transaction: IDBTransaction,
+async function readActiveUsername<Mode extends IDBTransactionMode>(
+  transaction: Transaction<Mode>,
 ): Promise<string | null> {
-  const username = await requestResult<unknown>(
-    transaction.objectStore(META).get(ACTIVE_ACCOUNT_KEY),
-  );
+  const username = await transaction
+    .objectStore("meta")
+    .get(ACTIVE_ACCOUNT_KEY);
   return typeof username === "string" ? username : null;
 }
 
 function writeChange(
-  transaction: IDBTransaction,
+  transaction: Transaction<"readwrite">,
   account: string,
   change: ReplicaChange,
-): void {
-  match(change)
-    .with({ kind: "putAccount" }, ({ account: value }) => {
-      transaction.objectStore(ACCOUNTS).put(value, value.username);
-    })
-    .with({ kind: "putPlan" }, ({ record: value }) => {
-      transaction.objectStore(PLANS).put({ account, value });
-    })
-    .with({ kind: "deletePlan" }, ({ plan }) => {
-      transaction.objectStore(PLANS).delete([account, plan]);
-    })
-    .with({ kind: "enqueue" }, ({ entry: value }) => {
-      transaction.objectStore(OUTBOX).put({ account, value });
-    })
-    .with({ kind: "dequeue" }, ({ idempotencyKey }) => {
-      transaction.objectStore(OUTBOX).delete(idempotencyKey);
-    })
-    .with({ kind: "park" }, ({ conflict: value }) => {
-      transaction.objectStore(CONFLICTS).put({ account, value });
-    })
-    .with({ kind: "unpark" }, ({ id }) => {
-      transaction.objectStore(CONFLICTS).delete(id);
-    })
+): Promise<unknown> {
+  return match(change)
+    .returnType<Promise<unknown>>()
+    .with({ kind: "putAccount" }, ({ account: value }) =>
+      transaction.objectStore("accounts").put(value, value.username),
+    )
+    .with({ kind: "putPlan" }, ({ record: value }) =>
+      transaction.objectStore("plans").put({ account, value }),
+    )
+    .with({ kind: "deletePlan" }, ({ plan }) =>
+      transaction.objectStore("plans").delete([account, plan]),
+    )
+    .with({ kind: "enqueue" }, ({ entry: value }) =>
+      transaction.objectStore("outbox").put({ account, value }),
+    )
+    .with({ kind: "dequeue" }, ({ idempotencyKey }) =>
+      transaction.objectStore("outbox").delete(idempotencyKey),
+    )
+    .with({ kind: "park" }, ({ conflict: value }) =>
+      transaction.objectStore("conflicts").put({ account, value }),
+    )
+    .with({ kind: "unpark" }, ({ id }) =>
+      transaction.objectStore("conflicts").delete(id),
+    )
     .exhaustive();
 }
 
 export function createIndexedDbReplicaStore(name: string): ReplicaStore {
-  let opening: Promise<IDBDatabase> | null = null;
+  let opening: Promise<Database> | null = null;
 
-  const database = (): Promise<IDBDatabase> => {
-    if (opening !== null) {
-      return opening;
-    }
-    const opened = openDatabase(name).then((connection) => {
-      // Another tab is upgrading or deleting the database and waits for this.
-      connection.onversionchange = () => {
-        connection.close();
-        opening = null;
-      };
-      connection.onclose = () => {
-        opening = null;
-      };
-      return connection;
-    });
-    opened.catch(() => {
-      opening = null;
-    });
-    opening = opened;
-    return opened;
+  const forget = (): void => {
+    opening = null;
   };
 
-  const inTransaction = async <Result>(
-    mode: IDBTransactionMode,
-    run: (transaction: IDBTransaction) => Promise<Result>,
+  const database = (): Promise<Database> => {
+    if (opening === null) {
+      opening = openDatabase(name, forget);
+      opening.catch(forget);
+    }
+    return opening;
+  };
+
+  const inTransaction = async <Mode extends "readonly" | "readwrite", Result>(
+    mode: Mode,
+    run: (transaction: Transaction<Mode>) => Promise<Result>,
   ): Promise<Result> => {
     const transaction = (await database()).transaction(STORES, mode);
-    const done = transactionDone(transaction);
     try {
       const result = await run(transaction);
-      await done;
+      await transaction.done;
       return result;
     } catch (error) {
-      done.catch(() => undefined);
+      transaction.done.catch(() => undefined);
       try {
         transaction.abort();
       } catch {
@@ -225,8 +256,10 @@ export function createIndexedDbReplicaStore(name: string): ReplicaStore {
           replica.account === null
             ? { username, timeZone, planList: null, lastSyncedAtMs: null }
             : { ...replica.account, timeZone };
-        transaction.objectStore(META).put(username, ACTIVE_ACCOUNT_KEY);
-        writeChange(transaction, username, { kind: "putAccount", account });
+        await Promise.all([
+          transaction.objectStore("meta").put(username, ACTIVE_ACCOUNT_KEY),
+          writeChange(transaction, username, { kind: "putAccount", account }),
+        ]);
         return { ...replica, account };
       }),
     transact: (plan) =>
@@ -237,15 +270,15 @@ export function createIndexedDbReplicaStore(name: string): ReplicaStore {
         }
         const replica = await readReplica(transaction, username);
         const changes = plan(replica);
-        for (const change of changes) {
-          writeChange(transaction, username, change);
-        }
+        await Promise.all(
+          changes.map((change) => writeChange(transaction, username, change)),
+        );
         return changes.reduce(applyReplicaChange, replica);
       }),
     close: async () => {
       const connection = await opening;
       connection?.close();
-      opening = null;
+      forget();
     },
   };
 }

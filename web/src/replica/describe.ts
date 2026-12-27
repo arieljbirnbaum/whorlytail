@@ -7,7 +7,7 @@ import type {
   CycleInterval,
   GoalState,
 } from "../domain/types.ts";
-import type { Rejection, WireError } from "../protocol/client.ts";
+import type { Rejection, UnsendableFailure } from "../protocol/client.ts";
 import { applyChange, type Contents } from "./optimistic.ts";
 import { PLAN_LIST_TABLE, TRACK_ORDER_TABLE } from "./reconcile.ts";
 import type {
@@ -324,10 +324,12 @@ export function rejectionReason(rejection: Rejection): string {
     .exhaustive();
 }
 
-export function refusalReason(error: WireError): string {
-  return match(error)
+/** Why an edit that the server never judged is given up. */
+export function unsendableReason(failure: UnsendableFailure): string {
+  return match(failure)
     .returnType<string>()
-    .with({ planNotFound: P._ }, () => "The plan no longer exists")
-    .with({ payloadTooLarge: P._ }, () => "It is too large")
-    .otherwise(() => "The server could not read it");
+    .with({ kind: "planGone" }, () => "The plan no longer exists")
+    .with({ problem: "tooLarge" }, () => "It is too large")
+    .with({ problem: "malformed" }, () => "The server could not read it")
+    .exhaustive();
 }
