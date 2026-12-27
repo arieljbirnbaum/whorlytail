@@ -60,6 +60,10 @@ Whole bodies are exported too: `QueryRequest`, `CommandRequest`, and one `…Rea
 resource. No exported position is left unspecified, so a consumer never has to restate
 a shape by hand.
 
+A client that applies backlog commands before the server answers also needs the rules
+behind the shapes. `wire/fixtures/backlog-commands.json` records what the Haskell
+implementation does with a list of commands, and every other implementation runs it.
+
 **Pitfall:** stock autodocodec object codecs ignore unknown fields and do not emit
 `additionalProperties: false` ([autodocodec#64](https://github.com/NorfairKing/autodocodec/issues/64)).
 Every closed wire object must therefore:

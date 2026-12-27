@@ -4,6 +4,7 @@ import Test.Tasty (defaultMain, testGroup)
 import Whorlytail.AccountsMigrationsSpec qualified as AccountsMigrationsSpec
 import Whorlytail.BacklogCommandSpec qualified as BacklogCommandSpec
 import Whorlytail.ClientAddressSpec qualified as ClientAddressSpec
+import Whorlytail.CommandVectorsSpec qualified as CommandVectorsSpec
 import Whorlytail.ConfigSpec qualified as ConfigSpec
 import Whorlytail.CookieSessionSpec qualified as CookieSessionSpec
 import Whorlytail.CorsSpec qualified as CorsSpec
@@ -33,6 +34,7 @@ main =
       [ AccountsMigrationsSpec.tests,
         BacklogCommandSpec.tests,
         ClientAddressSpec.tests,
+        CommandVectorsSpec.tests,
         ConfigSpec.tests,
         CookieSessionSpec.tests,
         GateSpec.tests,

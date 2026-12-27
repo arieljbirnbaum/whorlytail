@@ -20,6 +20,19 @@ The server's test suite sends every `CommandRequest` and `QueryRequest` sample i
 `wire/fixtures/requests.json` to the real application, in file order, and fails if
 one is refused as malformed.
 
+`wire/fixtures/backlog-commands.json` holds command vectors: a plan before, a list
+of commands, what each one is rejected with (`null` when it is accepted), and the
+plan after. They fix the rules of `applyBacklogCommand` in Haskell, for any client
+that applies commands before the server answers. To add a vector, write its `name`,
+`before` and commands, with `rejected` as `null` and `after` as an empty plan, and
+let the server fill in the answers:
+
+```sh
+WHORLYTAIL_WRITE_VECTORS=1 cabal test whorlytail-server-test
+```
+
+Then read the diff. Without the variable, the suite fails when an answer differs.
+
 ## Fixtures
 
 `wire/fixtures/` holds request and response samples. `wire/check-fixtures.mjs`

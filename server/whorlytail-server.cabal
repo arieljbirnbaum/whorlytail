@@ -147,6 +147,7 @@ test-suite whorlytail-server-test
     Whorlytail.AccountsMigrationsSpec
     Whorlytail.BacklogCommandSpec
     Whorlytail.ClientAddressSpec
+    Whorlytail.CommandVectorsSpec
     Whorlytail.ConfigSpec
     Whorlytail.CookieSessionSpec
     Whorlytail.CorsSpec
