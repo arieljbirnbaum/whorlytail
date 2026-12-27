@@ -142,7 +142,7 @@ jobs:
         run: ops/deploy/preview/with-ssh.sh ops/deploy/preview/pr/remove-closed.sh "$GITHUB_REPOSITORY"
 
       - name: Download the server built for this commit
-        if: steps.paths.outputs.preview == 'true' && steps.paths.outputs.server == 'true'
+        if: steps.paths.outputs.preview == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -153,7 +153,7 @@ jobs:
             artifact
 
       - name: Check glibc
-        if: steps.paths.outputs.preview == 'true' && steps.paths.outputs.server == 'true'
+        if: steps.paths.outputs.preview == 'true'
         env:
           SERVER_GLIBC: ${{ vars.SERVER_GLIBC }}
         run: |
@@ -179,17 +179,12 @@ jobs:
         if: steps.paths.outputs.preview == 'true'
         env:
           PR_NUMBER: ${{ steps.pull.outputs.number }}
-          SERVER_CHANGED: ${{ steps.paths.outputs.server }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          if [ "$SERVER_CHANGED" = "true" ]; then
-            source=(artifact pr-src/deploy/preview/config.yaml)
-          else
-            source=(shared)
-          fi
           ops/deploy/preview/with-ssh.sh \
-            ops/deploy/preview/pr/run-on-host.sh deploy "$PR_NUMBER" "${source[@]}"
+            ops/deploy/preview/pr/run-on-host.sh deploy "$PR_NUMBER" \
+            artifact pr-src/deploy/preview/config.yaml
 
       - name: Seed the demo account
         if: steps.paths.outputs.preview == 'true'
@@ -285,22 +280,15 @@ jobs:
           PR_NUMBER: ${{ steps.pull.outputs.number }}
           PR_SLUG: ${{ steps.pull.outputs.slug }}
           PR_HEAD: ${{ steps.pull.outputs.head }}
-          SERVER_CHANGED: ${{ steps.paths.outputs.server }}
           DATASET: ${{ steps.seed.outputs.dataset }}
           API_URL: ${{ steps.api.outputs.url }}
         run: |
           set -euo pipefail
-          if [ "$SERVER_CHANGED" = "true" ]; then
-            server_source=pull-request
-          else
-            server_source=shared
-          fi
           ops/deploy/preview/pr-comment.sh \
             "$GITHUB_REPOSITORY" \
             "$PR_NUMBER" \
             "$PR_SLUG" \
             "$PR_HEAD" \
-            "$server_source" \
             "$DATASET" \
             "$WHORLYTAIL_SERVER_NAME" \
             "$API_URL"

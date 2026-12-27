@@ -150,18 +150,15 @@ must_classify() {
   must_print "$label" "$expected" "$preview_paths" "$before" HEAD
 }
 
-web_only_preview=$'preview=true\nserver=false'
-server_preview=$'preview=true\nserver=true'
-no_preview=$'preview=false\nserver=false'
-must_classify "a web path" "$web_only_preview" web/main.ts
-must_classify "a deploy path without the server" "$web_only_preview" deploy/site/publish.sh
-must_classify "a server path" "$server_preview" server/Main.hs
-must_classify "a core path" "$server_preview" core/Main.hs
-must_classify "a wire path" "$server_preview" wire/schema/QueryRequest.json
-must_classify "a workflow" "$no_preview" .github/workflows/ci.yml
-must_classify "docs" "$no_preview" docs/design/notes.md
-must_classify "web markdown" "$no_preview" web/README.md
-must_classify "a deploy README" "$no_preview" deploy/preview/README.md
-must_classify "a path that only starts like web" "$no_preview" website/index.html
+must_classify "a web path" "preview=true" web/main.ts
+must_classify "a deploy path without the server" "preview=true" deploy/site/publish.sh
+must_classify "a server path" "preview=true" server/Main.hs
+must_classify "a core path" "preview=true" core/Main.hs
+must_classify "a wire path" "preview=true" wire/schema/QueryRequest.json
+must_classify "a workflow" "preview=false" .github/workflows/ci.yml
+must_classify "docs" "preview=false" docs/design/notes.md
+must_classify "web markdown" "preview=false" web/README.md
+must_classify "a deploy README" "preview=false" deploy/preview/README.md
+must_classify "a path that only starts like web" "preview=false" website/index.html
 
 echo "preview path classification ok"

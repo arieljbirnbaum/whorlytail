@@ -79,6 +79,29 @@ must_equal "the hardening of the instance unit" \
   "$(hardening "$root/deploy/server/whorlytail-server.service.template")" \
   "$(hardening "$root/deploy/preview/pr/$instance_unit")"
 
+# systemd and nginx cannot read layout.sh, so their files repeat its names.
+must_have_line() {
+  local file=$1
+  local line=$2
+  if ! sed 's/^[[:space:]]*//' "$root/deploy/preview/pr/$file" | grep -Fqx -- "$line"; then
+    echo "check.sh: $file has no line '$line', which layout.sh asks for" >&2
+    exit 1
+  fi
+}
+must_have_line "$instance_unit" "User=$preview_user"
+must_have_line "$instance_unit" "Group=$preview_user"
+must_have_line "$instance_unit" "RequiresMountsFor=$(instance_dir %i)"
+must_have_line "$instance_unit" "EnvironmentFile=$(instance_env %i)"
+must_have_line "$instance_unit" "ExecStart=$(instance_binary %i) serve"
+must_have_line "$instance_unit" "BindReadOnlyPaths=$(instance_dir %i)"
+must_have_line "$instance_unit" "BindPaths=$(instance_dir %i)/data"
+must_have_line "$instance_unit" "ReadWritePaths=$(instance_dir %i)/data"
+must_have_line "$proxy_service" "ExecStart=/usr/sbin/nginx -e stderr -c $proxy_dir/nginx.conf"
+must_have_line "$proxy_service" "ExecReload=/usr/sbin/nginx -t -q -e stderr -c $proxy_dir/nginx.conf"
+must_have_line nginx.conf "listen 127.0.0.1:$public_port;"
+must_have_line nginx.conf "proxy_pass http://127.0.0.1:$shared_port;"
+must_have_line nginx.conf "include $routes_dir/pr-*.conf;"
+
 # From here on, a copy of the scripts runs with stand-ins for the host, GitHub and Cloudflare.
 mkdir "$work/deploy" "$work/bin" "$work/host"
 cp -R "$root/deploy/preview" "$root/deploy/site" "$work/deploy/"

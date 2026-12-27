@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # classify-preview-paths.sh BASE HEAD
 #
-# Prints preview=true or preview=false, then server=true or server=false, for the pull request
-# diff BASE...HEAD in the current directory. preview=true when it touches web/, server/ or
-# deploy/, or anything else that classify-server-paths.sh counts as a server change. Markdown
-# does not count. server=true when the pull request needs the server built from its own head.
+# Prints preview=true or preview=false for the pull request diff BASE...HEAD in the current
+# directory. preview=true when it touches web/, server/ or deploy/, or anything else that
+# classify-server-paths.sh counts as a server change. Markdown does not count.
 set -euo pipefail
 
 if [ "$#" -ne 2 ] || [ -z "$1" ] || [ -z "$2" ]; then
@@ -27,4 +26,4 @@ else
   fi
 fi
 
-printf '%s\n' "$preview" "$server"
+printf '%s\n' "$preview"

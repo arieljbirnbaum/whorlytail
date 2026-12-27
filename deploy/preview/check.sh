@@ -114,13 +114,11 @@ comment() {
     1 \
     pr-1 \
     aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
-    "$1" \
     "3 plans" \
     whorlytail-preview.ailurid.app \
-    "$2"
+    "$1"
 }
-must_fail "pr-comment with a bad server source" comment maybe https://api.example/r/pr-1
-must_fail "pr-comment with the API of another pull request" comment shared https://api.example/r/pr-11
+must_fail "pr-comment with the API of another pull request" comment https://api.example/r/pr-11
 
 mkdir "$work/bin"
 cat > "$work/bin/gh" <<EOF
@@ -133,7 +131,7 @@ EOF
 chmod +x "$work/bin/gh"
 (
   export PATH=$work/bin:$PATH
-  comment shared https://api.example/r/pr-1
+  comment https://api.example/r/pr-1
 )
 jq -r .body "$work/comment.json" > "$work/comment"
 grep -Fqx 'Preview: https://whorlytail-preview.ailurid.app/r/pr-1/app/' "$work/comment"

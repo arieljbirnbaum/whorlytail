@@ -66,19 +66,21 @@ checkout. The web client is built from the pull request head SHA
 (`github.event.workflow_run.head_sha`). When that head has no `web/package.json`,
 the job publishes nothing. After a successful publish the workflow
 posts or updates one sticky comment marked `<!-- whorlytail-preview -->` with
-the site URL, the API URL, the deployed commit, where the server binary came
-from, and a demo-account dataset note. The comment never includes
-a password or other secret.
+the site URL, the API URL, the deployed commit, and a demo-account dataset note.
+The comment never includes a password or other secret.
 
 Every previewed pull request gets its own API: a systemd instance with its own
-databases and demo account. If the pull request changes a server path (`core/**`,
-`server/**`, `wire/**`, `deploy/server/**`, `deploy/preview/config.yaml`,
-`cabal.project`, or a `*.cabal` file), the instance runs the arm64 binary from that
-green CI run and the pull request's `deploy/preview/config.yaml`. Markdown under
-those trees is ignored, except `core/README.md` and `core/CHANGELOG.md`. Other pull
-requests run a copy of the shared preview server's binary and settings, so a
-web-only preview needs no server build. No pull request changes the shared preview.
-Dispatch Deploy preview server on `master` to update it.
+databases and demo account. It runs the arm64 server from that green CI run with the
+pull request's `deploy/preview/config.yaml`. CI builds that server from the pull
+request merged with `master`, also when only the client changes, so the client never
+meets an older server than `master` had at that CI run.
+
+The server paths are `core/**`, `server/**`, `wire/**`, `deploy/server/**`,
+`deploy/preview/config.yaml`, `cabal.project`, and `*.cabal` files. Markdown under
+those trees is ignored, except `core/README.md` and `core/CHANGELOG.md`.
+
+No pull request changes the shared preview. Dispatch Deploy preview server on
+`master` to update it.
 
 Every push starts the instance again with empty databases, so a pull request may
 edit its own migrations. That also ends the sessions of the previous push.
@@ -170,8 +172,9 @@ deploy/preview/pr/run-on-host.sh list
 deploy/preview/pr/run-on-host.sh remove 42
 ```
 
-To run the binary of a CI artifact instead, replace `shared` with the artifact
-directory and a settings file: `deploy 42 artifact deploy/preview/config.yaml`.
+`shared` runs a copy of the shared preview's binary and settings, which may be older than
+`master`. To run the binary of a CI artifact instead, as the workflow does, replace `shared`
+with the artifact directory and a settings file: `deploy 42 artifact deploy/preview/config.yaml`.
 
 ## What to dispatch
 
@@ -277,7 +280,7 @@ not touch production paths unless the environment points there by mistake.
 | --- | --- |
 | `slugify-ref.sh` | Map a git ref name to the `/r/<slug>/` segment. |
 | `resolve-pr.sh` | Resolve an open same-repo pull request head to `pr-<number>`. |
-| `classify-preview-paths.sh` | Print whether a pull request gets a preview, and whether it needs its own server build. |
+| `classify-preview-paths.sh` | Print whether a pull request gets a preview. |
 | `classify-server-paths.sh` | Print whether a pull request diff changes the server. |
 | `with-ssh.sh` | Run one command with the SSH key in a temporary file. |
 | `pr/bootstrap-host.sh` | Prepare the host for pull request instances. Runs on the host as root. |
