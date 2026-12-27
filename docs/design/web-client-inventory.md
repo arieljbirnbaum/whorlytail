@@ -30,7 +30,8 @@ already uses. `WHORLYTAIL_API_ORIGIN` is only for this file.
   rejected edit, and a conflict that asks which version to keep.
 - Cookie sessions. Requests use `credentials: 'include'`, and the client never reads
   `__Host-session`.
-- A simulated server with sample plans and a fault switcher, in pull request previews only.
+- A simulated server with sample plans and a fault switcher, in pull request previews only. There,
+  `?api=live` switches to the pull request's own API.
 
 Local trial, from `web/`, after `npm ci` and `npm run certificate`:
 

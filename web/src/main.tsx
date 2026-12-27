@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import "../../design/src/tokens.css";
 import { App } from "./App.tsx";
+import { deploymentOf } from "./deployment.ts";
 import "./index.css";
 import { createProtocolClient } from "./protocol/client.ts";
 import { createHttpTransport } from "./protocol/transport.ts";
@@ -19,11 +20,15 @@ if (rootNode === null) {
 }
 
 const initialNowMs = Date.now();
-// Pull request previews share one origin, so each build owns its names.
-const deploymentName = `whorlytail:${import.meta.env.BASE_URL}`;
-const preview = __SIMULATED_SERVER__
-  ? (await import("./preview/preview.tsx")).createPreview(deploymentName)
-  : null;
+const deployment = deploymentOf(
+  import.meta.env.BASE_URL,
+  window.location.search,
+  __SIMULATED_SERVER__,
+);
+const preview =
+  __SIMULATED_SERVER__ && deployment.server === "simulated"
+    ? (await import("./preview/preview.tsx")).createPreview(deployment.name)
+    : null;
 
 const store = createWorkspaceStore();
 const repository = createWorkspaceRepository({
@@ -33,8 +38,8 @@ const repository = createWorkspaceRepository({
         Date.now(),
       ),
   ),
-  store: createIndexedDbReplicaStore(deploymentName),
-  environment: createBrowserEnvironment(deploymentName),
+  store: createIndexedDbReplicaStore(deployment.name),
+  environment: createBrowserEnvironment(deployment.name),
   publishWorkspace: (workspace) => {
     store.dispatch(workspaceHydrated(workspace));
   },
