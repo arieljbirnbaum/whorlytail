@@ -126,7 +126,7 @@ async function validateFixtureFile(fileName) {
 
 async function webProtocolPresent() {
   try {
-    await access(path.join(webProtocolDir, "account.ts"));
+    await access(path.join(webProtocolDir, "requests.ts"));
     return true;
   } catch {
     return false;
@@ -134,169 +134,68 @@ async function webProtocolPresent() {
 }
 
 async function validateProtocolBuilders() {
-  const account = await import(
-    pathToFileURL(path.join(webProtocolDir, "account.ts")).href
+  const requests = await import(
+    pathToFileURL(path.join(webProtocolDir, "requests.ts")).href
   );
-  const plans = await import(
-    pathToFileURL(path.join(webProtocolDir, "plans.ts")).href
+  const samples = JSON.parse(
+    await readFile(path.join(fixturesDir, "requests.json"), "utf8"),
   );
-  const backlog = await import(
-    pathToFileURL(path.join(webProtocolDir, "backlog.ts")).href
-  );
+  const plan =
+    "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001";
+  const workingData = { idempotencyKey: "key-1", version: 0 };
 
   const checks = [
-    {
+    ...samples.AccountCommand.map((command) => ({
       kind: "account",
       schema: "AccountCommand",
-      body: account.signUpBody({
-        invite: "dev-invite",
-        username: "alice",
-        password: "password1",
-        timeZone: "Europe/Berlin",
-      }),
-      mode: "command",
-    },
-    {
-      kind: "account",
-      schema: "AccountCommand",
-      body: account.logInBody("alice", "password1"),
-      mode: "command",
-    },
-    {
-      kind: "account",
-      schema: "AccountCommand",
-      body: account.requestPasswordResetBody("alice"),
-      mode: "command",
-    },
-    {
-      kind: "account",
-      schema: "AccountCommand",
-      body: account.completePasswordResetBody("token", "password2"),
-      mode: "command",
-    },
-    {
-      kind: "account",
-      schema: "AccountCommand",
-      body: account.verifyEmailBody("token"),
-      mode: "command",
-    },
-    {
+      body: requests.accountCommandRequest(command),
+      mode: "plain",
+    })),
+    ...samples.ProfileCommand.map((command) => ({
       kind: "profile",
       schema: "ProfileCommand",
-      body: account.changePasswordBody("password1", "password2"),
-      mode: "command",
-    },
-    {
-      kind: "profile",
-      schema: "ProfileCommand",
-      body: account.requestEmailChangeBody("alice@example.com"),
-      mode: "command",
-    },
-    {
-      kind: "profile",
-      schema: "ProfileQueryEnvelope",
-      body: account.profileQuery(),
-      mode: "query",
-    },
-    {
-      kind: "plans",
-      schema: "PlanQueryEnvelope",
-      body: plans.listPlansQuery(null),
-      mode: "query",
-    },
-    {
-      kind: "plans",
-      schema: "PlanQueryEnvelope",
-      body: plans.listPlansQuery(4),
-      mode: "query",
-    },
-    {
-      kind: "plan",
-      schema: "BacklogQueryEnvelope",
-      body: {
-        plan: {
-          plan: "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
-          query: "goals",
-        },
-      },
-      mode: "query",
-    },
-    {
-      kind: "plan",
-      schema: "BacklogQueryEnvelope",
-      body: {
-        plan: {
-          plan: "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
-          query: "goals",
-          version: 2,
-        },
-      },
-      mode: "query",
-    },
-    {
-      kind: "plan",
-      schema: "BacklogQueryEnvelope",
-      body: backlog.snapshotQuery(
-        "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
-        null,
-      ),
-      mode: "query",
-    },
-    {
-      kind: "plan",
-      schema: "BacklogQueryEnvelope",
-      body: backlog.snapshotQuery(
-        "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
-        2,
-      ),
-      mode: "query",
-    },
-    {
+      body: requests.profileCommandRequest(command),
+      mode: "plain",
+    })),
+    ...samples.PlanCommand.map((command) => ({
       kind: "plans",
       schema: "PlanCommand",
-      body: plans.createPlanBody({
-        plan: "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
-        name: "Main",
-        idempotencyKey: "key-1",
-        version: 0,
-      }),
+      body: requests.planCommandRequest(command, workingData),
       mode: "working",
       routingKeys: [],
-    },
-    {
+    })),
+    ...samples.BacklogCommand.map((command) => ({
       kind: "plan",
       schema: "BacklogCommand",
-      body: backlog.encodeCommand({
-        plan: "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
-        idempotencyKey: "key-2",
-        version: 0,
-        mutation: {
-          kind: "setGoal",
-          goal: "00000000-0000-0000-0000-000000000001",
-          title: "Ship",
-          description: "",
-        },
-      }),
+      body: requests.backlogCommandRequest(plan, command, workingData),
       mode: "working",
       routingKeys: ["plan"],
-    },
+    })),
+    ...[null, 4].flatMap((version) => [
+      {
+        kind: "profile",
+        schema: "ProfileQueryEnvelope",
+        body: requests.profileQueryRequest(version),
+        mode: "plain",
+      },
+      {
+        kind: "plans",
+        schema: "PlanQueryEnvelope",
+        body: requests.planListQueryRequest(version),
+        mode: "plain",
+      },
+      {
+        kind: "plan",
+        schema: "BacklogQueryEnvelope",
+        body: requests.snapshotQueryRequest(plan, version),
+        mode: "plain",
+      },
+    ]),
     {
-      kind: "plan",
-      schema: "BacklogCommand",
-      body: backlog.encodeCommand({
-        plan: "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
-        idempotencyKey: "key-3",
-        version: 0,
-        mutation: {
-          kind: "addDependencyEdge",
-          edge: {
-            blocker: "00000000-0000-0000-0000-000000000001",
-            blocked: "00000000-0000-0000-0000-000000000002",
-          },
-        },
-      }),
-      mode: "working",
-      routingKeys: ["plan"],
+      kind: "logOut",
+      schema: "EmptyObject",
+      body: requests.logOutRequest(),
+      mode: "plain",
     },
   ];
 
@@ -306,9 +205,7 @@ async function validateProtocolBuilders() {
       check.kind,
       `protocol:${check.schema}`,
     );
-    if (check.mode === "command") {
-      validate(check.schema, payload, `protocol:${check.schema}`);
-    } else if (check.mode === "query") {
+    if (check.mode === "plain") {
       validate(check.schema, payload, `protocol:${check.schema}`);
     } else {
       validateWorkingDataCommand(

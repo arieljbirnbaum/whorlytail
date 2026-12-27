@@ -21,3 +21,15 @@ validates those samples, representative stub payloads, and, when `web/` is
 present, the web protocol body builders against the golden schemas.
 `cd wire && npm ci && npm run check-fixtures` runs that check. CI's wire
 fixtures job runs the same command.
+
+## Web client types
+
+`web/src/protocol/schema.generated.ts` holds one closed zod codec and one type
+for each golden schema. After a schema change, regenerate it:
+
+```sh
+cd web && npm run protocol
+```
+
+The web unit tests fail when that file does not match `wire/schema`, and they
+decode and encode every fixture through it.
