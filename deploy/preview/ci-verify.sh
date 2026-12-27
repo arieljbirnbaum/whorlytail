@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Seed the preview demo account on-host and prove cookie log-in on loopback.
 #   deploy/preview/ci-verify.sh OUT_DIR SECRET_DIR
-# Requires SSH_* files, SERVICE_USER, ENV_FILE, BINARY_PATH.
+# Uses SSH_* from the environment, as with-ssh.sh sets them.
 # Writes non-secret report files under OUT_DIR. Writes the demo password to
 # SECRET_DIR/demo.password (never printed). SPA screenshots are left to a
 # Cursor cloud agent that can reach the public preview site through Cloudflare.
@@ -20,26 +20,14 @@ if [ -z "$out_dir" ] || [ -z "$secret_dir" ]; then
 fi
 
 here=$(cd "$(dirname "$0")" && pwd)
-# shellcheck source=ssh-common.sh
-. "$here/ssh-common.sh"
-
-for name in SSH_IDENTITY_FILE SSH_KNOWN_HOSTS_FILE SERVICE_USER ENV_FILE BINARY_PATH; do
-  if [ -z "${!name-}" ]; then
-    echo "ci-verify.sh: $name is required" >&2
-    exit 2
-  fi
-done
+run_on_host=$here/pr/run-on-host.sh
 
 mkdir -p "$out_dir" "$secret_dir"
 umask 077
 password_file=$(mktemp)
 trap 'rm -f "$password_file"' EXIT
 
-server_name=whorlytail-preview.ailurid.app
-site_origin=https://whorlytail-preview.ailurid.app
-loopback_api=http://127.0.0.1:8711
 username=demo
-time_zone=Europe/Berlin
 
 if [ -n "${DEMO_PASSWORD-}" ]; then
   password=$DEMO_PASSWORD
@@ -55,16 +43,16 @@ if [ -n "${DEMO_PASSWORD-}" ]; then
     echo "ci-verify.sh: DEMO_PASSWORD must be 8 to 255 characters" >&2
     exit 2
   fi
-  printf '%s' "$password" > "$password_file"
+  printf '%s\n' "$password" > "$password_file"
 else
-  python3 -c 'import secrets; print(secrets.token_urlsafe(24), end="")' > "$password_file"
+  python3 -c 'import secrets; print(secrets.token_urlsafe(24))' > "$password_file"
 fi
 cp "$password_file" "$secret_dir/demo.password"
 chmod 600 "$secret_dir/demo.password"
 
 set +e
 delete_err=$(mktemp)
-"$here/delete-account.sh" "$username" >"$delete_err" 2>&1
+"$run_on_host" delete-account "$username" >"$delete_err" 2>&1
 delete_status=$?
 set -e
 if [ "$delete_status" -eq 0 ]; then
@@ -81,20 +69,10 @@ fi
 rm -f "$delete_err"
 
 seed_log=$out_dir/seed-summary.txt
-invite=$("$here/issue-invite.sh")
-printf '%s\n%s\n' "$invite" "$(cat "$password_file")" | "$here/seed-demo-on-host.sh" \
-  "$loopback_api" \
-  "$server_name" \
-  "$username" \
-  "$time_zone" | tee "$seed_log"
-
-preview_ssh_put "$here/verify-cookie-localhost.py" \
-  /tmp/whorlytail-preview-verify/verify-cookie-localhost.py
+"$run_on_host" seed shared < "$password_file" | tee "$seed_log"
 
 cookie_json=$out_dir/cookie-wire.json
-preview_ssh \
-  "python3 /tmp/whorlytail-preview-verify/verify-cookie-localhost.py $(printf '%q' "$loopback_api") $(printf '%q' "$site_origin") $(printf '%q' "$username")" \
-  < "$password_file" > "$cookie_json"
+"$run_on_host" verify-cookie < "$password_file" > "$cookie_json"
 
 python3 - "$out_dir" "$seed_log" "$cookie_json" <<'PY'
 import json
@@ -130,5 +108,3 @@ for name in required:
         raise SystemExit(f"missing or empty artifact: {name}")
 print("artifacts ok")
 PY
-
-preview_ssh "rm -rf /tmp/whorlytail-preview-verify" || true

@@ -17,10 +17,7 @@ must_fail() {
   fi
 }
 
-test -x deploy/preview/issue-invite.sh
-test -x deploy/preview/delete-account.sh
 test -x deploy/preview/seed-demo.sh
-test -x deploy/preview/seed-demo-on-host.sh
 test -x deploy/preview/seed-fixtures.py
 test -x deploy/preview/slugify-ref.sh
 test -f deploy/preview/verify-cookie-login.mjs
@@ -51,8 +48,6 @@ fi
 test "$(deploy/preview/slugify-ref.sh cursor/ail-104-preview)" = "cursor-ail-104-preview"
 must_fail "an empty ref slug" deploy/preview/slugify-ref.sh ""
 
-must_fail "delete-account without a name" deploy/preview/delete-account.sh
-must_fail "delete-account with a space" deploy/preview/delete-account.sh "bad name"
 must_fail "seed-demo without args" deploy/preview/seed-demo.sh
 must_fail "seed-fixtures without args" python3 deploy/preview/seed-fixtures.py
 
@@ -95,13 +90,6 @@ must_fail "verify-cookie-login without args" \
 
 must_fail "verify-cookie-localhost without args" \
   python3 deploy/preview/verify-cookie-localhost.py
-
-must_fail "seed-demo-on-host without args" deploy/preview/seed-demo-on-host.sh
-for refused in "" "invite" "invite\n" "invite\npassword\nthird\n"; do
-  # shellcheck disable=SC2059 # the line ends are part of each case
-  printf "$refused" | must_fail "seed-demo-on-host with stdin '$refused'" \
-    deploy/preview/seed-demo-on-host.sh http://127.0.0.1:1 whorlytail-preview.ailurid.app demo Europe/Berlin
-done
 
 must_fail "ci-verify without args" deploy/preview/ci-verify.sh
 must_fail "pr-comment without args" deploy/preview/pr-comment.sh

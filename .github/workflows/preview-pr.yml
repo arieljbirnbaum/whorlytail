@@ -209,12 +209,8 @@ jobs:
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          ops/deploy/preview/with-ssh.sh \
-            ops/deploy/preview/pr/seed-instance.sh \
-            "$PR_NUMBER" \
-            "$WHORLYTAIL_SERVER_NAME" \
-            demo \
-            Europe/Berlin | tee "$RUNNER_TEMP/seed"
+          printf '%s\n' "$DEMO_PASSWORD" | ops/deploy/preview/with-ssh.sh \
+            ops/deploy/preview/pr/run-on-host.sh seed "$PR_NUMBER" | tee "$RUNNER_TEMP/seed"
           dataset=$(awk -F= '
             { count[$1] = $2 }
             END {

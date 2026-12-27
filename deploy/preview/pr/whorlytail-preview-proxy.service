@@ -6,11 +6,9 @@ After=network.target
 [Service]
 Type=exec
 DynamicUser=yes
-RuntimeDirectory=whorlytail-preview-proxy
-ExecStart=/usr/sbin/nginx -e stderr -c /etc/whorlytail-preview-proxy/nginx.conf
-# A reload with a broken route fails at the first command and leaves the running routes alone.
-ExecReload=/usr/sbin/nginx -t -q -e stderr -c /etc/whorlytail-preview-proxy/nginx.conf
-ExecReload=/bin/kill -HUP $MAINPID
+# caddy refuses to start without one, but the config leaves it nothing to write.
+Environment=HOME=/nonexistent
+ExecStart=/usr/bin/caddy run --config /etc/whorlytail-preview-proxy/caddy.json
 Restart=on-failure
 RestartSec=5
 
@@ -19,8 +17,8 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
-RestrictAddressFamilies=AF_INET AF_UNIX
-MemoryMax=128M
+RestrictAddressFamilies=AF_INET
+MemoryMax=256M
 
 ProtectKernelTunables=yes
 ProtectKernelModules=yes

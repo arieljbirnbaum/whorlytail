@@ -1,0 +1,2 @@
+# The deploy account may run this one program as root. It checks every argument itself.
+whorlytail-preview-deploy ALL=(root) NOPASSWD: /usr/local/lib/whorlytail-preview/preview-host.sh

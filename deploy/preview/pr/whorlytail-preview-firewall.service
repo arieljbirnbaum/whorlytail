@@ -1,5 +1,5 @@
 [Unit]
-Description=Firewall of the Whorlytail pull request preview servers
+Description=Firewall of the Whorlytail preview servers
 Documentation=https://github.com/arieljbirnbaum/whorlytail/tree/master/deploy/preview
 # The packaged nftables.service deletes every rule when it starts.
 After=nftables.service

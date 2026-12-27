@@ -25,10 +25,10 @@ case $password in
     ;;
 esac
 
-invite=$("$here/issue-invite.sh")
+invite=$("$here/pr/run-on-host.sh" issue-invite shared)
 case $invite in
   ''|*$'\n'*)
-    echo "seed-demo.sh: issue-invite did not return a single-line code" >&2
+    echo "seed-demo.sh: the host did not return a single-line code" >&2
     exit 1
     ;;
 esac

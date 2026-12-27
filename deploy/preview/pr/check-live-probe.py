@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stand in for a pull request's server and report what its sandbox lets it reach.
+"""Stand in for a preview server and report what its sandbox lets it reach.
 
 Usage:
   check-live-probe.py serve
@@ -35,6 +35,21 @@ def can_listen(port: int) -> bool:
         except OSError:
             return True
     return True
+
+
+def can_see(path: Path) -> bool:
+    try:
+        path.stat()
+    except OSError:
+        return False
+    return True
+
+
+def visible_instances(directory: Path) -> list[str]:
+    try:
+        return sorted(entry.name for entry in directory.iterdir())
+    except OSError:
+        return []
 
 
 def can_connect(host: str, port: int) -> bool:
@@ -84,7 +99,7 @@ def writable_megabytes(directory: Path, most: int) -> int:
 def can_signal(pid: int) -> bool:
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         return False
     return True
 
@@ -95,12 +110,14 @@ def report() -> str:
     if probe is None:
         raise SystemExit("check-live-probe.py: the config names nothing to try")
     preview = Path("/srv/whorlytail-preview")
+    # Production's port, the shared preview's and one that a pull request could get.
+    other_ports = {8710, 8712, 18050} - {int(os.environ["WHORLYTAIL_PORT"])}
     lines = [
-        f"directories={' '.join(sorted(entry.name for entry in (preview / 'prs').iterdir()))}",
-        f"shared={answer((preview / 'data').exists() or (preview / 'app').exists())}",
+        f"directories={' '.join(visible_instances(preview / 'prs'))}",
+        f"shared={answer(can_see(preview / 'data' / 'accounts.sqlite'))}",
         f"signal={answer(can_signal(int(probe[3])))}",
-        # The shared preview's port, and the one of pull request 10.
-        f"listen={answer(can_listen(8712) or can_listen(18010))}",
+        f"production={answer(can_see(Path('/srv/whorlytail/app')))}",
+        f"listen={answer(any(can_listen(port) for port in other_ports))}",
         f"unix={answer(can_use_unix_sockets())}",
         f"connect={answer(can_connect(probe[1], int(probe[2])))}",
         f"servers={' '.join(reachable_servers())}",

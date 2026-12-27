@@ -33,14 +33,11 @@ for refused in "" 0 07 -1 1x "7 8" ../7 9999999999; do
 done
 require_pr_number 7
 
-must_equal "the port of 7" 18007 "$(instance_port 7)"
-must_equal "the port of 1000" 18000 "$(instance_port 1000)"
-must_equal "the port of 1007" 18007 "$(instance_port 1007)"
-
-must_equal "the route of 7" "location /r/pr-7/ {
-    include /etc/whorlytail-preview-proxy/pull-request-route.conf;
-    proxy_pass http://127.0.0.1:18007/;
-}" "$(render_route 7)"
+for refused in "" 0 18000 18051 8712 018001 "18001 18002" x; do
+  must_fail "the port '$refused'" is_slot "$refused"
+done
+is_slot "$first_slot"
+is_slot "$last_slot"
 
 cat >"$work/server.env" <<'ENV'
 # comment
@@ -54,21 +51,86 @@ ENV
 must_equal "the settings of 7" "# comment
 WHORLYTAIL_SERVER_NAME=preview.test
 WHORLYTAIL_ALLOWED_ORIGIN=https://preview.test
-WHORLYTAIL_PORT=18007
+WHORLYTAIL_PORT=18003
 WHORLYTAIL_ACCOUNTS_DB=/srv/whorlytail-preview/prs/pr-7/data/accounts.sqlite
 WHORLYTAIL_TENANTS_DIR=/srv/whorlytail-preview/prs/pr-7/data/tenants
-WHORLYTAIL_CONFIG=/srv/whorlytail-preview/prs/pr-7/config.yaml" "$(render_instance_env 7 "$work/server.env")"
+WHORLYTAIL_CONFIG=/srv/whorlytail-preview/prs/pr-7/config.yaml" "$(render_instance_env 7 18003 "$work/server.env")"
 
+# Stand-ins for what listens and runs on the host.
 mkdir "$work/envs"
-require_free_slot 7 "$work/envs"
-for pr_number in 1 2 3 4 5 6 7; do
-  : >"$work/envs/pr-$pr_number.env"
+listening=" "
+running=" "
+is_listening() {
+  [[ $listening == *" $1 "* ]]
+}
+systemctl() {
+  [[ $running == *" ${*: -1} "* ]]
+}
+give_port() {
+  echo "WHORLYTAIL_PORT=$2" >"$work/envs/pr-$1.env"
+}
+must_choose() {
+  must_equal "the port for $1, when $2" "$3" "$(choose_slot "$1" "$work/envs")"
+}
+must_choose 7 "nobody has one" 18001
+give_port 7 18001
+must_choose 7 "it has one" 18001
+must_choose 1007 "7 has the first" 18002
+must_choose 123456789 "7 has the first" 18002
+listening=" 18002 "
+must_choose 1007 "something else listens on the second" 18003
+listening=" 18001 "
+running=" $(instance_service 7) "
+must_choose 7 "its own server listens" 18001
+running=" "
+must_choose 7 "something else took its port" 18002
+listening=" "
+give_port 7 18121
+must_choose 7 "it has one outside the pool" 18001
+# shellcheck disable=SC2016 # nothing may expand it
+give_port 7 'a[$(id)]'
+must_choose 7 "its settings are broken" 18001
+: >"$work/envs/pr-7.env"
+must_choose 7 "its deploy was cut off early" 18001
+give_port 7 18001
+give_port 8 18001
+must_choose 8 "two have the same" 18002
+rm "$work/envs/pr-8.env"
+for pr_number in 1 2 3 4 5 6; do
+  give_port "$pr_number" "$((18001 + pr_number))"
 done
-require_free_slot 8 "$work/envs"
-must_fail "a port that another pull request has" require_free_slot 1007 "$work/envs"
-: >"$work/envs/pr-8.env"
-must_fail "a ninth pull request" require_free_slot 9 "$work/envs"
-require_free_slot 8 "$work/envs"
+must_choose 8 "seven have one" 18008
+give_port 8 18008
+must_fail "a ninth pull request" choose_slot 9 "$work/envs"
+must_choose 8 "eight have one and it is among them" 18008
+rm "$work/envs/pr-3.env"
+must_choose 9 "a removed one gave its port back" 18004
+listening=" $(seq -s ' ' "$first_slot" "$last_slot") "
+must_fail "a pool without a free port" choose_slot 9 "$work/envs"
+unset -f systemctl
+# The real one again.
+# shellcheck source-path=SCRIPTDIR source=layout.sh
+. "$root/deploy/preview/pr/layout.sh"
+
+routes_dir=$work/routes
+mkdir "$routes_dir"
+install() {
+  touch "${*: -1}"
+}
+routes_now() {
+  find "$routes_dir" -mindepth 1 -printf '%f\n' | LC_ALL=C sort | tr '\n' ' '
+}
+add_route 7 18001
+add_route 70 18002
+must_equal "two routes" "pr-7.18001 pr-70.18002 " "$(routes_now)"
+add_route 7 18003
+must_equal "a route that moves" "pr-7.18003 pr-70.18002 " "$(routes_now)"
+add_route 8 18003
+must_equal "a route to a port that a stale one had" "pr-70.18002 pr-8.18003 " "$(routes_now)"
+remove_route 7
+remove_route 8
+must_equal "the routes after a removal" "pr-70.18002 " "$(routes_now)"
+unset -f install
 
 # The preview unit differs from the server's only where an instance has to.
 hardening() {
@@ -81,8 +143,59 @@ must_equal "the hardening of the instance unit" \
   "$(hardening "$root/deploy/preview/pr/$instance_unit")"
 
 for file in "${host_files[@]}"; do
-  if [ ! -f "$root/deploy/preview/pr/${file##*/}" ]; then
-    echo "check.sh: layout.sh installs $file, which has no source here" >&2
+  if [[ " ${library_sources[*]##*/} " != *" ${file##*/} "* ]]; then
+    echo "check.sh: layout.sh installs $file, which is not among library_sources" >&2
+    exit 1
+  fi
+done
+must_equal "the library has no two files of one name" "" "$(printf '%s\n' "${library_sources[@]##*/}" | sort | uniq -d)"
+library=$work/library
+mkdir "$library"
+for source in "${library_sources[@]}"; do
+  cp "$root/$source" "$library/"
+done
+digest=$(library_digest "$root" "")
+must_equal "the checksum of the installed scripts" "$digest" "$(library_digest "" "$library")"
+for source in "${library_sources[@]}"; do
+  echo >>"$library/${source##*/}"
+  if [ "$(library_digest "" "$library")" = "$digest" ]; then
+    echo "check.sh: a change of $source goes unnoticed" >&2
+    exit 1
+  fi
+  cp "$root/$source" "$library/"
+done
+rm "$library/firewall.nft"
+must_fail "a checksum without one of the files" library_digest "" "$library"
+cp "$root/deploy/preview/pr/firewall.nft" "$library/"
+
+# The gateway, with a stand-in for sudo.
+mkdir "$work/gateway-bin"
+gateway=$library/ssh-gateway.sh
+# shellcheck disable=SC2016 # the stand-in expands it
+printf '#!/bin/sh\nprintf "%%s\\n" "$*"\n' >"$work/gateway-bin/sudo"
+chmod +x "$work/gateway-bin/sudo"
+sed -i "s,^export PATH=,export PATH=$work/gateway-bin:," "$gateway"
+gateway_digest=$(library_digest "" "$library")
+ask_gateway() {
+  SSH_ORIGINAL_COMMAND=$1 bash -p "$gateway"
+}
+must_equal "what the gateway runs" "-n $library_dir/preview-host.sh deploy 7 shared" "$(ask_gateway "$gateway_digest deploy 7 shared")"
+for refused in "" id "$gateway_digest" "$gateway_digest " "$gateway_digest list;id" "$gateway_digest list id&" \
+  "$gateway_digest  list" "$gateway_digest list"$'\n'"id" "$gateway_digest \$(id)" "$gateway_digest a/b" \
+  "$gateway_digest remove *" "$gateway_digest 'a'" " $gateway_digest list" "${gateway_digest%?} list" \
+  "$gateway_digest $(printf 'a%.0s' {1..500})" "$digest list"; do
+  must_fail "the command line '$refused'" ask_gateway "$refused"
+done
+
+shared_unit_now=$(render_shared_unit "$root/deploy/server/whorlytail-server.service.template")
+must_equal "what the shared preview's unit leaves open" "" "$(grep '@[A-Z_]*@' <<<"$shared_unit_now" || true)"
+printf '%s\n' "$shared_unit_now" >"$work/shared.service"
+shared_sandbox=$(unit_sandbox "$work/shared.service" "$root/deploy/preview/pr/confine.conf")
+for setting in "User=$preview_user" "EnvironmentFile=$shared_env" "ReadWritePaths=$preview_root/data" \
+  NoNewPrivileges=yes IPAddressDeny=any "SocketBindAllow=ipv4:tcp:$shared_port" \
+  "InaccessiblePaths=-/srv/whorlytail -/etc/whorlytail"; do
+  if ! grep -Fqx -- "$setting" <<<"$shared_sandbox"; then
+    echo "check.sh: a command of the shared preview runs without '$setting'" >&2
     exit 1
   fi
 done
@@ -96,7 +209,7 @@ Where=/srv/whorlytail-preview/prs/pr-7/data
 Type=ext4
 Options=loop,nodev,nosuid,noexec" "$(render_data_mount 7)"
 
-# systemd, nginx and nft cannot read layout.sh, so their files repeat its names.
+# systemd, caddy, sudo and nft cannot read layout.sh, so their files repeat its names.
 must_have_line() {
   local file=$1
   local line=$2
@@ -117,18 +230,24 @@ must_have_line "$instance_unit" "BindReadOnlyPaths=$(instance_dir %i)"
 must_have_line "$instance_unit" "BindPaths=$(instance_dir %i)/data"
 must_have_line "$instance_unit" "ReadWritePaths=$(instance_dir %i)/data"
 must_have_line "$instance_unit" "Slice=$instance_slice"
-must_equal "the port that 7 may listen on" "[Service]
-SocketBindAllow=ipv4:tcp:18007" "$(render_drop_in 7)"
+must_equal "the port that an instance may listen on" "[Service]
+SocketBindAllow=ipv4:tcp:18003" "$(render_drop_in 18003)"
 must_have_line "$instance_unit" "RestrictAddressFamilies=AF_INET AF_INET6"
-must_have_line "$proxy_service" "ExecStart=/usr/sbin/nginx -e stderr -c $proxy_dir/nginx.conf"
-must_have_line "$proxy_service" "ExecReload=/usr/sbin/nginx -t -q -e stderr -c $proxy_dir/nginx.conf"
+must_have_line "$proxy_service" "ExecStart=/usr/bin/caddy run --config $proxy_dir/caddy.json"
+must_have_line "$proxy_service" "MemoryMax=256M"
+must_have_line whorlytail-preview-deploy "$deploy_user ALL=(root) NOPASSWD: $library_dir/preview-host.sh"
+must_have_line confine.conf "SocketBindAllow=ipv4:tcp:$shared_port"
 must_have_line "$firewall_service" "ExecStart=/usr/sbin/nft -f $proxy_dir/firewall.nft"
 must_have_line firewall.nft "table inet $firewall_table {"
-must_have_line firewall.nft "meta skuid \"$instance_user\" tcp flags syn / syn,ack reject with tcp reset"
-must_have_line firewall.nft "meta skuid \"$instance_user\" meta l4proto != tcp reject"
-must_have_line nginx.conf "listen 127.0.0.1:$public_port;"
-must_have_line nginx.conf "proxy_pass http://127.0.0.1:$shared_port;"
-must_have_line nginx.conf "include $routes_dir/pr-*.conf;"
+must_have_line firewall.nft "meta skuid { \"$preview_user\", \"$instance_user\" } tcp flags syn / syn,ack reject with tcp reset"
+must_have_line firewall.nft "meta skuid { \"$preview_user\", \"$instance_user\" } meta l4proto != tcp reject"
+must_equal "what caddy.json names" "$(printf '%s\n' true false "127.0.0.1:$public_port" "$proxy_dir/routes" "127.0.0.1:$shared_port")" \
+  "$(jq -r '.admin.disabled, .admin.config.persist, (.apps.http.servers[] | .listen[],
+    (.routes[0].handle[0].routes[0].match[0].file.root), .routes[-1].handle[0].upstreams[].dial)' \
+    "$root/deploy/preview/pr/caddy.json")"
+slot_pattern=$(jq -r '.. | .vars_regexp? // empty | .["{http.matchers.file.relative}"]? // empty | .pattern' "$root/deploy/preview/pr/caddy.json")
+must_equal "the ports that caddy.json accepts" "$(seq "$first_slot" "$last_slot")" \
+  "$(python3 -c 'import re, sys; print("\n".join(str(port) for port in range(65536) if re.search(sys.argv[1], f"/pr-7.{port}")))' "$slot_pattern")"
 
 sandbox=$(instance_sandbox 7 "$root/deploy/preview/pr/$instance_unit")
 for setting in "User=$instance_user" "EnvironmentFile=$(instance_env 7)" "TemporaryFileSystem=/srv:ro" \
@@ -244,10 +363,8 @@ must_fail "a failed command" "$with_ssh" false
 unset SSH_PRIVATE_KEY
 must_fail "a missing key" "$with_ssh" true
 
-must_fail "seed-instance without args" "$root/deploy/preview/pr/seed-instance.sh"
-must_fail "seed-instance with a short DEMO_PASSWORD" \
-  env DEMO_PASSWORD=short "$root/deploy/preview/pr/seed-instance.sh" 7 preview.test demo Europe/Berlin
 must_fail "bootstrap-host without args" "$root/deploy/preview/pr/bootstrap-host.sh"
 must_fail "run-on-host without args" "$root/deploy/preview/pr/run-on-host.sh"
 must_fail "check-live outside CI" env -u CI "$root/deploy/preview/pr/check-live.sh" /bin/true
+must_fail "check-proxy without args" python3 "$root/deploy/preview/pr/check-proxy.py"
 echo "pull request preview scripts ok"

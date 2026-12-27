@@ -80,51 +80,11 @@ jobs:
           SSH_PORT: ${{ vars.SSH_PORT }}
           SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          SERVICE_USER: ${{ vars.SERVICE_USER }}
-          SERVICE_GROUP: ${{ vars.SERVICE_GROUP }}
-          SERVICE_NAME: ${{ vars.SERVICE_NAME }}
-          APP_DIR: ${{ vars.APP_DIR }}
-          BIN_DIR: ${{ vars.BIN_DIR }}
-          BINARY_PATH: ${{ vars.BINARY_PATH }}
-          ENV_DIR: ${{ vars.ENV_DIR }}
-          ENV_FILE: ${{ vars.ENV_FILE }}
-          SYSTEMD_UNIT: ${{ vars.SYSTEMD_UNIT }}
-          SERVICE_REQUIRES: ${{ vars.SERVICE_REQUIRES }}
-          SERVICE_AFTER: ${{ vars.SERVICE_AFTER }}
-          SERVICE_REQUIRES_MOUNTS: ${{ vars.SERVICE_REQUIRES_MOUNTS }}
-          SERVICE_READ_WRITE_PATHS: ${{ vars.SERVICE_READ_WRITE_PATHS }}
-          WHORLYTAIL_PORT: ${{ vars.WHORLYTAIL_PORT }}
-          WHORLYTAIL_ACCOUNTS_DB: ${{ vars.WHORLYTAIL_ACCOUNTS_DB }}
-          WHORLYTAIL_TENANTS_DIR: ${{ vars.WHORLYTAIL_TENANTS_DIR }}
-          WHORLYTAIL_SERVER_NAME: ${{ vars.WHORLYTAIL_SERVER_NAME }}
-          WHORLYTAIL_ALLOWED_ORIGIN: ${{ vars.WHORLYTAIL_ALLOWED_ORIGIN }}
-          WHORLYTAIL_CONFIG: ${{ vars.WHORLYTAIL_CONFIG }}
-          # Preview uses log mail and the preview appOrigin; never the production SMTP config.
-          WHORLYTAIL_CONFIG_SOURCE: deploy/preview/config.yaml
         run: |
           set -euo pipefail
-          umask 077
-          key=$(mktemp)
-          known=$(mktemp)
-          trap 'rm -f "$key" "$known"' EXIT
-          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known"
-          unset SSH_PRIVATE_KEY
-          chmod 600 "$key" "$known"
-          hash_file=artifact/whorlytail-server.sha256
-          if [ ! -f "$hash_file" ]; then
-            echo "the CI artifact has no checksum file; nothing was installed" >&2
-            exit 1
-          fi
-          hash=$(awk 'NR == 1 { print $1; exit }' "$hash_file")
-          name=$(awk 'NR == 1 { print $2; exit }' "$hash_file")
-          if [ "$name" != "whorlytail-server" ]; then
-            echo "the checksum file does not name whorlytail-server; nothing was installed" >&2
-            exit 1
-          fi
-          export SSH_IDENTITY_FILE=$key
-          export SSH_KNOWN_HOSTS_FILE=$known
-          deploy/server/deploy.sh artifact/whorlytail-server "$hash"
+          # The preview config: log mail and the preview appOrigin, never the production SMTP config.
+          deploy/preview/with-ssh.sh \
+            deploy/preview/pr/run-on-host.sh deploy-shared artifact deploy/preview/config.yaml
 
   verify:
     name: seed and cookie login
@@ -142,23 +102,10 @@ jobs:
           SSH_PORT: ${{ vars.SSH_PORT }}
           SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          SERVICE_USER: ${{ vars.SERVICE_USER }}
-          ENV_FILE: ${{ vars.ENV_FILE }}
-          BINARY_PATH: ${{ vars.BINARY_PATH }}
           DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
         run: |
           set -euo pipefail
-          umask 077
-          key=$(mktemp)
-          known=$(mktemp)
-          trap 'rm -f "$key" "$known"' EXIT
-          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key"
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$known"
-          unset SSH_PRIVATE_KEY
-          chmod 600 "$key" "$known"
-          export SSH_IDENTITY_FILE=$key
-          export SSH_KNOWN_HOSTS_FILE=$known
-          deploy/preview/ci-verify.sh \
+          deploy/preview/with-ssh.sh deploy/preview/ci-verify.sh \
             "$GITHUB_WORKSPACE/preview-verify-out" \
             "$GITHUB_WORKSPACE/preview-verify-secret"
 

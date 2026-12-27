@@ -1,5 +1,5 @@
 [Unit]
-Description=Restore the firewall of the Whorlytail pull request preview servers
+Description=Restore the firewall of the Whorlytail preview servers
 Documentation=https://github.com/arieljbirnbaum/whorlytail/tree/master/deploy/preview
 
 # Something else on the host may delete the rules while instances run, such as nft flush ruleset.

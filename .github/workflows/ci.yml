@@ -776,7 +776,7 @@ jobs:
           deploy/storybook/check.sh
 
   # The pull request preview scripts against a real host: this runner, with its own systemd,
-  # nginx and SSH, and the server binary that core built.
+  # Caddy and SSH, and the server binary that core built. It starts as the host was with nginx.
   pull-request-previews:
     name: pull request previews
     needs:
@@ -791,6 +791,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: c00d84152f7cf09bc57f989bf236394eeebed429
+          path: previous
+          persist-credentials: false
+
       - name: Download server binary
         env:
           GH_TOKEN: ${{ github.token }}
@@ -799,4 +805,4 @@ jobs:
       - name: Check a whole pull request preview
         run: |
           chmod +x artifact/whorlytail-server
-          deploy/preview/pr/check-live.sh artifact/whorlytail-server
+          deploy/preview/pr/check-live.sh artifact/whorlytail-server previous

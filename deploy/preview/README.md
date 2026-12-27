@@ -48,8 +48,7 @@ tag stay unchanged.
 The shared preview API uses its own accounts database and tenants directory. It does not
 share production data. Mail on preview is isolated: `deploy/preview/config.yaml`
 uses `delivery.kind: log` and `appOrigin: https://whorlytail-preview.ailurid.app`.
-Preview deploys set `WHORLYTAIL_CONFIG_SOURCE` to that file so preview never
-requires `WHORLYTAIL_SMTP_PASSWORD` and never embeds production reset links.
+Preview deploys install that file, so preview never requires `WHORLYTAIL_SMTP_PASSWORD` and never embeds production reset links.
 
 ## Automatic pull request previews
 
@@ -91,11 +90,13 @@ edit its own migrations. That also ends the sessions of the previous push.
 
 [Close pull request preview](../../.github/workflows/close-pr-preview.yml) runs when
 a same-repo pull request closes. It removes the instance, its route, its data and its
-stored client, then publishes the site without it. It uses `pull_request_target`, so a
-pull request cannot change what it does, and it checks out only the default branch. GitHub
-may cancel it when another run for the same branch is waiting. A preview run therefore removes
-whatever belongs to closed pull requests when it deploys, or when its own pull request has closed or
-has a newer commit.
+stored client, then publishes the site without it. It waits for
+[Pull request closed](../../.github/workflows/pr-closed.yml), a run of the pull request that has no
+secrets and does nothing. The removal itself runs from the default branch, so a pull request cannot
+change what it does. GitHub starts no such run when the closed pull request conflicts with `master`,
+and may cancel one when another run for the same branch is waiting. Each of these runs, and each
+preview run that deploys or whose own pull request has closed or has a newer commit, therefore
+removes whatever belongs to any closed pull request.
 
 The job refuses unless the newest `pull_request` or `workflow_dispatch` CI run
 of that exact commit succeeded (`deploy/preview-green-checks-run.sh`). A push CI
@@ -135,15 +136,16 @@ shared preview API.
 
 | What | Where |
 | --- | --- |
-| Proxy | `whorlytail-preview-proxy.service`, nginx on `127.0.0.1:8711` |
+| Proxy | `whorlytail-preview-proxy.service`, Caddy on `127.0.0.1:8711` |
 | Shared preview server | `whorlytail-preview.service` on `127.0.0.1:8712` |
-| Instance of pull request N | `whorlytail-preview-pr@N.service` on `127.0.0.1:(18000 + N % 1000)` |
+| Instance of pull request N | `whorlytail-preview-pr@N.service` on a port of `127.0.0.1:18001` to `18050` |
 | Its binary, settings and databases | `/srv/whorlytail-preview/prs/pr-N/` |
 | Its data filesystem | `/srv/whorlytail-preview/prs/pr-N/data.img`, mounted at `data/` beside it |
-| Its environment file | `/etc/whorlytail-preview/prs/pr-N.env` |
-| Its route | `/etc/whorlytail-preview-proxy/routes/pr-N.conf` |
+| Its environment file, with its port | `/etc/whorlytail-preview/prs/pr-N.env` |
+| Its route | the empty file `/etc/whorlytail-preview-proxy/routes/pr-N.PORT` |
 | Its built client | `/srv/whorlytail-preview/sites/pr-N.tar.gz` |
-| Firewall for all instances | `whorlytail-preview-firewall.service` and its `.timer`, nftables table `inet whorlytail_preview` |
+| Scripts that the deploy account can run | `/usr/local/lib/whorlytail-preview/`, copies that belong to root |
+| Firewall for all preview servers | `whorlytail-preview-firewall.service` and its `.timer`, nftables table `inet whorlytail_preview` |
 | Log of instance N | `journalctl --namespace=+whorlytail-preview-prs -u whorlytail-preview-pr@N` |
 
 The unit has the hardening of the server's own unit and `MemoryMax=512M`. An instance sees only its
@@ -154,7 +156,7 @@ the demo account runs the pull request's binary too, under the same restrictions
 for at most 30 seconds.
 
 Instances run as `whorlytail-preview-pr`, a user that nothing else has. The firewall lets that user
-answer connections but not open any, so an instance cannot reach production on 8710, the shared
+and the shared preview's answer connections but not open any, so an instance cannot reach production on 8710, the shared
 preview, another instance or another host. An instance does not start unless the rules load. If
 something else on the host deletes them, `whorlytail-preview-firewall.timer` loads them again within
 about half a minute. Until then, running instances can open connections on the host's loopback address.
@@ -164,14 +166,30 @@ taken from the disk when it is deployed. Its temporary files are in memory and c
 `MemoryMax`. The logs of all instances share a journal of at most 64 MB, apart from the host's. A
 server binary or a built client over 128 MB is refused.
 
-At most 8 pull requests have an instance. A ninth deploy fails and names the ones that do, and so
-does one whose port another pull request already has.
+At most 8 pull requests have an instance. A ninth deploy fails and names the ones that do.
+
+A deploy gives a pull request the lowest port of the pool that no other instance has and nothing
+else listens on. The pull request keeps it across pushes until it is removed. The port in its
+environment file is the only record. That file is written first and deleted last, so a deploy or
+removal that was cut off keeps its port until the next one cleans up.
+
+The proxy's config never changes. For each request to `/r/pr-N/` it looks for the route file, and
+answers 404 when there is none, when its name has no port of the pool, or when nothing listens on
+that port. A deploy adds the file and a removal deletes it, so the next request sees the change,
+also on a connection that was already open, and no other request is interrupted. The proxy has no
+admin endpoint, runs as a user that exists only while it runs, and can use 256 MB of memory.
 
 The proxy removes `/r/pr-N` from the path and passes `Host`, `Origin`, `CF-Connecting-IP`,
 `X-Forwarded-Proto` and the CORS headers through. It has to rename the session cookie: browsers
 accept `__Host-session` only with `Path=/`, which every pull request would share. The browser
 gets `__Secure-whorlytail-pr-session` with `Path=/r/pr-N/`, and the server still receives
-`__Host-session`. No other cookie reaches the server.
+`__Host-session`. No other cookie reaches the server, and a session cookie sent twice does not
+either. From an instance's response, the proxy passes on only a well-formed session cookie, without a
+domain or another path.
+
+The shared preview's binary comes from a workflow too. It is confined in the same way: it can open no
+connection, use no Unix socket, listen only on 8712 and see nothing of production
+(`confine.conf`).
 
 ### What is not isolated
 
@@ -184,28 +202,37 @@ code you would not run beside the others:
 
 ### Prepare the host
 
-Run this once as root on the host, from a checkout of this repository, and again whenever
-`nginx.conf`, `pull-request-route.conf`, `firewall.nft`, `journald@whorlytail-preview-prs.conf` or a
-unit in `deploy/preview/pr/` changes. A deploy refuses when the host's copies differ.
+Run this as root on the host, from a checkout of `master`:
 
 ```sh
 sudo deploy/preview/pr/bootstrap-host.sh check
 sudo deploy/preview/pr/bootstrap-host.sh install
 ```
 
-`check` changes nothing. It prints the state of the services, free memory and disk, and the packages
-that `install` would add, or why the host is not ready. It refuses systemd before 259, the version
-this is tested with, because an older one may ignore part of the sandbox. The first `install` needs 4 GB free on `/srv`, which is what 8 instances
-can take. Do not run Deploy preview server during an `install`; pull request previews wait for it.
+Run `install` again whenever a file in `library_sources` of `deploy/preview/pr/layout.sh` changes.
+Until then every preview workflow stops with "the preview scripts on this host differ from the ones
+of this commit" and changes nothing. Previews that are already deployed keep running.
 
-`install` installs nginx and nftables from Ubuntu's packages, with the packaged `nginx.service`
-masked and `nftables.service` left disabled. It adds the instances' user, loads the firewall, moves
-the shared preview server from port 8711 to 8712, and starts the proxy on 8711. The firewall rules
-apply only to the instances' user. It refuses when apt would upgrade or remove another package. The
-Cloudflare tunnel keeps its ingress. The preview API is away for a few seconds during the first run.
-When a step fails or the script is interrupted, it puts back what was running: the previous proxy,
-or the shared preview on 8711. Production is not touched. After a loss of power, run `install`
-again.
+`check` changes nothing. It prints the state of the services, free memory and disk, the instances
+that get another port, and the packages that `install` would add, or why the host is not ready. It
+refuses systemd before 259, the version this is tested with, because an older one may ignore part of
+the sandbox. The first `install` needs 5 GB free on `/srv`, which is what 8 instances and 4 uploads at
+once can take.
+
+`install` needs a shared preview server that is already there. It
+
+- installs Caddy and nftables from Ubuntu's packages, with the packaged Caddy services masked and
+  `nftables.service` left disabled. It refuses when apt would upgrade or remove another package.
+- adds the instances' user and the deploy account, and copies the scripts to
+  `/usr/local/lib/whorlytail-preview/`.
+- loads the firewall, moves the shared preview server from port 8711 to 8712, and starts the proxy on
+  8711. The Cloudflare tunnel keeps its ingress. The preview API is away for a few seconds.
+
+On a host that still has the nginx proxy, it also gives each instance a port of the pool, keeps their
+databases, and removes nginx if the previous `install` added it.
+
+When a step fails or the script is interrupted, it puts back what was there, including nginx and the
+old ports. After a loss of power, run `install` again. Production is not touched.
 
 To take all of it back:
 
@@ -213,14 +240,38 @@ To take all of it back:
 sudo deploy/preview/pr/bootstrap-host.sh undo
 ```
 
-`undo` removes every pull request instance and stored client, returns the shared preview to 8711,
-and removes the proxy, the firewall, the units, the instances' user and journal, and the packages
-that `install` added. It stops at the first instance it cannot remove, before it changes the shared
-preview. Disable the Preview pull request workflow first, because its next run would fail.
+`undo` returns the host to what it was before it had any proxy: the shared preview alone, on 8711. It
+removes every pull request instance and stored client, the proxy, the firewall, the units, the
+scripts, the deploy account with its key, the instances' user and journal, and the packages that
+`install` added. It does not bring back nginx. For that, run `undo`, and then `install` from a checkout
+of commit `c00d84152f7cf09bc57f989bf236394eeebed429`, which starts without instances. `undo` stops at
+the first instance it cannot remove, before it changes the shared preview. Disable the Preview pull
+request workflow first, because its next run would fail.
+
+### The deploy account
+
+Workflows log in as `whorlytail-preview-deploy`. Its key opens no shell, terminal, file transfer or
+port forwarding. sshd runs `ssh-gateway.sh` for every connection, which accepts one line of plain
+words and passes it to `preview-host.sh`, the only program that the account may run with `sudo`. That
+one knows a fixed list of commands and checks every argument and upload again. All of these files belong
+to root, and nothing that the account sends is run as root: a server binary runs only as its preview
+user, inside the sandbox above.
+
+The account can change every preview, including the shared one and its accounts. It cannot reach
+production.
+
+To let a key in, make a new pair where the key will be kept, and send the host only the public half:
+
+```sh
+sudo deploy/preview/pr/bootstrap-host.sh authorize < whorlytail-preview-deploy.pub
+```
+
+It replaces the key that was there before, so the same command also changes the key. It refuses a key
+that another account of the host already accepts.
 
 ### Deploy or remove one by hand
 
-With the `SSH_*` variables that the fixture scripts use:
+With the `SSH_*` variables described under [Fixture scripts](#fixture-scripts):
 
 ```sh
 deploy/preview/pr/run-on-host.sh deploy 42 shared
@@ -231,6 +282,8 @@ deploy/preview/pr/run-on-host.sh remove 42
 `shared` runs a copy of the shared preview's binary and settings, which may be older than
 `master`. To run the binary of a CI artifact instead, as the workflow does, replace `shared`
 with the artifact directory and a settings file: `deploy 42 artifact deploy/preview/config.yaml`.
+As root on the host, `/usr/local/lib/whorlytail-preview/preview-host.sh` takes the same commands,
+without `ssh`.
 
 ## What to dispatch
 
@@ -241,7 +294,7 @@ fallback.
 | --- | --- | --- | --- |
 | [Preview pull request](../../.github/workflows/preview-pr.yml) | `preview` | pull request head after green CI | Same-repo only. Deploys the pull request's own API at `/r/pr-<number>/` and publishes `/r/pr-<number>/app/`. Comments on the pull request. |
 | [Close pull request preview](../../.github/workflows/close-pr-preview.yml) | `preview` | closed pull request | Same-repo only. Removes both. |
-| [Deploy preview server](../../.github/workflows/deploy-preview.yml) | `preview` | any | Input `mode=deploy` installs the CI arm64 binary for that commit on the preview service paths. Input `mode=verify` runs the same seed + cookie check as Verify preview. Does not move the `production` tag. |
+| [Deploy preview server](../../.github/workflows/deploy-preview.yml) | `preview` | any | Input `mode=deploy` installs the CI arm64 binary for that commit as the shared preview. The commit must have the same host scripts as the last `install`. Input `mode=verify` runs the same seed + cookie check as Verify preview. Does not move the `production` tag. |
 | [Publish site preview](../../.github/workflows/publish-preview.yml) | `preview` | any | Builds the client at `/r/<slug>/app/` with the preview `apiOrigin` / `serverName`, uploads it beside the open pull requests to the Pages preview branch. Leaves production Pages unchanged. |
 | [Verify preview](../../.github/workflows/verify-preview.yml) | `preview` | any | Deletes `demo` if present, seeds and cookie-proves on the host against `http://127.0.0.1:8711` (avoids Cloudflare 1010 from Actions egress), uploads a JSON report plus a short-lived password artifact for SPA screenshots elsewhere. Does not deploy. |
 
@@ -279,44 +332,32 @@ Do not put the password in the repository, a ticket, or a log.
 
 ## GitHub Environment `preview`
 
-The `preview` environment is separate from `server`. Reuse
-`deploy/server/deploy.sh` and `deploy/site/publish.sh`; only the variable values
-differ. Fixture scripts (`issue-invite.sh`, `delete-account.sh`, …) read
-`SSH_*`, `SERVICE_USER`, `ENV_FILE`, and `BINARY_PATH` from the environment; they
-do not hard-code paths.
-
-Live layout on `bluepine`:
+The `preview` environment is separate from `server`, and its key belongs to another account of the
+host. `deploy/server/deploy.sh` is only for production. The names and paths of the shared preview are in
+`deploy/preview/pr/layout.sh`, not in variables.
 
 | Variable | Value |
 | --- | --- |
-| `SERVICE_USER` / `SERVICE_GROUP` | `whorlytail-preview` (system account, no login shell) |
-| `SERVICE_NAME` | `whorlytail-preview` |
-| `SYSTEMD_UNIT` | `/etc/systemd/system/whorlytail-preview.service` |
-| `APP_DIR` | `/srv/whorlytail-preview/app` |
-| `BIN_DIR` / `BINARY_PATH` | `/srv/whorlytail-preview/app/bin` / `…/whorlytail-server` |
-| `WHORLYTAIL_CONFIG` | `/srv/whorlytail-preview/app/config.yaml` (content from `deploy/preview/config.yaml` via `WHORLYTAIL_CONFIG_SOURCE`) |
-| `ENV_DIR` / `ENV_FILE` | `/etc/whorlytail-preview` / `…/server.env` |
-| `WHORLYTAIL_ACCOUNTS_DB` | `/srv/whorlytail-preview/data/accounts.sqlite` |
-| `WHORLYTAIL_TENANTS_DIR` | `/srv/whorlytail-preview/data/tenants` |
-| `SERVICE_REQUIRES` / `SERVICE_AFTER` | `local-fs.target` (preview data is on the `/srv` ext4 disk) |
-| `SERVICE_REQUIRES_MOUNTS` | `/srv/whorlytail-preview/app /srv/whorlytail-preview/data` |
-| `SERVICE_READ_WRITE_PATHS` | `/srv/whorlytail-preview/data` |
-| `WHORLYTAIL_PORT` | `8712` (the proxy has `8711`; a deploy keeps the port already in `ENV_FILE`) |
+| `SSH_HOST` / `SSH_PORT` / `SSH_KNOWN_HOSTS` | The host, as for `server` |
+| `SSH_USER` | `whorlytail-preview-deploy` |
 | `WHORLYTAIL_SERVER_NAME` | `whorlytail-preview.ailurid.app` |
-| `WHORLYTAIL_ALLOWED_ORIGIN` | `https://whorlytail-preview.ailurid.app` |
-| `WHORLYTAIL_API_ORIGIN` | `https://whorlytail-api-preview.ailurid.app` (site publish) |
+| `WHORLYTAIL_API_ORIGIN` | `https://whorlytail-api-preview.ailurid.app` |
 | `CLOUDFLARE_PAGES_PREVIEW_BRANCH` | `preview` |
 
-Also set: `SSH_*`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PAGES_PROJECT`, and secrets
-`SSH_PRIVATE_KEY` / `CLOUDFLARE_API_TOKEN` (same Pages permission as production).
-Optional secret `DEMO_PASSWORD` is the stable preview login for `demo`.
-`SERVER_GLIBC` stays a repository variable, shared with production. The preview
-service user must not be able to read production data or `/etc/whorlytail/server.env`.
+Also set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_PAGES_PROJECT`, and the secrets `SSH_PRIVATE_KEY`, the
+[deploy account](#the-deploy-account)'s own key, and `CLOUDFLARE_API_TOKEN` (same Pages permission as
+production). Optional secret `DEMO_PASSWORD` is the stable preview login for `demo`.
+`SERVER_GLIBC` stays a repository variable, shared with production.
 
 Limit the environment's deployment branches to `master`. Without that limit, a workflow file on any
-branch of this repository can ask for these secrets, and `SSH_USER` can use `sudo` on the host that
-also runs production. The automatic workflows run on `master` and keep working. The dispatched ones
-then accept only `master`.
+branch of this repository can ask for these secrets. The automatic workflows run on `master` and keep
+working. The dispatched ones then accept only `master`.
+
+The shared preview's settings are in `/etc/whorlytail-preview/server.env` on the host, with the names
+from `deploy/server/server.env.template`. A deploy does not change them. When the template gets a new
+name, add it there before the next `install`, which refuses without it. To set up a new preview host,
+create the user `whorlytail-preview`, install the first server with `deploy/server/deploy.sh` and the
+paths in `layout.sh` as an administrator, and then run `install`.
 
 ## Cloudflare and DNS (operator)
 
@@ -334,8 +375,8 @@ Production API stays on `:8710`. Open the client at
 
 ## Fixture scripts
 
-Helpers under this directory talk to the preview API or the preview host. They do
-not touch production paths unless the environment points there by mistake.
+Helpers under this directory talk to the preview API or the preview host. On the host they can do
+only what the deploy account can.
 
 | Script | What |
 | --- | --- |
@@ -345,16 +386,15 @@ not touch production paths unless the environment points there by mistake.
 | `classify-server-paths.sh` | Print whether a pull request diff changes the server. |
 | `with-ssh.sh` | Run one command with the SSH key in a temporary file. |
 | `pr/bootstrap-host.sh` | Check or prepare the host for pull request instances, or undo that. Runs on the host as root. |
-| `pr/run-on-host.sh` | Deploy, remove, list, or invite to pull request instances, and store or collect built clients. |
-| `pr/seed-instance.sh` | Create `demo` with the sample data on one pull request's instance. |
+| `pr/run-on-host.sh` | Send one command to the host over SSH: deploy, remove, list, invite, seed, and store or collect built clients. |
+| `pr/preview-host.sh` | Run that command on the host, as root. Lists all commands at its top. |
+| `pr/ssh-gateway.sh` | The only thing that the deploy account's key can start. |
 | `pr/remove-closed.sh` | Remove the instances and stored clients of pull requests that are not open. |
 | `pr/publish-sites.sh` | Upload the preview site with every stored client. |
+| `pr/check-proxy.py` | Run the proxy's config against stand-ins: routes, cookies, streaming, and route changes under load. |
 | `pr/check-live.sh` | Run all of it against a disposable machine. CI's pull request previews job runs this. |
-| `issue-invite.sh` | SSH to the host, run `whorlytail-server issue-invite` as the preview service user, print one invite code. |
 | `seed-fixtures.py` | Sign up with `deliverSessionAs: "token"` and load the year-scale demo dataset. Accepts `https://…` or on-host `http://127.0.0.1[:port]`. |
-| `seed-demo.sh` | `issue-invite.sh` plus local `seed-fixtures.py` against a public API origin. Password on stdin; invite is not printed. |
-| `seed-demo-on-host.sh` | Run `seed-fixtures.py` on the host against a loopback API. Invite and password on stdin. |
-| `delete-account.sh` | SSH `delete-account USERNAME --confirm` on the preview service. |
+| `seed-demo.sh` | An invite from the host plus local `seed-fixtures.py` against a public API origin. Password on stdin; invite is not printed. |
 | `verify-cookie-localhost.py` | Cookie log-in wire proof against loopback (`deliverSessionAs: "cookie"`, `__Host-session`, authenticated `/query`). Password on stdin. |
 | `verify-cookie-login.mjs` | Playwright cookie log-in against a live site/API (for agents that can pass Cloudflare). Password on stdin; writes screenshots. |
 | `ci-verify.sh` | Idempotent delete of `demo`, on-host seed, loopback cookie proof; writes report + password file for a separate SPA screenshot step. Uses `DEMO_PASSWORD` when set. |
@@ -362,8 +402,8 @@ not touch production paths unless the environment points there by mistake.
 | `check-seed-live.sh` | Start a throwaway local server and run `seed-fixtures.py` against it. CI's core job runs this after the server build. |
 | `check.sh` | Local refusals only; no SSH and no network. |
 
-Export the same SSH and service variables the preview deploy uses (or write them
-into a root-only local env file you source). Example seed:
+Export `SSH_HOST`, `SSH_USER`, `SSH_PORT`, and the files `SSH_IDENTITY_FILE` and
+`SSH_KNOWN_HOSTS_FILE`. Example seed:
 
 ```sh
 printf '%s\n' "$PASSWORD" | deploy/preview/seed-demo.sh \
@@ -379,7 +419,7 @@ chat, or logs. `seed-fixtures.py` prints only non-secret summary counts.
 To rebuild fixtures for the same username, delete the account first:
 
 ```sh
-deploy/preview/delete-account.sh demo
+deploy/preview/pr/run-on-host.sh delete-account demo
 ```
 
 ## Local check
