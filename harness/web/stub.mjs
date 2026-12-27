@@ -16,6 +16,8 @@ const serverName = requiredEnv("SERVER_NAME");
 const cert = readFileSync(requiredEnv("CERT"));
 const key = readFileSync(requiredEnv("KEY"));
 const staticDir = process.env.STATIC_DIR;
+const previewStaticDir = process.env.PREVIEW_STATIC_DIR;
+const PREVIEW_BASE = "/r/pr-0/app";
 const configOverride = readConfigOverride();
 const sessionMaxAge = 30 * 24 * 60 * 60;
 const maxBody = 1_048_576;
@@ -141,7 +143,14 @@ async function handle(req, res, arrivedMs) {
     return;
   }
   if (req.method === "GET" && (path === "/app" || path.startsWith("/app/"))) {
-    serveAppStatic(res, path, staticDir, false);
+    serveAppStatic(res, path, "/app", staticDir, false);
+    return;
+  }
+  if (
+    req.method === "GET" &&
+    (path === PREVIEW_BASE || path.startsWith(`${PREVIEW_BASE}/`))
+  ) {
+    serveAppStatic(res, path, PREVIEW_BASE, previewStaticDir, false);
     return;
   }
   if (req.method === "POST" && (path === "/rpc" || path === "/query")) {

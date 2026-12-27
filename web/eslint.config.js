@@ -48,7 +48,13 @@ const standardsRules = {
 
 export default defineConfig(
   {
-    ignores: ["dist/**", "node_modules/**", "package-lock.json", "coverage/**"],
+    ignores: [
+      "dist/**",
+      "dist-preview/**",
+      "node_modules/**",
+      "package-lock.json",
+      "coverage/**",
+    ],
   },
   {
     files: ["**/*.{ts,tsx,mts,cts}"],

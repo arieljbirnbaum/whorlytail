@@ -1,4 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
+import { SEED } from "../../src/preview/seed.ts";
+import { PREVIEW_PATH } from "./builds.ts";
 import { boxOf, referenceY } from "./calendar-geometry.ts";
 
 const nowButton = (page: Page) => page.getByRole("button", { name: /^Now · / });
@@ -9,7 +11,7 @@ const MORNING = new Date("2026-12-27T10:00:00");
 
 async function openCalendar(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
   await expect(caliper(page)).toHaveAttribute("data-latch", "open");
   await expect(nowButton(page)).toBeVisible();
 }
@@ -87,8 +89,8 @@ test("horizontal pan and zoom keep the latch", async ({ page }) => {
   await page.clock.setFixedTime(MORNING);
   await openCalendar(page);
   await latch(page);
-  const header = page.locator('[data-track-header="track-studio-day"]');
-  const card = page.locator('[data-cycle-card="cycle-this-week"]');
+  const header = page.locator(`[data-track-header="${SEED.tracks.studioDay}"]`);
+  const card = page.locator(`[data-cycle-card="${SEED.cycles.thisWeek}"]`);
   const before = await boxOf(header);
 
   await page.mouse.move(1_100, 600);
@@ -166,7 +168,7 @@ test("the latched view follows live time", async ({ page }) => {
   await nowButton(page).click();
   await page.clock.runFor(1_000);
   await expect(caliper(page)).toHaveAttribute("data-latch", "latched");
-  const card = page.locator('[data-cycle-card="cycle-this-week"]');
+  const card = page.locator(`[data-cycle-card="${SEED.cycles.thisWeek}"]`);
   const before = await boxOf(card);
   await page.clock.runFor(4 * 3_600_000);
   await expect(nowButton(page)).toHaveText(/^Now · 14:0\d$/);

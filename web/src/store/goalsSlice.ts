@@ -1,18 +1,14 @@
-import { createEntityAdapter, createSlice } from "@reduxjs/toolkit";
+import { createEntityAdapter } from "@reduxjs/toolkit";
 import type { Goal } from "../domain/types.ts";
+import { hydratedReducer } from "./hydration.ts";
 
-export const goalsAdapter = createEntityAdapter<Goal, string>({
+const goalsAdapter = createEntityAdapter<Goal, string>({
   selectId: (goal) => goal.goal,
 });
 
-export const goalsSlice = createSlice({
-  name: "goals",
-  initialState: goalsAdapter.getInitialState(),
-  reducers: {
-    goalsHydrated: goalsAdapter.setAll,
-  },
-});
-
-export const { goalsHydrated } = goalsSlice.actions;
+export const goalsReducer = hydratedReducer(
+  goalsAdapter,
+  (workspace) => workspace.goals,
+);
 
 export const goalSelectors = goalsAdapter.getSelectors();

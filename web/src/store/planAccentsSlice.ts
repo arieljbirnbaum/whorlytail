@@ -1,21 +1,14 @@
-import { createEntityAdapter, createSlice } from "@reduxjs/toolkit";
+import { createEntityAdapter } from "@reduxjs/toolkit";
 import type { PlanAccentAssignment } from "../domain/types.ts";
+import { hydratedReducer } from "./hydration.ts";
 
-export const planAccentsAdapter = createEntityAdapter<
-  PlanAccentAssignment,
-  string
->({
+const planAccentsAdapter = createEntityAdapter<PlanAccentAssignment, string>({
   selectId: (entry) => entry.plan,
 });
 
-export const planAccentsSlice = createSlice({
-  name: "planAccents",
-  initialState: planAccentsAdapter.getInitialState(),
-  reducers: {
-    planAccentsHydrated: planAccentsAdapter.setAll,
-  },
-});
-
-export const { planAccentsHydrated } = planAccentsSlice.actions;
+export const planAccentsReducer = hydratedReducer(
+  planAccentsAdapter,
+  (workspace) => workspace.planAccents,
+);
 
 export const planAccentSelectors = planAccentsAdapter.getSelectors();

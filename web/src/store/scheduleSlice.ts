@@ -1,18 +1,14 @@
-import { createEntityAdapter, createSlice } from "@reduxjs/toolkit";
+import { createEntityAdapter } from "@reduxjs/toolkit";
 import type { SchedulePlacement } from "../domain/types.ts";
+import { hydratedReducer } from "./hydration.ts";
 
-export const scheduleAdapter = createEntityAdapter<SchedulePlacement, string>({
+const scheduleAdapter = createEntityAdapter<SchedulePlacement, string>({
   selectId: (entry) => entry.goal,
 });
 
-export const scheduleSlice = createSlice({
-  name: "schedule",
-  initialState: scheduleAdapter.getInitialState(),
-  reducers: {
-    scheduleHydrated: scheduleAdapter.setAll,
-  },
-});
-
-export const { scheduleHydrated } = scheduleSlice.actions;
+export const scheduleReducer = hydratedReducer(
+  scheduleAdapter,
+  (workspace) => workspace.schedule,
+);
 
 export const scheduleSelectors = scheduleAdapter.getSelectors();

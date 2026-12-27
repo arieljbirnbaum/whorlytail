@@ -1,9 +1,11 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 
 const webRoot = path.dirname(fileURLToPath(import.meta.url));
+const previewSources = path.resolve(webRoot, "src/preview");
+const PREVIEW_BASE = /^\/r\/pr-\d+\/app\/$/;
 
 function webBase(command: "serve" | "build"): string {
   const value = process.env.WHORLYTAIL_WEB_BASE;
@@ -19,16 +21,39 @@ function webBase(command: "serve" | "build"): string {
   return "/";
 }
 
-export default defineConfig(({ command }) => ({
-  base: webBase(command),
-  plugins: [react()],
-  server: {
-    fs: {
-      allow: [webRoot, path.resolve(webRoot, "..")],
+/** Fails a build that would ship simulated data outside a preview. */
+function forbidPreviewSources(): Plugin {
+  return {
+    name: "whorlytail-forbid-preview-sources",
+    generateBundle(_options, bundle) {
+      for (const output of Object.values(bundle)) {
+        const leaked =
+          output.type === "chunk"
+            ? output.moduleIds.find((id) => id.startsWith(previewSources))
+            : undefined;
+        if (leaked !== undefined) {
+          this.error(`${leaked} belongs only in a pull request preview`);
+        }
+      }
     },
-  },
-  build: {
-    outDir: "dist",
-    emptyOutDir: true,
-  },
-}));
+  };
+}
+
+export default defineConfig(({ command }) => {
+  const base = webBase(command);
+  const isPreview = PREVIEW_BASE.test(base);
+  return {
+    base,
+    define: { __SIMULATED_SERVER__: JSON.stringify(isPreview) },
+    plugins: [react(), ...(isPreview ? [] : [forbidPreviewSources()])],
+    server: {
+      fs: {
+        allow: [webRoot, path.resolve(webRoot, "..")],
+      },
+    },
+    build: {
+      outDir: "dist",
+      emptyOutDir: true,
+    },
+  };
+});

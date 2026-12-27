@@ -1,4 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
+import { SEED } from "../../src/preview/seed.ts";
+import { PREVIEW_PATH } from "./builds.ts";
 
 function cardLods(page: Page): Promise<(string | undefined)[]> {
   return page
@@ -23,7 +25,7 @@ test("calendar paints now, tracks, and cycle cards without console errors", asyn
     }
   });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
   await expect(page.getByText("Whorlytail")).toBeVisible();
   await expect(page.locator("[data-track-header]")).toHaveCount(5);
   await expect(page.locator("[data-cycle-card]").first()).toBeVisible();
@@ -38,7 +40,7 @@ test("the now pill rides the line, clamps to an edge, and jumps back", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
   const hud = page.locator(".wt-now-hud");
   const pill = page.locator(".wt-now-pill");
   const arrow = page.locator(".wt-now-arrow");
@@ -84,7 +86,7 @@ test("tracks run coarse to fine with equal cards and a mobile peek", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
   await expect(page.locator(".wt-track-scale")).toHaveText([
     "Quarters",
     "Months",
@@ -101,16 +103,16 @@ test("tracks run coarse to fine with equal cards and a mobile peek", async ({
 
   await page.setViewportSize({ width: 375, height: 812 });
   await page.reload();
-  const days = page.locator('[data-track-header="track-studio-day"]');
+  const days = page.locator(`[data-track-header="${SEED.tracks.studioDay}"]`);
   await expect(days).toBeInViewport({ ratio: 1 });
   await expect(
-    page.locator('[data-track-header="track-studio-week"]'),
+    page.locator(`[data-track-header="${SEED.tracks.studioWeek}"]`),
   ).toBeInViewport();
 });
 
 test("mobile viewport keeps the calendar usable", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
   await expect(page.locator(".wt-calendar")).toBeVisible();
   await expect(page.locator("[data-track-header]").first()).toBeVisible();
 });
@@ -120,7 +122,7 @@ test("clock ticks and now pill changes keep each card's level of detail", async 
 }) => {
   await page.clock.install();
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
   await expect(page.locator("[data-cycle-card]").first()).toBeVisible();
   const box = await page.locator(".wt-calendar").boundingBox();
   if (box === null) {
@@ -145,8 +147,8 @@ test("the first view fits three cycles to the styled calendar", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/app/");
-  const card = page.locator('[data-cycle-card="cycle-this-week"]');
+  await page.goto(PREVIEW_PATH);
+  const card = page.locator(`[data-cycle-card="${SEED.cycles.thisWeek}"]`);
   await expect(card).toHaveAttribute("data-lod", "full");
   const host = await page.locator(".wt-calendar").boundingBox();
   const box = await card.boundingBox();
@@ -158,7 +160,7 @@ test("the first view fits three cycles to the styled calendar", async ({
 
 test("the now line paints above cards and below headers", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
   await expect(page.locator(".wt-now-line")).toHaveAttribute("points", /\d/);
   const layers = await page.evaluate(() =>
     [".wt-cycle-overlay", ".wt-now-overlay", ".wt-track-headers"].map(
@@ -177,8 +179,8 @@ test("the now line paints above cards and below headers", async ({ page }) => {
 
 test("dragging from a card pans the calendar", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/app/");
-  const card = page.locator('[data-cycle-card="cycle-this-week"]');
+  await page.goto(PREVIEW_PATH);
+  const card = page.locator(`[data-cycle-card="${SEED.cycles.thisWeek}"]`);
   const before = await card.boundingBox();
   if (before === null) {
     throw new Error("card has no box");
@@ -202,7 +204,7 @@ test("the now pill says less as the track under it gets coarser", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
   const hud = page.locator(".wt-now-hud");
   const pill = page.locator(".wt-now-pill");
   await expect(pill).toHaveText(/^Now · \d{2}:\d{2}$/);
@@ -272,8 +274,8 @@ test("card text is never sliced at any zoom", async ({ page }) => {
     { width: 1440, height: 900 },
   ]) {
     await page.setViewportSize(viewport);
-    await page.goto("/app/");
-    const card = page.locator('[data-cycle-card="cycle-today"]');
+    await page.goto(PREVIEW_PATH);
+    const card = page.locator(`[data-cycle-card="${SEED.cycles.today}"]`);
     await expect(card).toHaveAttribute("data-lod", "full");
     await page.mouse.move(viewport.width / 2, viewport.height / 2);
     const seen = new Set<string | undefined>();

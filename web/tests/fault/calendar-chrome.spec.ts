@@ -1,4 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
+import { SEED } from "../../src/preview/seed.ts";
+import { PREVIEW_PATH } from "./builds.ts";
 import { boxOf, referenceY } from "./calendar-geometry.ts";
 
 const LANDSCAPE = { width: 812, height: 375 };
@@ -31,7 +33,7 @@ test("a short viewport gives the calendar the top bar's height", async ({
   page,
 }) => {
   await page.setViewportSize(LANDSCAPE);
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
   await expect(chromeToggle(page)).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByText("Whorlytail")).toBeHidden();
   const host = await boxOf(page.locator(".wt-calendar"));
@@ -48,7 +50,7 @@ test("a short viewport gives the calendar the top bar's height", async ({
 
 test("the corner mark toggles the full chrome", async ({ page }) => {
   await page.setViewportSize(LANDSCAPE);
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
   await page.locator(".wt-now-hud").click();
   await chromeToggle(page).click();
   await expect(chromeToggle(page)).toHaveAttribute("aria-expanded", "true");
@@ -80,7 +82,8 @@ test("the mark's touch target reaches below the slim headers", async ({
   page,
 }) => {
   await page.setViewportSize(LANDSCAPE);
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
+  await expect(chromeToggle(page)).toBeVisible();
   await page.mouse.click(22, 40);
   await expect(chromeToggle(page)).toHaveAttribute("aria-expanded", "true");
 });
@@ -89,7 +92,7 @@ test("taller viewports keep the full chrome without a toggle", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 812, height: 500 });
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
   await expect(chromeToggle(page)).toBeVisible();
   await page.setViewportSize({ width: 812, height: 501 });
   await expect(chromeToggle(page)).toHaveCount(0);
@@ -101,7 +104,7 @@ test("the bar is collapsed again after a turn to portrait and back", async ({
   page,
 }) => {
   await page.setViewportSize(LANDSCAPE);
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
   await chromeToggle(page).click();
   await expect(chromeToggle(page)).toHaveAttribute("aria-expanded", "true");
   await page.setViewportSize({ width: 375, height: 812 });
@@ -114,8 +117,10 @@ test("a header stays at the left edge until its track has left", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/app/");
-  const first = page.locator('[data-track-header="track-atlas-quarter"]');
+  await page.goto(PREVIEW_PATH);
+  const first = page.locator(
+    `[data-track-header="${SEED.tracks.atlasQuarter}"]`,
+  );
   await expect(first).toBeVisible();
   const card = page.locator("[data-cycle-card]").first();
   await expect(card).toBeVisible();
