@@ -7,12 +7,13 @@ import type {
   WorldPoint,
 } from "./types.ts";
 
-export const SCALE_ZOOM_MIN = 0.7;
-export const SCALE_ZOOM_MAX = 2.8;
+export const SCALE_ZOOM_MIN = 0.47;
+export const SCALE_ZOOM_MAX = 1.87;
 export const TIME_ZOOM_MIN = 24;
 export const TIME_ZOOM_MAX = 12_000;
 export const PINCH_AXIS_GUARD_PX = 12;
 const INITIAL_VISIBLE_CYCLES = 3;
+const INITIAL_EDGE_PX = 12;
 
 export type GestureKind = "idle" | "pan" | "pinch" | "animate";
 
@@ -41,13 +42,16 @@ export type PanLock = {
   readonly world: WorldPoint;
 };
 
+/** Zoom at the last separation, before clamping to the camera's range. */
+type PinchAxis = {
+  readonly separation: number;
+  readonly zoom: number;
+};
+
 export type PinchLock = {
-  readonly first: PanLock;
-  readonly second: PanLock;
   readonly midpoint: PanLock;
-  readonly startDistanceX: number;
-  readonly startDistanceY: number;
-  readonly startCamera: Camera;
+  readonly x: PinchAxis;
+  readonly y: PinchAxis;
 };
 
 export function clampScaleZoom(zoom: number): number {
@@ -94,29 +98,37 @@ export function lockPinch(
     y: (first.y + second.y) / 2,
   };
   return {
-    first: lockPointer(first, camera, layout, viewport),
-    second: lockPointer(second, camera, layout, viewport),
     midpoint: lockPointer(midpoint, camera, layout, viewport),
-    startDistanceX: second.x - first.x,
-    startDistanceY: second.y - first.y,
-    startCamera: camera,
+    x: { separation: Math.abs(second.x - first.x), zoom: camera.zs },
+    y: { separation: Math.abs(second.y - first.y), zoom: camera.zt },
   };
 }
 
-function pinchZoom(
-  start: number,
-  current: number,
-  startZoom: number,
-  heldZoom: number,
-  clamp: (value: number) => number,
-): number {
+/**
+ * Zoom holds while either separation is inside the guard, so the first move
+ * after leaving it scales from the held zoom. The zoom stays unclamped so that
+ * pinching past a limit and back returns to where the gesture started.
+ */
+function movePinchAxis(axis: PinchAxis, separation: number): PinchAxis {
   if (
-    Math.abs(start) < PINCH_AXIS_GUARD_PX ||
-    Math.abs(current) < PINCH_AXIS_GUARD_PX
+    axis.separation < PINCH_AXIS_GUARD_PX ||
+    separation < PINCH_AXIS_GUARD_PX
   ) {
-    return heldZoom;
+    return { separation, zoom: axis.zoom };
   }
-  return clamp(startZoom * (Math.abs(current) / Math.abs(start)));
+  return { separation, zoom: axis.zoom * (separation / axis.separation) };
+}
+
+export function movePinch(
+  lock: PinchLock,
+  first: ScreenPoint,
+  second: ScreenPoint,
+): PinchLock {
+  return {
+    midpoint: lock.midpoint,
+    x: movePinchAxis(lock.x, Math.abs(second.x - first.x)),
+    y: movePinchAxis(lock.y, Math.abs(second.y - first.y)),
+  };
 }
 
 export function cameraAfterPinch(
@@ -126,23 +138,11 @@ export function cameraAfterPinch(
   camera: Camera,
   viewport: Viewport,
 ): Camera {
-  const distanceX = second.x - first.x;
-  const distanceY = second.y - first.y;
-  const zs = pinchZoom(
-    lock.startDistanceX,
-    distanceX,
-    lock.startCamera.zs,
-    camera.zs,
-    clampScaleZoom,
-  );
-  const zt = pinchZoom(
-    lock.startDistanceY,
-    distanceY,
-    lock.startCamera.zt,
-    camera.zt,
-    clampTimeZoom,
-  );
-  const zoomed: Camera = { ...camera, zs, zt };
+  const zoomed: Camera = {
+    ...camera,
+    zs: clampScaleZoom(lock.x.zoom),
+    zt: clampTimeZoom(lock.y.zoom),
+  };
   const midpoint: ScreenPoint = {
     x: (first.x + second.x) / 2,
     y: (first.y + second.y) / 2,
@@ -205,8 +205,11 @@ export function cameraCenteredOnNow(
   const strip = layout.contentMax - layout.contentMin;
   const fittedWidth = strip * camera.zs;
   let contentAtCenter = (layout.contentMin + layout.contentMax) / 2;
-  if (fittedWidth > viewport.width - 24) {
-    contentAtCenter = layout.contentMin - (12 - viewport.centerX) / camera.zs;
+  if (fittedWidth > viewport.width - 2 * INITIAL_EDGE_PX) {
+    // Tracks run coarse to fine, so the right end frames the finest track.
+    contentAtCenter =
+      layout.contentMax -
+      (viewport.width - INITIAL_EDGE_PX - viewport.centerX) / camera.zs;
   }
   return { ...camera, x0: contentAtCenter, t0: nowMs };
 }

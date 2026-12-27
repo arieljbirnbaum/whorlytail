@@ -1,8 +1,7 @@
-export function NowArrow(props: { readonly direction: "up" | "down" }) {
+export function NowArrow() {
   return (
     <svg
       className="wt-now-arrow"
-      data-dir={props.direction}
       viewBox="0 0 16 16"
       width="22"
       height="22"

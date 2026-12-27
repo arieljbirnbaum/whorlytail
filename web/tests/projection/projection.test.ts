@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { placeNowPill } from "../../src/calendar/nowPill.ts";
 import { cycleScreenRect } from "../../src/calendar/paintCalendar.ts";
 import { railWidth } from "../../src/calendar/rail.ts";
 import { formatTick, startOfTick } from "../../src/calendar/ticks.ts";
-import type { CameraSnapshot } from "../../src/camera/CameraController.ts";
+import {
+  CameraController,
+  type CameraSnapshot,
+} from "../../src/camera/CameraController.ts";
 import {
   DAY_MS,
   MONTH_MS,
@@ -15,8 +19,11 @@ import {
   cameraAfterPan,
   cameraAfterPinch,
   cameraAfterWheelPan,
+  cameraCenteredOnNow,
+  initialZooms,
   lockPinch,
   lockPointer,
+  movePinch,
   wheelIntent,
 } from "../../src/projection/gestures.ts";
 import {
@@ -42,10 +49,10 @@ import {
 import type { Camera, IdealizedCamera } from "../../src/projection/types.ts";
 
 const layout = buildScaleLayout([
-  { id: "day", scale: "day", order: 0 },
-  { id: "week", scale: "week", order: 1 },
-  { id: "month", scale: "month", order: 2 },
-  { id: "quarter", scale: "quarter", order: 3 },
+  { id: "quarter", scale: "quarter", order: 0 },
+  { id: "month", scale: "month", order: 1 },
+  { id: "week", scale: "week", order: 2 },
+  { id: "day", scale: "day", order: 3 },
 ]);
 
 const duplicateLayout = buildScaleLayout([
@@ -264,7 +271,7 @@ describe("gestures", () => {
     const second = { x: 620, y: 520 };
     const lock = lockPinch(first, second, camera, layout, viewport);
     const next = cameraAfterPinch(
-      lock,
+      movePinch(lock, { x: 380, y: 280 }, { x: 680, y: 580 }),
       { x: 380, y: 280 },
       { x: 680, y: 580 },
       camera,
@@ -283,7 +290,7 @@ describe("gestures", () => {
       viewport,
     );
     const afterFlat = cameraAfterPinch(
-      flat,
+      movePinch(flat, { x: 390, y: 400 }, { x: 760, y: 401 }),
       { x: 390, y: 400 },
       { x: 760, y: 401 },
       camera,
@@ -299,7 +306,7 @@ describe("gestures", () => {
       viewport,
     );
     const afterTall = cameraAfterPinch(
-      tall,
+      movePinch(tall, { x: 500, y: 180 }, { x: 502, y: 700 }),
       { x: 500, y: 180 },
       { x: 502, y: 700 },
       camera,
@@ -309,8 +316,8 @@ describe("gestures", () => {
   });
 
   it("locks pinch to the screen midpoint across two tracks", () => {
-    const day = layout.bands[0];
-    const week = layout.bands[1];
+    const day = layout.bands[3];
+    const week = layout.bands[2];
     if (day === undefined || week === undefined) {
       throw new Error("missing bands");
     }
@@ -348,7 +355,7 @@ describe("gestures", () => {
     const movedFirst = { x: first.x - 20, y: first.y - 10 };
     const movedSecond = { x: second.x + 30, y: second.y + 16 };
     const next = cameraAfterPinch(
-      lock,
+      movePinch(lock, movedFirst, movedSecond),
       movedFirst,
       movedSecond,
       camera,
@@ -400,12 +407,12 @@ describe("gestures", () => {
   });
 
   it("pans time at the scale under the pointer, including gutters", () => {
-    const month = layout.bands[2];
-    const quarter = layout.bands[3];
+    const month = layout.bands[1];
+    const quarter = layout.bands[0];
     if (month === undefined || quarter === undefined) {
       throw new Error("missing bands");
     }
-    const gutterX = (month.contentRight + quarter.contentLeft) / 2;
+    const gutterX = (quarter.contentRight + month.contentLeft) / 2;
     const cases = [
       { contentX: month.contentLeft + 40, scale: MONTH_MS },
       { contentX: quarter.contentLeft + 40, scale: QUARTER_MS },
@@ -429,43 +436,26 @@ describe("gestures", () => {
     expect(inGutter).toBeLessThan(QUARTER_MS);
   });
 
-  it("holds the last pinch zoom while the fingers cross an axis", () => {
-    const lock = lockPinch(
-      { x: 500, y: 300 },
-      { x: 600, y: 400 },
-      camera,
-      layout,
-      viewport,
-    );
-    const pinched = cameraAfterPinch(
-      lock,
-      { x: 500, y: 300 },
-      { x: 650, y: 450 },
-      camera,
-      viewport,
-    );
-    almostEqual(pinched.zs, camera.zs * 1.5, 1e-9);
-    almostEqual(pinched.zt, camera.zt * 1.5, 1e-9);
+  it("frames the finest track first and leaves the next one peeking", () => {
+    const wide = viewportFromSize(1440, 900, 36);
+    const narrow = viewportFromSize(375, 812, 36);
+    const rest: Camera = { x0: 0, t0: 0, zs: initialZooms(narrow).zs, zt: 1 };
+    const finest = layout.bands[3];
+    const neighbor = layout.bands[2];
+    if (finest === undefined || neighbor === undefined) {
+      throw new Error("missing bands");
+    }
+    const mobile = cameraCenteredOnNow(rest, 0, layout, narrow);
+    const left = screenXFromContentX(finest.contentLeft, mobile, narrow);
+    const right = screenXFromContentX(finest.contentRight, mobile, narrow);
+    expect(right).toBe(narrow.width - 12);
+    expect(right - left).toBe(252);
+    expect(
+      screenXFromContentX(neighbor.contentRight, mobile, narrow),
+    ).toBeGreaterThan(60);
 
-    const crossingX = cameraAfterPinch(
-      lock,
-      { x: 500, y: 300 },
-      { x: 505, y: 450 },
-      pinched,
-      viewport,
-    );
-    expect(crossingX.zs).toBe(pinched.zs);
-    almostEqual(crossingX.zt, pinched.zt, 1e-9);
-
-    const crossingY = cameraAfterPinch(
-      lock,
-      { x: 500, y: 300 },
-      { x: 650, y: 305 },
-      pinched,
-      viewport,
-    );
-    expect(crossingY.zt).toBe(pinched.zt);
-    almostEqual(crossingY.zs, pinched.zs, 1e-9);
+    const desktop = cameraCenteredOnNow(rest, 0, layout, wide);
+    expect(desktop.x0).toBe((layout.contentMin + layout.contentMax) / 2);
   });
 
   it("maps wheel modifiers to pan and cursor zoom", () => {
@@ -511,11 +501,31 @@ describe("gestures", () => {
 
 describe("layout scales", () => {
   it("returns constant scales inside bands", () => {
-    const day = layout.bands[0];
+    const day = layout.bands[3];
     if (day === undefined) {
       throw new Error("missing day band");
     }
     expect(contentXToScale(layout, day.contentLeft + 4)).toBe(DAY_MS);
+  });
+
+  it("finds every scale in either track order", () => {
+    const scales = [DAY_MS, 2 * DAY_MS, WEEK_MS, 2 * WEEK_MS, QUARTER_MS];
+    const reversed = buildScaleLayout([
+      { id: "day", scale: "day", order: 0 },
+      { id: "week", scale: "week", order: 1 },
+      { id: "month", scale: "month", order: 2 },
+      { id: "quarter", scale: "quarter", order: 3 },
+    ]);
+    for (const target of [layout, reversed]) {
+      for (const scale of scales) {
+        const contentX = scaleToContentX(target, scale);
+        almostEqual(contentXToScale(target, contentX) / scale, 1, 1e-9);
+      }
+      const finer = scaleToContentX(target, DAY_MS / 2);
+      expect(contentXToScale(target, finer)).toBe(DAY_MS);
+      const coarser = scaleToContentX(target, 2 * QUARTER_MS);
+      expect(contentXToScale(target, coarser)).toBe(QUARTER_MS);
+    }
   });
 
   it("keeps equal-scale gutters finite", () => {
@@ -530,17 +540,6 @@ describe("layout scales", () => {
 });
 
 describe("tick rail", () => {
-  it("skips the rail on every adjacent track of the same scale", () => {
-    const rails = buildScaleLayout([
-      { id: "a", scale: "week", order: 0 },
-      { id: "b", scale: "week", order: 1 },
-      { id: "c", scale: "week", order: 2 },
-      { id: "d", scale: "month", order: 3 },
-      { id: "e", scale: "week", order: 4 },
-    ]).bands.map((band) => band.hasRail);
-    expect(rails).toEqual([true, false, false, true, true]);
-  });
-
   it("starts cards clear of the rail on desktop and mobile", () => {
     const cases = [
       { width: 1440, rail: 44 },
@@ -554,9 +553,8 @@ describe("tick rail", () => {
         nowMs: camera.t0,
         viewport: viewportFromSize(width, 800, 36),
       };
-      for (const [index, band] of duplicateLayout.bands.entries()) {
-        const expectedRail = index === 1 ? 0 : rail;
-        expect(railWidth(band, snapshot.viewport)).toBe(expectedRail);
+      expect(railWidth(snapshot.viewport)).toBe(rail);
+      for (const band of duplicateLayout.bands) {
         const rect = cycleScreenRect(
           {
             cycle: "cycle",
@@ -582,10 +580,176 @@ describe("tick rail", () => {
           snapshot,
           snapshot.viewport,
         );
-        almostEqual(rect.left, left + expectedRail + 6, 1e-9);
+        almostEqual(rect.left, left + rail + 6, 1e-9);
         almostEqual(rect.left + rect.width, right - 6, 1e-9);
       }
     }
+  });
+});
+
+describe("cycle seams", () => {
+  const rectAt = (startMs: number, endMs: number, zt: number) => {
+    const rect = cycleScreenRect(
+      {
+        cycle: "cycle",
+        interval: {
+          startTime: fixedDateTime(startMs, "Europe/Berlin"),
+          endTime: fixedDateTime(endMs, "Europe/Berlin"),
+        },
+      },
+      { cycle: "cycle", track: "day" },
+      { ...camera, zt, gesture: "idle", nowMs: camera.t0, viewport },
+      layout,
+    );
+    if (rect === null) {
+      throw new Error("missing card rect");
+    }
+    return rect;
+  };
+
+  it("leaves 2px between back-to-back cycles", () => {
+    const start = camera.t0;
+    for (const zt of [24, 268, 1200]) {
+      const first = rectAt(start, start + DAY_MS, zt);
+      const second = rectAt(start + DAY_MS, start + 2 * DAY_MS, zt);
+      almostEqual(second.top - (first.top + first.height), 2, 1e-6);
+      almostEqual(first.height, zt - 2, 1e-6);
+    }
+  });
+
+  it("never collapses a short cycle", () => {
+    const start = camera.t0;
+    expect(rectAt(start, start + DAY_MS / 24, 24).height).toBe(18);
+  });
+});
+
+describe("now pill", () => {
+  const height = 28;
+  const highest = 36 + 8;
+  const lowest = viewport.height - height - 8;
+
+  it("rides centered on the now line between the edges", () => {
+    for (const nowY of [highest + 14, viewport.centerY, lowest + 14]) {
+      expect(placeNowPill(nowY, height, viewport)).toEqual({
+        top: nowY - 14,
+        direction: "attached",
+      });
+    }
+  });
+
+  it("clamps the instant the line would push it past an edge", () => {
+    for (const nowY of [highest + 13.9, -5_000]) {
+      expect(placeNowPill(nowY, height, viewport)).toEqual({
+        top: highest,
+        direction: "up",
+      });
+    }
+    for (const nowY of [lowest + 14.1, 50_000]) {
+      expect(placeNowPill(nowY, height, viewport)).toEqual({
+        top: lowest,
+        direction: "down",
+      });
+    }
+  });
+});
+
+describe("pinch guard", () => {
+  type Separation = { readonly x: number; readonly y: number };
+
+  function pinchThrough(start: Separation, moves: readonly Separation[]) {
+    const controller = new CameraController(layout, camera.t0);
+    controller.resize(1440, 900);
+    controller.pointerDown(1, 500, 300);
+    controller.pointerDown(2, 500 + start.x, 300 + start.y);
+    const zooms = [controller.getSnapshot()];
+    for (const move of moves) {
+      controller.pointerMove(2, 500 + move.x, 300 + move.y);
+      zooms.push(controller.getSnapshot());
+    }
+    return zooms.map(({ zs, zt }) => ({ zs, zt }));
+  }
+
+  it("holds each axis inside the guard and resumes from the held zoom", () => {
+    const [rest, pinched, inside, crossed, left, grown] = pinchThrough(
+      { x: 100, y: 100 },
+      [
+        { x: 150, y: 150 },
+        { x: 5, y: 150 },
+        { x: -5, y: 150 },
+        { x: -60, y: 150 },
+        { x: -66, y: 165 },
+      ],
+    );
+    if (
+      rest === undefined ||
+      pinched === undefined ||
+      inside === undefined ||
+      crossed === undefined ||
+      left === undefined ||
+      grown === undefined
+    ) {
+      throw new Error("missing pinch step");
+    }
+    almostEqual(pinched.zs, rest.zs * 1.5, 1e-9);
+    expect(inside.zs).toBe(pinched.zs);
+    expect(crossed.zs).toBe(pinched.zs);
+    expect(left.zs).toBe(pinched.zs);
+    almostEqual(grown.zs, pinched.zs * 1.1, 1e-9);
+    expect(left.zt).toBe(pinched.zt);
+    almostEqual(grown.zt, pinched.zt * 1.1, 1e-9);
+  });
+
+  it("does the same on the time axis", () => {
+    const steps = pinchThrough({ x: 100, y: 100 }, [
+      { x: 100, y: 150 },
+      { x: 100, y: 4 },
+      { x: 100, y: -60 },
+      { x: 100, y: -120 },
+    ]);
+    const start = steps[0]?.zt;
+    if (start === undefined) {
+      throw new Error("missing pinch start");
+    }
+    const ratios = steps.map((step) => step.zt / start);
+    for (const [index, expected] of [1, 1.5, 1.5, 1.5, 3].entries()) {
+      almostEqual(ratios[index] ?? Number.NaN, expected, 1e-9);
+    }
+  });
+
+  it("scales from the guard's edge when a pinch starts inside it", () => {
+    const steps = pinchThrough({ x: 3, y: 200 }, [
+      { x: 9, y: 200 },
+      { x: 40, y: 200 },
+      { x: 60, y: 200 },
+    ]);
+    const start = steps[0]?.zs;
+    if (start === undefined) {
+      throw new Error("missing pinch start");
+    }
+    const ratios = steps.map((step) => step.zs / start);
+    for (const [index, expected] of [1, 1, 1, 1.5].entries()) {
+      almostEqual(ratios[index] ?? Number.NaN, expected, 1e-9);
+    }
+  });
+
+  it("moves in small steps and returns after a full pinch in and out", () => {
+    const moves: Separation[] = [];
+    for (let x = 199; x >= -200; x -= 1) {
+      moves.push({ x, y: 200 });
+    }
+    const steps = pinchThrough({ x: 200, y: 200 }, moves);
+    for (let index = 1; index < steps.length; index += 1) {
+      const before = steps[index - 1];
+      const after = steps[index];
+      if (before === undefined || after === undefined) {
+        throw new Error("missing pinch step");
+      }
+      expect(Math.abs(after.zs - before.zs)).toBeLessThan(0.02);
+      almostEqual(after.zt, before.zt, 1e-9);
+    }
+    const first = steps[0];
+    const last = steps[steps.length - 1];
+    almostEqual(last?.zs ?? Number.NaN, first?.zs ?? Number.NaN, 0.1);
   });
 });
 

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { CameraController } from "../camera/CameraController.ts";
 import { planAccentSolidVar } from "../domain/planAccent.ts";
 import { scaleLabel } from "../domain/scale.ts";
@@ -17,7 +17,7 @@ import { readCalendarColors } from "./colors.ts";
 import { NowArrow } from "./NowArrow.tsx";
 import {
   type CanvasBuffer,
-  type NowHud,
+  type PillSize,
   paintScene,
   type SceneModel,
   type SceneNodes,
@@ -60,6 +60,8 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const nowHaloRef = useRef<SVGPolylineElement | null>(null);
   const nowLineRef = useRef<SVGPolylineElement | null>(null);
+  const nowHudRef = useRef<HTMLButtonElement | null>(null);
+  const nowPillRef = useRef<HTMLSpanElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<CameraController | null>(null);
   const initialNowRef = useRef(props.nowMs);
@@ -67,10 +69,6 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
   const bufferRef = useRef<CanvasBuffer>({ width: 0, height: 0, ratio: 0 });
   const headerNodesRef = useRef<Map<string, HTMLElement>>(new Map());
   const cardNodesRef = useRef<Map<string, HTMLElement>>(new Map());
-  const [nowHud, setNowHud] = useState<NowHud>({
-    visible: false,
-    direction: "down",
-  });
 
   const plans = useAppSelector((state) => planSelectors.selectAll(state.plans));
   const planAccents = useAppSelector((state) =>
@@ -142,15 +140,21 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
     const canvas = canvasRef.current;
     const nowHalo = nowHaloRef.current;
     const nowLine = nowLineRef.current;
+    const nowHud = nowHudRef.current;
+    const nowPill = nowPillRef.current;
     if (
       host === null ||
       canvas === null ||
       nowHalo === null ||
-      nowLine === null
+      nowLine === null ||
+      nowHud === null ||
+      nowPill === null
     ) {
       throw new Error("Calendar viewport nodes are missing");
     }
 
+    // Measured outside paint so a frame never forces a layout.
+    let nowPillSize: PillSize = { width: 0, height: 0 };
     const paint = () => {
       const colors = readCalendarColors(host);
       if (colors === null) {
@@ -159,6 +163,8 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
       const sceneNodes: SceneNodes = {
         canvas,
         nowLines: [nowHalo, nowLine],
+        nowPill: nowHud,
+        nowPillSize,
         headerNodes: headerNodesRef.current,
         cardNodes: cardNodesRef.current,
       };
@@ -168,7 +174,6 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
         bufferRef.current,
         modelRef.current,
         colors,
-        setNowHud,
       );
     };
     paintRef.current = paint;
@@ -184,6 +189,10 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
         });
         return;
       }
+      nowPillSize = {
+        width: nowPill.offsetWidth,
+        height: nowPill.offsetHeight,
+      };
       camera.resize(host.clientWidth, host.clientHeight);
     };
     resize();
@@ -191,6 +200,7 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
       resize();
     });
     observer.observe(host);
+    observer.observe(nowPill);
     // Canvas text painted before the web font arrives keeps the fallback face.
     document.fonts.addEventListener("loadingdone", paint);
 
@@ -391,27 +401,25 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
           );
         })}
       </div>
-      {nowHud.visible ? (
-        <button
-          type="button"
-          className="wt-now-hud"
-          data-dir={nowHud.direction}
-          onPointerDown={(event) => {
-            event.stopPropagation();
-          }}
-          onClick={() => {
-            const camera = cameraRef.current;
-            if (camera !== null) {
-              camera.centerOnNow();
-            }
-          }}
-        >
-          <span className="wt-now-pill">
-            Now · {formatNowClock(props.nowMs)}
-          </span>
-          <NowArrow direction={nowHud.direction} />
-        </button>
-      ) : null}
+      <button
+        type="button"
+        className="wt-now-hud"
+        ref={nowHudRef}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+        }}
+        onClick={() => {
+          const camera = cameraRef.current;
+          if (camera !== null) {
+            camera.centerOnNow();
+          }
+        }}
+      >
+        <NowArrow />
+        <span className="wt-now-pill" ref={nowPillRef}>
+          Now · {formatNowClock(props.nowMs)}
+        </span>
+      </button>
     </div>
   );
 }

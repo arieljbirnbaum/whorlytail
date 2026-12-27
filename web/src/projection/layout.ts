@@ -1,7 +1,7 @@
 import { scaleDurationMs, type TrackScale } from "../domain/scale.ts";
 import type { ScaleLayout, TrackBand } from "./types.ts";
 
-export const BAND_WIDTH = 168;
+export const BAND_WIDTH = 252;
 export const GUTTER_WIDTH = 28;
 
 export type LayoutTrack = {
@@ -25,14 +25,11 @@ export function buildScaleLayout(tracks: readonly LayoutTrack[]): ScaleLayout {
   for (const track of ordered) {
     const contentLeft = cursor;
     const contentRight = cursor + BAND_WIDTH;
-    const scale = scaleDurationMs(track.scale);
-    const previous = bands[bands.length - 1];
     bands.push({
       trackId: track.id,
-      scale,
+      scale: scaleDurationMs(track.scale),
       contentLeft,
       contentRight,
-      hasRail: previous === undefined || previous.scale !== scale,
     });
     cursor = contentRight + GUTTER_WIDTH;
   }
@@ -90,12 +87,6 @@ export function scaleToContentX(layout: ScaleLayout, scale: number): number {
   }
   const first = requireBand(layout, 0);
   const last = requireBand(layout, layout.bands.length - 1);
-  if (scale <= first.scale) {
-    return (first.contentLeft + first.contentRight) / 2;
-  }
-  if (scale >= last.scale) {
-    return (last.contentLeft + last.contentRight) / 2;
-  }
   for (let index = 0; index < layout.bands.length; index += 1) {
     const band = requireBand(layout, index);
     if (scale === band.scale) {
@@ -118,7 +109,9 @@ export function scaleToContentX(layout: ScaleLayout, scale: number): number {
       );
     }
   }
-  return (last.contentLeft + last.contentRight) / 2;
+  const nearest =
+    Math.abs(scale - first.scale) < Math.abs(scale - last.scale) ? first : last;
+  return (nearest.contentLeft + nearest.contentRight) / 2;
 }
 
 export function bandForTrack(layout: ScaleLayout, trackId: string): TrackBand {

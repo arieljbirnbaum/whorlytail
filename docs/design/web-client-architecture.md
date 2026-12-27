@@ -19,7 +19,7 @@ The open-plan surface is a **hybrid**:
 | Layer | Owns |
 | --- | --- |
 | **Canvas2D** | Spatial calendar ground, track surfaces, per-track tick rails and gridlines, and the viewed-time isochrone |
-| **DOM / SVG** | Virtualized GPU-translated cycle cards, the `Now` polyline above them, opaque sticky track headers, off-screen Now HUD, shell chrome, Focus band list chrome, **goal depth editor**, Review forms, account / plan list, a11y text entry |
+| **DOM / SVG** | Virtualized GPU-translated cycle cards, the `Now` polyline above them, opaque sticky track headers, Now pill, shell chrome, Focus band list chrome, **goal depth editor**, Review forms, account / plan list, a11y text entry |
 
 **React + TypeScript + Vite** is the app composition root. **Redux Toolkit** holds
 normalized slices for plans, tracks, cycles, goals, schedule, and dependency edges.
@@ -42,11 +42,18 @@ mapping continuous and makes every isochrone an exact polyline: flat across each
 straight across each gutter, and flat out to the viewport edges.
 
 **Layers**, bottom to top: canvas, cycle cards, `Now` polyline (non-interactive, with a light
-halo), sticky track headers, off-screen `Now` HUD.
+halo), sticky track headers, `Now` pill.
 
-**Tick rail.** Each track reserves a rail on its left edge (44px, or 38px below a 640px
-viewport) and cards start past it, so labels are never covered. A track whose left neighbor
-has the same scale has no rail, because its time axis is identical.
+**Tick rail.** Every track reserves a rail on its left edge (44px, or 38px below a 640px
+viewport) and cards start past it, so labels are never covered. Neighbors that share a scale
+each keep their rail, so cards stay the same width and no track loses its axis when the
+other one scrolls away.
+
+**First view.** Tracks run coarse to fine, left to right, in track order. When they do not
+all fit, the view opens on the finest track at the right end, with its neighbor peeking in.
+
+**Pinch.** Each axis scales with its finger separation. An axis holds its zoom while the
+separation is under 12px and then continues from that zoom, so crossing fingers never snap it.
 
 **Dependencies.** The idle calendar draws no dependency arcs. Edges stay in the store for
 hover and selection.
@@ -106,7 +113,7 @@ node; TipTap stays vanilla `@tiptap/core` for now).
 - Normalized RTK slices behind `WorkspaceRepository` on the path Redux → IndexedDB → Haskell.
 - Non-Redux 60fps `CameraController` for pan / zoom.
 - Canvas2D owns calendar ground, tick rails, and gridlines; DOM / SVG owns cards, the `Now`
-  polyline, headers, and the Now HUD.
+  polyline, headers, and the Now pill.
 - Vertical zoom is independent of horizontal position.
 - Shared plan model for shell / Focus / selection / Review; session stays data owner.
 - Focus = scannable bands + TipTap depth **dialog** (`@tiptap/core` on a React-owned host).

@@ -9,6 +9,7 @@ import {
   initialZooms,
   lockPinch,
   lockPointer,
+  movePinch,
   type PanLock,
   type PinchLock,
   type WheelModifiers,
@@ -223,6 +224,7 @@ export class CameraController {
       first !== undefined &&
       second !== undefined
     ) {
+      this.pinchLock = movePinch(this.pinchLock, first, second);
       this.camera = cameraAfterPinch(
         this.pinchLock,
         first,

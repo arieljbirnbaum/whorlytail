@@ -48,15 +48,15 @@ export function seededWorkspace(nowMs: number): WorkspaceSnapshot {
     ],
     tracks: [
       {
-        track: "track-studio-day",
-        plan: "plan-studio",
-        scale: "day",
+        track: "track-atlas-quarter",
+        plan: "plan-atlas",
+        scale: "quarter",
         order: 0,
       },
       {
-        track: "track-studio-week",
-        plan: "plan-studio",
-        scale: "week",
+        track: "track-garden-month",
+        plan: "plan-garden",
+        scale: "month",
         order: 1,
       },
       {
@@ -66,15 +66,15 @@ export function seededWorkspace(nowMs: number): WorkspaceSnapshot {
         order: 2,
       },
       {
-        track: "track-garden-month",
-        plan: "plan-garden",
-        scale: "month",
+        track: "track-studio-week",
+        plan: "plan-studio",
+        scale: "week",
         order: 3,
       },
       {
-        track: "track-atlas-quarter",
-        plan: "plan-atlas",
-        scale: "quarter",
+        track: "track-studio-day",
+        plan: "plan-studio",
+        scale: "day",
         order: 4,
       },
     ],

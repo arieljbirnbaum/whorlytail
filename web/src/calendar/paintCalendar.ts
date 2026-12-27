@@ -20,9 +20,10 @@ import {
 } from "./rail.ts";
 import { formatTick, nextTick, startOfTick, tickKind } from "./ticks.ts";
 
-const RAIL_FONT = "10px Inter, sans-serif";
-const RAIL_INK_ALPHA = 0.65;
-const HAIRLINE_ALPHA = 0.5;
+const RAIL_FONT = "600 11px Inter, sans-serif";
+const MIN_CARD_HEIGHT_PX = 18;
+/** Back-to-back cycles each give up 1px at the edge they share. */
+const CARD_SEAM_PX = 1;
 
 function crisp(position: number): number {
   return Math.round(position) + 0.5;
@@ -73,22 +74,17 @@ function paintTrack(
   context.fillStyle = colors.track;
   context.fillRect(left, TRACK_HEADER_HEIGHT, right - left, viewport.height);
 
-  const rail = railWidth(band, viewport);
-  const laneLeft = left + rail;
+  const laneLeft = left + railWidth(viewport);
   const hairlineX = crisp(laneLeft);
   context.lineWidth = 1;
-  if (rail > 0) {
-    context.strokeStyle = colors.railLine;
-    context.globalAlpha = HAIRLINE_ALPHA;
-    strokeSegment(
-      context,
-      hairlineX,
-      TRACK_HEADER_HEIGHT,
-      hairlineX,
-      viewport.height,
-    );
-    context.globalAlpha = 1;
-  }
+  context.strokeStyle = colors.railLine;
+  strokeSegment(
+    context,
+    hairlineX,
+    TRACK_HEADER_HEIGHT,
+    hairlineX,
+    viewport.height,
+  );
 
   const kind = tickKind(band.scale, pixelsPerMs(band.scale, camera));
   const rangeStart = timeFromScreenY(
@@ -110,25 +106,21 @@ function paintTrack(
       const lineY = crisp(y);
       context.strokeStyle = colors.gridline;
       strokeSegment(context, laneLeft, lineY, right, lineY);
-      if (rail > 0) {
-        context.strokeStyle = colors.railLine;
-        strokeSegment(
-          context,
-          hairlineX - TICK_NOTCH_PX,
-          lineY,
-          hairlineX,
-          lineY,
-        );
-        context.fillStyle = colors.railInk;
-        context.globalAlpha = RAIL_INK_ALPHA;
-        fillTabularRight(
-          context,
-          formatTick(time, kind),
-          hairlineX - TICK_LABEL_GAP_PX,
-          lineY,
-        );
-        context.globalAlpha = 1;
-      }
+      context.strokeStyle = colors.railLine;
+      strokeSegment(
+        context,
+        hairlineX - TICK_NOTCH_PX,
+        lineY,
+        hairlineX,
+        lineY,
+      );
+      context.fillStyle = colors.railInk;
+      fillTabularRight(
+        context,
+        formatTick(time, kind),
+        hairlineX - TICK_LABEL_GAP_PX,
+        lineY,
+      );
     }
     const following = nextTick(time, kind);
     if (following <= time) {
@@ -187,7 +179,7 @@ export function cycleScreenRect(
   const band = bandForTrack(layout, membership.track);
   const left =
     screenXFromContentX(band.contentLeft, camera, viewport) +
-    railWidth(band, viewport) +
+    railWidth(viewport) +
     CARD_INSET_PX;
   const right =
     screenXFromContentX(band.contentRight, camera, viewport) - CARD_INSET_PX;
@@ -204,9 +196,9 @@ export function cycleScreenRect(
     viewport,
   );
   const width = right - left;
-  const height = Math.max(18, bottom - top);
+  const height = Math.max(MIN_CARD_HEIGHT_PX, bottom - top - 2 * CARD_SEAM_PX);
   if (width < 24) {
     return null;
   }
-  return { left, top, width, height };
+  return { left, top: top + CARD_SEAM_PX, width, height };
 }

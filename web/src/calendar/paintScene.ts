@@ -6,17 +6,12 @@ import {
   isochronePolyline,
   isochroneY,
   screenXFromContentX,
-  screenYFromTime,
 } from "../projection/screen.ts";
 import type { ScaleLayout } from "../projection/types.ts";
 import type { CalendarColors } from "./colors.ts";
 import { cardLod } from "./lod.ts";
+import { NOW_PILL_RIGHT_PX, placeNowPill } from "./nowPill.ts";
 import { cycleScreenRect, paintCalendar } from "./paintCalendar.ts";
-
-export type NowHud = {
-  readonly visible: boolean;
-  readonly direction: "up" | "down";
-};
 
 export type SceneModel = {
   readonly cycles: readonly CycleRow[];
@@ -24,9 +19,13 @@ export type SceneModel = {
   readonly membershipsByCycle: ReadonlyMap<string, CycleMembership>;
 };
 
+export type PillSize = { readonly width: number; readonly height: number };
+
 export type SceneNodes = {
   readonly canvas: HTMLCanvasElement;
   readonly nowLines: readonly SVGPolylineElement[];
+  readonly nowPill: HTMLElement;
+  readonly nowPillSize: PillSize;
   readonly headerNodes: ReadonlyMap<string, HTMLElement>;
   readonly cardNodes: ReadonlyMap<string, HTMLElement>;
 };
@@ -43,43 +42,6 @@ function requireContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
     throw new Error("Canvas 2D is unavailable");
   }
   return context;
-}
-
-function nowHudFromCamera(camera: CameraController, model: SceneModel): NowHud {
-  const snapshot = camera.getSnapshot();
-  const viewport = snapshot.viewport;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-  for (const band of model.layout.bands) {
-    const left = screenXFromContentX(band.contentLeft, snapshot, viewport);
-    const right = screenXFromContentX(band.contentRight, snapshot, viewport);
-    if (right < 0 || left > viewport.width) {
-      continue;
-    }
-    const y = screenYFromTime(snapshot.nowMs, band.scale, snapshot, viewport);
-    minY = Math.min(minY, y);
-    maxY = Math.max(maxY, y);
-  }
-  if (!Number.isFinite(minY) || !Number.isFinite(maxY)) {
-    const y = isochroneY(
-      viewport.centerX,
-      snapshot.nowMs,
-      snapshot,
-      model.layout,
-      viewport,
-    );
-    minY = y;
-    maxY = y;
-  }
-  const fullyAbove = maxY < TRACK_HEADER_HEIGHT + 8;
-  const fullyBelow = minY > viewport.height - 8;
-  if (!fullyAbove && !fullyBelow) {
-    return { visible: false, direction: "down" };
-  }
-  return {
-    visible: true,
-    direction: fullyAbove ? "up" : "down",
-  };
 }
 
 export function resizeCanvasBuffer(
@@ -113,7 +75,6 @@ export function paintScene(
   buffer: CanvasBuffer,
   model: SceneModel,
   colors: CalendarColors,
-  setNowHud: (update: (current: NowHud) => NowHud) => void,
 ): void {
   const snapshot = camera.getSnapshot();
   const layout = model.layout;
@@ -136,6 +97,21 @@ export function paintScene(
   for (const line of nodes.nowLines) {
     line.setAttribute("points", nowPoints);
   }
+
+  const pillCenterX = width - NOW_PILL_RIGHT_PX - nodes.nowPillSize.width / 2;
+  const pill = placeNowPill(
+    isochroneY(
+      pillCenterX,
+      snapshot.nowMs,
+      snapshot,
+      layout,
+      snapshot.viewport,
+    ),
+    nodes.nowPillSize.height,
+    snapshot.viewport,
+  );
+  nodes.nowPill.dataset.dir = pill.direction;
+  nodes.nowPill.style.transform = `translate3d(0, ${String(pill.top)}px, 0)`;
 
   for (const [trackId, node] of nodes.headerNodes) {
     const band = bandForTrack(layout, trackId);
@@ -183,15 +159,4 @@ export function paintScene(
     node.style.height = `${String(rect.height)}px`;
     node.style.transform = `translate3d(${String(rect.left)}px, ${String(rect.top)}px, 0)`;
   }
-
-  const nextHud = nowHudFromCamera(camera, model);
-  setNowHud((current) => {
-    if (
-      current.visible === nextHud.visible &&
-      current.direction === nextHud.direction
-    ) {
-      return current;
-    }
-    return nextHud;
-  });
 }

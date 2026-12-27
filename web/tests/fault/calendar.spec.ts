@@ -27,28 +27,84 @@ test("calendar paints now, tracks, and cycle cards without console errors", asyn
   await expect(page.getByText("Whorlytail")).toBeVisible();
   await expect(page.locator("[data-track-header]")).toHaveCount(5);
   await expect(page.locator("[data-cycle-card]").first()).toBeVisible();
-  await expect(page.locator(".wt-now-hud")).toHaveCount(0);
+  await expect(page.locator(".wt-now-hud")).toHaveAttribute(
+    "data-dir",
+    "attached",
+  );
   expect(errors).toEqual([]);
 });
 
-test("panning away from now reveals the now hud", async ({ page }) => {
+test("the now pill rides the line, clamps to an edge, and jumps back", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/app/");
-  const host = page.locator(".wt-calendar");
-  const box = await host.boundingBox();
-  if (box === null) {
-    throw new Error("calendar host has no box");
+  const hud = page.locator(".wt-now-hud");
+  const pill = page.locator(".wt-now-pill");
+  const arrow = page.locator(".wt-now-arrow");
+  await expect(pill).toContainText("Now ·");
+  await expect(hud).toHaveAttribute("data-dir", "attached");
+  await expect(arrow).toBeHidden();
+
+  const host = await page.locator(".wt-calendar").boundingBox();
+  const line = await page.locator(".wt-now-line").boundingBox();
+  const attached = await pill.boundingBox();
+  if (host === null || line === null || attached === null) {
+    throw new Error("calendar has no box");
   }
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  expect(attached.y + attached.height / 2).toBeCloseTo(
+    line.y + line.height / 2,
+    0,
+  );
+  expect(attached.x + attached.width).toBeCloseTo(host.x + host.width - 12, 0);
+
+  await page.mouse.move(host.x + host.width / 2, host.y + host.height / 2);
   await page.mouse.wheel(0, 24000);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2, box.y + 40, { steps: 12 });
-  await page.mouse.up();
-  await expect(page.locator(".wt-now-hud")).toBeVisible();
-  await expect(page.locator(".wt-now-pill")).toContainText("Now ·");
-  await expect(page.locator(".wt-now-arrow")).toBeVisible();
-  await page.locator(".wt-now-hud").click();
-  await expect(page.locator(".wt-now-hud")).toHaveCount(0);
+  await expect(hud).toHaveAttribute("data-dir", "up");
+  await expect(arrow).toBeVisible();
+  const up = await pill.boundingBox();
+  await page.mouse.wheel(0, -48000);
+  await expect(hud).toHaveAttribute("data-dir", "down");
+  await expect(arrow).toBeVisible();
+  const down = await pill.boundingBox();
+  if (up === null || down === null) {
+    throw new Error("clamped pill has no box");
+  }
+  expect(up.y).toBeCloseTo(host.y + 36 + 8, 0);
+  expect(down.y + down.height).toBeCloseTo(host.y + host.height - 8, 0);
+  expect(down.x).toBeCloseTo(attached.x, 0);
+
+  await hud.click();
+  await expect(hud).toHaveAttribute("data-dir", "attached");
+  await expect(arrow).toBeHidden();
+});
+
+test("tracks run coarse to fine with equal cards and a mobile peek", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/app/");
+  await expect(page.locator(".wt-track-scale")).toHaveText([
+    "Quarters",
+    "Months",
+    "Weeks",
+    "Weeks",
+    "Days",
+  ]);
+  const widths = await page
+    .locator("[data-cycle-card]")
+    .evaluateAll((cards) =>
+      cards.map((card) => Math.round(card.getBoundingClientRect().width)),
+    );
+  expect(new Set(widths)).toEqual(new Set([252 - 44 - 12]));
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.reload();
+  const days = page.locator('[data-track-header="track-studio-day"]');
+  await expect(days).toBeInViewport({ ratio: 1 });
+  await expect(
+    page.locator('[data-track-header="track-studio-week"]'),
+  ).toBeInViewport();
 });
 
 test("mobile viewport keeps the calendar usable", async ({ page }) => {
@@ -58,7 +114,7 @@ test("mobile viewport keeps the calendar usable", async ({ page }) => {
   await expect(page.locator("[data-track-header]").first()).toBeVisible();
 });
 
-test("clock ticks and hud toggles keep each card's level of detail", async ({
+test("clock ticks and now pill changes keep each card's level of detail", async ({
   page,
 }) => {
   await page.clock.install();
@@ -80,7 +136,7 @@ test("clock ticks and hud toggles keep each card's level of detail", async ({
   expect(await cardLods(page)).toEqual(zoomedOut);
 
   await page.mouse.wheel(0, 24000);
-  await expect(page.locator(".wt-now-hud")).toBeVisible();
+  await expect(page.locator(".wt-now-hud")).toHaveAttribute("data-dir", "up");
   expect(await cardLods(page)).toEqual(zoomedOut);
 });
 
@@ -96,7 +152,7 @@ test("the first view fits three cycles to the styled calendar", async ({
   if (host === null || box === null) {
     throw new Error("calendar has no box");
   }
-  expect(box.height).toBeCloseTo((host.height - 48) / 3, 0);
+  expect(box.height).toBeCloseTo((host.height - 48) / 3 - 2, 0);
 });
 
 test("the now line paints above cards and below headers", async ({ page }) => {

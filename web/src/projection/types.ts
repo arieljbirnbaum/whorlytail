@@ -35,7 +35,6 @@ export type TrackBand = {
   readonly scale: number;
   readonly contentLeft: number;
   readonly contentRight: number;
-  readonly hasRail: boolean;
 };
 
 export type ScaleLayout = {
