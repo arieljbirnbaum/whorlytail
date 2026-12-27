@@ -1,5 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { instantMs } from "../../src/domain/time.ts";
+import { DateTime } from "../../src/protocol/schema.generated.ts";
+import { wireFixtures } from "../protocol/fixtures.ts";
 
 function wall(local: string, timeZone: string): string {
   return new Date(instantMs({ wall: { local, timeZone } })).toISOString();
@@ -13,6 +15,7 @@ describe("wall times", () => {
     ["2026-07-15T09:00:00", "Asia/Kathmandu", "2026-07-15T03:15:00.000Z"],
     ["2026-07-15T09:00:00", "Pacific/Kiritimati", "2026-07-14T19:00:00.000Z"],
     ["2026-07-15T09:00:00.250", "UTC", "2026-07-15T09:00:00.250Z"],
+    ["2026-12-31T24:00:00", "Europe/Berlin", "2026-12-31T23:00:00.000Z"],
   ])("%s in %s", (local, timeZone, expected) => {
     expect(wall(local, timeZone)).toBe(expected);
   });
@@ -65,4 +68,12 @@ test("a fixed time is its instant, whatever its zone", () => {
       fixed: { instant: "2026-07-15T07:00:00Z", timeZone: "Europe/Berlin" },
     }),
   ).toBe(Date.parse("2026-07-15T07:00:00Z"));
+});
+
+test("every date the server can write has a place in time", () => {
+  const dates = new Map(wireFixtures("responses")).get("DateTime") ?? [];
+  expect(dates.length).toBeGreaterThan(0);
+  for (const date of dates) {
+    expect(instantMs(DateTime.parse(date))).not.toBeNaN();
+  }
 });

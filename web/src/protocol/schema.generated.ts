@@ -70,10 +70,24 @@ export type Backlog = z.infer<typeof Backlog>;
 
 export const DateTime = z.union([
   z.strictObject({
-    fixed: z.strictObject({ instant: z.string(), timeZone: z.string() }),
+    fixed: z.strictObject({
+      instant: z
+        .string()
+        .regex(
+          /^(?:\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|02-(?:0[1-9]|1\d|2[0-8]))|(?:\d\d(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:(?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?|24:00:00)Z$/,
+        ),
+      timeZone: z.string(),
+    }),
   }),
   z.strictObject({
-    wall: z.strictObject({ local: z.string(), timeZone: z.string() }),
+    wall: z.strictObject({
+      local: z
+        .string()
+        .regex(
+          /^(?:\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|02-(?:0[1-9]|1\d|2[0-8]))|(?:\d\d(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)T(?:(?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?|24:00:00)$/,
+        ),
+      timeZone: z.string(),
+    }),
   }),
 ]);
 export type DateTime = z.infer<typeof DateTime>;

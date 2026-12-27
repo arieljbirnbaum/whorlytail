@@ -49,29 +49,21 @@ describe.each<"requests" | "responses">(["requests", "responses"])(
   },
 );
 
-describe("dates", () => {
-  const zone = "Europe/Berlin";
-  test.each([
-    { fixed: { instant: "2026-12-27T09:00:00Z", timeZone: zone } },
-    { fixed: { instant: "2026-12-27T09:00:00.123456789Z", timeZone: zone } },
-    { wall: { local: "2026-12-27T09:00:00", timeZone: zone } },
-    { wall: { local: "2026-12-27T09:00:00.5", timeZone: zone } },
-  ])("accepts %j", (value) => {
-    expect(generated.DateTime.parse(value)).toEqual(value);
-  });
+test.each(wireFixtures("refused"))(
+  "%s refuses what the server refuses",
+  (name, examples) => {
+    expect(
+      examples.filter((example) => codec(name).safeParse(example).success),
+    ).toEqual([]);
+  },
+);
 
-  test.each([
-    {},
-    { fixed: { instant: "2026-12-27T09:00:00Z" } },
-    { wall: { instant: "2026-12-27T09:00:00Z", timeZone: zone } },
-    { wall: { local: "2026-12-27T09:00:00", timeZone: zone, offset: 1 } },
-    {
-      fixed: { instant: "2026-12-27T09:00:00Z", timeZone: zone },
-      wall: { local: "2026-12-27T09:00:00", timeZone: zone },
-    },
-  ])("refuses %j", (value) => {
-    expect(generated.DateTime.safeParse(value).success).toBe(false);
-  });
+test("an instant without its Z is refused, though the server would read it", () => {
+  expect(
+    generated.DateTime.safeParse({
+      fixed: { instant: "2026-12-27T09:00:00", timeZone: "Europe/Berlin" },
+    }).success,
+  ).toBe(false);
 });
 
 test("a nested composite is closed too", () => {

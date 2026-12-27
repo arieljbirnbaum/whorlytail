@@ -115,7 +115,9 @@ function expression(schema, position) {
     case "array":
       return `z.array(${expression(schema.items, `${position}[]`)})`;
     case "string":
-      return "z.string()";
+      return schema.pattern === undefined
+        ? "z.string()"
+        : `z.string().regex(${String(new RegExp(schema.pattern))})`;
     case "boolean":
       return "z.boolean()";
     case "integer":

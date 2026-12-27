@@ -8,7 +8,7 @@ const UNKNOWN_ZONE_FALLBACK = "UTC";
 
 type WallDateTime = Extract<DateTime, { readonly wall: unknown }>["wall"];
 
-const wallInstants = new WeakMap<WallDateTime, number>();
+const resolvedInstants = new WeakMap<DateTime, number>();
 const resolvedZones = new Map<string, string>();
 
 /** The server takes exact tz database names; `Temporal` also takes offsets and any case. */
@@ -46,12 +46,23 @@ function resolveZone(timeZone: string): string {
   return zone;
 }
 
+const DAY_END = "T24:00:00";
+
+/** The server also writes the 24:00:00 that ends a day, and digits past the nanosecond. */
+function plainDateTime(text: string): Temporal.PlainDateTime {
+  const readable = text.replace(/(\.\d{9})\d+/, "$1");
+  return readable.includes(DAY_END)
+    ? Temporal.PlainDateTime.from(readable.replace(DAY_END, "T00:00:00")).add({
+        days: 1,
+      })
+    : Temporal.PlainDateTime.from(readable);
+}
+
 /** "compatible" is the RFC 5545 rule that the server resolves by. */
 function resolveWall({ local, timeZone }: WallDateTime): number {
-  return Temporal.PlainDateTime.from(local).toZonedDateTime(
-    resolveZone(timeZone),
-    { disambiguation: "compatible" },
-  ).epochMilliseconds;
+  return plainDateTime(local).toZonedDateTime(resolveZone(timeZone), {
+    disambiguation: "compatible",
+  }).epochMilliseconds;
 }
 
 export function fixedDateTime(instantMs: number, timeZone: string): DateTime {
@@ -63,20 +74,22 @@ export function fixedDateTime(instantMs: number, timeZone: string): DateTime {
   };
 }
 
-/** Called for every card on every frame, so wall times resolve only once. */
-export function instantMs(value: DateTime): number {
-  if ("fixed" in value) {
-    const parsed = Date.parse(value.fixed.instant);
-    if (Number.isNaN(parsed)) {
-      throw new Error(`Invalid fixed instant ${value.fixed.instant}`);
-    }
-    return parsed;
+function resolve(value: DateTime): number {
+  if ("wall" in value) {
+    return resolveWall(value.wall);
   }
-  const known = wallInstants.get(value.wall);
+  return plainDateTime(value.fixed.instant.replace(/Z$/, "")).toZonedDateTime(
+    "UTC",
+  ).epochMilliseconds;
+}
+
+/** Called for every card on every frame, so each date resolves only once. */
+export function instantMs(value: DateTime): number {
+  const known = resolvedInstants.get(value);
   if (known !== undefined) {
     return known;
   }
-  const resolved = resolveWall(value.wall);
-  wallInstants.set(value.wall, resolved);
+  const resolved = resolve(value);
+  resolvedInstants.set(value, resolved);
   return resolved;
 }

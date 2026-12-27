@@ -3,9 +3,9 @@ import { z } from "zod";
 
 const fixtureFileSchema = z.record(z.string(), z.array(z.unknown()));
 
-export function wireFixtures(
-  file: "requests" | "responses",
-): [string, unknown[]][] {
+type FixtureFile = "requests" | "responses" | "refused";
+
+export function wireFixtures(file: FixtureFile): [string, unknown[]][] {
   const path = new URL(`../../../wire/fixtures/${file}.json`, import.meta.url);
   return Object.entries(
     fixtureFileSchema.parse(JSON.parse(readFileSync(path, "utf8"))),
@@ -13,7 +13,7 @@ export function wireFixtures(
 }
 
 export function wireFixture(
-  file: "requests" | "responses",
+  file: FixtureFile,
   schemaName: string,
   index: number,
 ): unknown {

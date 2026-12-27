@@ -23,17 +23,14 @@ type CommandFailure = Extract<
   { readonly commandFailed: unknown }
 >["commandFailed"];
 
+type WithoutIndex<Failure> = Failure extends CommandFailure
+  ? Omit<Failure, "index">
+  : never;
+
 /** Refusals a step can raise inside a bulk, where they gain an index. */
-type StepRefusal =
-  | { readonly goalNotFound: GoalId }
-  | { readonly trackNotFound: TrackId }
-  | { readonly cycleNotFound: CycleId }
-  | { readonly cycleIntervalInvalid: CycleInterval }
-  | { readonly cycleAlreadyExists: CycleId }
-  | { readonly trackIndexInvalid: number }
-  | { readonly trackNotEmpty: TrackId }
-  | { readonly timeZoneInvalid: string }
-  | Extract<Rejection, { readonly cycleOverlap: unknown }>;
+type StepRefusal = WithoutIndex<
+  Exclude<CommandFailure, { readonly nestedBulk: unknown }>
+>;
 
 type BacklogEdit = Extract<
   BacklogStep,

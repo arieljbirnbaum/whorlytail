@@ -162,14 +162,17 @@ function failureOfStatus(reply: Reply): RequestFailure {
     : { kind: "unexpectedReply", status: reply.status };
 }
 
-type VersionedRead<Result> =
-  | { readonly unmodified: null; readonly version: number }
-  | { readonly result: Result; readonly version: number };
+type VersionedRead = PlanListRead | PlanSnapshotRead | ProfileRead;
 
-export function decodeRead<Result>(
+type ResultOf<Read extends VersionedRead> = Extract<
+  Read,
+  { readonly result: unknown }
+>["result"];
+
+export function decodeRead<Read extends VersionedRead>(
   reply: WireReply,
-  readSchema: z.ZodType<VersionedRead<Result>>,
-): ReadOutcome<Result> {
+  readSchema: z.ZodType<Read>,
+): ReadOutcome<ResultOf<Read>> {
   if (reply.kind !== "reply") {
     return reply;
   }
@@ -205,9 +208,9 @@ export function decodeWrite(reply: WireReply): WriteOutcome {
 }
 
 export function createProtocolClient(transport: Transport): ProtocolClient {
-  const query = async <Result>(
+  const query = async <Read extends VersionedRead>(
     request: QueryRequest,
-    readSchema: z.ZodType<VersionedRead<Result>>,
+    readSchema: z.ZodType<Read>,
   ) => decodeRead(await transport("/query", request), readSchema);
   const command = async (request: CommandRequest) =>
     decodeWrite(await transport("/rpc", request));
