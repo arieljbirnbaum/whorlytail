@@ -3,8 +3,9 @@
 //   - CORS allows exactly one origin, with credentials
 //   - a request that uses the cookie, and a login, must come from exactly that origin (403 otherwise)
 //   - JSON is required (415 otherwise)
-// Under /r/pr-<number>/ it answers as the preview proxy does (deploy/preview/pr/nginx.conf): a login
-// there sets a __Secure- cookie for that path only, and /cookies names the cookies that arrived.
+// Under /r/pr-<number>/ a login sets a __Secure- cookie for that path only, and /cookies names the
+// cookies that arrived. This shows what browsers do with such a cookie. It does not test the preview
+// proxy, which sets one: deploy/preview/pr/check-live.sh does that with the real nginx.conf.
 // Every request the API receives is recorded, so that the check can see what a browser really sent.
 import https from 'node:https';
 import fs from 'node:fs';

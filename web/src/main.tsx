@@ -19,14 +19,17 @@ if (rootNode === null) {
   throw new Error("Missing #root");
 }
 
+// A build-time constant. Testing it before the import is what keeps preview.tsx out of other builds.
+const simulatedServerBundled = __SIMULATED_SERVER__;
+
 const initialNowMs = Date.now();
 const deployment = deploymentOf(
   import.meta.env.BASE_URL,
   window.location.search,
-  __SIMULATED_SERVER__,
+  simulatedServerBundled,
 );
 const preview =
-  __SIMULATED_SERVER__ && deployment.server === "simulated"
+  simulatedServerBundled && deployment.server === "simulated"
     ? (await import("./preview/preview.tsx")).createPreview(deployment.name)
     : null;
 

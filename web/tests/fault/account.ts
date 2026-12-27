@@ -9,9 +9,12 @@ export async function post(
   path: string,
   data: unknown,
 ): Promise<void> {
+  if (baseURL === undefined) {
+    throw new Error("The Playwright project has no baseURL");
+  }
   const response = await request.post(path, {
     data,
-    headers: { origin: baseURL ?? "" },
+    headers: { origin: baseURL },
   });
   expect(response.ok(), await response.text()).toBe(true);
 }
