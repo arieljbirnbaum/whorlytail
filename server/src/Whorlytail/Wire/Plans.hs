@@ -7,6 +7,7 @@ module Whorlytail.Wire.Plans
   ( WirePlanCommand (..),
     WirePlanQuery (..),
     WirePlanListing (..),
+    planCommandUnion,
     planCommandKeys,
     planQueryKeys,
     planListingKeys,
@@ -22,7 +23,6 @@ import Autodocodec
     HasObjectCodec (..),
     JSONCodec,
     dimapCodec,
-    discriminatedUnionCodec,
     mapToDecoder,
     mapToEncoder,
     object,
@@ -39,6 +39,7 @@ import Data.HashMap.Strict qualified as HashMap
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
 import Whorlytail.Wire (parseJSONClosedViaCodec, unexpectedFields)
+import Whorlytail.Wire.Union (CommandUnion (..), commandUnionCodec)
 
 data WirePlanCommand
   = WireCreatePlan Text Text
@@ -60,37 +61,40 @@ instance HasCodec WirePlanCommand where
   codec = object "PlanCommand" objectCodec
 
 instance HasObjectCodec WirePlanCommand where
-  objectCodec = discriminatedUnionCodec "command" enc dec
-    where
-      planField = requiredField "plan" "Plan URI"
-      nameField = requiredField "name" "Plan name"
-      timeZoneField = requiredField "timeZone" "Requested plan time zone"
-      namedPlanFields =
-        (,)
-          <$> planField .= fst
-          <*> nameField .= snd
-      zonePlanFields =
-        (,)
-          <$> planField .= fst
-          <*> timeZoneField .= snd
-      enc = \case
-        WireCreatePlan plan name -> ("createPlan", mapToEncoder (plan, name) namedPlanFields)
-        WireRenamePlan plan name -> ("renamePlan", mapToEncoder (plan, name) namedPlanFields)
-        WireSetPlanTimeZone plan zone ->
-          ("setPlanTimeZone", mapToEncoder (plan, zone) zonePlanFields)
-        WireClearPlanTimeZone plan ->
-          ("clearPlanTimeZone", mapToEncoder plan planField)
-      dec =
-        HashMap.fromList
-          [ ("createPlan", ("createPlan", mapToDecoder (uncurry WireCreatePlan) namedPlanFields)),
-            ("renamePlan", ("renamePlan", mapToDecoder (uncurry WireRenamePlan) namedPlanFields)),
-            ( "setPlanTimeZone",
-              ("setPlanTimeZone", mapToDecoder (uncurry WireSetPlanTimeZone) zonePlanFields)
-            ),
-            ( "clearPlanTimeZone",
-              ("clearPlanTimeZone", mapToDecoder WireClearPlanTimeZone planField)
-            )
-          ]
+  objectCodec = commandUnionCodec planCommandUnion
+
+planCommandUnion :: CommandUnion WirePlanCommand
+planCommandUnion = CommandUnion {commandEncoder = enc, commandDecoders = dec}
+  where
+    planField = requiredField "plan" "Plan URI"
+    nameField = requiredField "name" "Plan name"
+    timeZoneField = requiredField "timeZone" "Requested plan time zone"
+    namedPlanFields =
+      (,)
+        <$> planField .= fst
+        <*> nameField .= snd
+    zonePlanFields =
+      (,)
+        <$> planField .= fst
+        <*> timeZoneField .= snd
+    enc = \case
+      WireCreatePlan plan name -> ("createPlan", mapToEncoder (plan, name) namedPlanFields)
+      WireRenamePlan plan name -> ("renamePlan", mapToEncoder (plan, name) namedPlanFields)
+      WireSetPlanTimeZone plan zone ->
+        ("setPlanTimeZone", mapToEncoder (plan, zone) zonePlanFields)
+      WireClearPlanTimeZone plan ->
+        ("clearPlanTimeZone", mapToEncoder plan planField)
+    dec =
+      HashMap.fromList
+        [ ("createPlan", ("createPlan", mapToDecoder (uncurry WireCreatePlan) namedPlanFields)),
+          ("renamePlan", ("renamePlan", mapToDecoder (uncurry WireRenamePlan) namedPlanFields)),
+          ( "setPlanTimeZone",
+            ("setPlanTimeZone", mapToDecoder (uncurry WireSetPlanTimeZone) zonePlanFields)
+          ),
+          ( "clearPlanTimeZone",
+            ("clearPlanTimeZone", mapToDecoder WireClearPlanTimeZone planField)
+          )
+        ]
 
 parseWirePlanCommand :: [Key] -> Object -> Parser WirePlanCommand
 parseWirePlanCommand extra fields = do

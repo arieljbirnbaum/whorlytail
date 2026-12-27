@@ -1,3 +1,4 @@
+{-# LANGUAGE AllowAmbiguousTypes #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 
@@ -7,14 +8,18 @@ import Control.Concurrent (forkIO)
 import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (SomeException, try)
 import Control.Monad (forM_, replicateM)
-import Data.Aeson (Value (..), decode, encode, object, withObject, (.:), (.=))
-import Data.Aeson.Types (Parser, parseMaybe)
+import Autodocodec (HasCodec, parseJSONViaCodec, toJSONViaCodec)
+import Data.Aeson (Value (..), decode, eitherDecodeFileStrict, encode, object, withObject, (.:), (.=))
+import Data.Aeson.Types (Parser, parseEither, parseMaybe)
 import Data.Aeson.Key (Key)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Lazy qualified as LazyByteString
+import Data.Foldable (for_)
+import Data.HashMap.Strict qualified as HashMap
 import Data.IORef (newIORef, readIORef, writeIORef)
+import Data.List (partition)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -48,11 +53,14 @@ import Whorlytail.Api.Handlers (application)
 import Whorlytail.Api.Uri (UriContext (..), planUris, renderCycleUri, renderGoalUri, renderPlanUri, renderTrackUri)
 import Whorlytail.Backlog (DependencyCycleError (..), DependencyEdge (..), GoalNotFoundError (..), InvalidBacklogError (..), Uid (..))
 import Whorlytail.BacklogCommand (BatchRejection (..), CommandFailure (..))
-import Whorlytail.Json (PlanIds (..), encodeBlocks)
+import Whorlytail.Json (PlanIds (..), blockRows)
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Whorlytail.Config (AllowedOrigins (..), ServerName (..))
 import Whorlytail.Tenant.Db (planConnection)
 import Whorlytail.TestAccounts
+import Whorlytail.Wire.Command (backlogCommandUnion)
+import Whorlytail.Wire.Request (WireCommandRequest, WireQueryRequest)
+import Whorlytail.Wire.Union (CommandUnion (..))
 
 tests :: TestTree
 tests =
@@ -75,6 +83,7 @@ tests =
       testCase "a plan snapshot query returns every slice at one version" planSnapshotQuery,
       testCase "review notes persist and refuse a missing cycle" reviewNotesPersist,
       testCase "an unexpected field is a malformed request" unexpectedFieldIsRejected,
+      testCase "the server takes every request in the wire fixtures" requestFixturesAreAccepted,
       testCase "an expired session is 401 sessionExpired, distinct from an unknown token" expiredSessionIsTyped,
       testCase "use over HTTP slides the expiry, and idleness ends it" useSlidesExpiryOverHttp,
       testCase "changing the password ends the other sessions and rotates the caller's" changePasswordEndsSessions,
@@ -360,7 +369,7 @@ bulkCommand = withAppAndServer $ \app testServer -> do
       expectBlocks version blockMap = do
         response <- expect app methodPost "/query" auth blocksQuery
         statusCode (simpleStatus response) @?= 200
-        jsonEq (object ["version" .= (version :: Int), "result" .= encodeBlocks (planGoalIds ids) blockMap]) response
+        jsonEq (object ["version" .= (version :: Int), "result" .= blockRows (planGoalIds ids) blockMap]) response
       refused version rejection response = do
         statusCode (simpleStatus response) @?= 422
         jsonEq (responseBody (RefusedAt version (BacklogRefused (encodeBatchRejection ids rejection)))) response
@@ -1207,3 +1216,38 @@ errorField key (Object fields) = case KeyMap.lookup "error" fields of
   Just (Object detail) -> KeyMap.member key detail
   _ -> False
 errorField _ _ = False
+
+-- | The commands are in an order where each one meets the state it needs. Account
+-- and security commands may be refused, but not as malformed.
+requestFixturesAreAccepted :: IO ()
+requestFixturesAreAccepted = withAppAndServer $ \app testServer -> do
+  fixtures <- eitherDecodeFileStrict "../wire/fixtures/requests.json" >>= either assertFailure pure
+  commands <- requests fixtures "CommandRequest"
+  queries <- requests fixtures "QueryRequest"
+  for_ commands (codecRoundTrips @WireCommandRequest)
+  for_ queries (codecRoundTrips @WireQueryRequest)
+  Set.fromList [tag | Object body <- commands, Just (Object plan) <- [KeyMap.lookup "plan" body], Just (String tag) <- [KeyMap.lookup "command" plan]]
+    @?= Set.fromList (HashMap.keys (commandDecoders backlogCommandUnion))
+  (token, _) <- signUpBearer testServer "alice"
+  let auth = jsonHeaders <> bearerHeader token
+      post path body = do
+        response <- expect app methodPost path auth (encode body)
+        pure (statusCode (simpleStatus response), simpleBody response)
+      (logOuts, others) = partition (has "logOut") commands
+      (accountCommands, working) = partition (\body -> has "account" body || security body) others
+  for_ working $ \body -> post "/rpc" body >>= expectStatus 200 body
+  for_ queries $ \body -> post "/query" body >>= expectStatus 200 body
+  for_ accountCommands $ \body -> do
+    (status, answer) <- post "/rpc" body
+    assertBool (show (body, status, answer)) (status `elem` [200, 401, 403, 409, 422])
+  for_ logOuts $ \body -> post "/rpc" body >>= expectStatus 200 body
+  where
+    requests fixtures name = maybe (assertFailure ("no fixtures for " <> Text.unpack name)) pure (Map.lookup name (fixtures :: Map.Map Text [Value]))
+    security body = case body of
+      Object fields | Just (Object profile) <- KeyMap.lookup "profile" fields -> KeyMap.lookup "command" profile /= Just "setTimeZone"
+      _ -> False
+    expectStatus expected body (status, answer) = assertBool (show (body, status, answer)) (status == expected)
+
+codecRoundTrips :: forall request. (HasCodec request) => Value -> IO ()
+codecRoundTrips body =
+  fmap (toJSONViaCodec @request) (parseEither parseJSONViaCodec body) @?= Right body

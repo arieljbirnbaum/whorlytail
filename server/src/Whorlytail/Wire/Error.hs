@@ -158,10 +158,9 @@ instance HasCodec WireUriDetail where
     disjointMatchChoicesCodec
       [ (matchMalformedUri, object "MalformedUri" malformedUri),
         (matchForeignServer, object "ForeignServer" foreignServer),
-        (matchForeignUser, object "ForeignUser" foreignUser),
-        (matchOtherPlan, object "OtherPlan" otherPlan)
+        (matchForeignUser, object "ForeignUser" foreignUser)
       ]
-      (object "MalformedUri" malformedUri)
+      (object "OtherPlan" otherPlan)
     where
       malformedUri =
         WireMalformedUri
@@ -191,9 +190,6 @@ instance HasCodec WireUriDetail where
         _ -> Nothing
       matchForeignUser = \case
         detail@WireForeignUser {} -> Just detail
-        _ -> Nothing
-      matchOtherPlan = \case
-        detail@WireOtherPlan {} -> Just detail
         _ -> Nothing
 
 -- | One-key error detail object under @"error"@.
@@ -232,10 +228,9 @@ instance HasCodec WireErrorDetail where
         (matchRateLimited, object "RateLimitedDetail" rateLimited),
         (matchServerBusy, object "ServerBusy" serverBusy),
         (matchSessionExpired, object "SessionExpired" sessionExpired),
-        (matchInternal, object "Internal" internal),
-        (matchVersionMismatch, object "VersionMismatchDetail" versionMismatch)
+        (matchInternal, object "Internal" internal)
       ]
-      (object "MalformedRequest" malformed)
+      (object "VersionMismatchDetail" versionMismatch)
     where
       emptyWire = WireEmptyObject
       malformed =
@@ -354,9 +349,6 @@ instance HasCodec WireErrorDetail where
         _ -> Nothing
       matchInternal = \case
         detail@WireInternal {} -> Just detail
-        _ -> Nothing
-      matchVersionMismatch = \case
-        detail@WireVersionMismatchDetail {} -> Just detail
         _ -> Nothing
 
 data WireErrorBody = WireErrorBody

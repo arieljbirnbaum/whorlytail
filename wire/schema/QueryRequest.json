@@ -1,0 +1,121 @@
+{
+  "oneOf": [
+    {
+      "$comment": "plans",
+      "additionalProperties": false,
+      "properties": {
+        "plans": {
+          "$comment": "The account's plans\nPlanQueryEnvelope",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "$comment": "Plan query tag",
+              "const": "listPlans"
+            },
+            "version": {
+              "$comment": "Conditional read version",
+              "maximum": 9223372036854775807,
+              "minimum": -9223372036854775808,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "plans"
+      ],
+      "type": "object"
+    },
+    {
+      "$comment": "profile",
+      "additionalProperties": false,
+      "properties": {
+        "profile": {
+          "$comment": "The signed-in account\nProfileQueryEnvelope",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "$comment": "Profile query tag",
+              "const": "account"
+            },
+            "version": {
+              "$comment": "Conditional read version",
+              "maximum": 9223372036854775807,
+              "minimum": -9223372036854775808,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "type": "object"
+    },
+    {
+      "$comment": "plan",
+      "additionalProperties": false,
+      "properties": {
+        "plan": {
+          "$comment": "One plan's working data\nBacklogQueryEnvelope",
+          "additionalProperties": false,
+          "properties": {
+            "plan": {
+              "$comment": "Plan URI",
+              "type": "string"
+            },
+            "query": {
+              "$comment": "Backlog query tag",
+              "oneOf": [
+                {
+                  "const": "goals"
+                },
+                {
+                  "const": "blocks"
+                },
+                {
+                  "const": "parents"
+                },
+                {
+                  "const": "tracks"
+                },
+                {
+                  "const": "schedule"
+                },
+                {
+                  "const": "dues"
+                },
+                {
+                  "const": "snapshot"
+                }
+              ]
+            },
+            "version": {
+              "$comment": "Conditional read version",
+              "maximum": 9223372036854775807,
+              "minimum": -9223372036854775808,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "plan",
+            "query"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "plan"
+      ],
+      "type": "object"
+    }
+  ]
+}

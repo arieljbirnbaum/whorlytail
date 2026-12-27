@@ -6,15 +6,17 @@ module Whorlytail.Api.BacklogQuery
   ( BacklogQuery (..),
     SomeBacklogQuery (..),
     runQuery,
-    encodeQueryResult,
+    answerQuery,
     parseBacklogQuery,
   )
 where
 
 import Data.Aeson (Object, Value (..))
 import Data.Aeson.Types (Parser)
+import Data.Int (Int64)
 import Data.Map.Strict (Map)
 import Data.Set (Set)
+import Whorlytail.Api.Conditional (readResponse)
 import Whorlytail.Backlog (GoalId, GoalPayload, GoalStatus, blocks, goals, parents)
 import Whorlytail.Json
 import Whorlytail.Plan (Plan, planBacklog)
@@ -42,15 +44,15 @@ runQuery query plan = case query of
   Dues -> plan
   Snapshot -> plan
 
-encodeQueryResult :: PlanIds e -> BacklogQuery r -> r -> Value
-encodeQueryResult ids query = case query of
-  Goals -> encodeGoals (planGoalIds ids)
-  Blocks -> encodeBlocks (planGoalIds ids)
-  Parents -> encodeParents (planGoalIds ids)
-  Tracks -> encodeTracks ids
-  Schedule -> encodeSchedule ids
-  Dues -> encodeDues ids
-  Snapshot -> encodePlan ids
+answerQuery :: PlanIds e -> Maybe Int64 -> Int64 -> BacklogQuery r -> r -> Value
+answerQuery ids requested current query result = case query of
+  Goals -> readResponse requested current (goalRows (planGoalIds ids) result)
+  Blocks -> readResponse requested current (blockRows (planGoalIds ids) result)
+  Parents -> readResponse requested current (parentRows (planGoalIds ids) result)
+  Tracks -> readResponse requested current (trackRows ids result)
+  Schedule -> readResponse requested current (scheduleRows ids result)
+  Dues -> readResponse requested current (dueRows ids result)
+  Snapshot -> readResponse requested current (planSnapshot ids result)
 
 parseBacklogQuery :: Object -> Parser SomeBacklogQuery
 parseBacklogQuery fields = fromWire <$> parseWireBacklogQuery ["plan", "version"] fields

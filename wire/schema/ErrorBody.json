@@ -81,20 +81,6 @@
                     "otherPlan"
                   ],
                   "type": "object"
-                },
-                {
-                  "$comment": "MalformedUri",
-                  "additionalProperties": false,
-                  "properties": {
-                    "malformedUri": {
-                      "$comment": "Unparseable URI",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "malformedUri"
-                  ],
-                  "type": "object"
                 }
               ]
             }
@@ -353,20 +339,6 @@
           },
           "required": [
             "versionMismatch"
-          ],
-          "type": "object"
-        },
-        {
-          "$comment": "MalformedRequest",
-          "additionalProperties": false,
-          "properties": {
-            "malformedRequest": {
-              "$comment": "Parse failure",
-              "type": "string"
-            }
-          },
-          "required": [
-            "malformedRequest"
           ],
           "type": "object"
         }

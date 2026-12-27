@@ -1,0 +1,508 @@
+{
+  "oneOf": [
+    {
+      "$comment": "UnmodifiedRead",
+      "additionalProperties": false,
+      "properties": {
+        "unmodified": {
+          "$comment": "Conditional read matched the current version",
+          "type": "null"
+        },
+        "version": {
+          "$comment": "Current resource version",
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "unmodified"
+      ],
+      "type": "object"
+    },
+    {
+      "$comment": "SnapshotRead",
+      "additionalProperties": false,
+      "properties": {
+        "result": {
+          "$comment": "Resource representation\nPlanSnapshot",
+          "additionalProperties": false,
+          "properties": {
+            "blocks": {
+              "$comment": "Dependency edges",
+              "items": {
+                "$comment": "DependencyEdge",
+                "additionalProperties": false,
+                "properties": {
+                  "blocked": {
+                    "$comment": "Goal waiting on the blocker",
+                    "type": "string"
+                  },
+                  "blocker": {
+                    "$comment": "Goal that must be finished first",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "blocked",
+                  "blocker"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "cycleReviews": {
+              "$comment": "Cycle Review notes",
+              "items": {
+                "$comment": "CycleReview",
+                "additionalProperties": false,
+                "properties": {
+                  "cycle": {
+                    "$comment": "Cycle under review",
+                    "type": "string"
+                  },
+                  "finished": {
+                    "$comment": "Whether the cycle is finished",
+                    "type": "boolean"
+                  },
+                  "outcome": {
+                    "$comment": "Cycle close-out outcome",
+                    "type": "string"
+                  },
+                  "remarks": {
+                    "$comment": "Timestamped cycle remarks",
+                    "items": {
+                      "$comment": "CycleRemark",
+                      "additionalProperties": false,
+                      "properties": {
+                        "atMs": {
+                          "$comment": "Remark instant in Unix milliseconds",
+                          "maximum": 9223372036854775807,
+                          "minimum": -9223372036854775808,
+                          "type": "integer"
+                        },
+                        "text": {
+                          "$comment": "Remark body",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "text",
+                        "atMs"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "finished",
+                  "remarks",
+                  "outcome",
+                  "cycle"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "dues": {
+              "$comment": "Goal due points",
+              "items": {
+                "$comment": "DueRow",
+                "additionalProperties": false,
+                "properties": {
+                  "due": {
+                    "$comment": "Due point",
+                    "oneOf": [
+                      {
+                        "$comment": "FixedDateTime",
+                        "additionalProperties": false,
+                        "properties": {
+                          "fixed": {
+                            "$comment": "Pinned to an instant\nZonedInstant",
+                            "additionalProperties": false,
+                            "properties": {
+                              "instant": {
+                                "$comment": "ISO 8601 instant, in UTC",
+                                "type": "string"
+                              },
+                              "timeZone": {
+                                "$comment": "IANA time zone",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "timeZone",
+                              "instant"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "fixed"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "$comment": "WallDateTime",
+                        "additionalProperties": false,
+                        "properties": {
+                          "wall": {
+                            "$comment": "Pinned to a wall clock\nZonedLocalTime",
+                            "additionalProperties": false,
+                            "properties": {
+                              "local": {
+                                "$comment": "ISO 8601 local time, without an offset",
+                                "type": "string"
+                              },
+                              "timeZone": {
+                                "$comment": "IANA time zone",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "timeZone",
+                              "local"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "wall"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "goal": {
+                    "$comment": "Goal with a due",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "due",
+                  "goal"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "goalOutcomes": {
+              "$comment": "Goal outcome notes",
+              "items": {
+                "$comment": "GoalOutcome",
+                "additionalProperties": false,
+                "properties": {
+                  "goal": {
+                    "$comment": "Goal with an outcome",
+                    "type": "string"
+                  },
+                  "outcome": {
+                    "$comment": "Goal outcome text",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "outcome",
+                  "goal"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "goals": {
+              "$comment": "Goals in the plan backlog",
+              "items": {
+                "$comment": "Goal",
+                "additionalProperties": false,
+                "properties": {
+                  "description": {
+                    "$comment": "Goal description",
+                    "type": "string"
+                  },
+                  "goal": {
+                    "$comment": "Goal id",
+                    "type": "string"
+                  },
+                  "state": {
+                    "$comment": "Goal status",
+                    "oneOf": [
+                      {
+                        "const": "needsAction"
+                      },
+                      {
+                        "const": "inProgress"
+                      },
+                      {
+                        "const": "completed"
+                      },
+                      {
+                        "const": "cancelled"
+                      }
+                    ]
+                  },
+                  "title": {
+                    "$comment": "Goal title",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "state",
+                  "description",
+                  "title",
+                  "goal"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "parents": {
+              "$comment": "Parent links",
+              "items": {
+                "$comment": "ParentEdge",
+                "additionalProperties": false,
+                "properties": {
+                  "child": {
+                    "$comment": "Child goal",
+                    "type": "string"
+                  },
+                  "parent": {
+                    "$comment": "Parent goal",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "parent",
+                  "child"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "schedule": {
+              "$comment": "Goal schedule placements",
+              "items": {
+                "$comment": "SchedulePlacement",
+                "additionalProperties": false,
+                "properties": {
+                  "cycle": {
+                    "$comment": "Target cycle",
+                    "type": "string"
+                  },
+                  "goal": {
+                    "$comment": "Scheduled goal",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "cycle",
+                  "goal"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "tracks": {
+              "$comment": "Tracks in display order",
+              "items": {
+                "$comment": "TrackRow",
+                "additionalProperties": false,
+                "properties": {
+                  "cycles": {
+                    "$comment": "Cycles on the track",
+                    "items": {
+                      "$comment": "CycleRow",
+                      "additionalProperties": false,
+                      "properties": {
+                        "cycle": {
+                          "$comment": "Cycle id",
+                          "type": "string"
+                        },
+                        "interval": {
+                          "$comment": "Cycle bounds\nCycleInterval",
+                          "additionalProperties": false,
+                          "properties": {
+                            "endTime": {
+                              "$comment": "Interval end",
+                              "oneOf": [
+                                {
+                                  "$comment": "FixedDateTime",
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "fixed": {
+                                      "$comment": "Pinned to an instant\nZonedInstant",
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "instant": {
+                                          "$comment": "ISO 8601 instant, in UTC",
+                                          "type": "string"
+                                        },
+                                        "timeZone": {
+                                          "$comment": "IANA time zone",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "timeZone",
+                                        "instant"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "fixed"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "$comment": "WallDateTime",
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "wall": {
+                                      "$comment": "Pinned to a wall clock\nZonedLocalTime",
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "local": {
+                                          "$comment": "ISO 8601 local time, without an offset",
+                                          "type": "string"
+                                        },
+                                        "timeZone": {
+                                          "$comment": "IANA time zone",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "timeZone",
+                                        "local"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "wall"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "startTime": {
+                              "$comment": "Interval start",
+                              "oneOf": [
+                                {
+                                  "$comment": "FixedDateTime",
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "fixed": {
+                                      "$comment": "Pinned to an instant\nZonedInstant",
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "instant": {
+                                          "$comment": "ISO 8601 instant, in UTC",
+                                          "type": "string"
+                                        },
+                                        "timeZone": {
+                                          "$comment": "IANA time zone",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "timeZone",
+                                        "instant"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "fixed"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "$comment": "WallDateTime",
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "wall": {
+                                      "$comment": "Pinned to a wall clock\nZonedLocalTime",
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "local": {
+                                          "$comment": "ISO 8601 local time, without an offset",
+                                          "type": "string"
+                                        },
+                                        "timeZone": {
+                                          "$comment": "IANA time zone",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "timeZone",
+                                        "local"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "wall"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "endTime",
+                            "startTime"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "interval",
+                        "cycle"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "track": {
+                    "$comment": "Track id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "cycles",
+                  "track"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "goalOutcomes",
+            "cycleReviews",
+            "dues",
+            "schedule",
+            "tracks",
+            "parents",
+            "blocks",
+            "goals"
+          ],
+          "type": "object"
+        },
+        "version": {
+          "$comment": "Current resource version",
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "result",
+        "version"
+      ],
+      "type": "object"
+    }
+  ]
+}

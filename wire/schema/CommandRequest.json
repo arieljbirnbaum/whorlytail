@@ -1,0 +1,2673 @@
+{
+  "oneOf": [
+    {
+      "$comment": "account",
+      "additionalProperties": false,
+      "properties": {
+        "account": {
+          "$comment": "A command that needs no session\nAccountCommand",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "requestPasswordReset"
+                },
+                "username": {
+                  "$comment": "Username",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command",
+                "username"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "signUp"
+                },
+                "deliverSessionAs": {
+                  "$comment": "How the session reaches the client",
+                  "oneOf": [
+                    {
+                      "const": "token"
+                    },
+                    {
+                      "const": "cookie"
+                    }
+                  ]
+                },
+                "invite": {
+                  "$comment": "Invite code",
+                  "type": "string"
+                },
+                "password": {
+                  "$comment": "Password",
+                  "type": "string"
+                },
+                "timeZone": {
+                  "$comment": "Requested time zone",
+                  "type": "string"
+                },
+                "username": {
+                  "$comment": "Username",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command",
+                "deliverSessionAs",
+                "timeZone",
+                "password",
+                "username",
+                "invite"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "completePasswordReset"
+                },
+                "newPassword": {
+                  "$comment": "Replacement password",
+                  "type": "string"
+                },
+                "token": {
+                  "$comment": "One-time token",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command",
+                "newPassword",
+                "token"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "logIn"
+                },
+                "deliverSessionAs": {
+                  "$comment": "How the session reaches the client",
+                  "oneOf": [
+                    {
+                      "const": "token"
+                    },
+                    {
+                      "const": "cookie"
+                    }
+                  ]
+                },
+                "password": {
+                  "$comment": "Password",
+                  "type": "string"
+                },
+                "username": {
+                  "$comment": "Username",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command",
+                "deliverSessionAs",
+                "password",
+                "username"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "verifyEmail"
+                },
+                "token": {
+                  "$comment": "One-time token",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command",
+                "token"
+              ],
+              "type": "object"
+            }
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "account"
+      ],
+      "type": "object"
+    },
+    {
+      "$comment": "logOut",
+      "additionalProperties": false,
+      "properties": {
+        "logOut": {
+          "$comment": "End the session\nEmptyObject",
+          "additionalProperties": false,
+          "properties": {},
+          "type": "object"
+        }
+      },
+      "required": [
+        "logOut"
+      ],
+      "type": "object"
+    },
+    {
+      "$comment": "plans",
+      "additionalProperties": false,
+      "properties": {
+        "plans": {
+          "$comment": "Change the account's plans\nPlanCommandEnvelope",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "clearPlanTimeZone"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "createPlan"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "name": {
+                  "$comment": "Plan name",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "name",
+                "plan"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "renamePlan"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "name": {
+                  "$comment": "Plan name",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "name",
+                "plan"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "setPlanTimeZone"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "timeZone": {
+                  "$comment": "Requested plan time zone",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "timeZone",
+                "plan"
+              ],
+              "type": "object"
+            }
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "plans"
+      ],
+      "type": "object"
+    },
+    {
+      "$comment": "profile",
+      "additionalProperties": false,
+      "properties": {
+        "profile": {
+          "$comment": "Change the signed-in account\nProfileCommandEnvelope",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "setTimeZone"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "timeZone": {
+                  "$comment": "Requested time zone",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "timeZone"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "requestEmailChange"
+                },
+                "email": {
+                  "$comment": "New email address",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command",
+                "email"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "changePassword"
+                },
+                "currentPassword": {
+                  "$comment": "Current password",
+                  "type": "string"
+                },
+                "newPassword": {
+                  "$comment": "Replacement password",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "command",
+                "newPassword",
+                "currentPassword"
+              ],
+              "type": "object"
+            }
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "profile"
+      ],
+      "type": "object"
+    },
+    {
+      "$comment": "plan",
+      "additionalProperties": false,
+      "properties": {
+        "plan": {
+          "$comment": "Change one plan's working data\nBacklogCommandEnvelope",
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "removeGoal"
+                },
+                "goal": {
+                  "$comment": "Goal id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "goal"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "unsetSchedule"
+                },
+                "goal": {
+                  "$comment": "Goal id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "goal"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "removeCycle"
+                },
+                "cycle": {
+                  "$comment": "Cycle id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "cycle"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "removeTrack"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "track": {
+                  "$comment": "Track id",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "track"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "removeDependencyEdge"
+                },
+                "edge": {
+                  "$comment": "Dependency edge\nDependencyEdge",
+                  "additionalProperties": false,
+                  "properties": {
+                    "blocked": {
+                      "$comment": "Goal waiting on the blocker",
+                      "type": "string"
+                    },
+                    "blocker": {
+                      "$comment": "Goal that must be finished first",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "blocked",
+                    "blocker"
+                  ],
+                  "type": "object"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "edge"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "setCycleOutcome"
+                },
+                "cycle": {
+                  "$comment": "Cycle id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "outcome": {
+                  "$comment": "Outcome text",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "outcome",
+                "cycle"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "child": {
+                  "$comment": "Child goal",
+                  "type": "string"
+                },
+                "command": {
+                  "const": "setParent"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "parent": {
+                  "$comment": "Parent goal",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "parent",
+                "child"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "setState"
+                },
+                "goal": {
+                  "$comment": "Goal id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "state": {
+                  "$comment": "New status",
+                  "oneOf": [
+                    {
+                      "const": "needsAction"
+                    },
+                    {
+                      "const": "inProgress"
+                    },
+                    {
+                      "const": "completed"
+                    },
+                    {
+                      "const": "cancelled"
+                    }
+                  ]
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "goal",
+                "state"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "addCycle"
+                },
+                "cycle": {
+                  "$comment": "Cycle id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "interval": {
+                  "$comment": "Cycle interval\nCycleInterval",
+                  "additionalProperties": false,
+                  "properties": {
+                    "endTime": {
+                      "$comment": "Interval end",
+                      "oneOf": [
+                        {
+                          "$comment": "FixedDateTime",
+                          "additionalProperties": false,
+                          "properties": {
+                            "fixed": {
+                              "$comment": "Pinned to an instant\nZonedInstant",
+                              "additionalProperties": false,
+                              "properties": {
+                                "instant": {
+                                  "$comment": "ISO 8601 instant, in UTC",
+                                  "type": "string"
+                                },
+                                "timeZone": {
+                                  "$comment": "IANA time zone",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "timeZone",
+                                "instant"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "fixed"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "$comment": "WallDateTime",
+                          "additionalProperties": false,
+                          "properties": {
+                            "wall": {
+                              "$comment": "Pinned to a wall clock\nZonedLocalTime",
+                              "additionalProperties": false,
+                              "properties": {
+                                "local": {
+                                  "$comment": "ISO 8601 local time, without an offset",
+                                  "type": "string"
+                                },
+                                "timeZone": {
+                                  "$comment": "IANA time zone",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "timeZone",
+                                "local"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "wall"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "startTime": {
+                      "$comment": "Interval start",
+                      "oneOf": [
+                        {
+                          "$comment": "FixedDateTime",
+                          "additionalProperties": false,
+                          "properties": {
+                            "fixed": {
+                              "$comment": "Pinned to an instant\nZonedInstant",
+                              "additionalProperties": false,
+                              "properties": {
+                                "instant": {
+                                  "$comment": "ISO 8601 instant, in UTC",
+                                  "type": "string"
+                                },
+                                "timeZone": {
+                                  "$comment": "IANA time zone",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "timeZone",
+                                "instant"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "fixed"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "$comment": "WallDateTime",
+                          "additionalProperties": false,
+                          "properties": {
+                            "wall": {
+                              "$comment": "Pinned to a wall clock\nZonedLocalTime",
+                              "additionalProperties": false,
+                              "properties": {
+                                "local": {
+                                  "$comment": "ISO 8601 local time, without an offset",
+                                  "type": "string"
+                                },
+                                "timeZone": {
+                                  "$comment": "IANA time zone",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "timeZone",
+                                "local"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "wall"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "endTime",
+                    "startTime"
+                  ],
+                  "type": "object"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "track": {
+                  "$comment": "Track id",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "interval",
+                "cycle",
+                "track"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "moveTrack"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "index": {
+                  "$comment": "Track index",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "track": {
+                  "$comment": "Track id",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "index",
+                "track"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "unsetDue"
+                },
+                "goal": {
+                  "$comment": "Goal id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "goal"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "moveCycle"
+                },
+                "cycle": {
+                  "$comment": "Cycle id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "track": {
+                  "$comment": "Track id",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "track",
+                "cycle"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "setGoalOutcome"
+                },
+                "goal": {
+                  "$comment": "Goal id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "outcome": {
+                  "$comment": "Outcome text",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "outcome",
+                "goal"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "unfinishCycle"
+                },
+                "cycle": {
+                  "$comment": "Cycle id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "cycle"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "addTrack"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "index": {
+                  "$comment": "Track index",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "track": {
+                  "$comment": "Track id",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "index",
+                "track"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "unsetParent"
+                },
+                "goal": {
+                  "$comment": "Goal id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "goal"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "addDependencyEdge"
+                },
+                "edge": {
+                  "$comment": "Dependency edge\nDependencyEdge",
+                  "additionalProperties": false,
+                  "properties": {
+                    "blocked": {
+                      "$comment": "Goal waiting on the blocker",
+                      "type": "string"
+                    },
+                    "blocker": {
+                      "$comment": "Goal that must be finished first",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "blocked",
+                    "blocker"
+                  ],
+                  "type": "object"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "edge"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "appendCycleRemark"
+                },
+                "cycle": {
+                  "$comment": "Cycle id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "remark": {
+                  "$comment": "Cycle remark\nCycleRemark",
+                  "additionalProperties": false,
+                  "properties": {
+                    "atMs": {
+                      "$comment": "Remark instant in Unix milliseconds",
+                      "maximum": 9223372036854775807,
+                      "minimum": -9223372036854775808,
+                      "type": "integer"
+                    },
+                    "text": {
+                      "$comment": "Remark body",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "atMs"
+                  ],
+                  "type": "object"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "remark",
+                "cycle"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "setDue"
+                },
+                "due": {
+                  "$comment": "Due point",
+                  "oneOf": [
+                    {
+                      "$comment": "FixedDateTime",
+                      "additionalProperties": false,
+                      "properties": {
+                        "fixed": {
+                          "$comment": "Pinned to an instant\nZonedInstant",
+                          "additionalProperties": false,
+                          "properties": {
+                            "instant": {
+                              "$comment": "ISO 8601 instant, in UTC",
+                              "type": "string"
+                            },
+                            "timeZone": {
+                              "$comment": "IANA time zone",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "timeZone",
+                            "instant"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "fixed"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "$comment": "WallDateTime",
+                      "additionalProperties": false,
+                      "properties": {
+                        "wall": {
+                          "$comment": "Pinned to a wall clock\nZonedLocalTime",
+                          "additionalProperties": false,
+                          "properties": {
+                            "local": {
+                              "$comment": "ISO 8601 local time, without an offset",
+                              "type": "string"
+                            },
+                            "timeZone": {
+                              "$comment": "IANA time zone",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "timeZone",
+                            "local"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "wall"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "goal": {
+                  "$comment": "Goal id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "due",
+                "goal"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "setGoal"
+                },
+                "description": {
+                  "$comment": "Goal description",
+                  "type": "string"
+                },
+                "goal": {
+                  "$comment": "Goal id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "title": {
+                  "$comment": "Goal title",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "description",
+                "title",
+                "goal"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "removeCycleRemark"
+                },
+                "cycle": {
+                  "$comment": "Cycle id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "remark": {
+                  "$comment": "Cycle remark\nCycleRemark",
+                  "additionalProperties": false,
+                  "properties": {
+                    "atMs": {
+                      "$comment": "Remark instant in Unix milliseconds",
+                      "maximum": 9223372036854775807,
+                      "minimum": -9223372036854775808,
+                      "type": "integer"
+                    },
+                    "text": {
+                      "$comment": "Remark body",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "atMs"
+                  ],
+                  "type": "object"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "remark",
+                "cycle"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "bulk"
+                },
+                "commands": {
+                  "$comment": "Bulk entries",
+                  "items": {
+                    "$comment": "BacklogStep",
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "removeGoal"
+                          },
+                          "goal": {
+                            "$comment": "Goal id",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "goal"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "unsetSchedule"
+                          },
+                          "goal": {
+                            "$comment": "Goal id",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "goal"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "removeCycle"
+                          },
+                          "cycle": {
+                            "$comment": "Cycle id",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "cycle"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "removeTrack"
+                          },
+                          "track": {
+                            "$comment": "Track id",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "track"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "removeDependencyEdge"
+                          },
+                          "edge": {
+                            "$comment": "Dependency edge\nDependencyEdge",
+                            "additionalProperties": false,
+                            "properties": {
+                              "blocked": {
+                                "$comment": "Goal waiting on the blocker",
+                                "type": "string"
+                              },
+                              "blocker": {
+                                "$comment": "Goal that must be finished first",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "blocked",
+                              "blocker"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "edge"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "setCycleOutcome"
+                          },
+                          "cycle": {
+                            "$comment": "Cycle id",
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "$comment": "Outcome text",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "outcome",
+                          "cycle"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "child": {
+                            "$comment": "Child goal",
+                            "type": "string"
+                          },
+                          "command": {
+                            "const": "setParent"
+                          },
+                          "parent": {
+                            "$comment": "Parent goal",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "parent",
+                          "child"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "setState"
+                          },
+                          "goal": {
+                            "$comment": "Goal id",
+                            "type": "string"
+                          },
+                          "state": {
+                            "$comment": "New status",
+                            "oneOf": [
+                              {
+                                "const": "needsAction"
+                              },
+                              {
+                                "const": "inProgress"
+                              },
+                              {
+                                "const": "completed"
+                              },
+                              {
+                                "const": "cancelled"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "goal",
+                          "state"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "addCycle"
+                          },
+                          "cycle": {
+                            "$comment": "Cycle id",
+                            "type": "string"
+                          },
+                          "interval": {
+                            "$comment": "Cycle interval\nCycleInterval",
+                            "additionalProperties": false,
+                            "properties": {
+                              "endTime": {
+                                "$comment": "Interval end",
+                                "oneOf": [
+                                  {
+                                    "$comment": "FixedDateTime",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "fixed": {
+                                        "$comment": "Pinned to an instant\nZonedInstant",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "instant": {
+                                            "$comment": "ISO 8601 instant, in UTC",
+                                            "type": "string"
+                                          },
+                                          "timeZone": {
+                                            "$comment": "IANA time zone",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "timeZone",
+                                          "instant"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "fixed"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "$comment": "WallDateTime",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "wall": {
+                                        "$comment": "Pinned to a wall clock\nZonedLocalTime",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "local": {
+                                            "$comment": "ISO 8601 local time, without an offset",
+                                            "type": "string"
+                                          },
+                                          "timeZone": {
+                                            "$comment": "IANA time zone",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "timeZone",
+                                          "local"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "wall"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
+                              },
+                              "startTime": {
+                                "$comment": "Interval start",
+                                "oneOf": [
+                                  {
+                                    "$comment": "FixedDateTime",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "fixed": {
+                                        "$comment": "Pinned to an instant\nZonedInstant",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "instant": {
+                                            "$comment": "ISO 8601 instant, in UTC",
+                                            "type": "string"
+                                          },
+                                          "timeZone": {
+                                            "$comment": "IANA time zone",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "timeZone",
+                                          "instant"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "fixed"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "$comment": "WallDateTime",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "wall": {
+                                        "$comment": "Pinned to a wall clock\nZonedLocalTime",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "local": {
+                                            "$comment": "ISO 8601 local time, without an offset",
+                                            "type": "string"
+                                          },
+                                          "timeZone": {
+                                            "$comment": "IANA time zone",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "timeZone",
+                                          "local"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "wall"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "endTime",
+                              "startTime"
+                            ],
+                            "type": "object"
+                          },
+                          "track": {
+                            "$comment": "Track id",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "interval",
+                          "cycle",
+                          "track"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "moveTrack"
+                          },
+                          "index": {
+                            "$comment": "Track index",
+                            "maximum": 9223372036854775807,
+                            "minimum": -9223372036854775808,
+                            "type": "integer"
+                          },
+                          "track": {
+                            "$comment": "Track id",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "index",
+                          "track"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "unsetDue"
+                          },
+                          "goal": {
+                            "$comment": "Goal id",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "goal"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "moveCycle"
+                          },
+                          "cycle": {
+                            "$comment": "Cycle id",
+                            "type": "string"
+                          },
+                          "track": {
+                            "$comment": "Track id",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "track",
+                          "cycle"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "setGoalOutcome"
+                          },
+                          "goal": {
+                            "$comment": "Goal id",
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "$comment": "Outcome text",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "outcome",
+                          "goal"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "unfinishCycle"
+                          },
+                          "cycle": {
+                            "$comment": "Cycle id",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "cycle"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "addTrack"
+                          },
+                          "index": {
+                            "$comment": "Track index",
+                            "maximum": 9223372036854775807,
+                            "minimum": -9223372036854775808,
+                            "type": "integer"
+                          },
+                          "track": {
+                            "$comment": "Track id",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "index",
+                          "track"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "unsetParent"
+                          },
+                          "goal": {
+                            "$comment": "Goal id",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "goal"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "addDependencyEdge"
+                          },
+                          "edge": {
+                            "$comment": "Dependency edge\nDependencyEdge",
+                            "additionalProperties": false,
+                            "properties": {
+                              "blocked": {
+                                "$comment": "Goal waiting on the blocker",
+                                "type": "string"
+                              },
+                              "blocker": {
+                                "$comment": "Goal that must be finished first",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "blocked",
+                              "blocker"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "edge"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "appendCycleRemark"
+                          },
+                          "cycle": {
+                            "$comment": "Cycle id",
+                            "type": "string"
+                          },
+                          "remark": {
+                            "$comment": "Cycle remark\nCycleRemark",
+                            "additionalProperties": false,
+                            "properties": {
+                              "atMs": {
+                                "$comment": "Remark instant in Unix milliseconds",
+                                "maximum": 9223372036854775807,
+                                "minimum": -9223372036854775808,
+                                "type": "integer"
+                              },
+                              "text": {
+                                "$comment": "Remark body",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "text",
+                              "atMs"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "remark",
+                          "cycle"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "setDue"
+                          },
+                          "due": {
+                            "$comment": "Due point",
+                            "oneOf": [
+                              {
+                                "$comment": "FixedDateTime",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "fixed": {
+                                    "$comment": "Pinned to an instant\nZonedInstant",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "instant": {
+                                        "$comment": "ISO 8601 instant, in UTC",
+                                        "type": "string"
+                                      },
+                                      "timeZone": {
+                                        "$comment": "IANA time zone",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "timeZone",
+                                      "instant"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "fixed"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "$comment": "WallDateTime",
+                                "additionalProperties": false,
+                                "properties": {
+                                  "wall": {
+                                    "$comment": "Pinned to a wall clock\nZonedLocalTime",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "local": {
+                                        "$comment": "ISO 8601 local time, without an offset",
+                                        "type": "string"
+                                      },
+                                      "timeZone": {
+                                        "$comment": "IANA time zone",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "timeZone",
+                                      "local"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "wall"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "goal": {
+                            "$comment": "Goal id",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "due",
+                          "goal"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "setGoal"
+                          },
+                          "description": {
+                            "$comment": "Goal description",
+                            "type": "string"
+                          },
+                          "goal": {
+                            "$comment": "Goal id",
+                            "type": "string"
+                          },
+                          "title": {
+                            "$comment": "Goal title",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "description",
+                          "title",
+                          "goal"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "removeCycleRemark"
+                          },
+                          "cycle": {
+                            "$comment": "Cycle id",
+                            "type": "string"
+                          },
+                          "remark": {
+                            "$comment": "Cycle remark\nCycleRemark",
+                            "additionalProperties": false,
+                            "properties": {
+                              "atMs": {
+                                "$comment": "Remark instant in Unix milliseconds",
+                                "maximum": 9223372036854775807,
+                                "minimum": -9223372036854775808,
+                                "type": "integer"
+                              },
+                              "text": {
+                                "$comment": "Remark body",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "text",
+                              "atMs"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "remark",
+                          "cycle"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "setCycleInterval"
+                          },
+                          "cycle": {
+                            "$comment": "Cycle id",
+                            "type": "string"
+                          },
+                          "interval": {
+                            "$comment": "Cycle interval\nCycleInterval",
+                            "additionalProperties": false,
+                            "properties": {
+                              "endTime": {
+                                "$comment": "Interval end",
+                                "oneOf": [
+                                  {
+                                    "$comment": "FixedDateTime",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "fixed": {
+                                        "$comment": "Pinned to an instant\nZonedInstant",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "instant": {
+                                            "$comment": "ISO 8601 instant, in UTC",
+                                            "type": "string"
+                                          },
+                                          "timeZone": {
+                                            "$comment": "IANA time zone",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "timeZone",
+                                          "instant"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "fixed"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "$comment": "WallDateTime",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "wall": {
+                                        "$comment": "Pinned to a wall clock\nZonedLocalTime",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "local": {
+                                            "$comment": "ISO 8601 local time, without an offset",
+                                            "type": "string"
+                                          },
+                                          "timeZone": {
+                                            "$comment": "IANA time zone",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "timeZone",
+                                          "local"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "wall"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
+                              },
+                              "startTime": {
+                                "$comment": "Interval start",
+                                "oneOf": [
+                                  {
+                                    "$comment": "FixedDateTime",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "fixed": {
+                                        "$comment": "Pinned to an instant\nZonedInstant",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "instant": {
+                                            "$comment": "ISO 8601 instant, in UTC",
+                                            "type": "string"
+                                          },
+                                          "timeZone": {
+                                            "$comment": "IANA time zone",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "timeZone",
+                                          "instant"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "fixed"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "$comment": "WallDateTime",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "wall": {
+                                        "$comment": "Pinned to a wall clock\nZonedLocalTime",
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "local": {
+                                            "$comment": "ISO 8601 local time, without an offset",
+                                            "type": "string"
+                                          },
+                                          "timeZone": {
+                                            "$comment": "IANA time zone",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "timeZone",
+                                          "local"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "wall"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "endTime",
+                              "startTime"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "interval",
+                          "cycle"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "setSchedule"
+                          },
+                          "placement": {
+                            "$comment": "Schedule placement\nSchedulePlacement",
+                            "additionalProperties": false,
+                            "properties": {
+                              "cycle": {
+                                "$comment": "Target cycle",
+                                "type": "string"
+                              },
+                              "goal": {
+                                "$comment": "Scheduled goal",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "cycle",
+                              "goal"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "placement"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "command": {
+                            "const": "finishCycle"
+                          },
+                          "cycle": {
+                            "$comment": "Cycle id",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "command",
+                          "cycle"
+                        ],
+                        "type": "object"
+                      }
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "commands"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "setCycleInterval"
+                },
+                "cycle": {
+                  "$comment": "Cycle id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "interval": {
+                  "$comment": "Cycle interval\nCycleInterval",
+                  "additionalProperties": false,
+                  "properties": {
+                    "endTime": {
+                      "$comment": "Interval end",
+                      "oneOf": [
+                        {
+                          "$comment": "FixedDateTime",
+                          "additionalProperties": false,
+                          "properties": {
+                            "fixed": {
+                              "$comment": "Pinned to an instant\nZonedInstant",
+                              "additionalProperties": false,
+                              "properties": {
+                                "instant": {
+                                  "$comment": "ISO 8601 instant, in UTC",
+                                  "type": "string"
+                                },
+                                "timeZone": {
+                                  "$comment": "IANA time zone",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "timeZone",
+                                "instant"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "fixed"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "$comment": "WallDateTime",
+                          "additionalProperties": false,
+                          "properties": {
+                            "wall": {
+                              "$comment": "Pinned to a wall clock\nZonedLocalTime",
+                              "additionalProperties": false,
+                              "properties": {
+                                "local": {
+                                  "$comment": "ISO 8601 local time, without an offset",
+                                  "type": "string"
+                                },
+                                "timeZone": {
+                                  "$comment": "IANA time zone",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "timeZone",
+                                "local"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "wall"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "startTime": {
+                      "$comment": "Interval start",
+                      "oneOf": [
+                        {
+                          "$comment": "FixedDateTime",
+                          "additionalProperties": false,
+                          "properties": {
+                            "fixed": {
+                              "$comment": "Pinned to an instant\nZonedInstant",
+                              "additionalProperties": false,
+                              "properties": {
+                                "instant": {
+                                  "$comment": "ISO 8601 instant, in UTC",
+                                  "type": "string"
+                                },
+                                "timeZone": {
+                                  "$comment": "IANA time zone",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "timeZone",
+                                "instant"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "fixed"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "$comment": "WallDateTime",
+                          "additionalProperties": false,
+                          "properties": {
+                            "wall": {
+                              "$comment": "Pinned to a wall clock\nZonedLocalTime",
+                              "additionalProperties": false,
+                              "properties": {
+                                "local": {
+                                  "$comment": "ISO 8601 local time, without an offset",
+                                  "type": "string"
+                                },
+                                "timeZone": {
+                                  "$comment": "IANA time zone",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "timeZone",
+                                "local"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "wall"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "endTime",
+                    "startTime"
+                  ],
+                  "type": "object"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "interval",
+                "cycle"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "setSchedule"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "placement": {
+                  "$comment": "Schedule placement\nSchedulePlacement",
+                  "additionalProperties": false,
+                  "properties": {
+                    "cycle": {
+                      "$comment": "Target cycle",
+                      "type": "string"
+                    },
+                    "goal": {
+                      "$comment": "Scheduled goal",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "cycle",
+                    "goal"
+                  ],
+                  "type": "object"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "placement"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "const": "finishCycle"
+                },
+                "cycle": {
+                  "$comment": "Cycle id",
+                  "type": "string"
+                },
+                "idempotencyKey": {
+                  "$comment": "Client write key",
+                  "type": "string"
+                },
+                "plan": {
+                  "$comment": "Plan URI",
+                  "type": "string"
+                },
+                "version": {
+                  "$comment": "Expected resource version",
+                  "maximum": 9223372036854775807,
+                  "minimum": -9223372036854775808,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "command",
+                "version",
+                "idempotencyKey",
+                "plan",
+                "cycle"
+              ],
+              "type": "object"
+            }
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "plan"
+      ],
+      "type": "object"
+    }
+  ]
+}

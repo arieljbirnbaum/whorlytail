@@ -31,11 +31,11 @@ import Data.Int (Int64)
 import Whorlytail.Wire (parseJSONClosedVia)
 
 -- | A conditional read answer: match with no body, or a snapshot carrying @result@.
-data WireVersionedRead
+data WireVersionedRead result
   = WireUnmodified Int64
-  | WireSnapshot Int64 Value
+  | WireSnapshot Int64 result
   deriving stock (Eq, Show)
-  deriving (ToJSON) via Autodocodec WireVersionedRead
+  deriving (ToJSON) via Autodocodec (WireVersionedRead result)
 
 unmodifiedKeys :: [Key]
 unmodifiedKeys = ["unmodified", "version"]
@@ -43,10 +43,10 @@ unmodifiedKeys = ["unmodified", "version"]
 snapshotKeys :: [Key]
 snapshotKeys = ["version", "result"]
 
-wireVersionedReadCodec :: JSONCodec WireVersionedRead
+wireVersionedReadCodec :: (HasCodec result) => JSONCodec (WireVersionedRead result)
 wireVersionedReadCodec = codec
 
-instance HasCodec WireVersionedRead where
+instance (HasCodec result) => HasCodec (WireVersionedRead result) where
   codec =
     dimapCodec decode encode $
       disjointEitherCodec
@@ -67,8 +67,9 @@ instance HasCodec WireVersionedRead where
         WireUnmodified version -> Left version
         WireSnapshot version result -> Right (version, result)
 
--- | Closed decode: each variant has its own key whitelist.
-parseWireVersionedRead :: Value -> Parser WireVersionedRead
+-- | Closed decode of the envelope: each variant has its own key whitelist.
+-- The result is decoded by its codec, which leaves nested objects open.
+parseWireVersionedRead :: (HasCodec result) => Value -> Parser (WireVersionedRead result)
 parseWireVersionedRead value =
   withObject
     "VersionedRead"
@@ -97,5 +98,5 @@ parseWireVersionedRead value =
           <$> requiredField "version" "Current resource version" .= fst
           <*> requiredField "result" "Resource representation" .= snd
 
-instance FromJSON WireVersionedRead where
+instance (HasCodec result) => FromJSON (WireVersionedRead result) where
   parseJSON = parseWireVersionedRead

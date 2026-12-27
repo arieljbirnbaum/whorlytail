@@ -56,6 +56,10 @@ every wire type. The golden tree under `wire/schema/` is checked in CI
 (`scripts/check-wire-schema.sh`). Client and stub samples under `wire/fixtures/`
 are validated against those schemas (`wire/check-fixtures.mjs`).
 
+Whole bodies are exported too: `QueryRequest`, `CommandRequest`, and one `…Read` per
+resource. No exported position is left unspecified, so a consumer never has to restate
+a shape by hand.
+
 **Pitfall:** stock autodocodec object codecs ignore unknown fields and do not emit
 `additionalProperties: false` ([autodocodec#64](https://github.com/NorfairKing/autodocodec/issues/64)).
 Every closed wire object must therefore:

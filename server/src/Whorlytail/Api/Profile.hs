@@ -13,11 +13,11 @@ module Whorlytail.Api.Profile
     runProfileQuery,
     applyAccountTimeZone,
     profileFacts,
-    encodeProfileQueryResult,
+    wireProfile,
   )
 where
 
-import Data.Aeson (Object, Value (..), toJSON, (.:))
+import Data.Aeson (Object, (.:))
 import Data.Aeson.Types (Parser)
 import Data.Text (Text)
 import Data.Time (UTCTime, addUTCTime)
@@ -152,15 +152,14 @@ applyAccountTimeZone conn account (RequestedZone requested) = case parseZoneName
     setAccountTimeZoneOn conn account zone
     pure (Right WriteChanged)
 
-encodeProfileQueryResult :: ProfileQuery r -> r -> Value
-encodeProfileQueryResult query = case query of
+wireProfile :: ProfileQuery r -> r -> WireProfile
+wireProfile query = case query of
   GetProfile -> \(Username name, zone, email) ->
-    toJSON
-      WireProfile
-        { wireProfileUsername = name,
-          wireProfileTimeZone = renderZoneName zone,
-          wireProfileEmail = encodeEmail email
-        }
+    WireProfile
+      { wireProfileUsername = name,
+        wireProfileTimeZone = renderZoneName zone,
+        wireProfileEmail = encodeEmail email
+      }
 
 encodeEmail :: Maybe AccountEmail -> Maybe WireProfileEmail
 encodeEmail Nothing = Nothing

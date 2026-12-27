@@ -1,3 +1,4 @@
+{-# LANGUAGE DerivingVia #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TypeApplications #-}
@@ -8,6 +9,7 @@ module Whorlytail.Wire.Time
     wireFixedKeys,
     wireWallKeys,
     wireDateTimeCodec,
+    closedDateTimeCodec,
     parseWireDateTime,
     resolveWireDateTime,
     encodeDateTime,
@@ -15,12 +17,19 @@ module Whorlytail.Wire.Time
 where
 
 import Autodocodec
-  ( HasCodec (..),
+  ( Autodocodec (..),
+    HasCodec (..),
     JSONCodec,
+    JSONObjectCodec,
     bimapCodec,
-    codec,
+    disjointMatchChoiceCodec,
+    object,
+    requiredField,
+    requiredFieldWith,
+    toJSONViaCodec,
+    (.=),
   )
-import Data.Aeson (FromJSON (..), Key, ToJSON (..), Value, object, withObject, (.:), (.=))
+import Data.Aeson (FromJSON (..), Key, ToJSON, Value, withObject, (.:))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser, parseEither)
 import Data.Text (Text)
@@ -34,7 +43,8 @@ import Whorlytail.Wire (unexpectedFields)
 data WireDateTime
   = WireFixed UTCTime Text
   | WireWall LocalTime Text
-  deriving (Eq, Show)
+  deriving stock (Eq, Show)
+  deriving (ToJSON) via Autodocodec WireDateTime
 
 wireDateTimeKeys :: [Key]
 wireDateTimeKeys = ["fixed", "wall"]
@@ -50,10 +60,30 @@ wireDateTimeCodec = codec
 
 instance HasCodec WireDateTime where
   codec =
-    bimapCodec
-      (\value -> parseEither parseWireDateTime value)
-      toJSON
-      (codec @Value)
+    disjointMatchChoiceCodec
+      (object "FixedDateTime" (uncurry WireFixed <$> requiredFieldWith "fixed" fixedBody "Pinned to an instant"))
+      (object "WallDateTime" (uncurry WireWall <$> requiredFieldWith "wall" wallBody "Pinned to a wall clock"))
+      ( \case
+          WireFixed instant zone -> Left (instant, zone)
+          WireWall local zone -> Right (local, zone)
+      )
+    where
+      fixedBody = object "ZonedInstant" (zoned "instant" instantCodec "ISO 8601 instant, in UTC")
+      wallBody = object "ZonedLocalTime" (zoned "local" localCodec "ISO 8601 local time, without an offset")
+      instantCodec = bimapCodec (parseEither parseInstant) (Text.pack . iso8601Show) codec
+      localCodec = bimapCodec (parseEither parseLocal) (Text.pack . iso8601Show) codec
+
+zoned :: Text -> JSONCodec time -> Text -> JSONObjectCodec (time, Text)
+zoned key timeCodec doc =
+  (,)
+    <$> requiredFieldWith key timeCodec doc .= fst
+    <*> requiredField "timeZone" "IANA time zone" .= snd
+
+-- | Encodes like 'wireDateTimeCodec' and decodes with 'parseWireDateTime', which
+-- refuses unknown fields. A codec cannot do both and still export its shape.
+closedDateTimeCodec :: JSONCodec WireDateTime
+closedDateTimeCodec =
+  bimapCodec (parseEither parseWireDateTime) toJSONViaCodec (codec @Value)
 
 parseWireDateTime :: Value -> Parser WireDateTime
 parseWireDateTime = withObject "DateTime" $ \o -> do
@@ -91,24 +121,6 @@ parseLocal text =
 
 instance FromJSON WireDateTime where
   parseJSON = parseWireDateTime
-
-instance ToJSON WireDateTime where
-  toJSON (WireFixed instant zone) =
-    object
-      [ "fixed"
-          .= object
-            [ "instant" .= Text.pack (iso8601Show instant),
-              "timeZone" .= zone
-            ]
-      ]
-  toJSON (WireWall local zone) =
-    object
-      [ "wall"
-          .= object
-            [ "local" .= Text.pack (iso8601Show local),
-              "timeZone" .= zone
-            ]
-      ]
 
 resolveWireDateTime :: WireDateTime -> Either UnknownZone DateTime
 resolveWireDateTime = \case

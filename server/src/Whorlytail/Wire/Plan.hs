@@ -39,6 +39,8 @@ import Autodocodec
     HasCodec (..),
     HasObjectCodec (..),
     JSONCodec,
+    JSONObjectCodec,
+    listCodec,
     object,
     requiredField,
     requiredFieldWith,
@@ -49,13 +51,13 @@ import Data.Aeson.Types (Parser)
 import Data.Int (Int64)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
-import Whorlytail.Wire (parseJSONClosedViaCodec, unexpectedFields)
+import Whorlytail.Wire (parseJSONClosedVia, parseJSONClosedViaCodec, unexpectedFields)
 import Whorlytail.Wire.Backlog
   ( WireDependencyEdge (..),
     WireGoal (..),
     WireParentEdge (..),
   )
-import Whorlytail.Wire.Time (WireDateTime, wireDateTimeCodec)
+import Whorlytail.Wire.Time (WireDateTime, closedDateTimeCodec, wireDateTimeCodec)
 
 data WireInterval = WireInterval
   { wireStartTime :: WireDateTime,
@@ -74,13 +76,18 @@ instance HasCodec WireInterval where
   codec = object "CycleInterval" objectCodec
 
 instance HasObjectCodec WireInterval where
-  objectCodec =
-    WireInterval
-      <$> requiredFieldWith "startTime" wireDateTimeCodec "Interval start" .= wireStartTime
-      <*> requiredFieldWith "endTime" wireDateTimeCodec "Interval end" .= wireEndTime
+  objectCodec = intervalFields wireDateTimeCodec
+
+-- Every row that holds a date takes the date's codec: the exported one for the
+-- schema, and 'closedDateTimeCodec' for decoding.
+intervalFields :: JSONCodec WireDateTime -> JSONObjectCodec WireInterval
+intervalFields dates =
+  WireInterval
+    <$> requiredFieldWith "startTime" dates "Interval start" .= wireStartTime
+    <*> requiredFieldWith "endTime" dates "Interval end" .= wireEndTime
 
 instance FromJSON WireInterval where
-  parseJSON = parseJSONClosedViaCodec intervalKeys
+  parseJSON = parseJSONClosedVia (object "CycleInterval" (intervalFields closedDateTimeCodec)) intervalKeys
 
 data WirePlacement = WirePlacement
   { wirePlacementGoal :: Text,
@@ -124,13 +131,16 @@ instance HasCodec WireCycleRow where
   codec = object "CycleRow" objectCodec
 
 instance HasObjectCodec WireCycleRow where
-  objectCodec =
-    WireCycleRow
-      <$> requiredField "cycle" "Cycle id" .= wireCycleId
-      <*> requiredField "interval" "Cycle bounds" .= wireCycleInterval
+  objectCodec = cycleRowFields wireDateTimeCodec
+
+cycleRowFields :: JSONCodec WireDateTime -> JSONObjectCodec WireCycleRow
+cycleRowFields dates =
+  WireCycleRow
+    <$> requiredField "cycle" "Cycle id" .= wireCycleId
+    <*> requiredFieldWith "interval" (object "CycleInterval" (intervalFields dates)) "Cycle bounds" .= wireCycleInterval
 
 instance FromJSON WireCycleRow where
-  parseJSON = parseJSONClosedViaCodec cycleRowKeys
+  parseJSON = parseJSONClosedVia (object "CycleRow" (cycleRowFields closedDateTimeCodec)) cycleRowKeys
 
 data WireTrackRow = WireTrackRow
   { wireTrackId :: Text,
@@ -149,13 +159,16 @@ instance HasCodec WireTrackRow where
   codec = object "TrackRow" objectCodec
 
 instance HasObjectCodec WireTrackRow where
-  objectCodec =
-    WireTrackRow
-      <$> requiredField "track" "Track id" .= wireTrackId
-      <*> requiredField "cycles" "Cycles on the track" .= wireTrackCycles
+  objectCodec = trackRowFields wireDateTimeCodec
+
+trackRowFields :: JSONCodec WireDateTime -> JSONObjectCodec WireTrackRow
+trackRowFields dates =
+  WireTrackRow
+    <$> requiredField "track" "Track id" .= wireTrackId
+    <*> requiredFieldWith "cycles" (listCodec (object "CycleRow" (cycleRowFields dates))) "Cycles on the track" .= wireTrackCycles
 
 instance FromJSON WireTrackRow where
-  parseJSON = parseJSONClosedViaCodec trackRowKeys
+  parseJSON = parseJSONClosedVia (object "TrackRow" (trackRowFields closedDateTimeCodec)) trackRowKeys
 
 data WireDueRow = WireDueRow
   { wireDueGoal :: Text,
@@ -174,13 +187,16 @@ instance HasCodec WireDueRow where
   codec = object "DueRow" objectCodec
 
 instance HasObjectCodec WireDueRow where
-  objectCodec =
-    WireDueRow
-      <$> requiredField "goal" "Goal with a due" .= wireDueGoal
-      <*> requiredFieldWith "due" wireDateTimeCodec "Due point" .= wireDueAt
+  objectCodec = dueRowFields wireDateTimeCodec
+
+dueRowFields :: JSONCodec WireDateTime -> JSONObjectCodec WireDueRow
+dueRowFields dates =
+  WireDueRow
+    <$> requiredField "goal" "Goal with a due" .= wireDueGoal
+    <*> requiredFieldWith "due" dates "Due point" .= wireDueAt
 
 instance FromJSON WireDueRow where
-  parseJSON = parseJSONClosedViaCodec dueRowKeys
+  parseJSON = parseJSONClosedVia (object "DueRow" (dueRowFields closedDateTimeCodec)) dueRowKeys
 
 data WireCycleRemark = WireCycleRemark
   { wireRemarkAtMs :: Int64,

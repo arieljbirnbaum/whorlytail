@@ -20,7 +20,8 @@ only that nested shape. The append-only `command_log` still replays the older fl
 A read that omits `version`, or sends one other than the current version, answers 200 with
 `version` and `result`. A read whose `version` is current answers 200 with
 `unmodified: null` and `version` (no `result`). 304 is not a status these routes use. The
-envelope is the autodocodec type `WireVersionedRead` in `Whorlytail.Wire.Versioned`.
+envelope is the autodocodec type `WireVersionedRead result` in `Whorlytail.Wire.Versioned`; the
+export has one schema per resource, such as `PlanSnapshotRead` and `PlanListRead`.
 
 `goals`, `blocks`, `parents`, and the plan list are arrays, so the response is an object. The
 profile uses the same object. `result` is the representation: the array, or for the profile the
