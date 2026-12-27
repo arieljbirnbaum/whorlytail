@@ -1,17 +1,25 @@
 import type { CameraController } from "../camera/CameraController.ts";
 import { TRACK_HEADER_HEIGHT } from "../camera/CameraController.ts";
+import { DAY_MS } from "../domain/scale.ts";
 import type { CycleMembership, CycleRow } from "../domain/types.ts";
-import { bandForTrack } from "../projection/layout.ts";
+import { bandForTrack, contentXToScale } from "../projection/layout.ts";
 import {
+  contentXFromScreenX,
   isochronePolyline,
-  isochroneY,
+  pixelsPerMs,
   screenXFromContentX,
+  screenYFromTime,
 } from "../projection/screen.ts";
 import type { ScaleLayout } from "../projection/types.ts";
 import type { CalendarColors } from "./colors.ts";
 import { cardLod } from "./lod.ts";
-import { NOW_PILL_RIGHT_PX, placeNowPill } from "./nowPill.ts";
+import {
+  NOW_PILL_ANCHOR_PX,
+  NOW_PILL_HEIGHT_PX,
+  placeNowPill,
+} from "./nowPill.ts";
 import { cycleScreenRect, paintCalendar } from "./paintCalendar.ts";
+import { formatNow } from "./ticks.ts";
 
 export type SceneModel = {
   readonly cycles: readonly CycleRow[];
@@ -19,13 +27,11 @@ export type SceneModel = {
   readonly membershipsByCycle: ReadonlyMap<string, CycleMembership>;
 };
 
-export type PillSize = { readonly width: number; readonly height: number };
-
 export type SceneNodes = {
   readonly canvas: HTMLCanvasElement;
   readonly nowLines: readonly SVGPolylineElement[];
   readonly nowPill: HTMLElement;
-  readonly nowPillSize: PillSize;
+  readonly nowLabel: HTMLElement;
   readonly headerNodes: ReadonlyMap<string, HTMLElement>;
   readonly cardNodes: ReadonlyMap<string, HTMLElement>;
 };
@@ -98,18 +104,27 @@ export function paintScene(
     line.setAttribute("points", nowPoints);
   }
 
-  const pillCenterX = width - NOW_PILL_RIGHT_PX - nodes.nowPillSize.width / 2;
-  const pill = placeNowPill(
-    isochroneY(
-      pillCenterX,
-      snapshot.nowMs,
+  const pillScale = contentXToScale(
+    layout,
+    contentXFromScreenX(
+      width - NOW_PILL_ANCHOR_PX,
       snapshot,
-      layout,
       snapshot.viewport,
     ),
-    nodes.nowPillSize.height,
+  );
+  const pill = placeNowPill(
+    screenYFromTime(snapshot.nowMs, pillScale, snapshot, snapshot.viewport),
+    NOW_PILL_HEIGHT_PX,
     snapshot.viewport,
   );
+  const nowText = formatNow(
+    snapshot.nowMs,
+    pixelsPerMs(pillScale, snapshot) * DAY_MS,
+  );
+  if (nodes.nowLabel.textContent !== nowText) {
+    nodes.nowLabel.textContent = nowText;
+    nodes.nowPill.setAttribute("aria-label", `Now · ${nowText}`);
+  }
   nodes.nowPill.dataset.dir = pill.direction;
   nodes.nowPill.style.transform = `translate3d(0, ${String(pill.top)}px, 0)`;
 

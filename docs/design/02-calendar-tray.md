@@ -4,14 +4,14 @@
 
 ## 1. Calendar Canvas (`web/src/scene/board.ts`)
 - **Axes:** Vertical columns = tracks (coarse to fine, left-to-right); vertical axis = continuous infinite time (top-to-bottom); horizontal amber line = `Now`.
-- **Blocks:** Duration-proportional white cycle cards with a neutral border, a 2px seam between back-to-back cycles, and a full-strength 4px Plan accent bar on the left, on recessed track surfaces; scale ticks at each track's natural cadence in a left-edge rail that cards never cover.
+- **Blocks:** Duration-proportional white cycle cards with a neutral border, a 2px seam between back-to-back cycles, and a full-strength 4px Plan accent bar on the left, on recessed track surfaces; scale ticks on each track's own calendar boundaries, labelled in uniform micro-pills on a left-edge rail that cards never cover.
 - **Multi-plan & shared scale:** Each track has its own column (never wrapped in Plan group containers). Tracks at the same scale sit side-by-side at equal width, each with its own tick rail.
 - **Plans Menu (`[Plans ⌄]`):** Three distinct visibility states per Plan — **Show**, **Dim** (reduced opacity/contrast, non-competing), **Hide** (removed from canvas; **no strikethrough** on the `Hide` label).
 
 ## 2. `Now` Pill
 - Always visible near the right viewport edge, centered on the `Now` polyline with no arrow while the line is in view.
 - When the line would carry it past the top or bottom edge, it stops there, gains an elevated shadow, and shows a **chubby amber arrow SVG beside the pill** (never above or below) pointing to `Now`.
-- Renders `Now · HH:MM`; the pill itself never shifts sideways on detach/reattach.
+- Its label is as precise as the track under it: `07:02` on Days, `27 Dec · 07:02` on Weeks, `27 Dec` on Months, `Dec 2026` on Quarters. The pill never shifts sideways on detach/reattach.
 - Click/tap smoothly scrolls `Now` back into view.
 - Overlaps track elements naturally — **zero reserved horizontal gutter**.
 

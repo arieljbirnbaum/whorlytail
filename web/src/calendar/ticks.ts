@@ -1,4 +1,5 @@
-import { DAY_MS, MONTH_MS, WEEK_MS } from "../domain/scale.ts";
+import { DAY_MS, MONTH_MS, QUARTER_MS, WEEK_MS } from "../domain/scale.ts";
+import { MIN_TICK_SPACING_PX } from "./rail.ts";
 
 export type TickKind =
   | "hour"
@@ -6,95 +7,173 @@ export type TickKind =
   | "day"
   | "week"
   | "month"
-  | "quarter";
+  | "quarter"
+  | "year";
 
-export function tickKind(scaleMs: number, pixelsPerMs: number): TickKind {
-  const targetPx = 56;
-  const raw = targetPx / Math.max(pixelsPerMs, 1e-12);
+export type Tick = { readonly time: number; readonly label: string };
+
+type TickStep = { readonly kind: TickKind; readonly duration: number };
+
+const HOUR_MS = 3_600_000;
+const YEAR_MS = 365 * DAY_MS;
+
+/** Finer ticks are optional, so they wait until they have room to spare. */
+const MINOR_TICK_SPACING_PX = 2.5 * MIN_TICK_SPACING_PX;
+
+/** Shortest real length of each boundary step; clock changes cost an hour. */
+const MAJOR_STEPS: readonly TickStep[] = [
+  { kind: "day", duration: DAY_MS - HOUR_MS },
+  { kind: "week", duration: WEEK_MS - HOUR_MS },
+  { kind: "month", duration: 28 * DAY_MS - HOUR_MS },
+  { kind: "quarter", duration: 90 * DAY_MS - HOUR_MS },
+  { kind: "year", duration: YEAR_MS },
+];
+
+function nominalKind(scaleMs: number): TickKind {
   if (scaleMs <= DAY_MS) {
-    if (raw < 3_600_000) {
-      return "hour";
-    }
-    if (raw < 6 * 3_600_000) {
-      return "sixHour";
-    }
     return "day";
   }
   if (scaleMs <= WEEK_MS) {
-    if (raw < DAY_MS) {
-      return "day";
-    }
     return "week";
   }
   if (scaleMs <= MONTH_MS) {
-    if (raw < WEEK_MS) {
-      return "week";
-    }
     return "month";
   }
-  if (raw < MONTH_MS) {
-    return "month";
+  if (scaleMs <= QUARTER_MS) {
+    return "quarter";
   }
-  return "quarter";
+  return "year";
 }
 
+/** The track's own boundary, or the next coarser one with room for its pill. */
+function majorKind(scaleMs: number, pixelsPerMs: number): TickKind {
+  const nominal = nominalKind(scaleMs);
+  const from = MAJOR_STEPS.findIndex((step) => step.kind === nominal);
+  for (const step of MAJOR_STEPS.slice(from)) {
+    if (step.duration * pixelsPerMs >= MIN_TICK_SPACING_PX) {
+      return step.kind;
+    }
+  }
+  return "year";
+}
+
+function minorSteps(major: TickKind): readonly TickStep[] {
+  switch (major) {
+    case "day":
+      return [
+        { kind: "hour", duration: HOUR_MS },
+        { kind: "sixHour", duration: 6 * HOUR_MS },
+      ];
+    case "week":
+      return [{ kind: "day", duration: DAY_MS }];
+    case "month":
+      return [{ kind: "week", duration: WEEK_MS }];
+    case "quarter":
+      return [{ kind: "month", duration: MONTH_MS }];
+    case "year":
+      return [{ kind: "quarter", duration: QUARTER_MS }];
+    case "hour":
+    case "sixHour":
+      return [];
+  }
+}
+
+function boundariesBetween(
+  startMs: number,
+  endMs: number,
+  kind: TickKind,
+): number[] {
+  const times: number[] = [];
+  let time = startOfTick(startMs, kind);
+  while (time <= endMs) {
+    times.push(time);
+    const following = nextTick(time, kind);
+    if (following <= time) {
+      break;
+    }
+    time = following;
+  }
+  return times;
+}
+
+/**
+ * Every boundary of the track's own calendar unit, plus finer ticks where they
+ * fit. A finer tick that would crowd a boundary (or repeat it) is dropped.
+ */
+export function calendarTicks(
+  startMs: number,
+  endMs: number,
+  scaleMs: number,
+  pixelsPerMs: number,
+): readonly Tick[] {
+  const major = majorKind(scaleMs, pixelsPerMs);
+  const ticks = boundariesBetween(startMs, endMs, major).map((time) => ({
+    time,
+    label: formatTick(time, major),
+  }));
+  const minor = minorSteps(major).find(
+    (step) => step.duration * pixelsPerMs >= MINOR_TICK_SPACING_PX,
+  );
+  if (minor === undefined) {
+    return ticks;
+  }
+  for (const time of boundariesBetween(startMs, endMs, minor.kind)) {
+    const before = startOfTick(time, major);
+    const after = nextTick(before, major);
+    const room = Math.min(time - before, after - time) * pixelsPerMs;
+    if (room >= MIN_TICK_SPACING_PX) {
+      ticks.push({ time, label: formatTick(time, minor.kind) });
+    }
+  }
+  return ticks.sort((left, right) => left.time - right.time);
+}
+
+/** Boundaries are local wall-clock instants, so they follow clock changes. */
 export function startOfTick(timeMs: number, kind: TickKind): number {
   const date = new Date(timeMs);
+  const year = date.getFullYear();
+  const month = date.getMonth();
+  const day = date.getDate();
+  const hour = date.getHours();
   switch (kind) {
     case "hour":
-      date.setMinutes(0, 0, 0);
-      return date.getTime();
-    case "sixHour": {
-      date.setMinutes(0, 0, 0);
-      const hour = date.getHours();
-      date.setHours(hour - (hour % 6));
-      return date.getTime();
-    }
+      return date.setMinutes(0, 0, 0);
+    case "sixHour":
+      return new Date(year, month, day, hour - (hour % 6)).getTime();
     case "day":
-      date.setHours(0, 0, 0, 0);
-      return date.getTime();
-    case "week": {
-      date.setHours(0, 0, 0, 0);
-      const weekday = date.getDay();
-      const mondayOffset = weekday === 0 ? 6 : weekday - 1;
-      date.setDate(date.getDate() - mondayOffset);
-      return date.getTime();
-    }
+      return new Date(year, month, day).getTime();
+    case "week":
+      return new Date(year, month, day - ((date.getDay() + 6) % 7)).getTime();
     case "month":
-      date.setHours(0, 0, 0, 0);
-      date.setDate(1);
-      return date.getTime();
-    case "quarter": {
-      date.setHours(0, 0, 0, 0);
-      date.setDate(1);
-      const month = date.getMonth();
-      date.setMonth(month - (month % 3));
-      return date.getTime();
-    }
+      return new Date(year, month, 1).getTime();
+    case "quarter":
+      return new Date(year, month - (month % 3), 1).getTime();
+    case "year":
+      return new Date(year, 0, 1).getTime();
   }
 }
 
 export function nextTick(timeMs: number, kind: TickKind): number {
   const date = new Date(timeMs);
+  const year = date.getFullYear();
+  const month = date.getMonth();
+  const day = date.getDate();
+  const hour = date.getHours();
   switch (kind) {
     case "hour":
-      date.setHours(date.getHours() + 1);
-      return date.getTime();
+      return new Date(year, month, day, hour + 1).getTime();
     case "sixHour":
-      date.setHours(date.getHours() + 6);
-      return date.getTime();
+      return new Date(year, month, day, hour + 6).getTime();
     case "day":
-      date.setDate(date.getDate() + 1);
-      return date.getTime();
+      return new Date(year, month, day + 1).getTime();
     case "week":
-      date.setDate(date.getDate() + 7);
-      return date.getTime();
+      return new Date(year, month, day + 7).getTime();
     case "month":
-      date.setMonth(date.getMonth() + 1);
-      return date.getTime();
+      return new Date(year, month + 1, 1).getTime();
     case "quarter":
-      date.setMonth(date.getMonth() + 3);
-      return date.getTime();
+      return new Date(year, month + 3, 1).getTime();
+    case "year":
+      return new Date(year + 1, 0, 1).getTime();
   }
 }
 
@@ -137,29 +216,44 @@ function isoWeek(date: Date): number {
   return 1 + Math.floor((thursday - yearStart) / WEEK_MS);
 }
 
-/** Labels must fit the tick rail; midnight reads as its date, not `00:00`. */
+function dayLabel(date: Date): string {
+  return `${String(date.getDate())} ${monthLabel(date)}`;
+}
+
+function clockLabel(date: Date): string {
+  return `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
+}
+
+/** Midnight reads as its date, not `00:00`. */
 export function formatTick(timeMs: number, kind: TickKind): string {
   const date = new Date(timeMs);
   switch (kind) {
     case "hour":
     case "sixHour":
-      if (date.getHours() !== 0) {
-        return `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
-      }
-      return `${String(date.getDate())} ${monthLabel(date)}`;
+      return date.getHours() === 0 ? dayLabel(date) : clockLabel(date);
     case "day":
-      return `${String(date.getDate())} ${monthLabel(date)}`;
+      return dayLabel(date);
     case "week":
       return `W${twoDigits(isoWeek(date))}`;
     case "month":
     case "quarter":
       return `${monthLabel(date)} ${twoDigits(date.getFullYear() % 100)}`;
+    case "year":
+      return String(date.getFullYear());
   }
 }
 
-export function formatNowClock(nowMs: number): string {
-  return new Date(nowMs).toLocaleTimeString("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+/** Says only as much as the track under the pill can resolve. */
+export function formatNow(nowMs: number, pixelsPerDay: number): string {
+  const date = new Date(nowMs);
+  if (pixelsPerDay >= 120) {
+    return clockLabel(date);
+  }
+  if (pixelsPerDay >= 20) {
+    return `${dayLabel(date)} · ${clockLabel(date)}`;
+  }
+  if (pixelsPerDay >= 5) {
+    return dayLabel(date);
+  }
+  return `${monthLabel(date)} ${String(date.getFullYear())}`;
 }

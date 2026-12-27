@@ -42,7 +42,8 @@ test("the now pill rides the line, clamps to an edge, and jumps back", async ({
   const hud = page.locator(".wt-now-hud");
   const pill = page.locator(".wt-now-pill");
   const arrow = page.locator(".wt-now-arrow");
-  await expect(pill).toContainText("Now ·");
+  await expect(pill).toHaveText(/^\d{2}:\d{2}$/);
+  await expect(hud).toHaveAccessibleName(/^Now · \d{2}:\d{2}$/);
   await expect(hud).toHaveAttribute("data-dir", "attached");
   await expect(arrow).toBeHidden();
 
@@ -195,4 +196,27 @@ test("dragging from a card pans the calendar", async ({ page }) => {
   expect(after.x - before.x).toBeCloseTo(70, 0);
   expect(after.y - before.y).toBeCloseTo(50, 0);
   expect(after.height).toBeCloseTo(before.height, 1);
+});
+
+test("the now pill says less as the track under it gets coarser", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/app/");
+  const hud = page.locator(".wt-now-hud");
+  const pill = page.locator(".wt-now-pill");
+  await expect(pill).toHaveText(/^\d{2}:\d{2}$/);
+  await page.mouse.move(180, 300);
+  const steps = [
+    { dx: -280, label: /^\d{1,2} [A-Z][a-z]{2} · \d{2}:\d{2}$/ },
+    { dx: -560, label: /^\d{1,2} [A-Z][a-z]{2}$/ },
+    { dx: -280, label: /^[A-Z][a-z]{2} \d{4}$/ },
+  ];
+  for (const { dx, label } of steps) {
+    await page.mouse.wheel(dx, 0);
+    await expect(pill).toHaveText(label);
+    await expect(hud).toHaveAttribute("data-dir", "attached");
+    const box = await pill.boundingBox();
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeCloseTo(375 - 12, 0);
+  }
 });

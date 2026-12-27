@@ -49,6 +49,12 @@ viewport) and cards start past it, so labels are never covered. Neighbors that s
 each keep their rail, so cards stay the same width and no track loses its axis when the
 other one scrolls away.
 
+**Ticks.** Tick times are local calendar boundaries: midnight, ISO Monday, the 1st of the
+month, the 1st of the quarter, and 1 January. A track always shows its own unit's boundaries
+and adds finer ticks where they fit. Each label sits in a micro-pill, and two ticks are never
+closer than the pill height plus its gap: a finer tick gives way, or the unit coarsens.
+A wide label's pill may reach a few pixels into the gutter, never over a card.
+
 **First view.** Tracks run coarse to fine, left to right, in track order. When they do not
 all fit, the view opens on the finest track at the right end, with its neighbor peeking in.
 

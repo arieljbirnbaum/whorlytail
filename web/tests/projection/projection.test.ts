@@ -1,8 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { placeNowPill } from "../../src/calendar/nowPill.ts";
 import { cycleScreenRect } from "../../src/calendar/paintCalendar.ts";
-import { railWidth } from "../../src/calendar/rail.ts";
-import { formatTick, startOfTick } from "../../src/calendar/ticks.ts";
+import { MIN_TICK_SPACING_PX, railWidth } from "../../src/calendar/rail.ts";
+import {
+  calendarTicks,
+  formatNow,
+  formatTick,
+  nextTick,
+  startOfTick,
+  type TickKind,
+} from "../../src/calendar/ticks.ts";
 import {
   CameraController,
   type CameraSnapshot,
@@ -778,5 +785,184 @@ describe("local ticks", () => {
     expect(week(2026, 12, 28)).toBe("W53");
     expect(week(2027, 1, 4)).toBe("W01");
     expect(week(2024, 12, 30)).toBe("W01");
+  });
+});
+
+describe.each([
+  { zone: "UTC", days: ["2026-03-29T00:00Z", "2026-10-25T00:00Z"] },
+  {
+    zone: "Europe/Berlin",
+    days: ["2026-03-29T00:00+01:00", "2026-10-25T00:00+02:00"],
+  },
+  {
+    zone: "America/Los_Angeles",
+    days: ["2026-03-08T00:00-08:00", "2026-11-01T00:00-07:00"],
+  },
+])("calendar boundaries in $zone", ({ zone, days }) => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  /** Reads the wall clock through Intl, independently of the tick code. */
+  function wallClock(timeMs: number) {
+    const parts = new Map(
+      new Intl.DateTimeFormat("en-GB", {
+        timeZone: zone,
+        weekday: "short",
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+      })
+        .formatToParts(timeMs)
+        .map((part) => [part.type, part.value]),
+    );
+    return {
+      weekday: parts.get("weekday"),
+      month: Number(parts.get("month")),
+      day: Number(parts.get("day")),
+      time: `${String(parts.get("hour"))}:${String(parts.get("minute"))}:${String(parts.get("second"))}`,
+    };
+  }
+
+  function boundariesOf2026(kind: TickKind) {
+    vi.stubEnv("TZ", zone);
+    const end = new Date(2027, 0, 1).getTime();
+    const clocks: ReturnType<typeof wallClock>[] = [];
+    let time = startOfTick(new Date(2026, 0, 1, 15, 4).getTime(), kind);
+    while (time < end) {
+      expect(startOfTick(time, kind)).toBe(time);
+      expect(startOfTick(time + 1, kind)).toBe(time);
+      expect(startOfTick(time - 1, kind)).toBeLessThan(time);
+      clocks.push(wallClock(time));
+      time = nextTick(time, kind);
+    }
+    return clocks;
+  }
+
+  it("puts every boundary on local midnight of its calendar unit", () => {
+    const cases: readonly {
+      readonly kind: TickKind;
+      readonly count: number;
+      readonly fits: (clock: ReturnType<typeof wallClock>) => boolean;
+    }[] = [
+      { kind: "day", count: 365, fits: () => true },
+      { kind: "week", count: 53, fits: ({ weekday }) => weekday === "Mon" },
+      { kind: "month", count: 12, fits: ({ day }) => day === 1 },
+      {
+        kind: "quarter",
+        count: 4,
+        fits: ({ month, day }) => day === 1 && [1, 4, 7, 10].includes(month),
+      },
+      {
+        kind: "year",
+        count: 1,
+        fits: ({ month, day }) => month === 1 && day === 1,
+      },
+    ];
+    for (const { kind, count, fits } of cases) {
+      const clocks = boundariesOf2026(kind);
+      expect(clocks).toHaveLength(count);
+      for (const clock of clocks) {
+        expect(clock.time).toBe("00:00:00");
+        expect(fits(clock)).toBe(true);
+      }
+    }
+  });
+
+  it("snaps to midnight on the days the clocks change", () => {
+    vi.stubEnv("TZ", zone);
+    for (const day of days) {
+      const midnight = Date.parse(day);
+      expect(startOfTick(midnight + 15 * 3_600_000, "day")).toBe(midnight);
+      expect(wallClock(nextTick(midnight, "day")).time).toBe("00:00:00");
+    }
+  });
+
+  it("always shows each track's own boundaries, never crowded", () => {
+    vi.stubEnv("TZ", zone);
+    const start = new Date(2026, 0, 1).getTime();
+    const tracks: readonly {
+      readonly scale: number;
+      readonly own: TickKind;
+    }[] = [
+      { scale: DAY_MS, own: "day" },
+      { scale: WEEK_MS, own: "week" },
+      { scale: MONTH_MS, own: "month" },
+      { scale: QUARTER_MS, own: "quarter" },
+    ];
+    for (const { scale, own } of tracks) {
+      const end = start + 14 * scale;
+      for (const zt of [24, 30, 52, 90, 239, 268, 600, 1_200, 12_000]) {
+        const density = zt / scale;
+        const ticks = calendarTicks(start, end, scale, density);
+        const times = ticks.map((tick) => tick.time);
+        for (let index = 1; index < ticks.length; index += 1) {
+          const gap = (times[index] ?? 0) - (times[index - 1] ?? 0);
+          expect(gap * density).toBeGreaterThanOrEqual(MIN_TICK_SPACING_PX);
+        }
+        for (
+          let time = startOfTick(start, own);
+          time <= end;
+          time = nextTick(time, own)
+        ) {
+          expect(times).toContain(time);
+        }
+      }
+    }
+  });
+});
+
+describe("tick density", () => {
+  const start = new Date(2026, 11, 14).getTime();
+  const labels = (scale: number, zt: number) =>
+    calendarTicks(start, start + 21 * DAY_MS, scale, zt / scale).map(
+      (tick) => tick.label,
+    );
+
+  it("keeps the 1st on a month track and drops weeks that crowd it", () => {
+    expect(labels(MONTH_MS, 268)).toEqual([
+      "Dec 26",
+      "W51",
+      "W52",
+      "W53",
+      "Jan 27",
+      "W01",
+    ]);
+    const beside = Math.abs(
+      new Date(2026, 11, 28).getTime() - new Date(2027, 0, 1).getTime(),
+    );
+    const crowded = (MIN_TICK_SPACING_PX - 1) / beside;
+    expect(
+      calendarTicks(start, start + 21 * DAY_MS, MONTH_MS, crowded).map(
+        (tick) => tick.label,
+      ),
+    ).toEqual(["Dec 26", "Jan 27"]);
+  });
+
+  it("coarsens past the track's own unit when its pills would touch", () => {
+    expect(labels(DAY_MS, 10)).toEqual(["W51", "W52", "W53", "W01"]);
+    expect(
+      calendarTicks(start, start, QUARTER_MS, 10 / QUARTER_MS).map(
+        (tick) => tick.label,
+      ),
+    ).toEqual(["2026"]);
+  });
+});
+
+describe("now label", () => {
+  it("matches the precision each track can show", () => {
+    const now = new Date(2026, 11, 27, 7, 2).getTime();
+    const at = (scale: number, zt: number) =>
+      formatNow(now, (zt / scale) * DAY_MS);
+    for (const zt of [239, 268]) {
+      expect(at(DAY_MS, zt)).toBe("07:02");
+      expect(at(WEEK_MS, zt)).toBe("27 Dec · 07:02");
+      expect(at(MONTH_MS, zt)).toBe("27 Dec");
+      expect(at(QUARTER_MS, zt)).toBe("Dec 2026");
+    }
+    expect(at(DAY_MS, 24)).toBe("27 Dec · 07:02");
   });
 });

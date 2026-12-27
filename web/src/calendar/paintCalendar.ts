@@ -15,12 +15,14 @@ import type { CalendarColors } from "./colors.ts";
 import {
   CARD_INSET_PX,
   railWidth,
-  TICK_LABEL_GAP_PX,
   TICK_NOTCH_PX,
+  TICK_PILL_HEIGHT_PX,
 } from "./rail.ts";
-import { formatTick, nextTick, startOfTick, tickKind } from "./ticks.ts";
+import { calendarTicks } from "./ticks.ts";
 
 const RAIL_FONT = "600 11px Inter, sans-serif";
+const TICK_PILL_PADDING_PX = 4;
+const TICK_PILL_RADIUS_PX = 3;
 const MIN_CARD_HEIGHT_PX = 18;
 /** Back-to-back cycles each give up 1px at the edge they share. */
 const CARD_SEAM_PX = 1;
@@ -42,20 +44,54 @@ function strokeSegment(
   context.stroke();
 }
 
+type LabelRun = {
+  readonly text: string;
+  readonly width: number;
+  readonly advance: number;
+};
+
 /** Canvas 2D has no `tabular-nums`, so each digit gets the same advance. */
-function fillTabularRight(
+function tabularRuns(
+  context: CanvasRenderingContext2D,
+  label: string,
+): readonly LabelRun[] {
+  const digitAdvance = context.measureText("0").width;
+  return (label.match(/\d|\D+/g) ?? []).map((text) => {
+    const width = context.measureText(text).width;
+    return { text, width, advance: /\d/.test(text) ? digitAdvance : width };
+  });
+}
+
+/** `right` and `y` are pixel centers, which keeps the 1px border sharp. */
+function paintTickPill(
   context: CanvasRenderingContext2D,
   label: string,
   right: number,
   y: number,
+  colors: CalendarColors,
 ): void {
-  const digitAdvance = context.measureText("0").width;
-  let x = right;
-  for (const run of (label.match(/\d|\D+/g) ?? []).reverse()) {
-    const width = context.measureText(run).width;
-    const advance = /\d/.test(run) ? digitAdvance : width;
-    x -= advance;
-    context.fillText(run, x + (advance - width) / 2, y);
+  const runs = tabularRuns(context, label);
+  const labelWidth = runs.reduce((total, run) => total + run.advance, 0);
+  const width = Math.ceil(labelWidth) + 2 * TICK_PILL_PADDING_PX + 1;
+  const height = TICK_PILL_HEIGHT_PX - 1;
+  context.beginPath();
+  context.roundRect(
+    right - width,
+    y - height / 2,
+    width,
+    height,
+    TICK_PILL_RADIUS_PX,
+  );
+  context.fillStyle = colors.tickPillSurface;
+  context.fill();
+  context.strokeStyle = colors.tickPillBorder;
+  context.stroke();
+
+  context.fillStyle = colors.railInk;
+  let x = right - (width - labelWidth) / 2 - labelWidth;
+  for (const run of runs) {
+    context.fillText(run.text, x + (run.advance - run.width) / 2, y);
+    x += run.advance;
   }
 }
 
@@ -86,47 +122,24 @@ function paintTrack(
     viewport.height,
   );
 
-  const kind = tickKind(band.scale, pixelsPerMs(band.scale, camera));
-  const rangeStart = timeFromScreenY(
-    TRACK_HEADER_HEIGHT,
+  const ticks = calendarTicks(
+    timeFromScreenY(TRACK_HEADER_HEIGHT, band.scale, camera, viewport),
+    timeFromScreenY(viewport.height, band.scale, camera, viewport),
     band.scale,
-    camera,
-    viewport,
+    pixelsPerMs(band.scale, camera),
   );
-  const rangeEnd = timeFromScreenY(
-    viewport.height,
-    band.scale,
-    camera,
-    viewport,
-  );
-  let time = startOfTick(rangeStart, kind);
-  while (time <= rangeEnd) {
-    const y = screenYFromTime(time, band.scale, camera, viewport);
-    if (y >= TRACK_HEADER_HEIGHT) {
-      const lineY = crisp(y);
-      context.strokeStyle = colors.gridline;
-      strokeSegment(context, laneLeft, lineY, right, lineY);
-      context.strokeStyle = colors.railLine;
-      strokeSegment(
-        context,
-        hairlineX - TICK_NOTCH_PX,
-        lineY,
-        hairlineX,
-        lineY,
-      );
-      context.fillStyle = colors.railInk;
-      fillTabularRight(
-        context,
-        formatTick(time, kind),
-        hairlineX - TICK_LABEL_GAP_PX,
-        lineY,
-      );
+  for (const tick of ticks) {
+    const y = screenYFromTime(tick.time, band.scale, camera, viewport);
+    if (y < TRACK_HEADER_HEIGHT) {
+      continue;
     }
-    const following = nextTick(time, kind);
-    if (following <= time) {
-      break;
-    }
-    time = following;
+    const lineY = crisp(y);
+    const pillRight = hairlineX - TICK_NOTCH_PX;
+    context.strokeStyle = colors.gridline;
+    strokeSegment(context, laneLeft, lineY, right, lineY);
+    context.strokeStyle = colors.railLine;
+    strokeSegment(context, pillRight, lineY, hairlineX, lineY);
+    paintTickPill(context, tick.label, pillRight, lineY, colors);
   }
 }
 

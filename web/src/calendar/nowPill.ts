@@ -1,8 +1,15 @@
 import { TRACK_HEADER_HEIGHT } from "../camera/CameraController.ts";
 import type { Viewport } from "../projection/types.ts";
 
-/** Matches the pill's `right` offset in `index.css`. */
-export const NOW_PILL_RIGHT_PX = 12;
+/** Matches the pill's height in `index.css`. */
+export const NOW_PILL_HEIGHT_PX = 28;
+
+/**
+ * Where the pill reads the line, measured from the right edge: the middle of
+ * its shortest label. It stays put because a label that changed its own anchor
+ * could flip between two formats over a gutter.
+ */
+export const NOW_PILL_ANCHOR_PX = 42;
 const NOW_PILL_MARGIN_PX = 8;
 
 export type NowPillPlacement = {

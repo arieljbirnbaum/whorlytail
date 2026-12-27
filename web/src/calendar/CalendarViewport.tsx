@@ -17,12 +17,10 @@ import { readCalendarColors } from "./colors.ts";
 import { NowArrow } from "./NowArrow.tsx";
 import {
   type CanvasBuffer,
-  type PillSize,
   paintScene,
   type SceneModel,
   type SceneNodes,
 } from "./paintScene.ts";
-import { formatNowClock } from "./ticks.ts";
 
 function indexById<T>(
   values: readonly T[],
@@ -61,7 +59,7 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
   const nowHaloRef = useRef<SVGPolylineElement | null>(null);
   const nowLineRef = useRef<SVGPolylineElement | null>(null);
   const nowHudRef = useRef<HTMLButtonElement | null>(null);
-  const nowPillRef = useRef<HTMLSpanElement | null>(null);
+  const nowLabelRef = useRef<HTMLSpanElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<CameraController | null>(null);
   const initialNowRef = useRef(props.nowMs);
@@ -141,20 +139,18 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
     const nowHalo = nowHaloRef.current;
     const nowLine = nowLineRef.current;
     const nowHud = nowHudRef.current;
-    const nowPill = nowPillRef.current;
+    const nowLabel = nowLabelRef.current;
     if (
       host === null ||
       canvas === null ||
       nowHalo === null ||
       nowLine === null ||
       nowHud === null ||
-      nowPill === null
+      nowLabel === null
     ) {
       throw new Error("Calendar viewport nodes are missing");
     }
 
-    // Measured outside paint so a frame never forces a layout.
-    let nowPillSize: PillSize = { width: 0, height: 0 };
     const paint = () => {
       const colors = readCalendarColors(host);
       if (colors === null) {
@@ -164,7 +160,7 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
         canvas,
         nowLines: [nowHalo, nowLine],
         nowPill: nowHud,
-        nowPillSize,
+        nowLabel,
         headerNodes: headerNodesRef.current,
         cardNodes: cardNodesRef.current,
       };
@@ -189,10 +185,6 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
         });
         return;
       }
-      nowPillSize = {
-        width: nowPill.offsetWidth,
-        height: nowPill.offsetHeight,
-      };
       camera.resize(host.clientWidth, host.clientHeight);
     };
     resize();
@@ -200,7 +192,6 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
       resize();
     });
     observer.observe(host);
-    observer.observe(nowPill);
     // Canvas text painted before the web font arrives keeps the fallback face.
     document.fonts.addEventListener("loadingdone", paint);
 
@@ -416,9 +407,7 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
         }}
       >
         <NowArrow />
-        <span className="wt-now-pill" ref={nowPillRef}>
-          Now · {formatNowClock(props.nowMs)}
-        </span>
+        <span className="wt-now-pill" ref={nowLabelRef} />
       </button>
     </div>
   );
