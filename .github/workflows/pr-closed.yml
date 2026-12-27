@@ -1,0 +1,19 @@
+name: Pull request closed
+
+# Only its end matters: Close pull request preview waits for it. This run belongs to the pull
+# request, so it has no secrets and does nothing.
+on:
+  pull_request:
+    types:
+      - closed
+
+permissions: {}
+
+jobs:
+  closed:
+    name: note the closed pull request
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "Close pull request preview removes what this pull request had"

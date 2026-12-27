@@ -1,47 +1,53 @@
 name: Close pull request preview
 
-# Removes the API and the page of a closed pull request. Fork pull requests never had
-# them and never enter the job. pull_request_target takes this file from the default
-# branch, so a pull request cannot change what runs here with the preview secrets.
-# Nothing from the pull request is checked out.
+# Removes the API and the page of every closed pull request. Fork pull requests never had
+# them and never enter the job. A workflow_run takes this file and the scripts from the
+# default branch, so a pull request cannot change what runs here with the preview secrets.
+# GitHub starts no run for the close of a pull request that conflicts with its base. The next
+# run of Preview pull request removes what that one had.
 on:
-  pull_request_target:
+  workflow_run:
+    workflows:
+      - Pull request closed
     types:
-      - closed
+      - completed
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   close:
     name: remove pull request preview
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: preview
     concurrency:
-      group: whorlytail-preview-${{ github.event.pull_request.head.ref }}
+      group: whorlytail-preview-${{ github.event.workflow_run.head_branch }}
       cancel-in-progress: false
     env:
       SSH_HOST: ${{ vars.SSH_HOST }}
       SSH_USER: ${{ vars.SSH_USER }}
       SSH_PORT: ${{ vars.SSH_PORT }}
       SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
-      - name: Remove the API and the stored page
+      - name: Remove the previews of closed pull requests
         id: remove
         env:
+          GH_TOKEN: ${{ github.token }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           deploy/preview/with-ssh.sh \
-            deploy/preview/pr/run-on-host.sh remove "$PR_NUMBER" | tee -a "$GITHUB_OUTPUT"
+            deploy/preview/pr/remove-closed.sh "$GITHUB_REPOSITORY" | tee -a "$GITHUB_OUTPUT"
 
       # On a second attempt the first may have removed the page without publishing.
       - name: Decide whether the site changed
@@ -53,7 +59,7 @@ jobs:
           if [ "$REMOVED" = "true" ] || [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "pull request $PR_NUMBER had no preview; nothing to publish"
+            echo "no closed pull request had a preview; nothing to publish"
           fi
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -82,5 +88,5 @@ jobs:
             deploy/site/node_modules/.bin/wrangler \
             "$CLOUDFLARE_PAGES_PREVIEW_BRANCH" \
             "$(git rev-parse HEAD)" \
-            "Remove the preview of pull request $PR_NUMBER" \
+            "Remove the previews of closed pull requests" \
             "$(mktemp -d)"
