@@ -618,6 +618,8 @@ jobs:
             echo "an API origin with a path was accepted" >&2
             exit 1
           fi
+          WHORLYTAIL_API_ORIGIN=https://api.example/r/pr-7 WHORLYTAIL_SERVER_NAME=whorlytail.test ./write-config.sh "$tmp"
+          python3 -c 'import json,sys; assert json.load(open(sys.argv[1],encoding="utf-8"))["apiOrigin"]=="https://api.example/r/pr-7"' "$tmp"
           WHORLYTAIL_API_ORIGIN=https://api.example WHORLYTAIL_SERVER_NAME=whorlytail.test ./write-config.sh "$tmp"
           python3 -c 'import json,sys; written=json.load(open(sys.argv[1],encoding="utf-8")); assert list(written)==["apiOrigin","serverName"]; assert written["apiOrigin"]=="https://api.example"; assert written["serverName"]=="whorlytail.test"' "$tmp"
 
@@ -729,3 +731,29 @@ jobs:
           deploy/site/check.sh
           deploy/preview/check.sh
           deploy/storybook/check.sh
+
+  # The pull request preview scripts against a real host: this runner, with its own systemd,
+  # nginx and SSH, and the server binary that core built.
+  pull-request-previews:
+    name: pull request previews
+    needs:
+      - changes
+      - core
+    if: needs.changes.outputs.code == 'true' && github.event_name != 'push' && needs.core.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download server binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ github.run_id }}" --name whorlytail-server-linux-x64 --dir artifact
+
+      - name: Check a whole pull request preview
+        run: |
+          chmod +x artifact/whorlytail-server
+          deploy/preview/pr/check-live.sh artifact/whorlytail-server

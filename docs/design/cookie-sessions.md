@@ -72,7 +72,9 @@ way. No other origin gets either header, and a site cannot read answers it was n
 
 Several exact origins may be listed (comma-separated in `WHORLYTAIL_ALLOWED_ORIGIN`) when one API
 serves more than one site. Production and the preview stack each run their own API with their own
-allowed origin; see [deploy/preview/README.md](../../deploy/preview/README.md). Sibling hosts under
+allowed origin; see [deploy/preview/README.md](../../deploy/preview/README.md). Pull request
+previews share the preview API host under `/r/pr-<number>/`, so the proxy there gives the browser a
+`__Secure-` cookie for that path instead of `__Host-session`. Sibling hosts under
 `ailurid.app` are same-site with that API, so the Origin check is what keeps hosts that are not
 listed out.
 

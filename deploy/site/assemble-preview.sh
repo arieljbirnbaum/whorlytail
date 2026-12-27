@@ -1,34 +1,25 @@
 #!/usr/bin/env bash
-# Assemble a path-prefixed preview site for one ref slug.
-#   deploy/site/assemble-preview.sh DIST_DIR OUTPUT_DIR SLUG
-# The client lands at r/SLUG/app/. The root index links to that path. OUTPUT_DIR
-# must not already exist.
+# Assemble the preview site from the built client of each slug.
+#   deploy/site/assemble-preview.sh CLIENTS_DIR OUTPUT_DIR
+# CLIENTS_DIR has one directory per slug, each a built client with its config.json. The client
+# of SLUG lands at r/SLUG/app/, and the root index links to every one. CLIENTS_DIR may be empty.
+# OUTPUT_DIR must not already exist.
 set -euo pipefail
 
-if [ "$#" -ne 3 ]; then
-  echo "assemble-preview.sh: usage: assemble-preview.sh DIST_DIR OUTPUT_DIR SLUG" >&2
+if [ "$#" -ne 2 ] || [ -z "$1" ] || [ -z "$2" ]; then
+  echo "assemble-preview.sh: usage: assemble-preview.sh CLIENTS_DIR OUTPUT_DIR" >&2
   exit 2
 fi
 
-dist=$1
+clients=$1
 output=$2
-slug=$3
 here=$(cd "$(dirname "$0")" && pwd)
 
-if [ -z "$dist" ] || [ -z "$output" ] || [ -z "$slug" ]; then
-  echo "assemble-preview.sh: usage: assemble-preview.sh DIST_DIR OUTPUT_DIR SLUG" >&2
+if [ ! -d "$clients" ]; then
+  echo "assemble-preview.sh: CLIENTS_DIR must be a directory" >&2
   exit 2
 fi
-if [[ ! $slug =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] && [[ ! $slug =~ ^[a-z0-9]$ ]]; then
-  echo "assemble-preview.sh: SLUG must be a lowercase DNS-ish label" >&2
-  exit 2
-fi
-if [ ! -d "$dist" ]; then
-  echo "assemble-preview.sh: DIST_DIR must be a directory" >&2
-  exit 2
-fi
-
-dist_real=$(cd "$dist" && pwd)
+clients_real=$(cd "$clients" && pwd)
 output_parent=$(dirname -- "$output")
 if [ ! -d "$output_parent" ]; then
   echo "assemble-preview.sh: the output parent must exist" >&2
@@ -45,71 +36,68 @@ esac
 output_real=$output_parent_real/$output_name
 
 case $output_real in
-  "$dist_real"|"$dist_real"/*)
-    echo "assemble-preview.sh: OUTPUT_DIR must be outside the client build" >&2
+  "$clients_real"|"$clients_real"/*)
+    echo "assemble-preview.sh: OUTPUT_DIR must be outside CLIENTS_DIR" >&2
     exit 2
     ;;
 esac
-
 if [ -e "$output_real" ]; then
   echo "assemble-preview.sh: $output_real already exists" >&2
   exit 1
 fi
-if [ ! -f "$dist_real/index.html" ] || [ ! -f "$dist_real/config.json" ]; then
-  echo "assemble-preview.sh: the client build needs index.html and config.json" >&2
-  exit 1
-fi
 
-links=$(find "$dist_real" -type l -print)
+links=$(find "$clients_real" -type l -print)
 if [ -n "$links" ]; then
   echo "assemble-preview.sh: refusing to copy a symlink" >&2
   exit 1
 fi
 
-python3 "$here/require_config.py" "$dist_real/config.json"
-
-app_prefix=/r/$slug/app
 stage=$(mktemp -d "$output_parent_real/assemble-preview.XXXXXX")
 cleanup() {
   rm -rf "$stage"
 }
 trap cleanup EXIT
 
-mkdir -p "$stage/r/$slug/app"
-cp -a "$dist_real"/. "$stage/r/$slug/app"/
-printf '%s\n' "$app_prefix $app_prefix/ 301" > "$stage/_redirects"
-cat > "$stage/index.html" <<EOF
+: > "$stage/_redirects"
+entries=
+while IFS= read -r slug; do
+  client=$clients_real/$slug
+  if [[ ! $slug =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]]; then
+    echo "assemble-preview.sh: $slug must be a lowercase DNS-ish label" >&2
+    exit 2
+  fi
+  if [ ! -f "$client/index.html" ] || [ ! -f "$client/config.json" ]; then
+    echo "assemble-preview.sh: the client build of $slug needs index.html and config.json" >&2
+    exit 1
+  fi
+  if ! python3 "$here/require_config.py" "$client/config.json" "$("$here/preview-api-path.sh" "$slug")"; then
+    echo "assemble-preview.sh: the config of $slug is not acceptable" >&2
+    exit 1
+  fi
+  app_prefix=/r/$slug/app
+  mkdir -p "$stage/r/$slug"
+  cp -a "$client" "$stage$app_prefix"
+  printf '%s\n' "$app_prefix $app_prefix/ 301" >> "$stage/_redirects"
+  entries+="      <li><a href=\"$app_prefix/\">$slug</a></li>"$'\n'
+done < <(find "$clients_real" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)
+
+cat > "$stage/index.html" <<HTML
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Whorlytail preview</title>
+    <title>Whorlytail previews</title>
     <meta name="robots" content="noindex">
   </head>
   <body>
-    <p>Whorlytail preview</p>
-    <p><a href="$app_prefix/">Open $slug</a></p>
+    <h1>Whorlytail previews</h1>
+    <ul>
+${entries}    </ul>
   </body>
 </html>
-EOF
+HTML
 
-same() {
-  local from=$1
-  local to=$2
-  if ! cmp -s "$from" "$to"; then
-    echo "assemble-preview.sh: $to does not match $from" >&2
-    exit 1
-  fi
-}
-
-same "$dist_real/index.html" "$stage/r/$slug/app/index.html"
-same "$dist_real/config.json" "$stage/r/$slug/app/config.json"
-python3 "$here/require_config.py" "$stage/r/$slug/app/config.json"
-if [ "$(cat "$stage/_redirects")" != "$app_prefix $app_prefix/ 301" ]; then
-  echo "assemble-preview.sh: the app redirect was not written" >&2
-  exit 1
-fi
-
+chmod 755 "$stage"
 mv "$stage" "$output_real"
 trap - EXIT

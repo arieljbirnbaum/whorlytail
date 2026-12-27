@@ -28,7 +28,8 @@ test -x deploy/preview/verify-cookie-localhost.py
 test -x deploy/preview/ci-verify.sh
 test -x deploy/preview/classify-server-paths.sh
 test -x deploy/preview/check-classify-server-paths.sh
-test -x deploy/preview/ensure-demo.sh
+test -x deploy/preview/classify-preview-paths.sh
+test -x deploy/preview/with-ssh.sh
 test -x deploy/preview/pr-comment.sh
 test -x deploy/preview/resolve-pr.sh
 test -x deploy/preview/check-seed-live.sh
@@ -98,7 +99,6 @@ must_fail "verify-cookie-localhost without args" \
 must_fail "seed-demo-on-host without args" deploy/preview/seed-demo-on-host.sh
 
 must_fail "ci-verify without args" deploy/preview/ci-verify.sh
-must_fail "ensure-demo without args" deploy/preview/ensure-demo.sh
 must_fail "pr-comment without args" deploy/preview/pr-comment.sh
 must_fail "check-seed-live without args" deploy/preview/check-seed-live.sh
 must_fail "resolve-pr without args" deploy/preview/resolve-pr.sh
@@ -108,26 +108,38 @@ must_fail "resolve-pr of a fork head" \
   arieljbirnbaum/whorlytail \
   aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
   someone/whorlytail
-must_fail "pr-comment with a bad server action" \
+comment() {
   deploy/preview/pr-comment.sh \
-  arieljbirnbaum/whorlytail \
-  1 \
-  pr-1 \
-  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
-  maybe \
-  "3 plans" \
-  whorlytail-preview.ailurid.app
-must_fail "ensure-demo with a short DEMO_PASSWORD" \
-  env DEMO_PASSWORD=short \
-  deploy/preview/ensure-demo.sh \
-  whorlytail-preview.ailurid.app \
-  demo \
-  Europe/Berlin
-unset DEMO_PASSWORD
-deploy/preview/ensure-demo.sh \
-  whorlytail-preview.ailurid.app \
-  demo \
-  Europe/Berlin
+    arieljbirnbaum/whorlytail \
+    1 \
+    pr-1 \
+    aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+    "$1" \
+    "3 plans" \
+    whorlytail-preview.ailurid.app \
+    "$2"
+}
+must_fail "pr-comment with a bad server source" comment maybe https://api.example/r/pr-1
+must_fail "pr-comment with the API of another pull request" comment shared https://api.example/r/pr-11
+
+mkdir "$work/bin"
+cat > "$work/bin/gh" <<EOF
+#!/usr/bin/env bash
+case "\$*" in
+  *POST*) cat > "$work/comment.json" ;;
+  *) echo '[]' ;;
+esac
+EOF
+chmod +x "$work/bin/gh"
+(
+  export PATH=$work/bin:$PATH
+  comment shared https://api.example/r/pr-1
+)
+jq -r .body "$work/comment.json" > "$work/comment"
+grep -Fqx 'Preview: https://whorlytail-preview.ailurid.app/r/pr-1/app/' "$work/comment"
+grep -Fq 'https://whorlytail-preview.ailurid.app/r/pr-1/app/?api=live' "$work/comment"
+grep -Fqx 'API: https://api.example/r/pr-1' "$work/comment"
+deploy/preview/pr/check.sh
 deploy/preview/check-classify-server-paths.sh
 python3 - <<'PY'
 import importlib.machinery

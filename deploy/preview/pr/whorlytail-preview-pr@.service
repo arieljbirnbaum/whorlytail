@@ -1,0 +1,52 @@
+[Unit]
+Description=Whorlytail preview server for pull request %i
+Documentation=https://github.com/arieljbirnbaum/whorlytail/tree/master/deploy/preview
+Requires=local-fs.target
+After=local-fs.target
+RequiresMountsFor=/srv/whorlytail-preview/prs/pr-%i
+
+[Service]
+Type=simple
+User=whorlytail-preview
+Group=whorlytail-preview
+EnvironmentFile=/etc/whorlytail-preview/prs/pr-%i.env
+ExecStart=/srv/whorlytail-preview/prs/pr-%i/bin/whorlytail-server serve
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Every preview server runs as the same user. An instance sees only its own directory in /srv.
+TemporaryFileSystem=/srv:ro
+BindReadOnlyPaths=/srv/whorlytail-preview/prs/pr-%i
+BindPaths=/srv/whorlytail-preview/prs/pr-%i/data
+ReadWritePaths=/srv/whorlytail-preview/prs/pr-%i/data
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=512M
+
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

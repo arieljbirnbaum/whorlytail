@@ -1,7 +1,8 @@
 name: Publish site preview
 
 # A push does not publish. Dispatch publishes the selected ref as the shared
-# Pages preview branch. That branch is never the Pages production branch.
+# Pages preview branch, beside the stored page of every open pull request. That
+# branch is never the Pages production branch.
 # Checks are the newest pull request or manual CI run of this exact commit.
 # That run must have succeeded. A push CI run does not count.
 on:
@@ -119,16 +120,6 @@ jobs:
           WHORLYTAIL_SERVER_NAME: ${{ vars.WHORLYTAIL_SERVER_NAME }}
         run: ./write-config.sh dist/config.json
 
-      - name: Assemble the preview site
-        if: steps.web.outputs.present == 'true'
-        id: site
-        run: |
-          set -euo pipefail
-          parent=$(mktemp -d)
-          out=$parent/site
-          deploy/site/assemble-preview.sh web/dist "$out" "${{ steps.slug.outputs.value }}"
-          echo "directory=$out" >> "$GITHUB_OUTPUT"
-
       - name: Install Wrangler
         if: steps.web.outputs.present == 'true'
         working-directory: deploy/site
@@ -141,14 +132,21 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
           CLOUDFLARE_PAGES_PREVIEW_BRANCH: ${{ vars.CLOUDFLARE_PAGES_PREVIEW_BRANCH }}
-          OUTPUT_DIR: ${{ steps.site.outputs.directory }}
+          SLUG: ${{ steps.slug.outputs.value }}
+          SSH_HOST: ${{ vars.SSH_HOST }}
+          SSH_USER: ${{ vars.SSH_USER }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           message=$(git log -1 --format=%s)
-          deploy/site/publish.sh \
+          clients=$(mktemp -d)
+          mv web/dist "$clients/$SLUG"
+          deploy/preview/with-ssh.sh \
+            deploy/preview/pr/publish-sites.sh \
             deploy/site/node_modules/.bin/wrangler \
-            "$OUTPUT_DIR" \
             "$CLOUDFLARE_PAGES_PREVIEW_BRANCH" \
             "$GITHUB_SHA" \
             "$message" \
-            preview
+            "$clients"

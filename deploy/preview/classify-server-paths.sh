@@ -50,7 +50,7 @@ path_needs_server() {
     *.md)
       return 1
       ;;
-    core/*|server/*|deploy/server/*|deploy/preview/config.yaml|cabal.project|*.cabal)
+    core/*|server/*|wire/*|deploy/server/*|deploy/preview/config.yaml|cabal.project|*.cabal)
       return 0
       ;;
     *)

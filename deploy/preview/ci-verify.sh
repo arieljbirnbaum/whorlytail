@@ -82,6 +82,7 @@ rm -f "$delete_err"
 
 seed_log=$out_dir/seed-summary.txt
 "$here/seed-demo-on-host.sh" \
+  "$loopback_api" \
   "$server_name" \
   "$username" \
   "$time_zone" < "$password_file" | tee "$seed_log"

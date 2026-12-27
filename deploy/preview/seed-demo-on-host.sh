@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # Issue an invite on the preview host, then seed against the loopback API there.
-#   deploy/preview/seed-demo-on-host.sh SERVER_NAME USERNAME TIME_ZONE
+#   deploy/preview/seed-demo-on-host.sh API_ORIGIN SERVER_NAME USERNAME TIME_ZONE
 # Reads the account password as one line from stdin. Invite is not printed.
-# API calls use http://127.0.0.1:8711 on the host so GitHub Actions egress never
-# hits Cloudflare on the public preview API hostname.
+# API_ORIGIN is a loopback address on the host, such as http://127.0.0.1:8711, so GitHub
+# Actions egress never hits Cloudflare on the public preview API hostname.
 set -euo pipefail
 
-if [ "$#" -ne 3 ]; then
-  echo "usage: seed-demo-on-host.sh SERVER_NAME USERNAME TIME_ZONE" >&2
+if [ "$#" -ne 4 ]; then
+  echo "usage: seed-demo-on-host.sh API_ORIGIN SERVER_NAME USERNAME TIME_ZONE" >&2
   exit 2
 fi
 
-server_name=$1
-username=$2
-time_zone=$3
-api_origin=http://127.0.0.1:8711
+api_origin=$1
+server_name=$2
+username=$3
+time_zone=$4
 
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=ssh-common.sh
@@ -29,7 +29,16 @@ case $password in
 esac
 
 preview_require_ssh
-preview_ssh_put "$here/seed-fixtures.py" /tmp/whorlytail-preview-verify/seed-fixtures.py
+remote_dir=$(preview_ssh "mktemp -d /tmp/whorlytail-preview-seed.XXXXXX" </dev/null)
+case $remote_dir in
+  /tmp/whorlytail-preview-seed.*) ;;
+  *)
+    echo "seed-demo-on-host.sh: the host did not create a staging directory" >&2
+    exit 1
+    ;;
+esac
+trap 'preview_ssh "rm -rf $(printf "%q" "$remote_dir")" </dev/null || true' EXIT
+preview_ssh "cat > $(printf '%q' "$remote_dir/seed-fixtures.py")" <"$here/seed-fixtures.py"
 
 invite=$("$here/issue-invite.sh")
 case $invite in
@@ -40,4 +49,4 @@ case $invite in
 esac
 
 printf '%s\n%s\n' "$invite" "$password" | preview_ssh \
-  "python3 /tmp/whorlytail-preview-verify/seed-fixtures.py $(printf '%q' "$api_origin") $(printf '%q' "$server_name") $(printf '%q' "$username") $(printf '%q' "$time_zone")"
+  "python3 $(printf '%q' "$remote_dir/seed-fixtures.py") $(printf '%q' "$api_origin") $(printf '%q' "$server_name") $(printf '%q' "$username") $(printf '%q' "$time_zone")"
