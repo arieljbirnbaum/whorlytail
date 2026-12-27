@@ -2,24 +2,26 @@ import { match, P } from "ts-pattern";
 import { z } from "zod";
 import {
   backlogCommandRequest,
-  type CommandRequest,
   planCommandRequest,
   planListQueryRequest,
   profileQueryRequest,
-  type QueryRequest,
   snapshotQueryRequest,
 } from "./requests.ts";
 import {
   AcceptedAt,
   type BacklogCommand,
+  type CommandRequest,
   ErrorBody,
   type PlanCommand,
-  PlanListing,
-  PlanSnapshot,
-  Profile,
+  type PlanListing,
+  PlanListRead,
+  type PlanSnapshot,
+  PlanSnapshotRead,
+  type Profile,
+  ProfileRead,
+  type QueryRequest,
   Rejected,
   RejectedAt,
-  VersionedRead,
   type WorkingData,
 } from "./schema.generated.ts";
 import type { Transport, WireReply } from "./transport.ts";
@@ -84,7 +86,6 @@ export type ProtocolClient = {
 };
 
 const FALLBACK_RETRY_SECONDS = 1;
-const planListSchema = z.array(PlanListing);
 const rejectionSchema = z.union([RejectedAt, Rejected]);
 
 type Reply = Extract<WireReply, { readonly kind: "reply" }>;
@@ -161,9 +162,13 @@ function failureOfStatus(reply: Reply): RequestFailure {
     : { kind: "unexpectedReply", status: reply.status };
 }
 
+type VersionedRead<Result> =
+  | { readonly unmodified: null; readonly version: number }
+  | { readonly result: Result; readonly version: number };
+
 export function decodeRead<Result>(
   reply: WireReply,
-  resultSchema: z.ZodType<Result>,
+  readSchema: z.ZodType<VersionedRead<Result>>,
 ): ReadOutcome<Result> {
   if (reply.kind !== "reply") {
     return reply;
@@ -174,17 +179,13 @@ export function decodeRead<Result>(
       ? { kind: "unexpectedReply", status: reply.status }
       : failure;
   }
-  const envelope = VersionedRead.safeParse(reply.body);
-  if (!envelope.success) {
+  const read = readSchema.safeParse(reply.body);
+  if (!read.success) {
     return { kind: "unexpectedReply", status: reply.status };
   }
-  if ("unmodified" in envelope.data) {
-    return { kind: "unmodified", version: envelope.data.version };
-  }
-  const result = resultSchema.safeParse(envelope.data.result);
-  return result.success
-    ? { kind: "read", version: envelope.data.version, result: result.data }
-    : { kind: "unexpectedReply", status: reply.status };
+  return "unmodified" in read.data
+    ? { kind: "unmodified", version: read.data.version }
+    : { kind: "read", version: read.data.version, result: read.data.result };
 }
 
 export function decodeWrite(reply: WireReply): WriteOutcome {
@@ -206,17 +207,17 @@ export function decodeWrite(reply: WireReply): WriteOutcome {
 export function createProtocolClient(transport: Transport): ProtocolClient {
   const query = async <Result>(
     request: QueryRequest,
-    resultSchema: z.ZodType<Result>,
-  ) => decodeRead(await transport("/query", request), resultSchema);
+    readSchema: z.ZodType<VersionedRead<Result>>,
+  ) => decodeRead(await transport("/query", request), readSchema);
   const command = async (request: CommandRequest) =>
     decodeWrite(await transport("/rpc", request));
 
   return {
-    readProfile: () => query(profileQueryRequest(null), Profile),
+    readProfile: () => query(profileQueryRequest(null), ProfileRead),
     readPlanList: (version) =>
-      query(planListQueryRequest(version), planListSchema),
+      query(planListQueryRequest(version), PlanListRead),
     readSnapshot: (plan, version) =>
-      query(snapshotQueryRequest(plan, version), PlanSnapshot),
+      query(snapshotQueryRequest(plan, version), PlanSnapshotRead),
     writePlanCommand: (planCommand, workingData) =>
       command(planCommandRequest(planCommand, workingData)),
     writeBacklogCommand: (plan, backlogCommand, workingData) =>

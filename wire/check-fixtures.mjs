@@ -50,63 +50,6 @@ function validate(name, value, label) {
   }
 }
 
-function recordOf(value, label) {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(`${label} is not an object`);
-  }
-  return value;
-}
-
-function kindPayload(body, kind, label) {
-  const record = recordOf(body, label);
-  const keys = Object.keys(record);
-  if (keys.length !== 1 || keys[0] !== kind) {
-    throw new Error(
-      `${label} must be a single-key envelope { ${kind}: … }, got keys ${JSON.stringify(keys)}`,
-    );
-  }
-  return recordOf(record[kind], `${label}.${kind}`);
-}
-
-function pickKeys(value, keys) {
-  const record = recordOf(value, "pick");
-  const next = {};
-  for (const key of keys) {
-    if (Object.hasOwn(record, key)) next[key] = record[key];
-  }
-  return next;
-}
-
-function withoutKeys(value, keys) {
-  const record = recordOf(value, "strip");
-  const next = { ...record };
-  for (const key of keys) {
-    delete next[key];
-  }
-  return next;
-}
-
-/**
- * Working-data commands are command fields + WorkingData (+ optional routing like plan).
- * Validate each part against its sealed schema and ensure no leftover keys.
- */
-function validateWorkingDataCommand(schemaName, payload, label, routingKeys) {
-  const metaKeys = ["idempotencyKey", "version"];
-  const envelopeKeys = [...routingKeys, ...metaKeys];
-  const command = withoutKeys(payload, envelopeKeys);
-  validate(schemaName, command, `${label}.command`);
-  validate("WorkingData", pickKeys(payload, metaKeys), `${label}.workingData`);
-  if (routingKeys.includes("plan")) {
-    validate("PlanRouting", pickKeys(payload, ["plan"]), `${label}.planRouting`);
-  }
-  const allowed = new Set([...Object.keys(command), ...envelopeKeys]);
-  for (const key of Object.keys(payload)) {
-    if (!allowed.has(key)) {
-      throw new Error(`${label} has unexpected field ${key}`);
-    }
-  }
-}
-
 async function validateFixtureFile(fileName) {
   const payload = JSON.parse(
     await readFile(path.join(fixturesDir, fileName), "utf8"),
@@ -122,6 +65,26 @@ async function validateFixtureFile(fileName) {
     }
   }
   return count;
+}
+
+/** Each vector is a plan, commands with what they are rejected with, and a plan. */
+async function validateCommandVectors() {
+  const fileName = "backlog-commands.json";
+  const vectors = JSON.parse(
+    await readFile(path.join(fixturesDir, fileName), "utf8"),
+  );
+  for (const { name, before, steps, after } of vectors) {
+    const label = `${fileName}:${name}`;
+    validate("PlanSnapshot", before, `${label}.before`);
+    validate("PlanSnapshot", after, `${label}.after`);
+    for (const [index, { command, rejected }] of steps.entries()) {
+      validate("BacklogCommand", command, `${label}.steps[${index}]`);
+      if (rejected !== null) {
+        validate("Rejected", { rejected }, `${label}.steps[${index}]`);
+      }
+    }
+  }
+  return vectors.length;
 }
 
 async function webProtocolPresent() {
@@ -141,80 +104,25 @@ async function validateProtocolBuilders() {
     await readFile(path.join(fixturesDir, "requests.json"), "utf8"),
   );
   const plan =
-    "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001";
+    "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001";
   const workingData = { idempotencyKey: "key-1", version: 0 };
-
   const checks = [
-    ...samples.AccountCommand.map((command) => ({
-      kind: "account",
-      schema: "AccountCommand",
-      body: requests.accountCommandRequest(command),
-      mode: "plain",
-    })),
-    ...samples.ProfileCommand.map((command) => ({
-      kind: "profile",
-      schema: "ProfileCommand",
-      body: requests.profileCommandRequest(command),
-      mode: "plain",
-    })),
-    ...samples.PlanCommand.map((command) => ({
-      kind: "plans",
-      schema: "PlanCommand",
-      body: requests.planCommandRequest(command, workingData),
-      mode: "working",
-      routingKeys: [],
-    })),
-    ...samples.BacklogCommand.map((command) => ({
-      kind: "plan",
-      schema: "BacklogCommand",
-      body: requests.backlogCommandRequest(plan, command, workingData),
-      mode: "working",
-      routingKeys: ["plan"],
-    })),
-    ...[null, 4].flatMap((version) => [
-      {
-        kind: "profile",
-        schema: "ProfileQueryEnvelope",
-        body: requests.profileQueryRequest(version),
-        mode: "plain",
-      },
-      {
-        kind: "plans",
-        schema: "PlanQueryEnvelope",
-        body: requests.planListQueryRequest(version),
-        mode: "plain",
-      },
-      {
-        kind: "plan",
-        schema: "BacklogQueryEnvelope",
-        body: requests.snapshotQueryRequest(plan, version),
-        mode: "plain",
-      },
+    ...samples.PlanCommand.map((command) => [
+      "CommandRequest",
+      requests.planCommandRequest(command, workingData),
     ]),
-    {
-      kind: "logOut",
-      schema: "EmptyObject",
-      body: requests.logOutRequest(),
-      mode: "plain",
-    },
+    ...samples.BacklogCommand.map((command) => [
+      "CommandRequest",
+      requests.backlogCommandRequest(plan, command, workingData),
+    ]),
+    ...[null, 4].flatMap((version) => [
+      ["QueryRequest", requests.profileQueryRequest(version)],
+      ["QueryRequest", requests.planListQueryRequest(version)],
+      ["QueryRequest", requests.snapshotQueryRequest(plan, version)],
+    ]),
   ];
-
-  for (const check of checks) {
-    const payload = kindPayload(
-      check.body,
-      check.kind,
-      `protocol:${check.schema}`,
-    );
-    if (check.mode === "plain") {
-      validate(check.schema, payload, `protocol:${check.schema}`);
-    } else {
-      validateWorkingDataCommand(
-        check.schema,
-        payload,
-        `protocol:${check.schema}`,
-        check.routingKeys,
-      );
-    }
+  for (const [schema, body] of checks) {
+    validate(schema, body, "protocol");
   }
   return checks.length;
 }
@@ -230,6 +138,7 @@ async function main() {
   await loadSchemas();
   const requestCount = await validateFixtureFile("requests.json");
   const responseCount = await validateFixtureFile("responses.json");
+  const vectorCount = await validateCommandVectors();
   let protocolCount = 0;
   if (await webProtocolPresent()) {
     protocolCount = await validateProtocolBuilders();
@@ -238,7 +147,7 @@ async function main() {
   }
   const stubCount = await validateStubSamples();
   console.log(
-    `validated fixtures requests=${requestCount} responses=${responseCount} protocol=${protocolCount} stub=${stubCount}`,
+    `validated fixtures requests=${requestCount} responses=${responseCount} vectors=${vectorCount} protocol=${protocolCount} stub=${stubCount}`,
   );
 }
 

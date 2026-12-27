@@ -7,8 +7,8 @@ import type { BacklogCommand } from "../domain/types.ts";
 import type { Rejection } from "../protocol/client.ts";
 import type { WireRequest } from "../protocol/requests.ts";
 import {
+  type BacklogCommandEnvelope,
   PlanListing,
-  type PlanRouting,
   Profile,
   type WorkingData,
 } from "../protocol/schema.generated.ts";
@@ -143,9 +143,7 @@ export function createSimulatedServer(
     return reply(200, { accepted: null, version });
   };
 
-  const answerPlan = (
-    message: BacklogCommand & PlanRouting & WorkingData,
-  ): WireReply => {
+  const answerPlan = (message: BacklogCommandEnvelope): WireReply => {
     const { plan, idempotencyKey, version, ...command } = message;
     const record = state.plans[plan];
     return record === undefined

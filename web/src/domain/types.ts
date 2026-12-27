@@ -9,6 +9,7 @@ export type {
   CycleInterval,
   CycleReview,
   CycleRow,
+  DateTime,
   DependencyEdge,
   DueRow,
   Goal,

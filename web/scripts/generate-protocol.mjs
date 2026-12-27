@@ -15,27 +15,6 @@ const webRoot = path.resolve(
 const schemaDir = path.resolve(webRoot, "../wire/schema");
 const outputPath = path.join(webRoot, "src/protocol/schema.generated.ts");
 
-/**
- * The export leaves these positions empty because Haskell parses them by hand.
- * Any other empty schema fails the run, so a new opaque field needs a decision.
- */
-const OPAQUE_POSITIONS = new Map([
-  ["DateTime", "dateTimeSchema"],
-  ["CycleInterval.endTime", "DateTime"],
-  ["CycleInterval.startTime", "DateTime"],
-  ["DueRow.due", "DateTime"],
-  ["BacklogCommand.setDue.due", "DateTime"],
-  ["VersionedRead.SnapshotRead.result", "z.unknown()"],
-  ["BacklogCommand.bulk.commands[]", "BacklogStep"],
-]);
-
-/** The server refuses a bulk inside a bulk, so bulk entries are typed apart. */
-const RECURSIVE_COMMAND = {
-  schema: "BacklogCommand",
-  member: "bulk",
-  stepName: "BacklogStep",
-};
-
 function withoutComments(value) {
   if (Array.isArray(value)) {
     return value.map(withoutComments);
@@ -77,39 +56,13 @@ const schemas = loadSchemas();
 const namesByFingerprint = new Map();
 for (const [name, schema] of schemas) {
   const print = fingerprint(schema);
-  if (print !== "{}" && !namesByFingerprint.has(print)) {
+  if (!namesByFingerprint.has(print)) {
     namesByFingerprint.set(print, name);
   }
 }
 
 const emitted = new Set();
 const declarations = [];
-
-function lastCommentLine(schema) {
-  const lines = String(schema.$comment ?? "").split("\n");
-  return lines[lines.length - 1];
-}
-
-function memberLabel(member, index) {
-  const discriminator = member.properties?.command?.const;
-  if (typeof discriminator === "string") {
-    return discriminator;
-  }
-  const comment = lastCommentLine(member);
-  return comment.length > 0 ? comment : String(index);
-}
-
-function distinctMembers(members) {
-  const seen = new Set();
-  return members.filter((member) => {
-    const print = fingerprint(member);
-    if (seen.has(print)) {
-      return false;
-    }
-    seen.add(print);
-    return true;
-  });
-}
 
 function reference(name) {
   declare(name);
@@ -129,14 +82,13 @@ function objectSource(schema, position) {
 }
 
 function unionSource(members, position) {
-  const distinct = distinctMembers(members);
-  if (distinct.every((member) => typeof member.const === "string")) {
-    return `z.enum(${JSON.stringify(distinct.map((member) => member.const))})`;
+  if (members.every((member) => typeof member.const === "string")) {
+    return `z.enum(${JSON.stringify(members.map((member) => member.const))})`;
   }
-  const sources = distinct.map((member, index) =>
-    expression(member, `${position}.${memberLabel(member, index)}`),
+  const sources = members.map((member, index) =>
+    expression(member, `${position}|${String(index)}`),
   );
-  const commands = distinct.every(
+  const commands = members.every(
     (member) => typeof member.properties?.command?.const === "string",
   );
   return commands
@@ -146,13 +98,6 @@ function unionSource(members, position) {
 
 function expression(schema, position) {
   const print = fingerprint(schema);
-  if (print === "{}") {
-    const opaque = OPAQUE_POSITIONS.get(position);
-    if (opaque === undefined) {
-      throw new Error(`${position} has an empty schema and no override`);
-    }
-    return schemas.has(opaque) ? reference(opaque) : opaque;
-  }
   const named = namesByFingerprint.get(print);
   if (named !== undefined && named !== position) {
     return reference(named);
@@ -182,37 +127,15 @@ function expression(schema, position) {
   }
 }
 
-function pushDeclaration(name, source) {
-  declarations.push(
-    `export const ${name} = ${source};\nexport type ${name} = z.infer<typeof ${name}>;`,
-  );
-}
-
 function declare(name) {
   if (emitted.has(name)) {
     return;
   }
   emitted.add(name);
-  const schema = schemas.get(name);
-  if (name === RECURSIVE_COMMAND.schema) {
-    const steps = schema.oneOf.filter(
-      (member) => member.properties.command.const !== RECURSIVE_COMMAND.member,
-    );
-    const bulk = schema.oneOf.filter(
-      (member) => member.properties.command.const === RECURSIVE_COMMAND.member,
-    );
-    pushDeclaration(RECURSIVE_COMMAND.stepName, unionSource(steps, name));
-    pushDeclaration(
-      name,
-      `z.discriminatedUnion("command", [...${RECURSIVE_COMMAND.stepName}.options, ${bulk
-        .map((member) =>
-          expression(member, `${name}.${RECURSIVE_COMMAND.member}`),
-        )
-        .join(", ")}])`,
-    );
-    return;
-  }
-  pushDeclaration(name, expression(schema, name));
+  const source = expression(schemas.get(name), name);
+  declarations.push(
+    `export const ${name} = ${source};\nexport type ${name} = z.infer<typeof ${name}>;`,
+  );
 }
 
 for (const name of schemas.keys()) {
@@ -221,7 +144,6 @@ for (const name of schemas.keys()) {
 
 const draft = `// Generated from wire/schema by scripts/generate-protocol.mjs. Do not edit.
 import { z } from "zod";
-import { dateTimeSchema } from "./dateTime.ts";
 
 ${declarations.join("\n\n")}
 `;

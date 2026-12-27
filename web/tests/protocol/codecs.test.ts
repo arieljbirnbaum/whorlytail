@@ -62,9 +62,8 @@ describe("dates", () => {
 
   test.each([
     {},
-    { fixed: { instant: "2026-12-27T09:00:00", timeZone: zone } },
-    { wall: { local: "2026-12-27T09:00:00Z", timeZone: zone } },
-    { wall: { local: "2026-12-27", timeZone: zone } },
+    { fixed: { instant: "2026-12-27T09:00:00Z" } },
+    { wall: { instant: "2026-12-27T09:00:00Z", timeZone: zone } },
     { wall: { local: "2026-12-27T09:00:00", timeZone: zone, offset: 1 } },
     {
       fixed: { instant: "2026-12-27T09:00:00Z", timeZone: zone },

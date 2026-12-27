@@ -36,7 +36,7 @@ Then read the diff. Without the variable, the suite fails when an answer differs
 ## Fixtures
 
 `wire/fixtures/` holds request and response samples. `wire/check-fixtures.mjs`
-validates those samples, representative stub payloads, and, when `web/` is
+validates those samples, the command vectors, representative stub payloads, and, when `web/` is
 present, the web protocol body builders against the golden schemas.
 `cd wire && npm ci && npm run check-fixtures` runs that check. CI's wire
 fixtures job runs the same command.
@@ -50,5 +50,14 @@ for each golden schema. After a schema change, regenerate it:
 cd web && npm run protocol
 ```
 
-The web unit tests fail when that file does not match `wire/schema`, and they
-decode and encode every fixture through it.
+The web unit tests fail when that file does not match `wire/schema`. They decode
+and encode every fixture through it, and run every command vector through the
+client's own `applyBacklogCommand`.
+
+`web/scripts/generate-protocol.mjs` exists because no published generator gives both
+a runtime check and a type for these schemas. `json-schema-to-zod` 2.8 writes every
+`oneOf` as `z.any()` with a refinement, so commands, dates and errors lose their
+types. `z.fromJSONSchema` checks values but has no static type.
+`json-schema-to-typescript` writes types only, which would have to be cast onto a
+separate check. The script handles the few schema forms that the export uses and stops
+at any other.

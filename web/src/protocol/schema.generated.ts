@@ -1,6 +1,5 @@
 // Generated from wire/schema by scripts/generate-protocol.mjs. Do not edit.
 import { z } from "zod";
-import { dateTimeSchema } from "./dateTime.ts";
 
 export const Accepted = z.strictObject({ accepted: z.null() });
 export type Accepted = z.infer<typeof Accepted>;
@@ -69,7 +68,14 @@ export const Backlog = z.strictObject({
 });
 export type Backlog = z.infer<typeof Backlog>;
 
-export const DateTime = dateTimeSchema;
+export const DateTime = z.union([
+  z.strictObject({
+    fixed: z.strictObject({ instant: z.string(), timeZone: z.string() }),
+  }),
+  z.strictObject({
+    wall: z.strictObject({ local: z.string(), timeZone: z.string() }),
+  }),
+]);
 export type DateTime = z.infer<typeof DateTime>;
 
 export const CycleInterval = z.strictObject({
@@ -179,13 +185,293 @@ export const BacklogStep = z.discriminatedUnion("command", [
 export type BacklogStep = z.infer<typeof BacklogStep>;
 
 export const BacklogCommand = z.discriminatedUnion("command", [
-  ...BacklogStep.options,
+  z.strictObject({ command: z.literal("removeGoal"), goal: z.string() }),
+  z.strictObject({ command: z.literal("unsetSchedule"), goal: z.string() }),
+  z.strictObject({ command: z.literal("removeCycle"), cycle: z.string() }),
+  z.strictObject({ command: z.literal("removeTrack"), track: z.string() }),
+  z.strictObject({
+    command: z.literal("removeDependencyEdge"),
+    edge: DependencyEdge,
+  }),
+  z.strictObject({
+    command: z.literal("setCycleOutcome"),
+    cycle: z.string(),
+    outcome: z.string(),
+  }),
+  z.strictObject({
+    child: z.string(),
+    command: z.literal("setParent"),
+    parent: z.string(),
+  }),
+  z.strictObject({
+    command: z.literal("setState"),
+    goal: z.string(),
+    state: z.enum(["needsAction", "inProgress", "completed", "cancelled"]),
+  }),
+  z.strictObject({
+    command: z.literal("addCycle"),
+    cycle: z.string(),
+    interval: CycleInterval,
+    track: z.string(),
+  }),
+  z.strictObject({
+    command: z.literal("moveTrack"),
+    index: z.int(),
+    track: z.string(),
+  }),
+  z.strictObject({ command: z.literal("unsetDue"), goal: z.string() }),
+  z.strictObject({
+    command: z.literal("moveCycle"),
+    cycle: z.string(),
+    track: z.string(),
+  }),
+  z.strictObject({
+    command: z.literal("setGoalOutcome"),
+    goal: z.string(),
+    outcome: z.string(),
+  }),
+  z.strictObject({ command: z.literal("unfinishCycle"), cycle: z.string() }),
+  z.strictObject({
+    command: z.literal("addTrack"),
+    index: z.int(),
+    track: z.string(),
+  }),
+  z.strictObject({ command: z.literal("unsetParent"), goal: z.string() }),
+  z.strictObject({
+    command: z.literal("addDependencyEdge"),
+    edge: DependencyEdge,
+  }),
+  z.strictObject({
+    command: z.literal("appendCycleRemark"),
+    cycle: z.string(),
+    remark: CycleRemark,
+  }),
+  z.strictObject({
+    command: z.literal("setDue"),
+    due: DateTime,
+    goal: z.string(),
+  }),
+  z.strictObject({
+    command: z.literal("setGoal"),
+    description: z.string(),
+    goal: z.string(),
+    title: z.string(),
+  }),
+  z.strictObject({
+    command: z.literal("removeCycleRemark"),
+    cycle: z.string(),
+    remark: CycleRemark,
+  }),
   z.strictObject({
     command: z.literal("bulk"),
     commands: z.array(BacklogStep),
   }),
+  z.strictObject({
+    command: z.literal("setCycleInterval"),
+    cycle: z.string(),
+    interval: CycleInterval,
+  }),
+  z.strictObject({
+    command: z.literal("setSchedule"),
+    placement: SchedulePlacement,
+  }),
+  z.strictObject({ command: z.literal("finishCycle"), cycle: z.string() }),
 ]);
 export type BacklogCommand = z.infer<typeof BacklogCommand>;
+
+export const BacklogCommandEnvelope = z.discriminatedUnion("command", [
+  z.strictObject({
+    command: z.literal("removeGoal"),
+    goal: z.string(),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("unsetSchedule"),
+    goal: z.string(),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("removeCycle"),
+    cycle: z.string(),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("removeTrack"),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    track: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("removeDependencyEdge"),
+    edge: DependencyEdge,
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("setCycleOutcome"),
+    cycle: z.string(),
+    idempotencyKey: z.string(),
+    outcome: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    child: z.string(),
+    command: z.literal("setParent"),
+    idempotencyKey: z.string(),
+    parent: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("setState"),
+    goal: z.string(),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    state: z.enum(["needsAction", "inProgress", "completed", "cancelled"]),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("addCycle"),
+    cycle: z.string(),
+    idempotencyKey: z.string(),
+    interval: CycleInterval,
+    plan: z.string(),
+    track: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("moveTrack"),
+    idempotencyKey: z.string(),
+    index: z.int(),
+    plan: z.string(),
+    track: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("unsetDue"),
+    goal: z.string(),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("moveCycle"),
+    cycle: z.string(),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    track: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("setGoalOutcome"),
+    goal: z.string(),
+    idempotencyKey: z.string(),
+    outcome: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("unfinishCycle"),
+    cycle: z.string(),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("addTrack"),
+    idempotencyKey: z.string(),
+    index: z.int(),
+    plan: z.string(),
+    track: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("unsetParent"),
+    goal: z.string(),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("addDependencyEdge"),
+    edge: DependencyEdge,
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("appendCycleRemark"),
+    cycle: z.string(),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    remark: CycleRemark,
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("setDue"),
+    due: DateTime,
+    goal: z.string(),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("setGoal"),
+    description: z.string(),
+    goal: z.string(),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    title: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("removeCycleRemark"),
+    cycle: z.string(),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    remark: CycleRemark,
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("bulk"),
+    commands: z.array(BacklogStep),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("setCycleInterval"),
+    cycle: z.string(),
+    idempotencyKey: z.string(),
+    interval: CycleInterval,
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("setSchedule"),
+    idempotencyKey: z.string(),
+    placement: SchedulePlacement,
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("finishCycle"),
+    cycle: z.string(),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+]);
+export type BacklogCommandEnvelope = z.infer<typeof BacklogCommandEnvelope>;
 
 export const BacklogQuery = z.strictObject({
   query: z.enum([
@@ -215,6 +501,74 @@ export const BacklogQueryEnvelope = z.strictObject({
 });
 export type BacklogQueryEnvelope = z.infer<typeof BacklogQueryEnvelope>;
 
+export const BlocksRead = z.union([
+  z.strictObject({ unmodified: z.null(), version: z.int() }),
+  z.strictObject({ result: z.array(DependencyEdge), version: z.int() }),
+]);
+export type BlocksRead = z.infer<typeof BlocksRead>;
+
+export const EmptyObject = z.strictObject({});
+export type EmptyObject = z.infer<typeof EmptyObject>;
+
+export const PlanCommandEnvelope = z.discriminatedUnion("command", [
+  z.strictObject({
+    command: z.literal("clearPlanTimeZone"),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("createPlan"),
+    idempotencyKey: z.string(),
+    name: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("renamePlan"),
+    idempotencyKey: z.string(),
+    name: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("setPlanTimeZone"),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    timeZone: z.string(),
+    version: z.int(),
+  }),
+]);
+export type PlanCommandEnvelope = z.infer<typeof PlanCommandEnvelope>;
+
+export const ProfileCommandEnvelope = z.discriminatedUnion("command", [
+  z.strictObject({
+    command: z.literal("setTimeZone"),
+    idempotencyKey: z.string(),
+    timeZone: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("requestEmailChange"),
+    email: z.string(),
+  }),
+  z.strictObject({
+    command: z.literal("changePassword"),
+    currentPassword: z.string(),
+    newPassword: z.string(),
+  }),
+]);
+export type ProfileCommandEnvelope = z.infer<typeof ProfileCommandEnvelope>;
+
+export const CommandRequest = z.union([
+  z.strictObject({ account: AccountCommand }),
+  z.strictObject({ logOut: EmptyObject }),
+  z.strictObject({ plans: PlanCommandEnvelope }),
+  z.strictObject({ profile: ProfileCommandEnvelope }),
+  z.strictObject({ plan: BacklogCommandEnvelope }),
+]);
+export type CommandRequest = z.infer<typeof CommandRequest>;
+
 export const CycleReview = z.strictObject({
   cycle: z.string(),
   finished: z.boolean(),
@@ -232,8 +586,11 @@ export type CycleRow = z.infer<typeof CycleRow>;
 export const DueRow = z.strictObject({ due: DateTime, goal: z.string() });
 export type DueRow = z.infer<typeof DueRow>;
 
-export const EmptyObject = z.strictObject({});
-export type EmptyObject = z.infer<typeof EmptyObject>;
+export const DuesRead = z.union([
+  z.strictObject({ unmodified: z.null(), version: z.int() }),
+  z.strictObject({ result: z.array(DueRow), version: z.int() }),
+]);
+export type DuesRead = z.infer<typeof DuesRead>;
 
 export const PayloadTooLarge = z.strictObject({ maxBytes: z.int() });
 export type PayloadTooLarge = z.infer<typeof PayloadTooLarge>;
@@ -284,6 +641,18 @@ export const GoalOutcome = z.strictObject({
 });
 export type GoalOutcome = z.infer<typeof GoalOutcome>;
 
+export const GoalsRead = z.union([
+  z.strictObject({ unmodified: z.null(), version: z.int() }),
+  z.strictObject({ result: z.array(Goal), version: z.int() }),
+]);
+export type GoalsRead = z.infer<typeof GoalsRead>;
+
+export const ParentsRead = z.union([
+  z.strictObject({ unmodified: z.null(), version: z.int() }),
+  z.strictObject({ result: z.array(ParentEdge), version: z.int() }),
+]);
+export type ParentsRead = z.infer<typeof ParentsRead>;
+
 export const PlanCommand = z.discriminatedUnion("command", [
   z.strictObject({ command: z.literal("clearPlanTimeZone"), plan: z.string() }),
   z.strictObject({
@@ -312,6 +681,12 @@ export const PlanListing = z.strictObject({
   timeZone: z.union([z.null(), z.string()]),
 });
 export type PlanListing = z.infer<typeof PlanListing>;
+
+export const PlanListRead = z.union([
+  z.strictObject({ unmodified: z.null(), version: z.int() }),
+  z.strictObject({ result: z.array(PlanListing), version: z.int() }),
+]);
+export type PlanListRead = z.infer<typeof PlanListRead>;
 
 export const PlanQuery = z.strictObject({ query: z.literal("listPlans") });
 export type PlanQuery = z.infer<typeof PlanQuery>;
@@ -342,6 +717,12 @@ export const PlanSnapshot = z.strictObject({
   tracks: z.array(TrackRow),
 });
 export type PlanSnapshot = z.infer<typeof PlanSnapshot>;
+
+export const PlanSnapshotRead = z.union([
+  z.strictObject({ unmodified: z.null(), version: z.int() }),
+  z.strictObject({ result: PlanSnapshot, version: z.int() }),
+]);
+export type PlanSnapshotRead = z.infer<typeof PlanSnapshotRead>;
 
 export const ProfileEmail = z.strictObject({
   address: z.string(),
@@ -378,6 +759,19 @@ export const ProfileQueryEnvelope = z.strictObject({
   version: z.int().optional(),
 });
 export type ProfileQueryEnvelope = z.infer<typeof ProfileQueryEnvelope>;
+
+export const ProfileRead = z.union([
+  z.strictObject({ unmodified: z.null(), version: z.int() }),
+  z.strictObject({ result: Profile, version: z.int() }),
+]);
+export type ProfileRead = z.infer<typeof ProfileRead>;
+
+export const QueryRequest = z.union([
+  z.strictObject({ plans: PlanQueryEnvelope }),
+  z.strictObject({ profile: ProfileQueryEnvelope }),
+  z.strictObject({ plan: BacklogQueryEnvelope }),
+]);
+export type QueryRequest = z.infer<typeof QueryRequest>;
 
 export const Rejected = z.strictObject({
   rejected: z.union([
@@ -490,14 +884,20 @@ export const RejectedAt = z.strictObject({
 });
 export type RejectedAt = z.infer<typeof RejectedAt>;
 
+export const ScheduleRead = z.union([
+  z.strictObject({ unmodified: z.null(), version: z.int() }),
+  z.strictObject({ result: z.array(SchedulePlacement), version: z.int() }),
+]);
+export type ScheduleRead = z.infer<typeof ScheduleRead>;
+
 export const SessionBody = z.strictObject({ session: z.string() });
 export type SessionBody = z.infer<typeof SessionBody>;
 
-export const VersionedRead = z.union([
+export const TracksRead = z.union([
   z.strictObject({ unmodified: z.null(), version: z.int() }),
-  z.strictObject({ result: z.unknown(), version: z.int() }),
+  z.strictObject({ result: z.array(TrackRow), version: z.int() }),
 ]);
-export type VersionedRead = z.infer<typeof VersionedRead>;
+export type TracksRead = z.infer<typeof TracksRead>;
 
 export const WorkingData = z.strictObject({
   idempotencyKey: z.string(),

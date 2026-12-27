@@ -1,5 +1,4 @@
 import { Temporal } from "temporal-polyfill";
-import type { WallDateTime } from "../protocol/dateTime.ts";
 import type { DateTime } from "../protocol/schema.generated.ts";
 
 export type { DateTime } from "../protocol/schema.generated.ts";
@@ -7,16 +6,28 @@ export type { DateTime } from "../protocol/schema.generated.ts";
 /** The server's tz database can know a zone that this browser does not. */
 const UNKNOWN_ZONE_FALLBACK = "UTC";
 
+type WallDateTime = Extract<DateTime, { readonly wall: unknown }>["wall"];
+
 const wallInstants = new WeakMap<WallDateTime, number>();
 const resolvedZones = new Map<string, string>();
 
+/** The server takes exact tz database names; `Temporal` also takes offsets and any case. */
 export function isKnownTimeZone(timeZone: string): boolean {
   try {
-    Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO(timeZone);
-    return true;
+    const { timeZoneId } =
+      Temporal.Instant.fromEpochMilliseconds(0).toZonedDateTimeISO(timeZone);
+    return timeZoneId === timeZone && !/^[+-]/.test(timeZone);
   } catch {
     return false;
   }
+}
+
+/** The zone name of the first date that names an unknown one. */
+export function firstUnknownZone(dates: readonly DateTime[]): string | null {
+  const zones = dates.map((date) =>
+    "fixed" in date ? date.fixed.timeZone : date.wall.timeZone,
+  );
+  return zones.find((zone) => !isKnownTimeZone(zone)) ?? null;
 }
 
 function resolveZone(timeZone: string): string {

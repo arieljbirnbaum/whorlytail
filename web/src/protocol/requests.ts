@@ -1,27 +1,10 @@
 import type {
-  AccountCommand,
   BacklogCommand,
-  BacklogQueryEnvelope,
+  CommandRequest,
   PlanCommand,
-  PlanQueryEnvelope,
-  PlanRouting,
-  ProfileCommand,
-  ProfileQueryEnvelope,
+  QueryRequest,
   WorkingData,
 } from "./schema.generated.ts";
-
-/** Every request body is an object with exactly one kind key. */
-export type QueryRequest =
-  | { readonly profile: ProfileQueryEnvelope }
-  | { readonly plans: PlanQueryEnvelope }
-  | { readonly plan: BacklogQueryEnvelope };
-
-export type CommandRequest =
-  | { readonly account: AccountCommand }
-  | { readonly profile: ProfileCommand }
-  | { readonly plans: PlanCommand & WorkingData }
-  | { readonly plan: BacklogCommand & PlanRouting & WorkingData }
-  | { readonly logOut: Record<string, never> };
 
 export type WireRequest = QueryRequest | CommandRequest;
 
@@ -52,18 +35,6 @@ export function snapshotQueryRequest(
         ? { plan, query: "snapshot" }
         : { plan, query: "snapshot", version },
   };
-}
-
-export function accountCommandRequest(command: AccountCommand): CommandRequest {
-  return { account: command };
-}
-
-export function profileCommandRequest(command: ProfileCommand): CommandRequest {
-  return { profile: command };
-}
-
-export function logOutRequest(): CommandRequest {
-  return { logOut: {} };
 }
 
 export function planCommandRequest(

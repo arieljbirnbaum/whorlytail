@@ -109,7 +109,7 @@ describe("requests", () => {
 describe("reads", () => {
   test("an unmodified read carries no result", async () => {
     const { client } = answering(
-      reply(200, wireFixture("responses", "VersionedRead", 0)),
+      reply(200, wireFixture("responses", "PlanListRead", 0)),
     );
     expect(await client.readPlanList(4)).toEqual({
       kind: "unmodified",
