@@ -93,6 +93,14 @@ stored_bodies() {
   done
 }
 
+accepts_connection() {
+  timeout 5 bash -c ": <>/dev/tcp/$1/$2"
+}
+
+has_firewall() {
+  sudo nft list table inet "$firewall_table" >/dev/null
+}
+
 absent() {
   ! sudo test -e "$1"
 }
@@ -207,6 +215,11 @@ instance_pid=$(systemctl show --property MainPID --value "$(instance_service 7)"
 expect "it sees its own data" sudo test -e "/proc/$instance_pid/root$(instance_dir 7)/data/accounts.sqlite"
 expect "it does not see another pull request" absent "/proc/$instance_pid/root$(instance_dir 8)"
 expect "it does not see the shared preview" absent "/proc/$instance_pid/root$preview_root/data"
+expect "its databases are on a filesystem of their own" test "$(findmnt --noheadings --output FSTYPE --mountpoint "$(instance_dir 7)/data")" = "ext4"
+expect "that has the size of the limit" test "$(sudo stat -c %s "$(instance_data_image 7)")" = "$data_limit_bytes"
+expect "and takes it from the disk at once" test "$(($(sudo stat -c %b "$(instance_data_image 7)") * 512))" -ge "$data_limit_bytes"
+expect "its temporary files are in memory" test "$(sudo grep -Ec ' /(var/)?tmp .* - tmpfs ' "/proc/$instance_pid/mountinfo")" -ge 2
+expect "its user is not the shared preview's" test "$(ps -o user:32= -p "$instance_pid")" = "$instance_user"
 expect "it has the memory limit" test "$(unit_state MemoryMax "$(instance_service 7)")" = "$((512 * 1024 * 1024))"
 expect "all instances share one limit" test "$(unit_state Slice "$(instance_service 7)") $(unit_state MemoryMax "$instance_slice")" = "$instance_slice $((2 * 1024 * 1024 * 1024))"
 
@@ -216,15 +229,31 @@ cp "$here/check-live-probe.py" "$work/probe/whorlytail-server"
 other_address=$(hostname -I | cut -d ' ' -f 1)
 python3 -m http.server --bind "$other_address" 18999 >/dev/null 2>&1 &
 other_host=$!
+python3 -m http.server --bind 127.0.0.1 8710 >/dev/null 2>&1 &
+production=$!
+python3 -m http.server --bind ::1 8710 >/dev/null 2>&1 &
+production_v6=$!
+sleep 1
+for address in 127.0.0.1 ::1; do
+  expect "a stand-in for production answers on $address" accepts_connection "$address" 8710
+done
 echo "# probe=$other_address:18999 signal=$instance_pid" >"$work/probe.yaml"
 "$here/run-on-host.sh" deploy 9 "$work/probe" "$work/probe.yaml"
-curl -s "http://127.0.0.1:$public_port/r/pr-9/" >"$work/reach-server"
+# The old nginx worker may still answer right after the reload.
+curl -s --fail --retry 5 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$public_port/r/pr-9/" >"$work/reach-server"
+sudo journalctl --sync
+sudo journalctl --namespace "$journal_namespace" --sync
+expect "the server's log is in the journal of the instances" test -n "$(sudo journalctl --namespace "$journal_namespace" --quiet --grep 'probe is listening')"
+expect "and not in the host's" test -z "$(sudo journalctl --quiet --unit "$(instance_service 9)" --grep 'probe is listening' || true)"
 "$here/run-on-host.sh" issue-invite 9 >"$work/reach-invite"
-kill "$other_host"
+kill "$other_host" "$production" "$production_v6"
 for command in server invite; do
   expect "the $command sees no other pull request" grep -qx "directories=pr-9" "$work/reach-$command"
   expect "the $command does not see the shared preview" grep -qx "shared=no" "$work/reach-$command"
   expect "the $command cannot signal another server" grep -qx "signal=no" "$work/reach-$command"
+  expect "the $command cannot connect to production or the shared preview" grep -qx "servers=" "$work/reach-$command"
+  expect "the $command cannot send a datagram" grep -qx "datagram=no" "$work/reach-$command"
+  expect "the $command cannot store more than its limit" grep -qx "full=yes" "$work/reach-$command"
   # A container cannot attach the socket filters that these two settings need.
   if ! systemd-detect-virt --quiet --container; then
     expect "the $command cannot listen on the shared port" grep -qx "listen=no" "$work/reach-$command"
@@ -233,11 +262,26 @@ for command in server invite; do
 done
 "$here/run-on-host.sh" remove 9 >/dev/null
 
+echo "== after a restart of the host, and after something deleted the firewall rules =="
+sudo systemctl stop "$firewall_service"
+expect "no instance runs without the firewall" test -z "$(systemctl list-units --state active --no-legend 'whorlytail-preview-pr@*')"
+sudo systemctl stop "$(instance_data_mount 7)"
+expect "the databases are not mounted" absent "$(instance_dir 7)/data/accounts.sqlite"
+sudo systemctl start "$(instance_service 7)" "$(instance_service 8)"
+expect "an instance brings back its databases" sudo test -e "$(instance_dir 7)/data/accounts.sqlite"
+expect "and the firewall" has_firewall
+sudo nft delete table inet "$firewall_table"
+"$here/run-on-host.sh" deploy 9 shared
+expect "a deploy brings back the firewall" has_firewall
+"$here/run-on-host.sh" remove 9 >/dev/null
+
 echo "== stored clients =="
 mkdir "$work/client"
 echo client >"$work/client/index.html"
 tar -C "$work/client" -czf - . | "$here/run-on-host.sh" store-site 7
 expect_refusal "a broken archive" "not a complete tar.gz" "$here/run-on-host.sh" store-site 7 <<<broken
+expect_refusal "a client over the limit" "is over $upload_limit_bytes bytes" \
+  "$here/run-on-host.sh" store-site 7 < <(head -c "$((upload_limit_bytes + 1))" /dev/zero)
 "$here/run-on-host.sh" collect-sites >"$work/sites.tar"
 expect "the stored client is collected" test "$(tar -tf "$work/sites.tar")" = "pr-7.tar.gz"
 expect "the stored client is listed" grep -q ' pr-7.tar.gz$' <("$here/run-on-host.sh" list-sites)
@@ -290,9 +334,10 @@ expect "a pull request that has a slot can deploy again" "$here/run-on-host.sh" 
 echo "== teardown =="
 expect "removing pull request 7 reports it" test "$("$here/run-on-host.sh" remove 7)" = "removed=true"
 expect "its route is gone" is_missing /r/pr-7
-for path in "$(instance_dir 7)" "$(instance_env 7)" "$(instance_password 7)" "$(instance_site 7)" "$(instance_route 7)"; do
+for path in "$(instance_dir 7)" "$(instance_env 7)" "$(instance_password 7)" "$(instance_site 7)" "$(instance_route 7)" "$unit_dir/$(instance_data_mount 7)"; do
   expect "$path is gone" absent "$path"
 done
+expect "its databases are not mounted" test -z "$(findmnt --noheadings --list --output TARGET | grep "^$(instance_dir 7)/" || true)"
 expect "its unit is stopped" test "$(systemctl is-active "$(instance_service 7)" || true)" = "inactive"
 expect "its unit is disabled" test "$(systemctl is-enabled "$(instance_service 7)" || true)" = "disabled"
 expect "removing it again works" test "$("$here/run-on-host.sh" remove 7)" = "removed=false"
@@ -300,14 +345,21 @@ expect "pull request 8 still answers" answers /r/pr-8
 expect "the shared preview still answers" answers ""
 
 echo "== undo =="
+expect "the firewall is loaded" has_firewall
 sudo "$here/bootstrap-host.sh" undo
+# undo also removed the nft command, unless the host had it before.
+command -v nft >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y nftables >/dev/null
+expect "the firewall is gone" test -z "$(sudo nft list tables | grep "$firewall_table" || true)"
 expect "the shared preview answers without the proxy" answers ""
 expect "it has its first settings" sudo grep -qx "WHORLYTAIL_PORT=$public_port" "$shared_env"
 expect "no pull request is left" test -z "$("$here/run-on-host.sh" list)"
-for path in "$proxy_dir" "$instances_dir" "$instance_env_dir" "$sites_dir" "${unit_files[@]/#/$unit_dir/}"; do
+for path in "$proxy_dir" "$instances_dir" "$instance_env_dir" "$sites_dir" "${host_files[@]}"; do
   expect "$path is gone" absent "$path"
 done
 expect "no instance is running" test -z "$(systemctl list-units --all --no-legend 'whorlytail-preview-pr@*')"
+expect "the instances' user is gone" test -z "$(getent passwd "$instance_user" || true)"
+expect "no data filesystem is attached" test -z "$(sudo losetup --list --noheadings --output BACK-FILE | grep "^$instances_dir/" || true)"
+expect "the instances' journal is gone" test -z "$(sudo find /var/log/journal /run/log/journal -name "*.$journal_namespace" 2>/dev/null)"
 expect "nginx.service is not masked" test "$(systemctl is-enabled nginx.service 2>/dev/null || true)" != "masked"
 sudo "$here/bootstrap-host.sh" undo
 expect "a second undo changes nothing" answers ""

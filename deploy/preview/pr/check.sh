@@ -73,13 +73,29 @@ require_free_slot 8 "$work/envs"
 # The preview unit differs from the server's only where an instance has to.
 hardening() {
   sed -n '/^NoNewPrivileges=/,/^UMask=/p' "$1" | grep -v -e '^#' -e '^$' -e '^ReadWritePaths=' \
-    -e '^TemporaryFileSystem=' -e '^BindReadOnlyPaths=' -e '^BindPaths='
+    -e '^TemporaryFileSystem=' -e '^BindReadOnlyPaths=' -e '^BindPaths=' -e '^PrivateTmp='
 }
 must_equal "the hardening of the instance unit" \
   "$(hardening "$root/deploy/server/whorlytail-server.service.template")" \
   "$(hardening "$root/deploy/preview/pr/$instance_unit")"
 
-# systemd and nginx cannot read layout.sh, so their files repeat its names.
+for file in "${host_files[@]}"; do
+  if [ ! -f "$root/deploy/preview/pr/${file##*/}" ]; then
+    echo "check.sh: layout.sh installs $file, which has no source here" >&2
+    exit 1
+  fi
+done
+
+must_equal "the filesystem of 7" "[Unit]
+Description=Databases of the whorlytail preview server for pull request 7
+
+[Mount]
+What=/srv/whorlytail-preview/prs/pr-7/data.img
+Where=/srv/whorlytail-preview/prs/pr-7/data
+Type=ext4
+Options=loop,nodev,nosuid,noexec" "$(render_data_mount 7)"
+
+# systemd, nginx and nft cannot read layout.sh, so their files repeat its names.
 must_have_line() {
   local file=$1
   local line=$2
@@ -88,9 +104,12 @@ must_have_line() {
     exit 1
   fi
 }
-must_have_line "$instance_unit" "User=$preview_user"
-must_have_line "$instance_unit" "Group=$preview_user"
-must_have_line "$instance_unit" "RequiresMountsFor=$(instance_dir %i)"
+must_have_line "$instance_unit" "User=$instance_user"
+must_have_line "$instance_unit" "Group=$instance_user"
+must_have_line "$instance_unit" "RequiresMountsFor=$(instance_dir %i)/data"
+must_have_line "$instance_unit" "Requires=local-fs.target $firewall_service"
+must_have_line "$instance_unit" "After=local-fs.target $firewall_service"
+must_have_line "$instance_unit" "LogNamespace=$journal_namespace"
 must_have_line "$instance_unit" "EnvironmentFile=$(instance_env %i)"
 must_have_line "$instance_unit" "ExecStart=$(instance_binary %i) serve"
 must_have_line "$instance_unit" "BindReadOnlyPaths=$(instance_dir %i)"
@@ -101,13 +120,19 @@ must_have_line "$instance_unit" \
   "SocketBindAllow=ipv4:tcp:$first_instance_port-$((first_instance_port + instance_port_count - 1))"
 must_have_line "$proxy_service" "ExecStart=/usr/sbin/nginx -e stderr -c $proxy_dir/nginx.conf"
 must_have_line "$proxy_service" "ExecReload=/usr/sbin/nginx -t -q -e stderr -c $proxy_dir/nginx.conf"
+must_have_line "$firewall_service" "ExecStart=/usr/sbin/nft -f $proxy_dir/firewall.nft"
+must_have_line "$firewall_service" "ExecReload=/usr/sbin/nft -f $proxy_dir/firewall.nft"
+must_have_line "$firewall_service" "ExecStop=/usr/sbin/nft delete table inet $firewall_table"
+must_have_line firewall.nft "table inet $firewall_table {"
+must_have_line firewall.nft "meta skuid \"$instance_user\" tcp flags syn / syn,ack reject with tcp reset"
+must_have_line firewall.nft "meta skuid \"$instance_user\" meta l4proto != tcp reject"
 must_have_line nginx.conf "listen 127.0.0.1:$public_port;"
 must_have_line nginx.conf "proxy_pass http://127.0.0.1:$shared_port;"
 must_have_line nginx.conf "include $routes_dir/pr-*.conf;"
 
 sandbox=$(instance_sandbox 7 "$root/deploy/preview/pr/$instance_unit")
-for setting in "User=$preview_user" "EnvironmentFile=$(instance_env 7)" "TemporaryFileSystem=/srv:ro" \
-  "BindPaths=$(instance_dir 7)/data" PrivatePIDs=yes NoNewPrivileges=yes 'SystemCallFilter=~@privileged' UMask=0077; do
+for setting in "User=$instance_user" "EnvironmentFile=$(instance_env 7)" "TemporaryFileSystem=/srv:ro" \
+  "BindPaths=$(instance_dir 7)/data" PrivatePIDs=yes PrivateTmp=disconnected NoNewPrivileges=yes 'SystemCallFilter=~@privileged' UMask=0077; do
   if ! grep -Fqx -- "$setting" <<<"$sandbox"; then
     echo "check.sh: a command beside the server runs without '$setting'" >&2
     exit 1

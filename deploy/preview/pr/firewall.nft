@@ -1,0 +1,13 @@
+# Instances only answer. A server on this host's loopback address, production's included, cannot
+# tell a connection from a pull request's code from any other, so their user may not open one.
+# No connection starts without a SYN, so this needs no connection tracking, which would apply to
+# every service on the host. whorlytail-preview-firewall.service loads this file.
+table inet whorlytail_preview
+delete table inet whorlytail_preview
+table inet whorlytail_preview {
+    chain output {
+        type filter hook output priority filter; policy accept;
+        meta skuid "whorlytail-preview-pr" tcp flags syn / syn,ack reject with tcp reset
+        meta skuid "whorlytail-preview-pr" meta l4proto != tcp reject
+    }
+}

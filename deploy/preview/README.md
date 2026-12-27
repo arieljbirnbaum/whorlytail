@@ -138,16 +138,30 @@ shared preview API.
 | Shared preview server | `whorlytail-preview.service` on `127.0.0.1:8712` |
 | Instance of pull request N | `whorlytail-preview-pr@N.service` on `127.0.0.1:(18000 + N % 1000)` |
 | Its binary, settings and databases | `/srv/whorlytail-preview/prs/pr-N/` |
+| Its data filesystem | `/srv/whorlytail-preview/prs/pr-N/data.img`, mounted at `data/` beside it |
 | Its environment file | `/etc/whorlytail-preview/prs/pr-N.env` |
 | Its route | `/etc/whorlytail-preview-proxy/routes/pr-N.conf` |
 | Its built client | `/srv/whorlytail-preview/sites/pr-N.tar.gz` |
+| Firewall for all instances | `whorlytail-preview-firewall.service`, nftables table `inet whorlytail_preview` |
+| Log of instance N | `journalctl --namespace=+whorlytail-preview-prs -u whorlytail-preview-pr@N` |
 
-The unit has the hardening of the server's own unit and `MemoryMax=512M`. An instance sees only
-its own directory under `/srv` and only its own processes, can listen only on ports 18000 to 18999,
-and can connect only to loopback addresses. `whorlytail-preview-prs.slice` limits all instances
-together to 2 GB of memory and one CPU. Inviting the demo account runs the pull request's binary
-too, under the same restrictions. At most 8 pull requests have an instance. A ninth deploy fails
-and names the ones that do, and so does one whose port another pull request already has.
+The unit has the hardening of the server's own unit and `MemoryMax=512M`. An instance sees only its
+own directory under `/srv` and only its own processes, and can listen only on ports 18000 to 18999.
+`whorlytail-preview-prs.slice` limits all instances together to 2 GB of memory and one CPU. Inviting
+the demo account runs the pull request's binary too, under the same restrictions.
+
+Instances run as `whorlytail-preview-pr`, a user that nothing else has. The firewall lets that user
+answer connections but not open any, so an instance cannot reach production on 8710, the shared
+preview, another instance or another host. Stopping the firewall unit stops the instances, and every
+deploy loads the rules again in case something else on the host deleted them.
+
+What an instance can store is limited too. Its databases are on a 256 MB filesystem, whose space is
+taken from the disk when it is deployed. Its temporary files are in memory and count towards
+`MemoryMax`. The logs of all instances share a journal of at most 64 MB, apart from the host's. A
+server binary or a built client over 128 MB is refused.
+
+At most 8 pull requests have an instance. A ninth deploy fails and names the ones that do, and so
+does one whose port another pull request already has.
 
 The proxy removes `/r/pr-N` from the path and passes `Host`, `Origin`, `CF-Connecting-IP`,
 `X-Forwarded-Proto` and the CORS headers through. It has to rename the session cookie: browsers
@@ -162,15 +176,13 @@ code you would not run beside the others:
 
 - Every page has the origin `https://whorlytail-preview.ailurid.app`. A script in one preview can read
   the browser storage of another and send requests to its API with the visitor's session.
-- Every instance runs as `whorlytail-preview` and can connect to the other servers on the host's
-  loopback address, production's included. It has no credentials for them.
-- Nothing limits how much an instance writes to `/srv`.
+- Every instance runs as the same user. Only the sandbox of the unit keeps them apart.
 
 ### Prepare the host
 
 Run this once as root on the host, from a checkout of this repository, and again whenever
-`nginx.conf`, `pull-request-route.conf` or a unit in `deploy/preview/pr/` changes. A deploy
-refuses when the host's copies differ.
+`nginx.conf`, `pull-request-route.conf`, `firewall.nft`, `journald@whorlytail-preview-prs.conf` or a
+unit in `deploy/preview/pr/` changes. A deploy refuses when the host's copies differ.
 
 ```sh
 sudo deploy/preview/pr/bootstrap-host.sh check
@@ -178,15 +190,18 @@ sudo deploy/preview/pr/bootstrap-host.sh install
 ```
 
 `check` changes nothing. It prints the state of the services, free memory and disk, and the packages
-that `install` would add, or why the host is not ready. Do not run Deploy preview server during an
-`install`; pull request previews wait for it.
+that `install` would add, or why the host is not ready. It refuses systemd before 257, which would
+ignore part of the sandbox. The first `install` needs 4 GB free on `/srv`, which is what 8 instances
+can take. Do not run Deploy preview server during an `install`; pull request previews wait for it.
 
-`install` installs nginx from Ubuntu's packages with the packaged `nginx.service` masked, moves the
-shared preview server from port 8711 to 8712, and starts the proxy on 8711. It refuses when apt would
-upgrade or remove another package. The Cloudflare tunnel keeps its ingress. The preview API is away
-for a few seconds during the first run. When a step fails or the script is interrupted, it puts back
-what was running: the previous proxy, or the shared preview on 8711. Production is not touched.
-After a loss of power, run `install` again.
+`install` installs nginx and nftables from Ubuntu's packages, with the packaged `nginx.service`
+masked and `nftables.service` left disabled. It adds the instances' user, loads the firewall, moves
+the shared preview server from port 8711 to 8712, and starts the proxy on 8711. The firewall rules
+apply only to the instances' user. It refuses when apt would upgrade or remove another package. The
+Cloudflare tunnel keeps its ingress. The preview API is away for a few seconds during the first run.
+When a step fails or the script is interrupted, it puts back what was running: the previous proxy,
+or the shared preview on 8711. Production is not touched. After a loss of power, run `install`
+again.
 
 To take all of it back:
 
@@ -194,10 +209,10 @@ To take all of it back:
 sudo deploy/preview/pr/bootstrap-host.sh undo
 ```
 
-`undo` removes every pull request instance and stored client, returns the shared preview to 8711, and
-removes the proxy, the units and the packages that `install` added. It stops at the first instance it
-cannot remove, before it changes the shared preview. Disable the Preview pull request workflow first,
-because its next run would fail.
+`undo` removes every pull request instance and stored client, returns the shared preview to 8711,
+and removes the proxy, the firewall, the units, the instances' user and journal, and the packages
+that `install` added. It stops at the first instance it cannot remove, before it changes the shared
+preview. Disable the Preview pull request workflow first, because its next run would fail.
 
 ### Deploy or remove one by hand
 

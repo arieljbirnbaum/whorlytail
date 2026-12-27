@@ -16,9 +16,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/layout.sh"
 
 nginx_binary=/usr/sbin/nginx
+nft_binary=/usr/sbin/nft
 installed_packages=$proxy_dir/installed-packages
 env_backup=$proxy_dir/server.env.before-bootstrap
 answer_attempts=60
+# The first with PrivatePIDs= and PrivateTmp=disconnected.
+needed_systemd=257
 
 usage() {
   echo "usage: bootstrap-host.sh check | install | undo" >&2
@@ -67,8 +70,13 @@ listeners_on() {
   ss -Hltn "sport = :$1"
 }
 
+systemd_version() {
+  systemctl --version | sed -n '1s/^systemd \([0-9]*\).*/\1/p'
+}
+
 missing_packages() {
   [ -x "$nginx_binary" ] || echo nginx
+  [ -x "$nft_binary" ] || echo nftables
   command -v curl >/dev/null || echo curl
 }
 
@@ -89,8 +97,24 @@ packages_to_add() {
   sed -n 's/^Inst \([^ ]*\) .*/\1/p' <<<"$plan"
 }
 
+# Asks the kernel to accept the firewall rules without loading them. The instances' user may not
+# exist yet, so another one stands in for it.
+accepts_firewall() {
+  sed "s/\"$instance_user\"/\"$preview_user\"/" "$here/firewall.nft" | "$nft_binary" --check --file -
+}
+
+# Room for every slot: the databases, the binary and the built client.
+require_disk_space() {
+  local available
+  local needed=$((instance_limit * (data_limit_bytes + 2 * upload_limit_bytes)))
+  available=$(df --output=avail --block-size=1 "$preview_root" | tail -n 1)
+  [ "$available" -ge "$needed" ] ||
+    fail "$preview_root has $((available / 1024 / 1024)) MB free, but $instance_limit instances can take $((needed / 1024 / 1024)) MB"
+}
+
 require_ready_host() {
   local current_port
+  local tool
   id "$preview_user" >/dev/null 2>&1 || fail "user $preview_user does not exist; deploy the shared preview server first"
   [ -f "$shared_env" ] || fail "$shared_env is missing; deploy the shared preview server first"
   current_port=$(shared_port_now)
@@ -106,6 +130,13 @@ require_ready_host() {
   if [ ! -x "$nginx_binary" ] && command -v nginx >/dev/null; then
     fail "nginx is at $(command -v nginx), but the proxy unit needs $nginx_binary"
   fi
+  for tool in mkfs.ext4 fallocate; do
+    command -v "$tool" >/dev/null || fail "$tool is missing; the databases of each instance need it"
+  done
+  [ "$(systemd_version)" -ge "$needed_systemd" ] ||
+    fail "systemd is $(systemd_version), but the instance unit needs $needed_systemd; an older one ignores part of its sandbox"
+  # A host that has instances already gave them their space.
+  [ -d "$instances_dir" ] || require_disk_space
 }
 
 check_host() {
@@ -115,6 +146,8 @@ check_host() {
   mapfile -t missing < <(missing_packages)
   echo "shared preview: $(systemctl is-active "$shared_service" || true) on port $(shared_port_now)"
   echo "proxy: $(systemctl is-active "$proxy_service" || true)"
+  echo "firewall: $(systemctl is-active "$firewall_service" || true)"
+  echo "user $instance_user: $(id "$instance_user" 2>/dev/null || echo "install will add it")"
   echo "nginx.service: $(systemctl is-active nginx.service || true), $(systemctl is-enabled nginx.service 2>/dev/null || true)"
   echo "systemd: $(systemctl --version | sed -n 1p)"
   echo "memory:"
@@ -127,6 +160,11 @@ check_host() {
     echo "$added"
   else
     echo "packages to install: none"
+  fi
+  if [ -x "$nft_binary" ]; then
+    accepts_firewall || fail "the kernel refuses firewall.nft"
+  else
+    echo "the firewall rules can only be checked once nftables is installed; install does that before it changes a server"
   fi
   echo "this host is ready for install"
 }
@@ -147,6 +185,7 @@ install_packages() {
   # needrestart would restart other services whose libraries it finds outdated.
   NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive apt_install -y "${missing[@]}"
   [ -x "$nginx_binary" ] || fail "the nginx package did not install $nginx_binary"
+  [ -x "$nft_binary" ] || fail "the nftables package did not install $nft_binary"
   masked_nginx=false
 }
 
@@ -161,9 +200,12 @@ return_shared_preview() {
 }
 
 restore_previous_proxy() {
-  cp -p "${proxy_files[@]/#/$scratch/previous/}" "$proxy_dir/"
-  cp -p "${unit_files[@]/#/$scratch/previous/}" "$unit_dir/"
+  local file
+  for file in "${host_files[@]}"; do
+    cp -p "$scratch/previous/${file##*/}" "$file"
+  done
   systemctl daemon-reload
+  systemctl reload-or-restart "$firewall_service"
   restart_unit "$proxy_service"
   if answers_on "$public_port"; then
     say "the previous proxy config and units are running again"
@@ -188,6 +230,7 @@ finish_install() {
 }
 
 install_host() {
+  local file
   require_ready_host
   masked_nginx=false
   recovery=none
@@ -201,21 +244,27 @@ install_host() {
   sed "s,/run/whorlytail-preview-proxy,$scratch," "$here/nginx.conf" >"$scratch/nginx.conf"
   "$nginx_binary" -t -q -e stderr -c "$scratch/nginx.conf" ||
     fail "nginx refuses nginx.conf; the preview servers were not changed"
+  accepts_firewall || fail "the kernel refuses firewall.nft; the preview servers were not changed"
 
   if systemctl is-active --quiet "$proxy_service" && [ "$(shared_port_now)" = "$shared_port" ]; then
     mkdir "$scratch/previous"
-    cp -p "${proxy_files[@]/#/$proxy_dir/}" "${unit_files[@]/#/$unit_dir/}" "$scratch/previous/"
+    cp -p "${host_files[@]}" "$scratch/previous/"
     recovery=restore_previous_proxy
   else
     [ -e "$env_backup" ] || install -o root -g root -m 0600 "$shared_env" "$env_backup"
     recovery=return_shared_preview
   fi
 
-  install -o root -g root -m 0644 "${proxy_files[@]/#/$here/}" "$proxy_dir/"
-  install -o root -g root -m 0644 "${unit_files[@]/#/$here/}" "$unit_dir/"
-  install -d -o root -g "$preview_user" -m 0750 "$instances_dir"
+  id "$instance_user" >/dev/null 2>&1 ||
+    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$instance_user"
+  for file in "${host_files[@]}"; do
+    install -o root -g root -m 0644 "$here/${file##*/}" "$file"
+  done
+  install -d -o root -g "$instance_user" -m 0750 "$instances_dir"
   install -d -o root -g root -m 0700 "$instance_env_dir" "$sites_dir"
   systemctl daemon-reload
+  systemctl reload-or-restart "$firewall_service" || fail "$firewall_service did not load"
+  systemctl try-restart "systemd-journald@$journal_namespace.service"
 
   if [ "$(shared_port_now)" = "$public_port" ]; then
     set_shared_port "$shared_port"
@@ -243,6 +292,13 @@ remove_packages() {
   fi
 }
 
+# systemd starts these when the first instance runs, and leaves them and the logs behind.
+remove_journal() {
+  systemctl stop "systemd-journald@$journal_namespace.socket" \
+    "systemd-journald-varlink@$journal_namespace.socket" "systemd-journald@$journal_namespace.service"
+  rm -rf /var/log/journal/*."$journal_namespace" /run/log/journal/*."$journal_namespace"
+}
+
 undo_host() {
   local pr_number
   local left
@@ -263,9 +319,16 @@ undo_host() {
   fi
   answers_on "$public_port" || fail "the shared preview does not answer on port $public_port; look at journalctl -u $shared_service"
 
-  rm -f "${unit_files[@]/#/$unit_dir/}"
+  if [ -e "$unit_dir/$firewall_service" ]; then
+    systemctl stop "$firewall_service"
+  fi
+  remove_journal
+  rm -f "${host_files[@]}"
   systemctl daemon-reload
   rm -rf "$instances_dir" "$instance_env_dir" "$sites_dir"
+  if id "$instance_user" >/dev/null 2>&1; then
+    userdel "$instance_user"
+  fi
   remove_packages
   rm -rf "$proxy_dir"
   echo "shared preview on 127.0.0.1:$public_port, without the proxy and the pull requests"

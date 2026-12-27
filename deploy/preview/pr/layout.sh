@@ -3,6 +3,7 @@
 # The runner, the host scripts and the checks all read them from here.
 
 preview_user=whorlytail-preview
+instance_user=whorlytail-preview-pr
 preview_root=/srv/whorlytail-preview
 shared_binary=$preview_root/app/bin/whorlytail-server
 shared_config=$preview_root/app/config.yaml
@@ -15,18 +16,33 @@ shared_port=8712
 proxy_service=whorlytail-preview-proxy.service
 proxy_dir=/etc/whorlytail-preview-proxy
 routes_dir=$proxy_dir/routes
-proxy_files=(nginx.conf pull-request-route.conf)
+firewall_service=whorlytail-preview-firewall.service
+firewall_table=whorlytail_preview
 
 instances_dir=$preview_root/prs
 instance_env_dir=/etc/whorlytail-preview/prs
 sites_dir=$preview_root/sites
 instance_unit=whorlytail-preview-pr@.service
 instance_slice=whorlytail-preview-prs.slice
-unit_files=("$proxy_service" "$instance_unit" "$instance_slice")
 unit_dir=/etc/systemd/system
+journal_namespace=whorlytail-preview-prs
+# Each is a copy of the file of the same name in this directory.
+host_files=(
+  "$proxy_dir/nginx.conf"
+  "$proxy_dir/pull-request-route.conf"
+  "$proxy_dir/firewall.nft"
+  "$unit_dir/$proxy_service"
+  "$unit_dir/$firewall_service"
+  "$unit_dir/$instance_unit"
+  "$unit_dir/$instance_slice"
+  "/etc/systemd/journald@$journal_namespace.conf"
+)
 lock_dir=/run/whorlytail-preview-prs
 lock_wait_seconds=600
 instance_limit=8
+data_limit_bytes=$((256 * 1024 * 1024))
+# For the server binary and for the built client, each.
+upload_limit_bytes=$((128 * 1024 * 1024))
 first_instance_port=18000
 instance_port_count=1000
 
@@ -47,6 +63,28 @@ instance_dir() {
 
 instance_binary() {
   printf '%s\n' "$instances_dir/pr-$1/bin/whorlytail-server"
+}
+
+# The filesystem that holds the databases. Its size is the limit.
+instance_data_image() {
+  printf '%s\n' "$instances_dir/pr-$1/data.img"
+}
+
+instance_data_mount() {
+  systemd-escape --path --suffix=mount "$instances_dir/pr-$1/data"
+}
+
+render_data_mount() {
+  cat <<MOUNT
+[Unit]
+Description=Databases of the whorlytail preview server for pull request $1
+
+[Mount]
+What=$(instance_data_image "$1")
+Where=$(instance_dir "$1")/data
+Type=ext4
+Options=loop,nodev,nosuid,noexec
+MOUNT
 }
 
 instance_env() {

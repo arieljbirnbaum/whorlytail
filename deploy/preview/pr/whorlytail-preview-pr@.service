@@ -1,21 +1,23 @@
 [Unit]
 Description=Whorlytail preview server for pull request %i
 Documentation=https://github.com/arieljbirnbaum/whorlytail/tree/master/deploy/preview
-Requires=local-fs.target
-After=local-fs.target
-RequiresMountsFor=/srv/whorlytail-preview/prs/pr-%i
+Requires=local-fs.target whorlytail-preview-firewall.service
+After=local-fs.target whorlytail-preview-firewall.service
+# The data directory is a filesystem of its own, which limits how much an instance can store.
+RequiresMountsFor=/srv/whorlytail-preview/prs/pr-%i/data
 
 [Service]
 Type=simple
-User=whorlytail-preview
-Group=whorlytail-preview
+User=whorlytail-preview-pr
+Group=whorlytail-preview-pr
 EnvironmentFile=/etc/whorlytail-preview/prs/pr-%i.env
 ExecStart=/srv/whorlytail-preview/prs/pr-%i/bin/whorlytail-server serve
 Restart=on-failure
 RestartSec=5
 Slice=whorlytail-preview-prs.slice
+LogNamespace=whorlytail-preview-prs
 
-# Every preview server runs as the same user. An instance has its own process namespace, so it
+# Every instance runs as the same user. An instance has its own process namespace, so it
 # cannot signal the others, and it can only listen on the ports of pull request instances.
 PrivatePIDs=yes
 # The server is process 1 there, and the kernel drops a SIGTERM that such a process does not handle.
@@ -23,7 +25,7 @@ KillSignal=SIGINT
 TimeoutStopSec=10
 SocketBindDeny=any
 SocketBindAllow=ipv4:tcp:18000-18999
-# Preview mail goes to the log, so an instance needs no other host. This does not keep it from
+# Preview mail goes to the log, so an instance needs no other host. The firewall unit keeps it from
 # the other servers on this machine's loopback address.
 IPAddressDeny=any
 IPAddressAllow=localhost
@@ -36,7 +38,8 @@ BindReadOnlyPaths=/srv/whorlytail-preview/prs/pr-%i
 BindPaths=/srv/whorlytail-preview/prs/pr-%i/data
 ReadWritePaths=/srv/whorlytail-preview/prs/pr-%i/data
 ProtectHome=yes
-PrivateTmp=yes
+# In memory, so that MemoryMax limits it. PrivateTmp=yes would keep /var/tmp on the host's disk.
+PrivateTmp=disconnected
 PrivateDevices=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 MemoryMax=512M

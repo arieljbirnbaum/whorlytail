@@ -32,17 +32,16 @@ fail() {
 }
 
 require_bootstrapped_host() {
-  local name
-  for name in "${proxy_files[@]}"; do
-    cmp -s "$here/$name" "$proxy_dir/$name" ||
-      fail "$proxy_dir/$name is missing or out of date; run deploy/preview/pr/bootstrap-host.sh on this host"
-  done
-  for name in "${unit_files[@]}"; do
-    cmp -s "$here/$name" "$unit_dir/$name" ||
-      fail "$unit_dir/$name is missing or out of date; run deploy/preview/pr/bootstrap-host.sh on this host"
+  local file
+  for file in "${host_files[@]}"; do
+    cmp -s "$here/${file##*/}" "$file" ||
+      fail "$file is missing or out of date; run deploy/preview/pr/bootstrap-host.sh on this host"
   done
   systemctl is-active --quiet "$proxy_service" ||
     fail "$proxy_service is not running; run deploy/preview/pr/bootstrap-host.sh on this host"
+  # Loads the rules again, in case something else on the host deleted them.
+  systemctl reload-or-restart "$firewall_service" ||
+    fail "$firewall_service did not load; nothing was installed"
 }
 
 # Reloads even when the file is already gone: an earlier attempt may have failed in between, and
@@ -59,11 +58,37 @@ stop_instance() {
   systemctl reset-failed "$service" 2>/dev/null || true
 }
 
+create_data() {
+  local pr_number=$1
+  local image
+  local mount
+  image=$(instance_data_image "$pr_number")
+  mount=$(instance_data_mount "$pr_number")
+  install -o root -g root -m 0600 /dev/null "$image"
+  truncate --size "$data_limit_bytes" "$image"
+  mkfs.ext4 -q -m 0 "$image"
+  # Takes the whole size from the host's disk now, so that an instance cannot run it out later.
+  fallocate --length "$data_limit_bytes" "$image"
+  render_data_mount "$pr_number" >"$unit_dir/$mount"
+  systemctl daemon-reload
+  systemctl start "$mount"
+}
+
+remove_data() {
+  local mount
+  mount=$(instance_data_mount "$1")
+  [ -e "$unit_dir/$mount" ] || return 0
+  systemctl stop "$mount" &&
+    rm -f "$unit_dir/$mount" &&
+    systemctl daemon-reload
+}
+
 remove_instance() {
   # A host that was never prepared has no template unit, and so nothing to remove.
   [ -e "$unit_dir/$instance_unit" ] || return 0
   remove_route "$1" &&
     stop_instance "$1" &&
+    remove_data "$1" &&
     rm -rf "$(instance_dir "$1")" &&
     rm -f "$(instance_env "$1")" "$(instance_password "$1")"
 }
@@ -93,7 +118,8 @@ abandon_deploy() {
   else
     echo "instance-on-host.sh: pull request $pr_number is only partly removed; run remove $pr_number" >&2
   fi
-  journalctl --no-pager --lines=20 --unit "$(instance_service "$pr_number")" >&2 || true
+  # The server's output is in the instances' journal, what systemd says about it in the host's.
+  journalctl --namespace="+$journal_namespace" --no-pager --lines=20 --unit "$(instance_service "$pr_number")" >&2 || true
 }
 
 deploy_instance() {
@@ -122,10 +148,11 @@ deploy_instance() {
   remove_instance "$pr_number"
   install -o root -g root -m 0600 /dev/null "$env_file"
   render_instance_env "$pr_number" "$shared_env" >"$env_file"
-  install -d -o root -g "$preview_user" -m 0750 "$directory" "$directory/bin"
-  install -d -o "$preview_user" -g "$preview_user" -m 0750 "$directory/data" "$directory/data/tenants"
+  install -d -o root -g "$instance_user" -m 0750 "$directory" "$directory/bin"
+  create_data "$pr_number"
+  install -d -o "$instance_user" -g "$instance_user" -m 0750 "$directory/data" "$directory/data/tenants"
   install -o root -g root -m 0755 "$binary" "$(instance_binary "$pr_number")"
-  install -o root -g "$preview_user" -m 0640 "$config" "$directory/config.yaml"
+  install -o root -g "$instance_user" -m 0640 "$config" "$directory/config.yaml"
 
   systemctl enable --quiet --now "$service" || fail "$service did not start"
   wait_until_ready "$pr_number" || fail "$service did not answer on port $port"
@@ -153,7 +180,9 @@ receive_site() {
   install -d -o root -g root -m 0700 "$sites_dir"
   incoming=$(mktemp "$sites_dir/incoming.XXXXXX")
   trap 'rm -f "$incoming"' EXIT
-  cat >"$incoming"
+  head -c "$((upload_limit_bytes + 1))" >"$incoming"
+  [ "$(stat -c %s "$incoming")" -le "$upload_limit_bytes" ] ||
+    fail "the site of pull request $1 is over $upload_limit_bytes bytes; the stored one is unchanged"
   tar -tzf "$incoming" >/dev/null ||
     fail "the site of pull request $1 is not a complete tar.gz; the stored one is unchanged"
 }

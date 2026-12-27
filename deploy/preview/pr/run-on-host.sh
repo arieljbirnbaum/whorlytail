@@ -49,6 +49,10 @@ if [ "$1" = "deploy" ] && [ "$#" -eq 4 ]; then
     echo "run-on-host.sh: the checksum file does not name whorlytail-server; nothing was installed" >&2
     exit 1
   fi
+  if [ "$(stat -c %s "$artifact/whorlytail-server")" -gt "$upload_limit_bytes" ]; then
+    echo "run-on-host.sh: the server binary is over $upload_limit_bytes bytes; nothing was installed" >&2
+    exit 1
+  fi
   (cd "$artifact" && sha256sum --check --quiet whorlytail-server.sha256)
   cp "$artifact/whorlytail-server" "$stage/whorlytail-server"
   cp "$config" "$stage/config.yaml"

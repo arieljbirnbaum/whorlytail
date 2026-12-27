@@ -1,0 +1,14 @@
+[Unit]
+Description=Firewall of the whorlytail pull request preview servers
+Documentation=https://github.com/arieljbirnbaum/whorlytail/tree/master/deploy/preview
+# The packaged nftables.service deletes every rule when it starts or reloads.
+After=nftables.service
+PartOf=nftables.service
+ReloadPropagatedFrom=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/whorlytail-preview-proxy/firewall.nft
+ExecReload=/usr/sbin/nft -f /etc/whorlytail-preview-proxy/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet whorlytail_preview
