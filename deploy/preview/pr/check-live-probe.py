@@ -6,7 +6,8 @@ Usage:
   check-live-probe.py issue-invite
 
 serve answers every request with the report, issue-invite prints it. The addresses to try are
-in a "# probe=HOST:PORT signal=PID" line of the config file.
+in a "# probe=HOST:PORT signal=PID" line of the config file. With a "# invite=hang" line,
+issue-invite does not end by itself.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from pathlib import Path
 import re
 import socket
 import sys
+import time
 
 
 def answer(allowed: bool) -> str:
@@ -58,6 +60,14 @@ def can_send_datagram() -> bool:
     return True
 
 
+def can_use_unix_sockets() -> bool:
+    try:
+        socket.socket(socket.AF_UNIX).close()
+    except OSError:
+        return False
+    return True
+
+
 def writable_megabytes(directory: Path, most: int) -> int:
     path = directory / "fill"
     written = 0
@@ -89,7 +99,9 @@ def report() -> str:
         f"directories={' '.join(sorted(entry.name for entry in (preview / 'prs').iterdir()))}",
         f"shared={answer((preview / 'data').exists() or (preview / 'app').exists())}",
         f"signal={answer(can_signal(int(probe[3])))}",
-        f"listen={answer(can_listen(8712))}",
+        # The shared preview's port, and the one of pull request 10.
+        f"listen={answer(can_listen(8712) or can_listen(18010))}",
+        f"unix={answer(can_use_unix_sockets())}",
         f"connect={answer(can_connect(probe[1], int(probe[2])))}",
         f"servers={' '.join(reachable_servers())}",
         f"datagram={answer(can_send_datagram())}",
@@ -117,6 +129,8 @@ def main(argv: list[str]) -> None:
             print("probe is listening", file=sys.stderr)
             HTTPServer(("127.0.0.1", int(os.environ["WHORLYTAIL_PORT"])), Report).serve_forever()
         case ["issue-invite"]:
+            if "# invite=hang" in Path(os.environ["WHORLYTAIL_CONFIG"]).read_text(encoding="utf-8"):
+                time.sleep(600)
             print(report(), end="")
         case _:
             raise SystemExit(__doc__)

@@ -1,0 +1,12 @@
+[Unit]
+Description=Restore the firewall of the Whorlytail pull request preview servers
+Documentation=https://github.com/arieljbirnbaum/whorlytail/tree/master/deploy/preview
+
+# Something else on the host may delete the rules while instances run, such as nft flush ruleset.
+[Timer]
+OnActiveSec=30s
+OnUnitInactiveSec=30s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

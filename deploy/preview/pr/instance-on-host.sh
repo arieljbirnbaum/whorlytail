@@ -40,8 +40,7 @@ require_bootstrapped_host() {
   systemctl is-active --quiet "$proxy_service" ||
     fail "$proxy_service is not running; run deploy/preview/pr/bootstrap-host.sh on this host"
   # Loads the rules again, in case something else on the host deleted them.
-  systemctl reload-or-restart "$firewall_service" ||
-    fail "$firewall_service did not load; nothing was installed"
+  load_firewall || fail "$firewall_service did not load the rules; nothing was installed"
 }
 
 # Reloads even when the file is already gone: an earlier attempt may have failed in between, and
@@ -58,7 +57,8 @@ stop_instance() {
   systemctl reset-failed "$service" 2>/dev/null || true
 }
 
-create_data() {
+# The unit files that only this instance has, and its data filesystem.
+create_units() {
   local pr_number=$1
   local image
   local mount
@@ -70,16 +70,20 @@ create_data() {
   # Takes the whole size from the host's disk now, so that an instance cannot run it out later.
   fallocate --length "$data_limit_bytes" "$image"
   render_data_mount "$pr_number" >"$unit_dir/$mount"
+  install -d -o root -g root -m 0755 "$(dirname "$(instance_drop_in "$pr_number")")"
+  render_drop_in "$pr_number" >"$(instance_drop_in "$pr_number")"
   systemctl daemon-reload
   systemctl start "$mount"
 }
 
-remove_data() {
+remove_units() {
   local mount
   mount=$(instance_data_mount "$1")
-  [ -e "$unit_dir/$mount" ] || return 0
-  systemctl stop "$mount" &&
-    rm -f "$unit_dir/$mount" &&
+  if [ -e "$unit_dir/$mount" ]; then
+    systemctl stop "$mount" || return 1
+  fi
+  rm -f "$unit_dir/$mount" &&
+    rm -rf "$(dirname "$(instance_drop_in "$1")")" &&
     systemctl daemon-reload
 }
 
@@ -88,7 +92,7 @@ remove_instance() {
   [ -e "$unit_dir/$instance_unit" ] || return 0
   remove_route "$1" &&
     stop_instance "$1" &&
-    remove_data "$1" &&
+    remove_units "$1" &&
     rm -rf "$(instance_dir "$1")" &&
     rm -f "$(instance_env "$1")" "$(instance_password "$1")"
 }
@@ -149,7 +153,7 @@ deploy_instance() {
   install -o root -g root -m 0600 /dev/null "$env_file"
   render_instance_env "$pr_number" "$shared_env" >"$env_file"
   install -d -o root -g "$instance_user" -m 0750 "$directory" "$directory/bin"
-  create_data "$pr_number"
+  create_units "$pr_number"
   install -d -o "$instance_user" -g "$instance_user" -m 0750 "$directory/data" "$directory/data/tenants"
   install -o root -g root -m 0755 "$binary" "$(instance_binary "$pr_number")"
   install -o root -g "$instance_user" -m 0640 "$config" "$directory/config.yaml"
@@ -171,8 +175,11 @@ issue_invite() {
   while IFS= read -r setting; do
     properties+=(--property "$setting")
   done < <(instance_sandbox "$pr_number" "$unit_dir/$instance_unit")
-  systemd-run --quiet --wait --pipe --collect "${properties[@]}" -- \
-    "$(instance_binary "$pr_number")" issue-invite </dev/null
+  systemd-run --quiet --wait --pipe --collect "${properties[@]}" \
+    --property "Requires=$firewall_service" --property "After=$firewall_service" \
+    --property "RuntimeMaxSec=$invite_limit_seconds" -- \
+    "$(instance_binary "$pr_number")" issue-invite </dev/null ||
+    fail "the server of pull request $pr_number issued no invite within $invite_limit_seconds seconds"
 }
 
 # Reads the upload before the caller takes the lock, so that a slow one holds up nobody else.

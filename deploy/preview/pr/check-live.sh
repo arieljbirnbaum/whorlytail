@@ -220,6 +220,7 @@ expect "that has the size of the limit" test "$(sudo stat -c %s "$(instance_data
 expect "and takes it from the disk at once" test "$(($(sudo stat -c %b "$(instance_data_image 7)") * 512))" -ge "$data_limit_bytes"
 expect "its temporary files are in memory" test "$(sudo grep -Ec ' /(var/)?tmp .* - tmpfs ' "/proc/$instance_pid/mountinfo")" -ge 2
 expect "its user is not the shared preview's" test "$(ps -o user:32= -p "$instance_pid")" = "$instance_user"
+expect "it shares no memory with other processes" test "$(sudo readlink "/proc/$instance_pid/ns/ipc")" != "$(sudo readlink /proc/1/ns/ipc)"
 expect "it has the memory limit" test "$(unit_state MemoryMax "$(instance_service 7)")" = "$((512 * 1024 * 1024))"
 expect "all instances share one limit" test "$(unit_state Slice "$(instance_service 7)") $(unit_state MemoryMax "$instance_slice")" = "$instance_slice $((2 * 1024 * 1024 * 1024))"
 
@@ -254,26 +255,52 @@ for command in server invite; do
   expect "the $command cannot connect to production or the shared preview" grep -qx "servers=" "$work/reach-$command"
   expect "the $command cannot send a datagram" grep -qx "datagram=no" "$work/reach-$command"
   expect "the $command cannot store more than its limit" grep -qx "full=yes" "$work/reach-$command"
+  expect "the $command cannot use Unix sockets" grep -qx "unix=no" "$work/reach-$command"
   # A container cannot attach the socket filters that these two settings need.
   if ! systemd-detect-virt --quiet --container; then
-    expect "the $command cannot listen on the shared port" grep -qx "listen=no" "$work/reach-$command"
+    expect "the $command cannot listen on the port of another server" grep -qx "listen=no" "$work/reach-$command"
     expect "the $command cannot reach another host" grep -qx "connect=no" "$work/reach-$command"
   fi
 done
+echo "# invite=hang" >"$work/hang.yaml"
+"$here/run-on-host.sh" deploy 9 "$work/probe" "$work/hang.yaml"
+expect_refusal "an invite that takes too long" "issued no invite" "$here/run-on-host.sh" issue-invite 9
 "$here/run-on-host.sh" remove 9 >/dev/null
 
+echo "== a host whose firewall unit does nothing =="
+sudo mkdir -p "/run/systemd/system/$firewall_service.d"
+printf '[Service]\nExecStart=\nExecStart=/bin/true\n' | sudo tee "/run/systemd/system/$firewall_service.d/check.conf" >/dev/null
+sudo systemctl daemon-reload
+sudo systemctl stop "$firewall_timer"
+sudo nft delete table inet "$firewall_table"
+expect_refusal "a deploy without the rules" "did not load the rules" "$here/run-on-host.sh" deploy 9 shared
+sudo rm -r "/run/systemd/system/$firewall_service.d"
+sudo systemctl daemon-reload
+sudo systemctl start "$firewall_timer" "$firewall_service"
+
 echo "== after a restart of the host, and after something deleted the firewall rules =="
-sudo systemctl stop "$firewall_service"
-expect "no instance runs without the firewall" test -z "$(systemctl list-units --state active --no-legend 'whorlytail-preview-pr@*')"
-sudo systemctl stop "$(instance_data_mount 7)"
+sudo systemctl stop "$firewall_timer" "$(instance_service 7)" "$(instance_data_mount 7)"
+sudo nft delete table inet "$firewall_table"
 expect "the databases are not mounted" absent "$(instance_dir 7)/data/accounts.sqlite"
-sudo systemctl start "$(instance_service 7)" "$(instance_service 8)"
+sudo systemctl start "$(instance_service 7)"
 expect "an instance brings back its databases" sudo test -e "$(instance_dir 7)/data/accounts.sqlite"
 expect "and the firewall" has_firewall
 sudo nft delete table inet "$firewall_table"
 "$here/run-on-host.sh" deploy 9 shared
 expect "a deploy brings back the firewall" has_firewall
 "$here/run-on-host.sh" remove 9 >/dev/null
+sudo systemctl start "$firewall_timer"
+sudo nft delete table inet "$firewall_table"
+for _ in $(seq 1 60); do
+  ! has_firewall 2>/dev/null || break
+  sleep 1
+done
+expect "the timer brings back the firewall while instances run" has_firewall
+sudo cp "$proxy_dir/firewall.nft" "$work/firewall.nft"
+echo broken | sudo tee "$proxy_dir/firewall.nft" >/dev/null
+expect_refusal "an instance without its firewall" "dependency" sudo systemctl restart "$(instance_service 7)"
+sudo cp "$work/firewall.nft" "$proxy_dir/firewall.nft"
+sudo systemctl start "$(instance_service 7)"
 
 echo "== stored clients =="
 mkdir "$work/client"
@@ -334,7 +361,7 @@ expect "a pull request that has a slot can deploy again" "$here/run-on-host.sh" 
 echo "== teardown =="
 expect "removing pull request 7 reports it" test "$("$here/run-on-host.sh" remove 7)" = "removed=true"
 expect "its route is gone" is_missing /r/pr-7
-for path in "$(instance_dir 7)" "$(instance_env 7)" "$(instance_password 7)" "$(instance_site 7)" "$(instance_route 7)" "$unit_dir/$(instance_data_mount 7)"; do
+for path in "$(instance_dir 7)" "$(instance_env 7)" "$(instance_password 7)" "$(instance_site 7)" "$(instance_route 7)" "$unit_dir/$(instance_data_mount 7)" "$(dirname "$(instance_drop_in 7)")"; do
   expect "$path is gone" absent "$path"
 done
 expect "its databases are not mounted" test -z "$(findmnt --noheadings --list --output TARGET | grep "^$(instance_dir 7)/" || true)"

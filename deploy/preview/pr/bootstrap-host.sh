@@ -18,10 +18,9 @@ here=$(cd "$(dirname "$0")" && pwd)
 nginx_binary=/usr/sbin/nginx
 nft_binary=/usr/sbin/nft
 installed_packages=$proxy_dir/installed-packages
-env_backup=$proxy_dir/server.env.before-bootstrap
 answer_attempts=60
-# The first with PrivatePIDs= and PrivateTmp=disconnected.
-needed_systemd=257
+# The one that this is tested with. An older one may ignore part of the instances' sandbox.
+needed_systemd=259
 
 usage() {
   echo "usage: bootstrap-host.sh check | install | undo" >&2
@@ -134,7 +133,7 @@ require_ready_host() {
     command -v "$tool" >/dev/null || fail "$tool is missing; the databases of each instance need it"
   done
   [ "$(systemd_version)" -ge "$needed_systemd" ] ||
-    fail "systemd is $(systemd_version), but the instance unit needs $needed_systemd; an older one ignores part of its sandbox"
+    fail "systemd is $(systemd_version), but the instance unit needs $needed_systemd; an older one may ignore part of its sandbox"
   # A host that has instances already gave them their space.
   [ -d "$instances_dir" ] || require_disk_space
 }
@@ -146,7 +145,7 @@ check_host() {
   mapfile -t missing < <(missing_packages)
   echo "shared preview: $(systemctl is-active "$shared_service" || true) on port $(shared_port_now)"
   echo "proxy: $(systemctl is-active "$proxy_service" || true)"
-  echo "firewall: $(systemctl is-active "$firewall_service" || true)"
+  echo "firewall: $(systemctl is-active "$firewall_timer" || true)"
   echo "user $instance_user: $(id "$instance_user" 2>/dev/null || echo "install will add it")"
   echo "nginx.service: $(systemctl is-active nginx.service || true), $(systemctl is-enabled nginx.service 2>/dev/null || true)"
   echo "systemd: $(systemctl --version | sed -n 1p)"
@@ -205,7 +204,7 @@ restore_previous_proxy() {
     cp -p "$scratch/previous/${file##*/}" "$file"
   done
   systemctl daemon-reload
-  systemctl reload-or-restart "$firewall_service"
+  load_firewall
   restart_unit "$proxy_service"
   if answers_on "$public_port"; then
     say "the previous proxy config and units are running again"
@@ -251,7 +250,6 @@ install_host() {
     cp -p "${host_files[@]}" "$scratch/previous/"
     recovery=restore_previous_proxy
   else
-    [ -e "$env_backup" ] || install -o root -g root -m 0600 "$shared_env" "$env_backup"
     recovery=return_shared_preview
   fi
 
@@ -263,7 +261,8 @@ install_host() {
   install -d -o root -g "$instance_user" -m 0750 "$instances_dir"
   install -d -o root -g root -m 0700 "$instance_env_dir" "$sites_dir"
   systemctl daemon-reload
-  systemctl reload-or-restart "$firewall_service" || fail "$firewall_service did not load"
+  load_firewall || fail "$firewall_service did not load the rules"
+  systemctl enable --quiet --now "$firewall_timer"
   systemctl try-restart "systemd-journald@$journal_namespace.service"
 
   if [ "$(shared_port_now)" = "$public_port" ]; then
@@ -319,8 +318,11 @@ undo_host() {
   fi
   answers_on "$public_port" || fail "the shared preview does not answer on port $public_port; look at journalctl -u $shared_service"
 
-  if [ -e "$unit_dir/$firewall_service" ]; then
-    systemctl stop "$firewall_service"
+  if [ -e "$unit_dir/$firewall_timer" ]; then
+    systemctl disable --quiet --now "$firewall_timer"
+  fi
+  if [ -x "$nft_binary" ] && "$nft_binary" list table inet "$firewall_table" >/dev/null 2>&1; then
+    "$nft_binary" delete table inet "$firewall_table"
   fi
   remove_journal
   rm -f "${host_files[@]}"

@@ -93,8 +93,9 @@ edit its own migrations. That also ends the sessions of the previous push.
 a same-repo pull request closes. It removes the instance, its route, its data and its
 stored client, then publishes the site without it. It uses `pull_request_target`, so a
 pull request cannot change what it does, and it checks out only the default branch. GitHub
-may cancel it when another run for the same branch is waiting, so each preview run also
-removes whatever belongs to pull requests that are no longer open.
+may cancel it when another run for the same branch is waiting. A preview run therefore removes
+whatever belongs to closed pull requests when it deploys, or when its own pull request has closed or
+has a newer commit.
 
 The job refuses unless the newest `pull_request` or `workflow_dispatch` CI run
 of that exact commit succeeded (`deploy/preview-green-checks-run.sh`). A push CI
@@ -142,18 +143,21 @@ shared preview API.
 | Its environment file | `/etc/whorlytail-preview/prs/pr-N.env` |
 | Its route | `/etc/whorlytail-preview-proxy/routes/pr-N.conf` |
 | Its built client | `/srv/whorlytail-preview/sites/pr-N.tar.gz` |
-| Firewall for all instances | `whorlytail-preview-firewall.service`, nftables table `inet whorlytail_preview` |
+| Firewall for all instances | `whorlytail-preview-firewall.service` and its `.timer`, nftables table `inet whorlytail_preview` |
 | Log of instance N | `journalctl --namespace=+whorlytail-preview-prs -u whorlytail-preview-pr@N` |
 
 The unit has the hardening of the server's own unit and `MemoryMax=512M`. An instance sees only its
-own directory under `/srv` and only its own processes, and can listen only on ports 18000 to 18999.
+own directory under `/srv` and only its own processes, and can listen only on its own port. It cannot
+use Unix sockets or share memory with other processes.
 `whorlytail-preview-prs.slice` limits all instances together to 2 GB of memory and one CPU. Inviting
-the demo account runs the pull request's binary too, under the same restrictions.
+the demo account runs the pull request's binary too, under the same restrictions, without a port and
+for at most 30 seconds.
 
 Instances run as `whorlytail-preview-pr`, a user that nothing else has. The firewall lets that user
 answer connections but not open any, so an instance cannot reach production on 8710, the shared
-preview, another instance or another host. Stopping the firewall unit stops the instances, and every
-deploy loads the rules again in case something else on the host deleted them.
+preview, another instance or another host. An instance does not start unless the rules load. If
+something else on the host deletes them, `whorlytail-preview-firewall.timer` loads them again within
+about half a minute. Until then, running instances can open connections on the host's loopback address.
 
 What an instance can store is limited too. Its databases are on a 256 MB filesystem, whose space is
 taken from the disk when it is deployed. Its temporary files are in memory and count towards
@@ -190,8 +194,8 @@ sudo deploy/preview/pr/bootstrap-host.sh install
 ```
 
 `check` changes nothing. It prints the state of the services, free memory and disk, and the packages
-that `install` would add, or why the host is not ready. It refuses systemd before 257, which would
-ignore part of the sandbox. The first `install` needs 4 GB free on `/srv`, which is what 8 instances
+that `install` would add, or why the host is not ready. It refuses systemd before 259, the version
+this is tested with, because an older one may ignore part of the sandbox. The first `install` needs 4 GB free on `/srv`, which is what 8 instances
 can take. Do not run Deploy preview server during an `install`; pull request previews wait for it.
 
 `install` installs nginx and nftables from Ubuntu's packages, with the packaged `nginx.service`

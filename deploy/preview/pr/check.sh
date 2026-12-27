@@ -73,7 +73,8 @@ require_free_slot 8 "$work/envs"
 # The preview unit differs from the server's only where an instance has to.
 hardening() {
   sed -n '/^NoNewPrivileges=/,/^UMask=/p' "$1" | grep -v -e '^#' -e '^$' -e '^ReadWritePaths=' \
-    -e '^TemporaryFileSystem=' -e '^BindReadOnlyPaths=' -e '^BindPaths=' -e '^PrivateTmp='
+    -e '^TemporaryFileSystem=' -e '^BindReadOnlyPaths=' -e '^BindPaths=' -e '^PrivateTmp=' \
+    -e '^RestrictAddressFamilies='
 }
 must_equal "the hardening of the instance unit" \
   "$(hardening "$root/deploy/server/whorlytail-server.service.template")" \
@@ -87,7 +88,7 @@ for file in "${host_files[@]}"; do
 done
 
 must_equal "the filesystem of 7" "[Unit]
-Description=Databases of the whorlytail preview server for pull request 7
+Description=Databases of the Whorlytail preview server for pull request 7
 
 [Mount]
 What=/srv/whorlytail-preview/prs/pr-7/data.img
@@ -116,13 +117,12 @@ must_have_line "$instance_unit" "BindReadOnlyPaths=$(instance_dir %i)"
 must_have_line "$instance_unit" "BindPaths=$(instance_dir %i)/data"
 must_have_line "$instance_unit" "ReadWritePaths=$(instance_dir %i)/data"
 must_have_line "$instance_unit" "Slice=$instance_slice"
-must_have_line "$instance_unit" \
-  "SocketBindAllow=ipv4:tcp:$first_instance_port-$((first_instance_port + instance_port_count - 1))"
+must_equal "the port that 7 may listen on" "[Service]
+SocketBindAllow=ipv4:tcp:18007" "$(render_drop_in 7)"
+must_have_line "$instance_unit" "RestrictAddressFamilies=AF_INET AF_INET6"
 must_have_line "$proxy_service" "ExecStart=/usr/sbin/nginx -e stderr -c $proxy_dir/nginx.conf"
 must_have_line "$proxy_service" "ExecReload=/usr/sbin/nginx -t -q -e stderr -c $proxy_dir/nginx.conf"
 must_have_line "$firewall_service" "ExecStart=/usr/sbin/nft -f $proxy_dir/firewall.nft"
-must_have_line "$firewall_service" "ExecReload=/usr/sbin/nft -f $proxy_dir/firewall.nft"
-must_have_line "$firewall_service" "ExecStop=/usr/sbin/nft delete table inet $firewall_table"
 must_have_line firewall.nft "table inet $firewall_table {"
 must_have_line firewall.nft "meta skuid \"$instance_user\" tcp flags syn / syn,ack reject with tcp reset"
 must_have_line firewall.nft "meta skuid \"$instance_user\" meta l4proto != tcp reject"
@@ -132,13 +132,13 @@ must_have_line nginx.conf "include $routes_dir/pr-*.conf;"
 
 sandbox=$(instance_sandbox 7 "$root/deploy/preview/pr/$instance_unit")
 for setting in "User=$instance_user" "EnvironmentFile=$(instance_env 7)" "TemporaryFileSystem=/srv:ro" \
-  "BindPaths=$(instance_dir 7)/data" PrivatePIDs=yes PrivateTmp=disconnected NoNewPrivileges=yes 'SystemCallFilter=~@privileged' UMask=0077; do
+  "BindPaths=$(instance_dir 7)/data" PrivatePIDs=yes PrivateIPC=yes SocketBindDeny=any PrivateTmp=disconnected NoNewPrivileges=yes 'SystemCallFilter=~@privileged' UMask=0077; do
   if ! grep -Fqx -- "$setting" <<<"$sandbox"; then
     echo "check.sh: a command beside the server runs without '$setting'" >&2
     exit 1
   fi
 done
-must_equal "what such a command leaves out" "" "$(grep -E '^(Type|Exec|Restart|WantedBy)|%' <<<"$sandbox")"
+must_equal "what such a command leaves out" "" "$(grep -E '^(Type|Exec|Restart=|RestartSec|SocketBindAllow|WantedBy)|%' <<<"$sandbox")"
 
 # From here on, a copy of the scripts runs with stand-ins for the host, GitHub and Cloudflare.
 mkdir "$work/deploy" "$work/bin" "$work/host"

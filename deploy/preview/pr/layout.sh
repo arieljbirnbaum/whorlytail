@@ -17,6 +17,7 @@ proxy_service=whorlytail-preview-proxy.service
 proxy_dir=/etc/whorlytail-preview-proxy
 routes_dir=$proxy_dir/routes
 firewall_service=whorlytail-preview-firewall.service
+firewall_timer=whorlytail-preview-firewall.timer
 firewall_table=whorlytail_preview
 
 instances_dir=$preview_root/prs
@@ -33,12 +34,15 @@ host_files=(
   "$proxy_dir/firewall.nft"
   "$unit_dir/$proxy_service"
   "$unit_dir/$firewall_service"
+  "$unit_dir/$firewall_timer"
   "$unit_dir/$instance_unit"
   "$unit_dir/$instance_slice"
   "/etc/systemd/journald@$journal_namespace.conf"
 )
 lock_dir=/run/whorlytail-preview-prs
 lock_wait_seconds=600
+# The pull request's binary issues the invite while the lock is held.
+invite_limit_seconds=30
 instance_limit=8
 data_limit_bytes=$((256 * 1024 * 1024))
 # For the server binary and for the built client, each.
@@ -74,10 +78,21 @@ instance_data_mount() {
   systemd-escape --path --suffix=mount "$instances_dir/pr-$1/data"
 }
 
+instance_drop_in() {
+  printf '%s\n' "$unit_dir/whorlytail-preview-pr@$1.service.d/port.conf"
+}
+
+render_drop_in() {
+  cat <<DROP_IN
+[Service]
+SocketBindAllow=ipv4:tcp:$(instance_port "$1")
+DROP_IN
+}
+
 render_data_mount() {
   cat <<MOUNT
 [Unit]
-Description=Databases of the whorlytail preview server for pull request $1
+Description=Databases of the Whorlytail preview server for pull request $1
 
 [Mount]
 What=$(instance_data_image "$1")
@@ -141,6 +156,12 @@ instance_sandbox() {
     grep -E '^[A-Za-z]+=' |
     grep -Ev '^(Type|ExecStart|Restart|RestartSec)=' |
     sed "s/%i/$pr_number/g"
+}
+
+# Asks the kernel as well, because systemd does nothing for a unit that it takes to be active.
+load_firewall() {
+  systemctl start "$firewall_service" &&
+    /usr/sbin/nft list table inet "$firewall_table" >/dev/null
 }
 
 # One change at a time: the slots, the ports and the proxy are shared by every pull request.

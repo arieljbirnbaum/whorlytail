@@ -108,7 +108,21 @@ jobs:
           WHORLYTAIL_API_ORIGIN=$url ops/web/write-config.sh "$RUNNER_TEMP/config.json"
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
+      # Also when this pull request has closed or moved on while this run waited, because then this
+      # run may have taken the place of its teardown in the queue.
+      - name: Remove the previews of closed pull requests
+        if: steps.paths.outputs.preview == 'true' || steps.pull.outputs.skip == 'true'
+        id: closed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          ops/deploy/preview/with-ssh.sh \
+            ops/deploy/preview/pr/remove-closed.sh "$GITHUB_REPOSITORY" | tee -a "$GITHUB_OUTPUT"
+
       - name: Require the Pages settings
+        if: steps.paths.outputs.preview == 'true' || steps.closed.outputs.removed == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -138,18 +152,6 @@ jobs:
               exit 1
               ;;
           esac
-
-      # Also when this pull request gets no preview: it may have closed while this run waited,
-      # and then this run has taken the place of its teardown in the queue.
-      - name: Remove the previews of closed pull requests
-        id: closed
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          ops/deploy/preview/with-ssh.sh \
-            ops/deploy/preview/pr/remove-closed.sh "$GITHUB_REPOSITORY" | tee -a "$GITHUB_OUTPUT"
 
       - name: Download the server built for this commit
         if: steps.paths.outputs.preview == 'true'

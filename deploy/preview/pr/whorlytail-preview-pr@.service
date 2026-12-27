@@ -18,13 +18,14 @@ Slice=whorlytail-preview-prs.slice
 LogNamespace=whorlytail-preview-prs
 
 # Every instance runs as the same user. An instance has its own process namespace, so it
-# cannot signal the others, and it can only listen on the ports of pull request instances.
+# cannot signal the others, and an IPC namespace, so it shares no memory with them.
 PrivatePIDs=yes
+PrivateIPC=yes
 # The server is process 1 there, and the kernel drops a SIGTERM that such a process does not handle.
 KillSignal=SIGINT
 TimeoutStopSec=10
+# A drop-in of each instance allows its own port.
 SocketBindDeny=any
-SocketBindAllow=ipv4:tcp:18000-18999
 # Preview mail goes to the log, so an instance needs no other host. The firewall unit keeps it from
 # the other servers on this machine's loopback address.
 IPAddressDeny=any
@@ -41,7 +42,9 @@ ProtectHome=yes
 # In memory, so that MemoryMax limits it. PrivateTmp=yes would keep /var/tmp on the host's disk.
 PrivateTmp=disconnected
 PrivateDevices=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# Without AF_UNIX: the firewall does not cover the sockets of other services in the file system,
+# nor the abstract ones that instances could talk to each other through.
+RestrictAddressFamilies=AF_INET AF_INET6
 MemoryMax=512M
 
 ProtectKernelTunables=yes
