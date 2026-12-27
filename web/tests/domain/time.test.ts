@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { instantMs } from "../../src/domain/time.ts";
 
 function wall(local: string, timeZone: string): string {
@@ -47,10 +47,15 @@ describe("wall times", () => {
     );
   });
 
-  test("a zone this browser does not know falls back to UTC", () => {
-    expect(wall("2026-07-15T09:00:00", "Mars/Olympus")).toBe(
-      "2026-07-15T09:00:00.000Z",
-    );
+  test("a zone this browser does not know falls back to UTC, with one warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    for (const hour of ["09", "10"]) {
+      expect(wall(`2026-07-15T${hour}:00:00`, "Mars/Olympus")).toBe(
+        `2026-07-15T${hour}:00:00.000Z`,
+      );
+    }
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
   });
 });
 

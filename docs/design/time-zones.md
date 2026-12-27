@@ -60,7 +60,7 @@ no CI test that compares pins.
 
 The web client resolves `Wall` times by the same rule in the zone each one names, never the
 browser's zone (`web/src/domain/time.ts`). It uses the browser's tz data. A zone that data does
-not know is read as UTC.
+not know is read as UTC, with a warning in the console.
 
 The date picker is meant to warn about gaps and ask about ambiguous times; the rule is for what
 the picker cannot ask, such as recurrences.
