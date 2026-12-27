@@ -1,0 +1,9 @@
+- name: Read the names of the preview host
+  ansible.builtin.import_tasks: read-layout.yml
+
+- name: Take the lock
+  ansible.builtin.import_tasks: take-lock.yml
+  when: not ansible_check_mode
+
+- name: Finish what a loss of power left
+  ansible.builtin.import_tasks: recover.yml

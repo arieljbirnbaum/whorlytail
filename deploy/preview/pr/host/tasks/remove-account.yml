@@ -1,0 +1,26 @@
+# Takes account. A login of a moment ago can still have a process, and userdel refuses then.
+- name: "End the processes of {{ account }}"
+  ansible.builtin.shell:
+    cmd: |
+      id "$ACCOUNT" >/dev/null 2>&1 || exit 0
+      for attempt in $(seq 1 20); do
+        pgrep -u "$ACCOUNT" >/dev/null || exit 0
+        loginctl terminate-user "$ACCOUNT" 2>/dev/null
+        pkill -KILL -u "$ACCOUNT"
+        sleep 0.5
+      done
+      echo "processes of $ACCOUNT do not end" >&2
+      exit 1
+  environment:
+    ACCOUNT: "{{ account }}"
+  changed_when: false
+
+- name: "Remove {{ account }}"
+  ansible.builtin.user:
+    name: "{{ account }}"
+    state: absent
+
+- name: "Remove the group of {{ account }}"
+  ansible.builtin.group:
+    name: "{{ account }}"
+    state: absent

@@ -1,0 +1,52 @@
+- name: Compare the installed host scripts with this checkout
+  ansible.builtin.shell:
+    cmd: . "{{ scripts }}/layout.sh" && library_digest "" "$library_dir"
+    executable: /bin/bash
+  register: installed_library
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Replace them
+  when: installed_library.stdout != layout.library_digest
+  block:
+    - name: Create a directory for this version
+      ansible.builtin.file:
+        path: "{{ library_version_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Copy the scripts to it
+      ansible.builtin.command:
+        argv: "{{ ['install', '-o', 'root', '-g', 'root', '-m', '0644', '-t', library_version_dir] + layout.library_sources }}"
+        chdir: "{{ repository }}"
+
+    - name: Let the two that are programs run
+      ansible.builtin.command:
+        argv: [chmod, "0755", "{{ library_version_dir }}/preview-host.sh", "{{ library_version_dir }}/ssh-gateway.sh"]
+
+    # A script that is running still reads its old directory, and one that starts meanwhile finds all
+    # of the old files or all of the new ones: this renames a new link over the old one.
+    - name: Switch to it
+      ansible.builtin.file:
+        path: "{{ layout.library_dir }}"
+        src: "{{ library_version_dir }}"
+        state: link
+        follow: false
+        # The directory does not exist in a dry run.
+        force: "{{ ansible_check_mode }}"
+
+    - name: Look for older versions
+      ansible.builtin.find:
+        paths: "{{ layout.library_dir | dirname }}"
+        patterns: "{{ layout.library_dir | basename }}-*"
+        file_type: directory
+      register: library_versions
+
+    - name: Remove them
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: "{{ library_versions.files | map(attribute='path') | difference([library_version_dir]) }}"

@@ -1,0 +1,54 @@
+# Removes every pull request instance and all that install.yml and authorize.yml added.
+#   ansible-playbook undo.yml
+# The shared preview goes back to the port that the Cloudflare tunnel uses. Run it again after a
+# failure. The production service and its files are never touched.
+- name: Undo the preview host
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+  environment:
+    LC_ALL: C.UTF-8
+  tasks:
+    - name: Refuse a dry run
+      ansible.builtin.assert:
+        that: not ansible_check_mode
+        fail_msg: undo.yml has no dry run
+        quiet: true
+
+    - name: Start
+      ansible.builtin.import_tasks: tasks/start.yml
+
+    - name: Refuse the nginx proxy
+      ansible.builtin.import_tasks: tasks/refuse-nginx.yml
+
+    - name: Remove the instances
+      ansible.builtin.import_tasks: tasks/remove-instances.yml
+
+    - name: Return the shared preview
+      ansible.builtin.import_tasks: tasks/remove-proxy.yml
+
+    - name: Remove the rest
+      ansible.builtin.import_tasks: tasks/remove-files.yml
+
+    - name: Remove the accounts
+      ansible.builtin.include_tasks: tasks/remove-account.yml
+      loop:
+        - "{{ layout.instance_user }}"
+        - "{{ layout.deploy_user }}"
+      loop_control:
+        loop_var: account
+
+    - name: Remove the packages
+      ansible.builtin.import_tasks: tasks/remove-packages.yml
+
+    - name: Remove the directory of the proxy
+      ansible.builtin.file:
+        path: "{{ layout.proxy_dir }}"
+        state: absent
+
+    - name: Report
+      ansible.builtin.debug:
+        msg: >-
+          shared preview on 127.0.0.1:{{ layout.public_port }}, without the proxy, the pull requests and the
+          deploy account

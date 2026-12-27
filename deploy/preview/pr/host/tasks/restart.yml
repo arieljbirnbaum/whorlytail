@@ -1,0 +1,6 @@
+# Takes server. Goes on when it does not start: what follows waits for an answer.
+# systemd refuses to start a unit that was started often in a few seconds. Ansible may do so here.
+- name: "Restart {{ server }}"
+  ansible.builtin.shell:
+    cmd: systemctl reset-failed "{{ server }}" 2>/dev/null; systemctl restart "{{ server }}"
+  failed_when: false

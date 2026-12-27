@@ -1,0 +1,22 @@
+# Takes pr_number. One that did not run before stays stopped.
+- name: "Stop pull request {{ pr_number }}"
+  ansible.builtin.command:
+    argv: [systemctl, stop, "whorlytail-preview-pr@{{ pr_number }}.service"]
+  failed_when: false
+
+- name: "Start pull request {{ pr_number }} on its old port"
+  ansible.builtin.shell:
+    cmd: |
+      . "{{ scripts }}/layout.sh"
+      systemctl reset-failed "$(instance_service {{ pr_number }})" 2>/dev/null
+      systemctl restart "$(instance_service {{ pr_number }})" &&
+        wait_until_ready {{ pr_number }} "$(instance_port {{ pr_number }})" ||
+        echo "pull request {{ pr_number }} does not answer; deploy it again"
+    executable: /bin/bash
+  register: returned_instance
+  when: "'whorlytail-preview-pr@' ~ pr_number ~ '.service' in noted_services.stdout_lines"
+
+- name: "Say that pull request {{ pr_number }} needs a new deploy"
+  ansible.builtin.debug:
+    msg: "{{ returned_instance.stdout }}"
+  when: returned_instance.stdout | default('') != ''

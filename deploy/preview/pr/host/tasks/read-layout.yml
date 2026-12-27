@@ -1,0 +1,17 @@
+- name: Require the version of Ansible that this is tested with
+  ansible.builtin.assert:
+    that: ansible_version.full is version(needed_ansible, '>=')
+    fail_msg: "this is Ansible {{ ansible_version.full }}, but the playbooks need {{ needed_ansible }}"
+    quiet: true
+
+# The host scripts and the workflows take the same names and paths from layout.sh.
+- name: Read the names and paths of the preview host
+  ansible.builtin.command:
+    argv: [/bin/bash, "{{ playbook_dir }}/print-layout.sh", "{{ repository }}"]
+  register: printed_layout
+  changed_when: false
+  check_mode: false
+
+- name: Keep them for the tasks that follow
+  ansible.builtin.set_fact:
+    layout: "{{ printed_layout.stdout | from_yaml }}"

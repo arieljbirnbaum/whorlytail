@@ -1,0 +1,60 @@
+- name: Stop the timer of the firewall
+  ansible.builtin.command:
+    argv: [systemctl, disable, --quiet, --now, "{{ layout.firewall_timer }}"]
+    removes: "{{ layout.unit_dir }}/{{ layout.firewall_timer }}"
+
+- name: Remove the firewall rules
+  ansible.builtin.import_tasks: remove-firewall.yml
+
+# systemd starts these when the first instance runs, and leaves them and the logs behind.
+- name: Stop the journal of the instances
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - stop
+      - "systemd-journald@{{ layout.journal_namespace }}.socket"
+      - "systemd-journald-varlink@{{ layout.journal_namespace }}.socket"
+      - "systemd-journald@{{ layout.journal_namespace }}.service"
+
+- name: Look for what is left
+  ansible.builtin.find:
+    paths: "{{ item.in }}"
+    patterns: "{{ item.name }}"
+    file_type: directory
+  loop:
+    - {in: [/var/log/journal, /run/log/journal], name: "*.{{ layout.journal_namespace }}"}
+    - {in: ["{{ layout.library_dir | dirname }}"], name: "{{ layout.library_dir | basename }}-*"}
+  loop_control:
+    label: "{{ item.name }}"
+  register: directories_left
+
+- name: Remove the files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: >-
+    {{ (layout.host_files | map('regex_replace', '^.* ', ''))
+       + (layout.shared_units | difference([layout.shared_unit]))
+       + [layout.library_dir, layout.instances_dir, layout.instance_env_dir, layout.sites_dir, layout.uploads_dir,
+          layout.deploy_home]
+       + (directories_left.results | map(attribute='files') | flatten | map(attribute='path')) }}
+
+- name: Remove the directories of drop-ins that are empty now
+  ansible.builtin.command:
+    argv:
+      - find
+      - "{{ layout.unit_dir }}"
+      - -mindepth
+      - "1"
+      - -maxdepth
+      - "1"
+      - -type
+      - d
+      - -name
+      - whorlytail-preview*.d
+      - -empty
+      - -delete
+
+- name: Have systemd read the units again
+  ansible.builtin.systemd_service:
+    daemon_reload: true

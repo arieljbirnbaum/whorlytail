@@ -1,0 +1,51 @@
+- name: Read which packages install brought
+  ansible.builtin.command:
+    argv: [sort, -u, "{{ installed_packages }}"]
+    removes: "{{ installed_packages }}"
+  register: noted_packages
+  changed_when: false
+
+# dpkg refuses a package that something installed later depends on. apt would remove both.
+- name: Remove them
+  ansible.builtin.command:
+    argv: "{{ ['dpkg', '--purge'] + noted_packages.stdout_lines }}"
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  register: package_removal
+  failed_when: false
+  when: noted_packages.stdout_lines | default([]) | length > 0
+
+- name: Say that some stay
+  ansible.builtin.debug:
+    msg: "some of these packages stay, because others need them: {{ noted_packages.stdout_lines | join(' ') }}"
+  when:
+    - package_removal is not skipped
+    - package_removal.rc != 0
+
+- name: Look for caddy
+  ansible.builtin.stat:
+    path: "{{ caddy_binary }}"
+    get_checksum: false
+  register: caddy_left
+
+- name: Allow the services of a later caddy package
+  ansible.builtin.command:
+    argv: "{{ ['systemctl', 'unmask', '--quiet'] + caddy_package_services }}"
+  when: not caddy_left.stat.exists
+
+- name: Look for the note that install brought its account
+  ansible.builtin.stat:
+    path: "{{ added_caddy_account }}"
+  register: caddy_account_note
+
+- name: Remove the account
+  ansible.builtin.user:
+    name: caddy
+    state: absent
+  when: not caddy_left.stat.exists and caddy_account_note.stat.exists
+
+- name: Remove its home
+  ansible.builtin.file:
+    path: /var/lib/caddy
+    state: absent
+  when: not caddy_left.stat.exists and caddy_account_note.stat.exists

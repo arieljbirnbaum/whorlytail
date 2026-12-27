@@ -1,0 +1,5 @@
+# Takes services_to_note.
+- name: Remember the files and the services of this host
+  ansible.builtin.command:
+    argv: "{{ ['/bin/bash', playbook_dir ~ '/snapshot.sh', 'take'] + services_to_note }}"
+  changed_when: false

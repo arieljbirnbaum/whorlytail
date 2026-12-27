@@ -94,6 +94,9 @@ shared_units=(
 )
 lock_dir=/run/whorlytail-preview-prs
 lock_wait_seconds=600
+# What the host was before the change of a playbook that is under way. It exists from before the first
+# change to a running server until the change is complete or taken back.
+snapshot_dir=/var/lib/whorlytail-preview-snapshot
 # What the last command of a server printed. The units write it before systemd confines them.
 command_output=$lock_dir/command-output
 command_output_limit_bytes=65536

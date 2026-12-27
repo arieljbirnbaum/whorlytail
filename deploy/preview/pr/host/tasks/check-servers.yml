@@ -1,0 +1,123 @@
+- name: Look up the account of the shared preview
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ layout.preview_user }}"
+    fail_key: false
+
+- name: Look at the files of the shared preview
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+  loop:
+    - "{{ layout.shared_env }}"
+    - "{{ layout.shared_binary }}"
+    - "{{ layout.shared_config }}"
+    - "{{ layout.shared_unit }}"
+  register: shared_preview_files
+
+- name: Require the shared preview
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.getent_passwd[layout.preview_user] is not none
+      - shared_preview_files.results | rejectattr('stat.exists') | length == 0
+    fail_msg: >-
+      set up the shared preview server first; missing:
+      {{ ([] if ansible_facts.getent_passwd[layout.preview_user] else ['user ' ~ layout.preview_user])
+         + (shared_preview_files.results | rejectattr('stat.exists') | map(attribute='item')) }}
+    quiet: true
+
+- name: Read the settings of the shared preview
+  ansible.builtin.slurp:
+    path: "{{ layout.shared_env }}"
+  register: shared_env_content
+  no_log: true
+
+# install makes the shared preview's unit from the template, and a deploy keeps its settings.
+- name: Require every setting of the template
+  ansible.builtin.assert:
+    that: missing_settings | length == 0
+    fail_msg: "{{ layout.shared_env }} lacks {{ missing_settings | join(', ') }}; add it first"
+    quiet: true
+  vars:
+    template: "{{ lookup('ansible.builtin.file', repository ~ '/deploy/server/server.env.template') }}"
+    missing_settings: >-
+      {{ template | regex_findall('(?m)^(WHORLYTAIL_[A-Z_]*)=')
+         | difference(shared_env_content.content | b64decode | regex_findall('(?m)^(WHORLYTAIL_[A-Z_]*)=.')) }}
+
+- name: Require the paths that the units allow
+  ansible.builtin.assert:
+    that: (item.key ~ '=' ~ item.value) in (shared_env_content.content | b64decode).splitlines()
+    fail_msg: "{{ item.key }} in {{ layout.shared_env }} is not {{ item.value }}"
+    quiet: true
+  loop: "{{ paths | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  vars:
+    paths:
+      WHORLYTAIL_ACCOUNTS_DB: "{{ layout.shared_accounts_db }}"
+      WHORLYTAIL_TENANTS_DIR: "{{ layout.shared_tenants_dir }}"
+      WHORLYTAIL_CONFIG: "{{ layout.shared_config }}"
+
+- name: Ask where production keeps its data and settings
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - --property=ReadWritePaths
+      - --property=EnvironmentFiles
+      - --value
+      - "{{ production_service }}"
+  register: production_paths
+  changed_when: false
+  check_mode: false
+
+- name: Require that confine.conf hides all of it from the shared preview
+  ansible.builtin.assert:
+    that: (item ~ '/') is match('(' ~ (hidden_paths | map('regex_escape') | join('|')) ~ ')/')
+    fail_msg: "{{ production_service }} uses {{ item }}, which confine.conf does not hide from the shared preview"
+    quiet: true
+  loop: "{{ production_paths.stdout.split() | select('match', '/') }}"
+  vars:
+    hidden_paths: >-
+      {{ (lookup('ansible.builtin.file', scripts ~ '/confine.conf')
+          | regex_search('(?m)^InaccessiblePaths=(.*)$', '\1') | first).split()
+         | map('regex_replace', '^-', '') }}
+
+- name: Ask whether the shared preview runs
+  ansible.builtin.command:
+    argv: [systemctl, is-active, "{{ layout.shared_service }}"]
+  register: shared_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Look for a server on the port that it moves to
+  ansible.builtin.command:
+    argv: [ss, -Hltn, "sport = :{{ layout.shared_port }}"]
+  register: shared_port_listeners
+  changed_when: false
+  check_mode: false
+
+- name: Note the port of the shared preview
+  ansible.builtin.set_fact:
+    shared_port_before: >-
+      {{ shared_env_content.content | b64decode | regex_search('(?m)^WHORLYTAIL_PORT=(.*)$', '\1') | first }}
+
+- name: Require a port that this knows
+  ansible.builtin.assert:
+    that: shared_port_before in [layout.public_port, layout.shared_port]
+    fail_msg: >-
+      {{ layout.shared_env }} has port '{{ shared_port_before }}', not {{ layout.public_port }} or {{ layout.shared_port }}
+    quiet: true
+
+# On its new port it may be stopped: an install that was cut off can leave it so.
+- name: Require that the shared preview runs and can move
+  ansible.builtin.assert:
+    that:
+      - shared_state.stdout == 'active'
+      - shared_port_listeners.stdout == ''
+    fail_msg: >-
+      {{ layout.shared_service ~ ' is not running' if shared_state.stdout != 'active'
+         else 'port ' ~ layout.shared_port ~ ' is already in use' }}
+    quiet: true
+  when: shared_port_before == layout.public_port

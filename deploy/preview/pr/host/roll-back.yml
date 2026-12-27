@@ -1,0 +1,14 @@
+# guard.sh runs this, with the lock, when a playbook ended in the middle of a change.
+- name: Put the preview host back
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+  environment:
+    LC_ALL: C.UTF-8
+  tasks:
+    - name: Read the names of the preview host
+      ansible.builtin.import_tasks: tasks/read-layout.yml
+
+    - name: Roll back
+      ansible.builtin.import_tasks: tasks/restore.yml

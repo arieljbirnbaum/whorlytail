@@ -1,0 +1,11 @@
+- name: Note what failed
+  ansible.builtin.set_fact:
+    failed_step: "{{ ansible_failed_task.name }}"
+
+- name: Put back what was there before
+  ansible.builtin.import_tasks: restore.yml
+  when: not ansible_check_mode
+
+- name: Report the failure
+  ansible.builtin.fail:
+    msg: "'{{ failed_step }}' failed, see above. {{ rolled_back_to | default('nothing was changed') | capitalize }}."

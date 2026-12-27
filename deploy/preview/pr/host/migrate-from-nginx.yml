@@ -1,0 +1,104 @@
+# Moves the preview host from the nginx proxy of commit c00d84152f7cf09bc57f989bf236394eeebed429 to
+# this version, once.
+#   ansible-playbook migrate-from-nginx.yml --check --diff    (changes nothing)
+#   ansible-playbook migrate-from-nginx.yml
+# It does what install.yml does, gives each instance a port of the pool, and keeps its databases. When
+# it fails or is interrupted, the host gets back nginx and the old ports. After a loss of power, run
+# it again. When the host has moved, delete this file, check-migration.sh, and in tasks
+# move-instance.yml, remove-nginx.yml and refuse-nginx.yml.
+- name: Move the preview host from nginx to Caddy
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+  environment:
+    LC_ALL: C.UTF-8
+  tasks:
+    - name: Start
+      ansible.builtin.import_tasks: tasks/start.yml
+
+    - name: Look for the nginx proxy
+      ansible.builtin.stat:
+        path: "{{ layout.proxy_dir }}/nginx.conf"
+      register: nginx_config
+
+    - name: Refuse a host without it
+      ansible.builtin.assert:
+        that: nginx_config.stat.exists
+        fail_msg: this host does not have the nginx proxy; use install.yml
+        quiet: true
+
+    - name: Prepare
+      ansible.builtin.import_tasks: tasks/prepare.yml
+
+    - name: Look up the instances and their ports
+      ansible.builtin.shell:
+        cmd: |
+          set -euo pipefail
+          . "{{ scripts }}/layout.sh"
+          for pr_number in $(instances); do
+            echo "$pr_number $(instance_port "$pr_number")"
+          done
+        executable: /bin/bash
+      register: instance_ports
+      changed_when: false
+      check_mode: false
+
+    - name: Say which ones move
+      ansible.builtin.debug:
+        msg: >-
+          pull request {{ item.split() | first }}
+          {{ 'keeps port ' ~ old_port ~ ' and restarts' if layout.first_slot | int <= old_port | int <= layout.last_slot | int
+             else 'moves from port ' ~ old_port ~ ' to one from ' ~ layout.first_slot ~ ' to ' ~ layout.last_slot }}
+      loop: "{{ instance_ports.stdout_lines }}"
+      vars:
+        old_port: "{{ item.split() | last }}"
+      when: ansible_check_mode
+
+    - name: Take a snapshot
+      ansible.builtin.import_tasks: tasks/take-snapshot.yml
+      vars:
+        services_to_note: >-
+          {{ [layout.firewall_timer, layout.shared_service, layout.proxy_service]
+             + (instance_ports.stdout_lines | map('split') | map('first') | map('regex_replace', '^(.*)$', 'whorlytail-preview-pr@\1.service')) }}
+
+    - name: Change the servers
+      block:
+        - name: Install
+          ansible.builtin.import_tasks: tasks/change-servers.yml
+
+        - name: Look for the stored clients
+          ansible.builtin.find:
+            paths: "{{ layout.sites_dir }}"
+          register: stored_clients
+
+        - name: Let the deploy account read them
+          ansible.builtin.file:
+            path: "{{ item }}"
+            owner: root
+            group: "{{ layout.deploy_user }}"
+            mode: "0640"
+          loop: "{{ stored_clients.files | map(attribute='path') }}"
+          when: not ansible_check_mode
+
+        - name: Move the instances
+          ansible.builtin.include_tasks: tasks/move-instance.yml
+          loop: "{{ instance_ports.stdout_lines | map('split') | map('first') }}"
+          loop_control:
+            loop_var: pr_number
+          when: not ansible_check_mode
+
+        - name: Give the proxy their routes
+          ansible.builtin.include_tasks: tasks/sync-routes.yml
+      rescue:
+        - name: Go back
+          ansible.builtin.import_tasks: tasks/fail-after-restore.yml
+
+    - name: Complete the change
+      ansible.builtin.import_tasks: tasks/drop-snapshot.yml
+
+    - name: Remove nginx
+      ansible.builtin.import_tasks: tasks/remove-nginx.yml
+
+    - name: Report
+      ansible.builtin.import_tasks: tasks/report.yml

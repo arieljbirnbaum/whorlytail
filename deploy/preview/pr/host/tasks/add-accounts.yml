@@ -1,0 +1,39 @@
+- name: Add the group of each account
+  ansible.builtin.group:
+    name: "{{ item }}"
+    system: true
+  loop:
+    - "{{ layout.instance_user }}"
+    - "{{ layout.deploy_user }}"
+
+- name: Add the account that the instances run as
+  ansible.builtin.user:
+    name: "{{ layout.instance_user }}"
+    group: "{{ layout.instance_user }}"
+    system: true
+    home: /nonexistent
+    create_home: false
+    shell: /usr/sbin/nologin
+
+# No password matches this one, but unlike a locked account it can log in with a key.
+- name: Add the account that the workflows deploy with
+  ansible.builtin.user:
+    name: "{{ layout.deploy_user }}"
+    group: "{{ layout.deploy_user }}"
+    system: true
+    home: "{{ layout.deploy_home }}"
+    create_home: false
+    shell: /bin/sh
+    password: "*"
+
+# Root owns all of it, so the account cannot change how it is let in.
+- name: Create its home
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ layout.deploy_home }}"
+    - "{{ layout.deploy_keys | dirname }}"

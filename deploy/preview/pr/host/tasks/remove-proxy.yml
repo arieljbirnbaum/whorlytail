@@ -1,0 +1,20 @@
+- name: Stop the proxy
+  ansible.builtin.command:
+    argv: [systemctl, disable, --quiet, --now, "{{ layout.proxy_service }}"]
+    removes: "{{ layout.unit_dir }}/{{ layout.proxy_service }}"
+
+- name: Lift the limits of the shared preview
+  ansible.builtin.file:
+    path: "{{ layout.unit_dir }}/{{ layout.shared_service }}.d/confine.conf"
+    state: absent
+  register: shared_limits
+
+- name: Have systemd read the units again
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Return the shared preview to its port
+  ansible.builtin.import_tasks: return-shared-preview.yml
+  vars:
+    must_restart: "{{ shared_limits is changed }}"
+    wait_must_succeed: true

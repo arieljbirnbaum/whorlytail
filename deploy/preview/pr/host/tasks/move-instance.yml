@@ -1,0 +1,78 @@
+# Takes pr_number.
+- name: "Choose a port for pull request {{ pr_number }}"
+  ansible.builtin.shell:
+    cmd: . "{{ scripts }}/layout.sh" && choose_slot {{ pr_number }}
+    executable: /bin/bash
+  register: chosen_port
+  changed_when: false
+
+- name: Note that it moves
+  ansible.builtin.lineinfile:
+    path: "{{ layout.snapshot_dir }}/moved-instances"
+    line: "{{ pr_number }}"
+  changed_when: false
+
+- name: "Stop pull request {{ pr_number }}"
+  ansible.builtin.systemd_service:
+    name: "{{ service }}"
+    state: stopped
+  vars: &names
+    service: "whorlytail-preview-pr@{{ pr_number }}.service"
+    drop_in: "{{ layout.unit_dir }}/{{ service }}.d/port.conf"
+
+- name: Create the directory of its drop-in
+  ansible.builtin.file:
+    path: "{{ drop_in | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  vars: *names
+
+- name: "Give it port {{ chosen_port.stdout }}"
+  ansible.builtin.shell:
+    cmd: . "{{ scripts }}/layout.sh" && render_drop_in {{ chosen_port.stdout }} >"{{ drop_in }}"
+    executable: /bin/bash
+  vars: *names
+
+- name: Remove the old port from its settings
+  ansible.builtin.lineinfile:
+    path: "{{ layout.instance_env_dir }}/pr-{{ pr_number }}.env"
+    regexp: ^WHORLYTAIL_PORT=
+    state: absent
+  diff: false
+
+- name: Have systemd read the units again
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Look up whether it ran before
+  ansible.builtin.command:
+    argv: [grep, -Fxq, "{{ service }}", "{{ layout.snapshot_dir }}/active-services"]
+  register: ran_before
+  changed_when: false
+  failed_when: ran_before.rc > 1
+  vars: *names
+
+- name: "Start pull request {{ pr_number }}"
+  ansible.builtin.shell:
+    cmd: |
+      . "{{ scripts }}/layout.sh"
+      systemctl restart "{{ service }}" && wait_until_ready {{ pr_number }} {{ chosen_port.stdout }}
+    executable: /bin/bash
+  vars: *names
+  when: ran_before.rc == 0
+
+# It may have been broken before, or a move that was cut off had stopped it.
+- name: "Try to start pull request {{ pr_number }}, which did not run before"
+  ansible.builtin.shell:
+    cmd: |
+      ! systemctl is-enabled --quiet "{{ service }}" || systemctl restart "{{ service }}" ||
+        echo "pull request {{ pr_number }} does not start; deploy it again"
+  register: tried_instance
+  vars: *names
+  when: ran_before.rc != 0
+
+- name: Say what became of it
+  ansible.builtin.debug:
+    msg: "{{ tried_instance.stdout | default('', true) or 'pull request ' ~ pr_number ~ ' now has port ' ~ chosen_port.stdout }}"

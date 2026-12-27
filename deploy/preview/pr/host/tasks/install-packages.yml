@@ -1,0 +1,90 @@
+- name: Create the directories of the proxy
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ layout.proxy_dir }}"
+    - "{{ layout.routes_dir }}"
+
+- name: Keep the services of the caddy package from starting
+  ansible.builtin.command:
+    argv: "{{ ['systemctl', 'mask', '--quiet'] + caddy_package_services }}"
+  when: "'caddy' in missing_packages.stdout_lines"
+
+- name: Look for the account that the caddy package adds
+  ansible.builtin.getent:
+    database: passwd
+    key: caddy
+    fail_key: false
+
+- name: Note that install brings it
+  ansible.builtin.copy:
+    dest: "{{ added_caddy_account }}"
+    content: ""
+    owner: root
+    group: root
+    mode: "0644"
+  when:
+    - "'caddy' in missing_packages.stdout_lines"
+    - ansible_facts.getent_passwd.caddy is none
+    - not ansible_check_mode
+
+- name: Note the packages for undo
+  ansible.builtin.lineinfile:
+    path: "{{ installed_packages }}"
+    line: "{{ item }}"
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ packages_to_add }}"
+  when: not ansible_check_mode
+
+- name: Install them
+  ansible.builtin.command:
+    argv: "{{ ['apt-get', 'install', '-y', '--no-install-recommends', '--no-upgrade'] + missing_packages.stdout_lines }}"
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+    # needrestart would restart other services whose libraries it finds outdated.
+    NEEDRESTART_SUSPEND: "1"
+  when: missing_packages.stdout != ''
+
+- name: Look for the programs
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+  loop:
+    - "{{ caddy_binary }}"
+    - "{{ nft_binary }}"
+  register: package_programs
+
+- name: Require them
+  ansible.builtin.assert:
+    that: package_programs.results | rejectattr('stat.exists') | length == 0
+    fail_msg: "the packages did not bring {{ package_programs.results | rejectattr('stat.exists') | map(attribute='item') | join(', ') }}"
+    quiet: true
+  when: not ansible_check_mode
+
+- name: Have caddy check its config
+  ansible.builtin.shell:
+    cmd: |
+      home=$(mktemp -d)
+      trap 'rm -rf "$home"' EXIT
+      HOME=$home "{{ caddy_binary }}" validate --config "{{ scripts }}/caddy.json"
+  changed_when: false
+  check_mode: false
+  when: package_programs.results[0].stat.exists
+
+# The instances' user may not exist yet, so another one stands in for it.
+- name: Have the kernel check the firewall rules
+  ansible.builtin.command:
+    argv: ["{{ nft_binary }}", --check, --file, "-"]
+    stdin: >-
+      {{ lookup('ansible.builtin.file', scripts ~ '/firewall.nft')
+         | replace('"' ~ layout.instance_user ~ '"', '"' ~ layout.preview_user ~ '"') }}
+  changed_when: false
+  check_mode: false
+  when: package_programs.results[1].stat.exists

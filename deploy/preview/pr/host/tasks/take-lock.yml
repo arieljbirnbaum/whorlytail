@@ -1,0 +1,68 @@
+# A deploy, a removal and a playbook change the host one at a time. The lock has to outlive single
+# tasks, so a unit holds it until the playbook ends.
+- name: Find the process of this playbook
+  ansible.builtin.command:
+    argv: [ps, -o, "pid=,args=", -p, "{{ lookup('ansible.builtin.pipe', 'ps -o ppid= -p $PPID') | trim }}"]
+  register: playbook_process
+  changed_when: false
+  failed_when: "'ansible-playbook' not in playbook_process.stdout"
+
+- name: Name the units of this run
+  ansible.builtin.set_fact:
+    playbook_pid: "{{ playbook_process.stdout.split() | first }}"
+    playbook_scope: "whorlytail-preview-playbook-{{ playbook_process.stdout.split() | first }}.scope"
+    guard_unit: "whorlytail-preview-guard-{{ playbook_process.stdout.split() | first }}.service"
+
+# So that the guard can end every task that an interrupted playbook leaves behind.
+- name: Put the playbook in a scope of its own
+  ansible.builtin.command:
+    argv:
+      - busctl
+      - call
+      - --quiet
+      - org.freedesktop.systemd1
+      - /org/freedesktop/systemd1
+      - org.freedesktop.systemd1.Manager
+      - StartTransientUnit
+      - ssa(sv)a(sa(sv))
+      - "{{ playbook_scope }}"
+      - fail
+      - "1"
+      - PIDs
+      - au
+      - "1"
+      - "{{ playbook_pid }}"
+      - "0"
+    # undo takes the lock twice.
+    creates: "/run/systemd/transient/{{ playbook_scope }}"
+  changed_when: false
+
+- name: Create the directory of the lock
+  ansible.builtin.file:
+    path: "{{ layout.lock_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Wait until no other change to the previews is running
+  ansible.builtin.command:
+    argv:
+      - systemd-run
+      - --quiet
+      - --collect
+      - "--unit={{ guard_unit }}"
+      - --service-type=notify
+      - --property=NotifyAccess=all
+      - "--property=TimeoutStartSec={{ layout.lock_wait_seconds | int + 10 }}"
+      - --setenv=HOME=/root
+      - --setenv=LC_ALL=C.UTF-8
+      - flock
+      - "--timeout={{ layout.lock_wait_seconds }}"
+      - "{{ layout.lock_dir }}/lock"
+      - /bin/bash
+      - "{{ playbook_dir }}/guard.sh"
+      - "{{ playbook_pid }}"
+      - "{{ playbook_scope }}"
+      - "{{ layout.snapshot_dir }}"
+  changed_when: false

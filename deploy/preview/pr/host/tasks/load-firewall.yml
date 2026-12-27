@@ -1,0 +1,5 @@
+- name: Load the firewall rules
+  ansible.builtin.shell:
+    cmd: . "{{ scripts }}/layout.sh" && load_firewall
+    executable: /bin/bash
+  changed_when: false

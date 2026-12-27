@@ -1,0 +1,131 @@
+# Changes the files and the servers. The caller took a snapshot and rolls back when this fails.
+- name: Install the host scripts
+  ansible.builtin.import_tasks: install-library.yml
+
+- name: Create the directories of the units
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop: >-
+    {{ layout.host_files | map('regex_replace', '^.* ', '') | map('dirname') | unique
+       | select('match', layout.unit_dir ~ '/.*[.]d$') }}
+
+- name: Install the units and the settings of the proxy
+  ansible.builtin.copy:
+    src: "{{ repository }}/{{ layout.library_sources | select('search', '/' ~ (source | regex_escape) ~ '$') | first }}"
+    dest: "{{ destination }}"
+    # Twice as fast, but it shows no differences.
+    remote_src: "{{ not ansible_diff_mode }}"
+    owner: root
+    group: root
+    mode: "{{ '0440' if destination == layout.sudo_rule else '0644' }}"
+  loop: "{{ layout.host_files }}"
+  loop_control:
+    label: "{{ destination }}"
+  vars:
+    source: "{{ item.split() | first }}"
+    destination: "{{ item.split() | last }}"
+  register: installed_files
+  when: not ansible_check_mode or destination | dirname is directory
+
+- name: Make the unit of the shared preview
+  ansible.builtin.shell:
+    cmd: . "{{ scripts }}/layout.sh" && render_shared_unit "{{ repository }}/deploy/server/whorlytail-server.service.template"
+    executable: /bin/bash
+  register: shared_unit_text
+  changed_when: false
+  check_mode: false
+
+- name: Install it, and those that run one command of the shared preview
+  ansible.builtin.copy:
+    content: "{{ shared_unit_text.stdout }}\n"
+    dest: "{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ layout.shared_units }}"
+  register: installed_shared_units
+
+- name: Create the directories of the instances
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ layout.instances_dir }}", group: "{{ layout.instance_user }}", mode: "0750"}
+    - {path: "{{ layout.instance_env_dir }}", group: root, mode: "0700"}
+    - {path: "{{ layout.uploads_dir }}", group: root, mode: "0700"}
+    - {path: "{{ layout.sites_dir }}", group: "{{ layout.deploy_user }}", mode: "0750"}
+  loop_control:
+    label: "{{ item.path }}"
+  # The groups may not exist yet.
+  when: not ansible_check_mode
+
+- name: Note which servers have changed files
+  ansible.builtin.set_fact:
+    changed_files: >-
+      {{ (installed_files.results + installed_shared_units.results) | selectattr('changed') | map(attribute='item')
+         | map('regex_replace', '^.* ', '') }}
+
+- name: Have systemd read the units again
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Load the firewall rules
+  ansible.builtin.shell:
+    cmd: . "{{ scripts }}/layout.sh" && load_firewall
+    executable: /bin/bash
+  changed_when: false
+
+- name: Keep them loaded
+  ansible.builtin.systemd_service:
+    name: "{{ layout.firewall_timer }}"
+    enabled: true
+    state: started
+  when: not ansible_check_mode
+
+- name: Restart the journal of the instances
+  ansible.builtin.command:
+    argv: [systemctl, try-restart, "systemd-journald@{{ layout.journal_namespace }}.service"]
+  when: "'/etc/systemd/journald@' ~ layout.journal_namespace ~ '.conf' in changed_files"
+
+- name: Move the shared preview to its own port
+  ansible.builtin.lineinfile:
+    path: "{{ layout.shared_env }}"
+    regexp: ^WHORLYTAIL_PORT=
+    line: "WHORLYTAIL_PORT={{ layout.shared_port }}"
+  # It would print the lines around it, which can be secrets.
+  diff: false
+  register: shared_port_setting
+
+- name: Start the shared preview
+  ansible.builtin.include_tasks: start-server.yml
+  vars:
+    server: "{{ layout.shared_service }}"
+    server_port: "{{ layout.shared_port }}"
+    server_changed: >-
+      {{ shared_port_setting is changed or layout.shared_unit in changed_files
+         or layout.unit_dir ~ '/' ~ layout.shared_service ~ '.d/confine.conf' in changed_files }}
+
+- name: Give the proxy the routes of the instances
+  ansible.builtin.include_tasks: sync-routes.yml
+
+- name: Have the proxy start with the host
+  ansible.builtin.systemd_service:
+    name: "{{ layout.proxy_service }}"
+    enabled: true
+  when: not ansible_check_mode
+
+- name: Start the proxy
+  ansible.builtin.include_tasks: start-server.yml
+  vars:
+    server: "{{ layout.proxy_service }}"
+    server_port: "{{ layout.public_port }}"
+    server_changed: >-
+      {{ layout.proxy_dir ~ '/caddy.json' in changed_files
+         or layout.unit_dir ~ '/' ~ layout.proxy_service in changed_files }}

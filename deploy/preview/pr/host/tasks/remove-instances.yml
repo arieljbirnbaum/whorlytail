@@ -1,0 +1,44 @@
+# From here on no workflow can start another change.
+- name: Remove the key and the sudo rule of the deploy account
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ layout.deploy_keys }}"
+    - "{{ layout.sudo_rule }}"
+
+# preview-host.sh takes it itself, once for each command.
+- name: Release the lock
+  ansible.builtin.import_tasks: release-lock.yml
+
+- name: List the pull requests
+  ansible.builtin.command:
+    argv: [/bin/bash, "{{ scripts }}/preview-host.sh", list]
+  register: pull_requests
+  changed_when: false
+
+- name: Remove them
+  ansible.builtin.command:
+    argv: [/bin/bash, "{{ scripts }}/preview-host.sh", remove, "{{ item }}"]
+  loop: "{{ pull_requests.stdout_lines }}"
+  loop_control:
+    break_when: removal is failed
+  register: removal
+
+- name: Take the lock again
+  ansible.builtin.import_tasks: take-lock.yml
+
+- name: Look for instances
+  ansible.builtin.shell:
+    cmd: . "{{ scripts }}/layout.sh" && instances
+    executable: /bin/bash
+  register: instances_left
+  changed_when: false
+
+- name: Require that none is left
+  ansible.builtin.assert:
+    that: instances_left.stdout == ''
+    fail_msg: >-
+      pull request {{ instances_left.stdout_lines | join(', ') }} was deployed meanwhile; stop the preview
+      workflow and run this again
+    quiet: true

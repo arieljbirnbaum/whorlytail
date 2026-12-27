@@ -1,0 +1,42 @@
+# Puts a loopback proxy on the port that the Cloudflare tunnel already uses, moves the shared preview
+# behind it, and adds the account that the preview workflows deploy with. Run it again to bring
+# changed scripts, units or proxy settings of this checkout to the host.
+#   ansible-playbook install.yml --check --diff    (changes nothing)
+#   ansible-playbook install.yml
+# When it fails or is interrupted, the host gets back what was there. After a loss of power, run it
+# again. The production service and its files are never touched.
+- name: Install the preview host
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+  environment:
+    LC_ALL: C.UTF-8
+  tasks:
+    - name: Start
+      ansible.builtin.import_tasks: tasks/start.yml
+
+    - name: Refuse the nginx proxy
+      ansible.builtin.import_tasks: tasks/refuse-nginx.yml
+
+    - name: Prepare
+      ansible.builtin.import_tasks: tasks/prepare.yml
+
+    - name: Take a snapshot
+      ansible.builtin.import_tasks: tasks/take-snapshot.yml
+      vars:
+        services_to_note: "{{ [layout.firewall_timer, layout.shared_service, layout.proxy_service] }}"
+
+    - name: Change the servers
+      block:
+        - name: Install
+          ansible.builtin.import_tasks: tasks/change-servers.yml
+      rescue:
+        - name: Go back
+          ansible.builtin.import_tasks: tasks/fail-after-restore.yml
+
+    - name: Complete the change
+      ansible.builtin.import_tasks: tasks/drop-snapshot.yml
+
+    - name: Report
+      ansible.builtin.import_tasks: tasks/report.yml

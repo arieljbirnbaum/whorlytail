@@ -64,14 +64,14 @@ require_bootstrapped_host() {
   for file in "${host_files[@]}"; do
     read -r source file <<<"$file"
     cmp -s "$here/$source" "$file" ||
-      fail "$file is missing or out of date; run deploy/preview/pr/bootstrap-host.sh on this host"
+      fail "$file is missing or out of date; run deploy/preview/pr/host/install.yml on this host"
   done
   for file in "${shared_units[@]}"; do
     render_shared_unit "$here/whorlytail-server.service.template" | cmp -s - "$file" ||
-      fail "$file is missing or out of date; run deploy/preview/pr/bootstrap-host.sh on this host"
+      fail "$file is missing or out of date; run deploy/preview/pr/host/install.yml on this host"
   done
   systemctl is-active --quiet "$proxy_service" ||
-    fail "$proxy_service is not running; run deploy/preview/pr/bootstrap-host.sh on this host"
+    fail "$proxy_service is not running; run deploy/preview/pr/host/install.yml on this host"
   # Loads the rules again, in case something else on the host deleted them.
   load_firewall || fail "$firewall_service did not load the rules; nothing was installed"
 }
@@ -407,6 +407,8 @@ case $command:$# in
   *) usage ;;
 esac
 take_host_lock
+[ ! -e "$snapshot_dir" ] ||
+  fail "a change to this host was cut off; run deploy/preview/pr/host/install.yml on this host first"
 
 case $command:$# in
   deploy:2) deploy_instance "$1" "$shared_binary" "$shared_config" ;;

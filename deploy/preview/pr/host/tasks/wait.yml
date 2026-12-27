@@ -1,0 +1,13 @@
+# Takes server_port and wait_must_succeed.
+- name: "Wait until port {{ server_port }} answers"
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ server_port }}/rpc"
+    method: OPTIONS
+    status_code: [200, 204]
+    timeout: 2
+  register: server_answer
+  until: server_answer is success
+  retries: "{{ answer_seconds }}"
+  delay: 1
+  ignore_errors: "{{ not wait_must_succeed }}"
+  when: not ansible_check_mode

@@ -172,8 +172,8 @@ At most 8 pull requests have an instance. A ninth deploy fails and names the one
 A deploy gives a pull request the lowest port of the pool that no other instance has and nothing
 else listens on. The pull request keeps it across pushes until it is removed. `port.conf` is the only
 record: it gives the server its port and the permission to listen there, and every deploy, removal
-and `install` makes the proxy's routes from these files again. `bootstrap-host.sh check` names a
-route that does not match them.
+and `install.yml` makes the proxy's routes from these files again. A dry run of `install.yml` names
+a route that does not match them.
 
 The proxy's config never changes. For each request to `/r/pr-N/` it looks for the route file, and
 answers 404 when there is none, when its name has no port of the pool, or when the server on that
@@ -191,7 +191,7 @@ domain or another path.
 
 The shared preview's binary comes from a workflow too. It is confined in the same way: it can open no
 connection, use no Unix socket, listen only on 8712 and see nothing of production
-(`confine.conf`). `install` refuses when production keeps its data or settings somewhere that this
+(`confine.conf`). `install.yml` refuses when production keeps its data or settings somewhere that this
 does not hide.
 
 ### What is not isolated
@@ -205,24 +205,31 @@ code you would not run beside the others:
 
 ### Prepare the host
 
-Run this as root on the host, from a checkout of `master`:
+Ansible playbooks in [`pr/host`](pr/host) do this. They run on the host itself, from a checkout of
+`master`, as an account that may use `sudo`. They need ansible-core 2.20 or later from Ubuntu's
+packages, and no collections:
 
 ```sh
-sudo deploy/preview/pr/bootstrap-host.sh check
-sudo deploy/preview/pr/bootstrap-host.sh install
+sudo apt-get install --no-install-recommends ansible-core
+cd deploy/preview/pr/host
+ansible-playbook install.yml --check --diff
+ansible-playbook install.yml
 ```
 
-Run `install` again whenever a file in `library_sources` of `deploy/preview/pr/layout.sh` changes.
+Add `--ask-become-pass` to every playbook when `sudo` asks for a password.
+
+Run `install.yml` again whenever a file in `library_sources` of `deploy/preview/pr/layout.sh` changes.
 Until then every preview workflow stops with "the preview scripts on this host differ from the ones
-of this commit" and changes nothing. Previews that are already deployed keep running.
+of this commit" and changes nothing. Previews that are already deployed keep running. On a host that
+is up to date, `install.yml` reports `changed=0` and restarts nothing.
 
-`check` changes nothing. It prints the state of the services, free memory and disk, and the packages
-that `install` would add, or why the host is not ready. It
-refuses systemd before 259, the version this is tested with, because an older one may ignore part of
-the sandbox. The first `install` needs 5 GB free on `/srv`, which is what 8 instances and 4 uploads at
-once can take.
+The dry run with `--check --diff` changes nothing. It shows each file that would change and ends with
+the packages that would be added and `this host is ready for install`, or stops with the reason why the host
+is not ready. `install.yml` makes the same checks first. It refuses systemd before 259, the version this
+is tested with, because an older one may ignore part of the sandbox. The first run needs 5 GB free on
+`/srv`, which is what 8 instances and 4 uploads at once can take.
 
-`install` needs a shared preview server that is already there. It
+`install.yml` needs a shared preview server that is already there. It
 
 - installs Caddy and nftables from Ubuntu's packages, with the packaged Caddy services masked and
   `nftables.service` left disabled. It refuses when apt would upgrade or remove another package.
@@ -231,39 +238,49 @@ once can take.
 - loads the firewall, moves the shared preview server from port 8711 to 8712, and starts the proxy on
   8711. The Cloudflare tunnel keeps its ingress. The preview API is away for a few seconds.
 
-When a step fails or the script is interrupted, it puts back what was there. After a loss of power,
-run `install` again. Production is not touched.
+Production is not touched.
 
-A host that still has the nginx proxy moves with another script, which `bootstrap-host.sh` asks for:
+When a step fails, the playbook puts back what was there and names the step. When the playbook itself is
+interrupted or killed, a unit that holds the host lock does that, within about a minute:
 
 ```sh
-sudo deploy/preview/pr/migrate-from-nginx.sh check
-sudo deploy/preview/pr/migrate-from-nginx.sh install
+journalctl -u 'whorlytail-preview-guard-*'
 ```
 
-It does the same as `install`, gives each instance a port of the pool, keeps their databases, and
-removes nginx if the previous `install` added it. When it fails, nginx and the old ports are back.
-That script and `check-migration.sh` have no use after the move and can be deleted then.
+After a loss of power, run the playbook again. It first puts back what was there before.
+
+A host that still has the nginx proxy moves with another playbook, which `install.yml` asks for:
+
+```sh
+ansible-playbook migrate-from-nginx.yml --check --diff
+ansible-playbook migrate-from-nginx.yml
+```
+
+It does the same as `install.yml`, gives each instance a port of the pool, keeps their databases, and
+removes nginx if the previous version of this setup added it. When it fails, nginx and the old ports are
+back. The comment at its top lists what can be deleted after the move.
 
 To take all of it back:
 
 ```sh
-sudo deploy/preview/pr/bootstrap-host.sh undo
+ansible-playbook undo.yml
 ```
 
-`undo` returns the host to what it was before it had any proxy: the shared preview alone, on 8711. It
-removes every pull request instance and stored client, the proxy, the firewall, the units, the
+`undo.yml` returns the host to what it was before it had any proxy: the shared preview alone, on 8711.
+It removes every pull request instance and stored client, the proxy, the firewall, the units, the
 scripts, the deploy account with its key, the instances' user and journal, and the packages that
-`install` added. It does not bring back nginx. For that, run `undo`, and then `install` from a checkout
-of commit `c00d84152f7cf09bc57f989bf236394eeebed429`, which starts without instances. `undo` stops at
-the first instance it cannot remove, before it changes the shared preview. Disable the Preview pull
-request workflow first, because its next run would fail.
+`install.yml` added. ansible-core stays. It does not bring back nginx. For that, run `undo.yml`, and then
+`sudo deploy/preview/pr/bootstrap-host.sh install` from a checkout of commit
+`c00d84152f7cf09bc57f989bf236394eeebed429`, which starts without instances. `undo.yml` stops at the first
+instance it cannot remove, before it changes the shared preview. Disable the Preview pull request
+workflow first, because its next run would fail.
 
 ### The deploy account
 
 Workflows log in as `whorlytail-preview-deploy`. Its key opens no shell, terminal, file transfer or
 port forwarding. sshd runs `ssh-gateway.sh` for every connection, which accepts one line of plain
-words and passes it to `preview-host.sh`, the only program that the account may run with `sudo`. That
+words and passes it to `preview-host.sh`, the only program that the account may run with `sudo`. It
+cannot run the playbooks. That
 one knows a fixed list of commands and checks every argument and upload again. All of these files belong
 to root, and nothing that the account sends is run as root: a server binary runs only as its preview
 user, inside the sandbox above. The fixture scripts run as a user that exists only for that long, and
@@ -275,7 +292,7 @@ production.
 To let a key in, make a new pair where the key will be kept, and send the host only the public half:
 
 ```sh
-sudo deploy/preview/pr/bootstrap-host.sh authorize < whorlytail-preview-deploy.pub
+ansible-playbook authorize.yml -e public_key_file=/absolute/path/of/whorlytail-preview-deploy.pub
 ```
 
 It replaces the key that was there before, so the same command also changes the key. It refuses a key
@@ -306,7 +323,7 @@ fallback.
 | --- | --- | --- | --- |
 | [Preview pull request](../../.github/workflows/preview-pr.yml) | `preview` | pull request head after green CI | Same-repo only. Deploys the pull request's own API at `/r/pr-<number>/` and publishes `/r/pr-<number>/app/`. Comments on the pull request. |
 | [Close pull request preview](../../.github/workflows/close-pr-preview.yml) | `preview` | closed pull request | Same-repo only. Removes both. |
-| [Deploy preview server](../../.github/workflows/deploy-preview.yml) | `preview` | any | Input `mode=deploy` installs the CI arm64 binary for that commit as the shared preview. The commit must have the same host scripts as the last `install`. Input `mode=verify` runs the same seed + cookie check as Verify preview. Does not move the `production` tag. |
+| [Deploy preview server](../../.github/workflows/deploy-preview.yml) | `preview` | any | Input `mode=deploy` installs the CI arm64 binary for that commit as the shared preview. The commit must have the same host scripts as the last `install.yml`. Input `mode=verify` runs the same seed + cookie check as Verify preview. Does not move the `production` tag. |
 | [Publish site preview](../../.github/workflows/publish-preview.yml) | `preview` | any | Builds the client at `/r/<slug>/app/` with the preview `apiOrigin` / `serverName`, uploads it beside the open pull requests to the Pages preview branch. Leaves production Pages unchanged. |
 | [Verify preview](../../.github/workflows/verify-preview.yml) | `preview` | any | Deletes `demo` if present, seeds and cookie-proves on the host against `http://127.0.0.1:8711` (avoids Cloudflare 1010 from Actions egress), uploads a JSON report plus a short-lived password artifact for SPA screenshots elsewhere. Does not deploy. |
 
@@ -367,9 +384,9 @@ working. The dispatched ones then accept only `master`.
 
 The shared preview's settings are in `/etc/whorlytail-preview/server.env` on the host, with the names
 from `deploy/server/server.env.template`. A deploy does not change them. When the template gets a new
-name, add it there before the next `install`, which refuses without it. To set up a new preview host,
+name, add it there before the next `install.yml`, which refuses without it. To set up a new preview host,
 create the user `whorlytail-preview`, install the first server with `deploy/server/deploy.sh` and the
-paths in `layout.sh` as an administrator, and then run `install`.
+paths in `layout.sh` as an administrator, and then run `install.yml`.
 
 ## Cloudflare and DNS (operator)
 
@@ -397,8 +414,11 @@ only what the deploy account can.
 | `classify-preview-paths.sh` | Print whether a pull request gets a preview. |
 | `classify-server-paths.sh` | Print whether a pull request diff changes the server. |
 | `with-ssh.sh` | Run one command with the SSH key in a temporary file. |
-| `pr/bootstrap-host.sh` | Check or prepare the host for pull request instances, or undo that. Runs on the host as root. |
-| `pr/migrate-from-nginx.sh` | Move a host from the nginx proxy to this version, once. |
+| `pr/host/install.yml` | Prepare the host for pull request instances, or update it. |
+| `pr/host/authorize.yml` | Let one key in to the deploy account. |
+| `pr/host/undo.yml` | Remove all that the other playbooks added. |
+| `pr/host/migrate-from-nginx.yml` | Move a host from the nginx proxy to this version, once. |
+| `pr/host/roll-back.yml` | Put the host back after an interrupted playbook. `guard.sh` beside it runs this. |
 | `pr/run-on-host.sh` | Send one command to the host over SSH: deploy, remove, list, invite, seed, and store or collect built clients. |
 | `pr/preview-host.sh` | Run that command on the host, as root. Prints all commands when it gets none. |
 | `pr/ssh-gateway.sh` | The only thing that the deploy account's key can start. |

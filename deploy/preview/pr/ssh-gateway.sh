@@ -22,5 +22,5 @@ request=${SSH_ORIGINAL_COMMAND-}
 read -r -a words <<<"$request"
 
 [ "${words[0]}" = "$(library_digest "" "$here")" ] ||
-  refuse "the preview scripts on this host differ from the ones of this commit; nothing was changed. Run deploy/preview/pr/bootstrap-host.sh install on the host, from a checkout of this commit"
+  refuse "the preview scripts on this host differ from the ones of this commit; nothing was changed. Run deploy/preview/pr/host/install.yml on the host, from a checkout of this commit"
 exec sudo -n "$library_dir/preview-host.sh" "${words[@]:1}"

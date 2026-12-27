@@ -785,7 +785,7 @@ jobs:
       - core
     if: needs.changes.outputs.code == 'true' && github.event_name != 'push' && needs.core.result == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: read
@@ -802,6 +802,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download "${{ github.run_id }}" --name whorlytail-server-linux-x64 --dir artifact
+
+      - name: Install Ansible as on the preview host
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ansible-core
 
       - name: Check a whole pull request preview
         run: |

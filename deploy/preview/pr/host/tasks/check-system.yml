@@ -1,0 +1,65 @@
+- name: Look for the tools that the previews and these playbooks run
+  ansible.builtin.shell:
+    cmd: |
+      for tool in mkfs.ext4 fallocate flock ss sudo python3 busctl "{{ sshd_binary }}" "{{ visudo_binary }}" "{{ ansible_playbook_binary }}"; do
+        command -v "$tool" >/dev/null || echo "$tool"
+      done
+  register: missing_tools
+  changed_when: false
+  check_mode: false
+
+- name: Require them
+  ansible.builtin.assert:
+    that: missing_tools.stdout == ''
+    fail_msg: "missing on this host: {{ missing_tools.stdout_lines | join(', ') }}"
+    quiet: true
+
+- name: Have sudo check the rule of the deploy account
+  ansible.builtin.command:
+    argv: ["{{ visudo_binary }}", -cqf, "{{ scripts }}/{{ layout.sudo_rule | basename }}"]
+  changed_when: false
+  check_mode: false
+
+- name: Ask for the version of systemd
+  ansible.builtin.command:
+    argv: [systemctl, --version]
+  register: systemd_text
+  changed_when: false
+  check_mode: false
+
+- name: Require one that knows every setting of the sandbox
+  ansible.builtin.assert:
+    that: systemd_text.stdout.split()[1] is version(needed_systemd, '>=')
+    fail_msg: >-
+      systemd is {{ systemd_text.stdout.split()[1] }}, but the instance unit needs {{ needed_systemd }};
+      an older one may ignore part of its sandbox
+    quiet: true
+
+- name: Look for instances
+  ansible.builtin.stat:
+    path: "{{ layout.instances_dir }}"
+  register: instances_directory
+
+- name: Ask for the free space
+  ansible.builtin.command:
+    argv: [df, --output=avail, --block-size=1, "{{ layout.preview_root }}"]
+  register: free_space
+  changed_when: false
+  check_mode: false
+
+# For every instance: the databases, the binary and the built client. And for the uploads.
+- name: Require room for every instance
+  ansible.builtin.assert:
+    that: free_bytes | int >= needed_bytes | int
+    fail_msg: >-
+      {{ layout.preview_root }} has {{ free_bytes | int // 1048576 }} MB free, but
+      {{ layout.instance_limit }} instances can take {{ needed_bytes | int // 1048576 }} MB
+    quiet: true
+  vars:
+    free_bytes: "{{ free_space.stdout_lines | last }}"
+    upload_bytes: "{{ 2 * layout.upload_limit_bytes | int }}"
+    needed_bytes: >-
+      {{ layout.instance_limit | int * (layout.data_limit_bytes | int + upload_bytes | int)
+         + layout.upload_slots | int * upload_bytes | int }}
+  # A host that has instances already gave them their space.
+  when: not instances_directory.stat.exists

@@ -1,0 +1,24 @@
+scripts: "{{ playbook_dir | dirname }}"
+repository: "{{ scripts | dirname | dirname | dirname }}"
+
+# The ones that this is tested with. An older systemd may ignore part of the instances' sandbox, and
+# an older Caddy may read caddy.json differently.
+needed_ansible: "2.20"
+needed_systemd: "259"
+needed_caddy: 2.6.2
+
+ansible_playbook_binary: /usr/bin/ansible-playbook
+caddy_binary: /usr/bin/caddy
+nft_binary: /usr/sbin/nft
+sshd_binary: /usr/sbin/sshd
+visudo_binary: /usr/sbin/visudo
+
+production_service: whorlytail-server.service
+# The package has services of its own. Only the proxy's unit runs caddy here.
+caddy_package_services: [caddy.service, caddy-api.service]
+installed_packages: "{{ layout.proxy_dir }}/installed-packages"
+# Exists when install brought the caddy package, whose purge leaves its account behind.
+added_caddy_account: "{{ layout.proxy_dir }}/added-caddy-account"
+
+library_version_dir: "{{ layout.library_dir }}-{{ layout.library_digest[:16] }}"
+answer_seconds: 30

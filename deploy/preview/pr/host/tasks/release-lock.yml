@@ -1,0 +1,4 @@
+- name: Let other changes to the previews run
+  ansible.builtin.command:
+    argv: [systemctl, stop, "{{ guard_unit }}"]
+  changed_when: false

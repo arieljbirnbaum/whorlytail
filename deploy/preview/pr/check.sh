@@ -381,8 +381,8 @@ must_fail "a failed command" "$with_ssh" false
 unset SSH_PRIVATE_KEY
 must_fail "a missing key" "$with_ssh" true
 
-must_fail "bootstrap-host without args" "$root/deploy/preview/pr/bootstrap-host.sh"
-must_fail "migrate-from-nginx without root" "$root/deploy/preview/pr/migrate-from-nginx.sh" install
+must_equal "the checksum that the playbooks read" "$(library_digest "$root" "")" \
+  "$("$root/deploy/preview/pr/host/print-layout.sh" "$root" | sed -n 's/^library_digest: "\(.*\)"$/\1/p')"
 must_fail "run-on-host without args" "$root/deploy/preview/pr/run-on-host.sh"
 must_fail "check-live outside CI" env -u CI "$root/deploy/preview/pr/check-live.sh" /bin/true
 must_fail "check-proxy without args" python3 "$root/deploy/preview/pr/check-proxy.py"

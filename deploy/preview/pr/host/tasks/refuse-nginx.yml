@@ -1,0 +1,10 @@
+- name: Look for the nginx proxy
+  ansible.builtin.stat:
+    path: "{{ layout.proxy_dir }}/nginx.conf"
+  register: nginx_config
+
+- name: Refuse a host that still has it
+  ansible.builtin.assert:
+    that: not nginx_config.stat.exists
+    fail_msg: this host has the nginx proxy; move it with migrate-from-nginx.yml first
+    quiet: true

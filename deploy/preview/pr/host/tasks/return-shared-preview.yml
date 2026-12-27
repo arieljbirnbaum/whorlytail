@@ -1,0 +1,19 @@
+# Takes wait_must_succeed, and must_restart: false restarts it only when its port changes.
+- name: Set the public port
+  ansible.builtin.lineinfile:
+    path: "{{ layout.shared_env }}"
+    regexp: ^WHORLYTAIL_PORT=
+    line: "WHORLYTAIL_PORT={{ layout.public_port }}"
+  diff: false
+  register: shared_port_setting
+
+- name: Restart the shared preview
+  ansible.builtin.include_tasks: restart.yml
+  vars:
+    server: "{{ layout.shared_service }}"
+  when: must_restart or shared_port_setting is changed
+
+- name: Wait for it
+  ansible.builtin.include_tasks: wait.yml
+  vars:
+    server_port: "{{ layout.public_port }}"

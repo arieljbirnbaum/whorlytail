@@ -1,0 +1,70 @@
+- name: Look for the programs that the packages bring
+  ansible.builtin.shell:
+    cmd: |
+      [ -x "{{ caddy_binary }}" ] || echo caddy
+      [ -x "{{ nft_binary }}" ] || echo nftables
+      command -v curl >/dev/null || echo curl
+  register: missing_packages
+  changed_when: false
+  check_mode: false
+
+- name: Look for another caddy
+  ansible.builtin.shell:
+    cmd: command -v caddy || true
+  register: other_caddy
+  changed_when: false
+  check_mode: false
+
+- name: Require the one that the proxy's unit runs
+  ansible.builtin.assert:
+    that: "'caddy' not in missing_packages.stdout_lines or other_caddy.stdout == ''"
+    fail_msg: "caddy is at {{ other_caddy.stdout }}, but the proxy unit needs {{ caddy_binary }}"
+    quiet: true
+
+- name: Update the package lists
+  ansible.builtin.command:
+    argv: [apt-get, update]
+  changed_when: false
+  when: missing_packages.stdout != ''
+
+- name: Ask for the version of caddy that is installed, or else that apt would install
+  ansible.builtin.shell:
+    cmd: |
+      if [ -x "{{ caddy_binary }}" ]; then
+        HOME=/nonexistent "{{ caddy_binary }}" version | sed -n '1s/^v\{0,1\}\([0-9][0-9.]*\).*/\1/p'
+      else
+        apt-cache policy caddy | sed -n 's/^  Candidate: //p'
+      fi
+  register: caddy_version
+  changed_when: false
+  check_mode: false
+
+- name: Require one that reads caddy.json as this expects
+  ansible.builtin.assert:
+    that:
+      - caddy_version.stdout is match('[0-9]')
+      - caddy_version.stdout is version(needed_caddy, '>=')
+    fail_msg: "caddy is {{ caddy_version.stdout or 'not available' }}, but caddy.json needs {{ needed_caddy }}"
+    quiet: true
+
+- name: Ask apt what it would do
+  ansible.builtin.command:
+    argv: "{{ ['apt-get', 'install', '--simulate', '--no-install-recommends', '--no-upgrade'] + missing_packages.stdout_lines }}"
+  register: apt_plan
+  changed_when: false
+  check_mode: false
+  when: missing_packages.stdout != ''
+
+- name: Note what it would add, and what else it would do
+  ansible.builtin.set_fact:
+    packages_to_add: "{{ apt_plan.stdout | default('') | regex_findall('(?m)^Inst ([^ ]+) \\(') }}"
+    packages_to_change: "{{ apt_plan.stdout | default('') | regex_findall('(?m)^(?:Remv |Inst [^ ]+ \\[).*$') }}"
+
+# Other services on this host may depend on them.
+- name: Refuse to upgrade or remove a package
+  ansible.builtin.assert:
+    that: packages_to_change | length == 0
+    fail_msg: >-
+      installing {{ missing_packages.stdout_lines | join(', ') }} would upgrade or remove other packages; do that
+      separately first: {{ packages_to_change }}
+    quiet: true

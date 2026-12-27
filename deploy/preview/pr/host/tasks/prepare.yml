@@ -1,0 +1,18 @@
+# Refuses a host that is not as install expects, before anything that is running changes.
+- name: Check the servers
+  ansible.builtin.import_tasks: check-servers.yml
+
+- name: Check the system
+  ansible.builtin.import_tasks: check-system.yml
+
+- name: Check sshd
+  ansible.builtin.import_tasks: check-ssh.yml
+
+- name: Plan the packages
+  ansible.builtin.import_tasks: plan-packages.yml
+
+- name: Install the packages
+  ansible.builtin.import_tasks: install-packages.yml
+
+- name: Add the accounts
+  ansible.builtin.import_tasks: add-accounts.yml

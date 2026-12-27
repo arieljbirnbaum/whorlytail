@@ -1,0 +1,11 @@
+- name: Correct the routes
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      . "{{ scripts }}/layout.sh"
+      wrong_routes
+      {{ '' if ansible_check_mode else 'sync_routes' }}
+    executable: /bin/bash
+  register: corrected_routes
+  changed_when: corrected_routes.stdout != ''
+  check_mode: false

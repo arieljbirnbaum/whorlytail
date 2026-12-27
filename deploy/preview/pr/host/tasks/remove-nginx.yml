@@ -1,0 +1,55 @@
+- name: Read which packages the old install brought
+  ansible.builtin.command:
+    argv: [cat, "{{ installed_packages }}"]
+    removes: "{{ installed_packages }}"
+  register: noted_packages
+  changed_when: false
+  check_mode: false
+
+- name: Name those of nginx
+  ansible.builtin.set_fact:
+    nginx_packages: "{{ noted_packages.stdout_lines | default([]) | select('match', 'nginx') | unique }}"
+
+- name: Say which ones go
+  ansible.builtin.debug:
+    msg: "packages to remove afterwards: {{ nginx_packages | join(' ') or 'none' }}"
+  when: ansible_check_mode
+
+- name: Remove them
+  ansible.builtin.command:
+    argv: "{{ ['dpkg', '--purge'] + nginx_packages }}"
+  environment:
+    DEBIAN_FRONTEND: noninteractive
+  register: nginx_removal
+  failed_when: false
+  when: nginx_packages | length > 0
+
+- name: Say that they stay
+  ansible.builtin.debug:
+    msg: "nginx is not in use any more, but these packages could not be removed: {{ nginx_packages | join(' ') }}"
+  when:
+    - nginx_removal is not skipped
+    - nginx_removal.rc != 0
+
+- name: Forget them
+  ansible.builtin.lineinfile:
+    path: "{{ installed_packages }}"
+    regexp: ^nginx
+    state: absent
+  when:
+    - nginx_removal is not skipped
+    - nginx_removal.rc == 0
+
+- name: Allow a service of a later nginx package
+  ansible.builtin.command:
+    argv: [systemctl, unmask, --quiet, nginx.service]
+  when:
+    - nginx_removal is not skipped
+    - nginx_removal.rc == 0
+
+# nginx.conf goes last, because it says that the host has not moved yet.
+- name: Remove its config
+  ansible.builtin.file:
+    path: "{{ layout.proxy_dir }}/{{ item }}"
+    state: absent
+  loop: [pull-request-route.conf, nginx.conf]

@@ -1,0 +1,85 @@
+# Puts back what the snapshot has. Each step can run again after one that was cut off.
+- name: Read which services ran before
+  ansible.builtin.command:
+    argv: [cat, "{{ layout.snapshot_dir }}/active-services"]
+  register: noted_services
+  changed_when: false
+
+- name: Read which instances were moved
+  ansible.builtin.command:
+    argv: [cat, "{{ layout.snapshot_dir }}/moved-instances"]
+  register: moved_instances
+  changed_when: false
+
+- name: Stop what did not run before
+  ansible.builtin.command:
+    argv: [systemctl, disable, --quiet, --now, "{{ item }}"]
+    removes: "{{ layout.unit_dir }}/{{ item }}"
+  loop: "{{ [layout.proxy_service, layout.firewall_timer] | difference(noted_services.stdout_lines) }}"
+  failed_when: false
+
+- name: Put back the files
+  ansible.builtin.command:
+    argv: [/bin/bash, "{{ playbook_dir }}/snapshot.sh", put-back]
+  changed_when: true
+
+- name: Have systemd read the units again
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+
+- name: Put back the firewall rules
+  ansible.builtin.include_tasks: "{{ 'load-firewall.yml' if firewall_unit is exists else 'remove-firewall.yml' }}"
+  vars:
+    firewall_unit: "{{ layout.unit_dir }}/{{ layout.firewall_service }}"
+
+- name: Restart what ran before
+  ansible.builtin.include_tasks: restart.yml
+  loop: "{{ [layout.firewall_timer, layout.shared_service, layout.proxy_service] | intersect(noted_services.stdout_lines) }}"
+  loop_control:
+    loop_var: server
+
+- name: Wait for the previous proxy
+  ansible.builtin.include_tasks: wait.yml
+  vars:
+    server_port: "{{ layout.public_port }}"
+    wait_must_succeed: false
+  when: layout.proxy_service in noted_services.stdout_lines
+
+- name: Note whether it answers
+  ansible.builtin.set_fact:
+    previous_proxy_answers: "{{ layout.proxy_service in noted_services.stdout_lines and server_answer is success }}"
+
+- name: Let the shared preview do without a proxy
+  when: not previous_proxy_answers
+  block:
+    - name: Stop the proxy
+      ansible.builtin.command:
+        argv: [systemctl, disable, --quiet, --now, "{{ layout.proxy_service }}"]
+        removes: "{{ layout.unit_dir }}/{{ layout.proxy_service }}"
+      failed_when: false
+
+    - name: Give the shared preview the proxy's port
+      ansible.builtin.include_tasks: return-shared-preview.yml
+      vars:
+        must_restart: true
+        wait_must_succeed: false
+
+- name: Return the instances to their old ports
+  ansible.builtin.include_tasks: return-instance.yml
+  loop: "{{ moved_instances.stdout_lines }}"
+  loop_control:
+    loop_var: pr_number
+
+- name: Forget the snapshot
+  ansible.builtin.import_tasks: drop-snapshot.yml
+
+- name: Say what runs now
+  ansible.builtin.set_fact:
+    rolled_back_to: >-
+      {{ 'the previous proxy config and units are running again' if previous_proxy_answers
+         else 'the shared preview is back on port ' ~ layout.public_port ~ ', without the proxy' if server_answer is success
+         else 'the shared preview does not answer on port ' ~ layout.public_port ~ '; look at journalctl -u ' ~ layout.shared_service }}
+
+- name: Print it
+  ansible.builtin.debug:
+    msg: "rolled back: {{ rolled_back_to }}"

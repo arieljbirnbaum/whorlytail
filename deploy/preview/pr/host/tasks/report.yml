@@ -1,0 +1,31 @@
+- name: Look for the key of the deploy account
+  ansible.builtin.stat:
+    path: "{{ layout.deploy_keys }}"
+  register: deploy_key
+
+- name: Report the dry run
+  ansible.builtin.debug:
+    msg:
+      - "shared preview: {{ shared_state.stdout }} on port {{ shared_port_before }}{{
+            ', moves to ' ~ layout.shared_port if shared_port_before != layout.shared_port else '' }}"
+      - "packages to install, by apt's current lists: {{ packages_to_add | join(' ') or 'none' }}"
+      - "host scripts: {{ 'the same as in this checkout' if installed_library.stdout == layout.library_digest
+            else 'different from this checkout' if installed_library.rc == 0 else 'not installed yet' }}"
+      - "routes to correct: {{ corrected_routes.stdout.split() | join(' ') or 'none' }}"
+      - "caddy: {{ caddy_version.stdout }}"
+      - "systemd: {{ systemd_text.stdout_lines | first }}"
+      - "free space for the previews: {{ free_space.stdout_lines | last | int // 1048576 }} MB"
+      - "{{ 'the firewall rules can only be checked once nftables is installed; install does that before it changes a server'
+            if 'nftables' in missing_packages.stdout_lines else 'the kernel accepts the firewall rules' }}"
+      - this host is ready for install
+  when: ansible_check_mode
+
+- name: Report the change
+  ansible.builtin.debug:
+    msg:
+      - >-
+        proxy on 127.0.0.1:{{ layout.public_port }}, shared preview on 127.0.0.1:{{ layout.shared_port }},
+        pull requests under {{ layout.instances_dir }}
+      - "{{ 'the deploy account has its key' if deploy_key.stat.exists
+            else 'no key can log in to ' ~ layout.deploy_user ~ ' yet; add one with authorize.yml' }}"
+  when: not ansible_check_mode

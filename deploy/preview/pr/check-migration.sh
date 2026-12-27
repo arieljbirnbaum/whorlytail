@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2154
 # check-live.sh sources this with a checkout of commit c00d84152f7cf09bc57f989bf236394eeebed429, whose
 # proxy is nginx. Moves the host from that version to this one, and leaves it without a proxy.
-# Delete it together with migrate-from-nginx.sh.
+# Delete it together with host/migrate-from-nginx.yml.
 
 previous=$(cd "$1/deploy/preview/pr" && pwd)
 
@@ -20,16 +20,18 @@ done
 "$previous/seed-instance.sh" 121 "$server_name" demo Europe/Berlin >/dev/null
 sudo systemctl stop "$(instance_service 1052)"
 expect "pull request 121 has a port outside the pool" test "$(old_port 121)" = 18121
-for command in check install undo; do
-  expect_refusal "bootstrap-host.sh $command on this host" "move it with migrate-from-nginx.sh" sudo "$here/bootstrap-host.sh" "$command"
+for command in "install --check" install undo "authorize -e public_key_file=$work/key.pub"; do
+  read -r -a words <<<"$command"
+  expect_refusal "$command on this host" "move it with migrate-from-nginx.yml" play "$here" "${words[@]}"
 done
 
 echo "== the move to this version: a dry run, a failure, an interruption, a kill, and for real =="
-expect "the dry run finds the host ready" test "$(sudo "$here/migrate-from-nginx.sh" check | tail -n 1)" = "this host is ready for install"
+play_well "$here" migrate-from-nginx --check --diff
+expect "the dry run finds the host ready" says_ready
 expect "the dry run changed nothing" absent "$library_dir"
 sed 's,^ExecStart=.*,ExecStart=/bin/false,' "$here/$proxy_service" >"$other/$proxy_service"
-expect_refusal "a proxy that does not start" "$proxy_service did not reach the shared preview" \
-  sudo "$other/migrate-from-nginx.sh" install
+expect_refusal "a proxy that does not start" "'Wait until port $public_port answers' failed, see above. The previous proxy" \
+  play "$other" migrate-from-nginx
 previous_still_works() {
   expect "the shared preview answers through nginx" answers ""
   expect "pull request 7 does too" answers /r/pr-7
@@ -45,21 +47,24 @@ sudo mkdir -p "/run/systemd/system/$(instance_service 7).d"
 printf '[Service]\nExecStartPre=/bin/sh -c "! grep -q WHORLYTAIL_PORT /etc/systemd/system/whorlytail-preview-pr@7.service.d/port.conf"\n' |
   sudo tee "/run/systemd/system/$(instance_service 7).d/check.conf" >/dev/null
 sudo systemctl daemon-reload
-expect_refusal "an instance that does not start after its move" "pull request 7 does not answer on port 18007" \
-  sudo "$here/migrate-from-nginx.sh" install
+expect_refusal "an instance that does not start after its move" "'Start pull request 7' failed, see above. The previous proxy" \
+  play "$here" migrate-from-nginx
 sudo rm -r "/run/systemd/system/$(instance_service 7).d"
 sudo systemctl daemon-reload
 previous_still_works
 when_confined='test -e /etc/systemd/system/whorlytail-preview.service.d/confine.conf && sleep 20 || true'
-interrupt_install migrate-from-nginx.sh TERM "$when_confined"
-start_shared_as_before
+for signal in TERM KILL; do
+  interrupt_playbook "$signal" "$here" migrate-from-nginx "$when_confined"
+  previous_still_works
+done
+cut_off_playbook "$here" migrate-from-nginx "$when_confined"
+expect_refusal "install after a loss of power" "move it with migrate-from-nginx.yml" play "$here" install
 previous_still_works
-interrupt_install migrate-from-nginx.sh KILL "$when_confined"
-start_shared_as_before
+cut_off_playbook "$here" migrate-from-nginx "$when_confined"
 if [ "$nginx_was_there" = "false" ]; then
   expect "the host still knows that nginx is to be removed" sudo grep -q '^nginx' "$proxy_dir/installed-packages"
 fi
-sudo "$here/migrate-from-nginx.sh" install
+play_well "$here" migrate-from-nginx
 
 expect "the shared preview answers through Caddy" answers ""
 expect "pull request 7 keeps its port" test "$(instance_port 7)" = 18007
@@ -78,11 +83,11 @@ else
   expect "nginx is gone" absent /usr/sbin/nginx
 fi
 expect "nginx.service is not masked" test "$(systemctl is-enabled nginx.service 2>/dev/null || true)" != "masked"
-expect_refusal "a second move" "does not have the nginx proxy" sudo "$here/migrate-from-nginx.sh" install
+expect_refusal "a second move" "does not have the nginx proxy" play "$here" migrate-from-nginx
 expect_refusal "a deploy with the previous scripts" "is missing or out of date" "$previous/run-on-host.sh" deploy 7 shared
-sudo "$here/bootstrap-host.sh" install
+play_well "$here" install
 expect "pull request 121 answers after another install" answers /r/pr-121
-sudo "$here/bootstrap-host.sh" undo
+play_well "$here" undo
 is_undone
 
 echo "== back to the previous version and undone again =="

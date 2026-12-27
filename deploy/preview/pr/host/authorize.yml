@@ -1,0 +1,26 @@
+# Makes one public key the only one that can log in to the deploy account.
+#   ansible-playbook authorize.yml -e public_key_file=/absolute/path/of/key.pub
+- name: Authorize the key of the preview deploys
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+  environment:
+    LC_ALL: C.UTF-8
+  tasks:
+    - name: Require the path of the public key
+      ansible.builtin.assert:
+        that: public_key_file | default('') is abs
+        fail_msg: add -e public_key_file= with the absolute path of the .pub file
+        quiet: true
+
+    - name: Start
+      ansible.builtin.import_tasks: tasks/start.yml
+
+    - name: Refuse the nginx proxy
+      ansible.builtin.import_tasks: tasks/refuse-nginx.yml
+
+    - name: Authorize the key
+      ansible.builtin.import_tasks: tasks/authorize-key.yml
+      vars:
+        key_text: "{{ lookup('ansible.builtin.file', public_key_file, rstrip=false) }}"

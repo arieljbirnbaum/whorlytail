@@ -5,7 +5,7 @@
 //   - JSON is required (415 otherwise)
 // Under /r/pr-<number>/ a login sets a __Secure- cookie for that path only, and /cookies names the
 // cookies that arrived. This shows what browsers do with such a cookie. It does not test the preview
-// proxy, which sets one: deploy/preview/pr/check-live.sh does that with the real nginx.conf.
+// proxy, which sets one: deploy/preview/pr/check-live.sh does that with the real caddy.json.
 // Every request the API receives is recorded, so that the check can see what a browser really sent.
 import https from 'node:https';
 import fs from 'node:fs';

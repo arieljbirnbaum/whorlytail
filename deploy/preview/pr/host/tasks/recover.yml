@@ -1,0 +1,15 @@
+- name: Look for a change that was cut off
+  ansible.builtin.stat:
+    path: "{{ layout.snapshot_dir }}"
+  register: cut_off_change
+
+- name: Refuse a dry run in the middle of one
+  ansible.builtin.assert:
+    that: not cut_off_change.stat.exists
+    fail_msg: a change to this host was cut off or is still running; the next run without --check puts back what was there first
+    quiet: true
+  when: ansible_check_mode
+
+- name: Put back what was there before it
+  ansible.builtin.include_tasks: restore.yml
+  when: cut_off_change.stat.exists

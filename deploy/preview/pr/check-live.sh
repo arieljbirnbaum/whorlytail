@@ -3,7 +3,7 @@
 #   deploy/preview/pr/check-live.sh SERVER_BINARY [NGINX_CHECKOUT]
 # With NGINX_CHECKOUT, check-migration.sh first moves the host there from that version and undoes it.
 # For a disposable machine only, such as a CI runner: it installs packages, users and units.
-# Needs systemd and passwordless sudo. Talks to itself over SSH the way a workflow does.
+# Needs systemd, passwordless sudo and ansible-core of Ubuntu. Talks to itself over SSH the way a workflow does.
 set -euo pipefail
 
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ ! -x "$1" ]; then
@@ -51,6 +51,28 @@ expect_refusal() {
     exit 1
   fi
   echo "ok: $label is refused"
+}
+
+# Runs a playbook of the scripts in DIRECTORY.
+play() {
+  local directory=$1
+  local playbook=$2
+  shift 2
+  (cd "$directory/host" && /usr/bin/ansible-playbook "$playbook.yml" "$@")
+}
+
+# For a playbook that must work: its whole output only when it does not.
+play_well() {
+  if ! play "$@" >"$work/play" 2>&1; then
+    cat "$work/play" >&2
+    echo "check-live.sh: ${*:2} failed" >&2
+    exit 1
+  fi
+  echo "ok: ${*:2} works, $(grep -o 'changed=[0-9]*' "$work/play")"
+}
+
+says_ready() {
+  grep -Eq 'this host is ready for install' "$work/play"
 }
 
 status_of() {
@@ -112,25 +134,59 @@ production_state() {
     -printf '%p %y %m %u %g %T@ ' -type f -exec sha256sum {} ';' -o -printf '\n' | sort
 }
 
-# Stops SCRIPT install with SIGNAL while the shared preview waits in the shell command WAIT.
-interrupt_install() {
-  local script=$1
-  local signal=$2
-  local installing
+# Starts PLAYBOOK of DIRECTORY and returns while the shared preview waits in the shell command WAIT.
+start_playbook() {
+  local directory=$1
+  local playbook=$2
   before_shared_start "$3"
-  (sudo "$here/$script" install 2>&1 | cat >"$work/interrupted"; exit "${PIPESTATUS[0]}") &
-  installing=$!
-  for _ in $(seq 1 300); do
+  play "$directory" "$playbook" >"$work/interrupted" 2>&1 &
+  playing=$!
+  for _ in $(seq 1 600); do
     [ "$(unit_state SubState "$shared_service")" != "start-pre" ] || break
     sleep 0.1
   done
-  expect "the install is under way" test "$(unit_state SubState "$shared_service")" = "start-pre"
+  expect "$playbook is under way" test "$(unit_state SubState "$shared_service")" = "start-pre"
   expect "and has changed the host" sudo test -e "$library_dir"
-  sudo pkill "-$signal" -f "^bash $here/$script install"
-  if wait "$installing"; then
-    echo "check-live.sh: an interrupted install reported success" >&2
+  # Its workers have the same command line.
+  playbook_pid=$(pgrep -o -f "^/usr/bin/python3 /usr/bin/ansible-playbook $playbook.yml")
+}
+
+must_have_failed() {
+  if wait "$playing"; then
+    echo "check-live.sh: an interrupted playbook reported success" >&2
     exit 1
   fi
+}
+
+# A guard ends shortly after its playbook, or after it has put the host back.
+wait_for_guards() {
+  for _ in $(seq 1 1200); do
+    [ -n "$(systemctl list-units --all --no-legend 'whorlytail-preview-guard-*')" ] || return 0
+    sleep 0.1
+  done
+  echo "check-live.sh: a guard does not end" >&2
+  exit 1
+}
+
+# Stops the playbook with SIGNAL, and waits until the host is back.
+interrupt_playbook() {
+  start_playbook "$2" "$3" "$4"
+  sudo kill "-$1" "$playbook_pid"
+  must_have_failed
+  wait_for_guards
+  expect "the host has finished going back after $1" absent "$snapshot_dir"
+  expect "no task of the playbook is left" test -z "$(systemctl list-units --all --no-legend 'whorlytail-preview-playbook-*')"
+  start_shared_as_before
+}
+
+# Ends the playbook and everything that could put the host back, as a loss of power does.
+cut_off_playbook() {
+  start_playbook "$@"
+  sudo systemctl kill --signal KILL "whorlytail-preview-guard-$playbook_pid.service"
+  sudo systemctl kill --signal KILL "whorlytail-preview-playbook-$playbook_pid.scope"
+  must_have_failed
+  expect "the host is in the middle of the change" sudo test -e "$snapshot_dir"
+  start_shared_as_before
 }
 
 demo_can_log_in() {
@@ -227,22 +283,25 @@ if [ "$#" -eq 2 ]; then
 fi
 
 echo "== a host that never had the proxy: a dry run, a failure, an interruption, and for real =="
-expect "the dry run finds the host ready" test "$(sudo "$here/bootstrap-host.sh" check | tail -n 1)" = "this host is ready for install"
+play_well "$here" install --check --diff
+expect "the dry run finds the host ready" says_ready
 expect "the dry run changed nothing" absent "$library_dir"
 sed 's,InaccessiblePaths=.*,InaccessiblePaths=-/srv/whorlytail,' "$here/confine.conf" >"$other/confine.conf"
 expect_refusal "a confinement that leaves out settings of production" "uses /etc/whorlytail/server.env" \
-  sudo "$other/bootstrap-host.sh" check
+  play "$other" install --check
 cp "$here/confine.conf" "$other/confine.conf"
 # shellcheck disable=SC2016 # systemd expands it
 before_shared_start 'test ${WHORLYTAIL_PORT} != '"$shared_port"
-expect_refusal "a shared preview that does not start on its new port" "back on port $public_port" \
-  sudo "$here/bootstrap-host.sh" install
+expect_refusal "a shared preview that does not start on its new port" "The shared preview is back on port $public_port" \
+  play "$here" install
 expect "the shared preview answers after the failure" answers ""
 # shellcheck disable=SC2016
-interrupt_install bootstrap-host.sh TERM 'test ${WHORLYTAIL_PORT} = '"$public_port"' || sleep 20'
+interrupt_playbook TERM "$here" install 'test ${WHORLYTAIL_PORT} = '"$public_port"' || sleep 20'
 expect "the shared preview answers after the interruption" answers ""
-start_shared_as_before
-sudo "$here/bootstrap-host.sh" install
+expect "nothing of the interrupted install is left" absent "$library_dir"
+play_well "$here" install
+play_well "$here" install
+expect "another install changes nothing" grep -q 'changed=0 ' "$work/play"
 expect "the shared preview answers through Caddy" answers ""
 expect "nothing listens on ports 80 and 2019 for caddy" test -z "$(sudo ss -Hltn 'sport = :80 or sport = :2019')"
 
@@ -262,31 +321,36 @@ still_works() {
 }
 echo "# changed" >>"$other/preview-host.sh"
 sed 's,^ExecStart=.*,ExecStart=/bin/false,' "$here/$proxy_service" >"$other/$proxy_service"
-expect_refusal "a proxy that does not start" "$proxy_service did not reach the shared preview" \
-  sudo "$other/bootstrap-host.sh" install
+expect_refusal "a proxy that does not start" "'Wait until port $public_port answers' failed, see above. The previous proxy" \
+  play "$other" install
 expect "the scripts are the ones from before" test "$(installed_now)" = "$installed_before"
 still_works
 sed 's/^Description=.*/&, changed/' "$here/$proxy_service" >"$other/$proxy_service"
 # A changed confinement restarts the shared preview, which is where the next two wait.
 echo "# changed" >>"$other/confine.conf"
 when_changed='grep -q changed /etc/systemd/system/whorlytail-preview.service.d/confine.conf && sleep 20 || true'
-here=$other interrupt_install bootstrap-host.sh TERM "$when_changed"
-start_shared_as_before
+interrupt_playbook INT "$other" install "$when_changed"
 expect "the scripts are the ones from before the interruption" test "$(installed_now)" = "$installed_before"
 still_works
-here=$other interrupt_install bootstrap-host.sh KILL "$when_changed"
-start_shared_as_before
-sudo "$other/bootstrap-host.sh" install
+interrupt_playbook KILL "$other" install "$when_changed"
+expect "the scripts are the ones from before the kill" test "$(installed_now)" = "$installed_before"
+still_works
+cut_off_playbook "$other" install "$when_changed"
+expect_refusal "a preview command after a loss of power" "was cut off" sudo "$library_dir/preview-host.sh" list
+expect_refusal "a dry run after a loss of power" "was cut off" play "$here" install --check
+play_well "$other" install
+expect "the next install first puts back what was there" grep -q "rolled back" "$work/play"
 still_works
 expect "the scripts are the changed ones" test "$(installed_now)" != "$installed_before"
 expect "no other copy of them is left" test "$(find "$(dirname "$library_dir")" -maxdepth 1 -name "${library_dir##*/}-*" | wc -l)" = 1
 expect_refusal "a deploy with the scripts from before" "is missing or out of date" sudo "$work/library-before/preview-host.sh" deploy 7 shared
-sudo "$here/bootstrap-host.sh" install
+play_well "$here" install
 still_works
 sudo mv "$routes_dir/pr-7.18001" "$routes_dir/pr-7.18002"
-expect "the dry run names a route that is wrong" grep -q "routes that do not match.*pr-7.18002" <(sudo "$here/bootstrap-host.sh" check)
+play_well "$here" install --check --diff
+expect "the dry run names a route that is wrong" grep -q "routes to correct:.* pr-7.18002" "$work/play"
 sudo systemctl stop "$proxy_service" "$shared_service"
-sudo "$here/bootstrap-host.sh" install
+play_well "$here" install
 expect "another install recovers a stopped preview and a wrong route" test "$(sudo ls "$routes_dir" | tr '\n' ' ')" = "pr-121.18002 pr-7.18001 "
 still_works
 for pr_number in 7 121; do
@@ -297,13 +361,16 @@ echo "== the key of the deploy account =="
 expect_refusal "a deploy without a key" "Permission denied" \
   env SSH_USER="$deploy_user" SSH_IDENTITY_FILE="$work/key" "$here/run-on-host.sh" list
 authorize() {
-  sudo "$here/bootstrap-host.sh" authorize
+  cat >"$work/authorize.pub"
+  play "$here" authorize -vvv -e "public_key_file=$work/authorize.pub"
 }
 expect_refusal "a private key" "that is a private key" authorize <"$work/key"
+expect "and not printed" test -z "$(grep -F -f <(grep -v -e '-----' "$work/key") "$work/refusal" || true)"
 expect_refusal "the key of an administrator" "already accepts this key" authorize <"$work/admin-key.pub"
 expect_refusal "two keys" "one public key on one line" authorize < <(cat "$work/key.pub" "$work/key.pub")
 expect_refusal "a key with options" "starts with ssh-ed25519" authorize < <(printf 'command="/bin/sh" %s\n' "$(cat "$work/key.pub")")
-authorize <"$work/key.pub"
+play_well "$here" authorize -e "public_key_file=$work/key.pub"
+expect "the fingerprint is shown" grep -Fq "$(ssh-keygen -l -f "$work/key.pub" | cut -d ' ' -f 2)" "$work/play"
 export SSH_USER=$deploy_user SSH_IDENTITY_FILE=$work/key
 expect "the key can list the previews" test -z "$("$here/run-on-host.sh" list)"
 
@@ -353,6 +420,8 @@ for refused in "remove ../7" "remove 07" "remove 7;id" "deploy 7 /bin/sh" "deplo
 done
 expect_refusal "sudo without a command" "" as_deploy_account sudo -n "$host_program"
 expect_refusal "sudo with another program" "" as_deploy_account sudo -n /usr/bin/id
+expect_refusal "sudo with a playbook" "" as_deploy_account sudo -n /usr/bin/ansible-playbook "$here/host/install.yml"
+expect "the installed scripts have no playbook" test -z "$(find -H "$library_dir" -name '*.yml')"
 expect_refusal "sudo with a shell for the same script" "" as_deploy_account sudo -n /bin/bash "$host_program" list
 expect_refusal "sudo as another user" "" as_deploy_account sudo -n -u "$preview_user" "$host_program" list
 expect_refusal "sudo with a variable" "" as_deploy_account sudo -n "BASH_ENV=$marker/env" "$host_program" list
@@ -574,15 +643,17 @@ expect "the shared preview still answers" answers ""
 
 echo "== undo =="
 expect "the firewall is loaded" has_firewall
-sudo "$here/bootstrap-host.sh" undo
+play_well "$here" undo
 is_undone
 expect_refusal "a deploy after it" "Permission denied" "$here/run-on-host.sh" list
-sudo "$here/bootstrap-host.sh" undo
+play_well "$here" undo
 expect "a second undo changes nothing" answers ""
 
-sudo "$here/bootstrap-host.sh" install
+play_well "$here" install
 expect "the host can be prepared again" answers ""
 
+wait_for_guards
+expect "no playbook left a unit behind" test -z "$(systemctl list-units --all --no-legend 'whorlytail-preview-guard-*' 'whorlytail-preview-playbook-*')"
 expect "nothing of production changed" diff "$work/production" <(production_state)
 expect "no staging directory is left" test -z "$(find /tmp -maxdepth 1 -name 'whorlytail-preview-*' 2>/dev/null)"
 echo "pull request previews ok"

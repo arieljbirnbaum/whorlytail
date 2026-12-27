@@ -1,0 +1,15 @@
+# Takes server, server_port and server_changed.
+- name: "Start {{ server }}"
+  ansible.builtin.systemd_service:
+    name: "{{ server }}"
+    state: started
+  when: not server_changed and not ansible_check_mode
+
+- name: "Restart {{ server }}"
+  ansible.builtin.include_tasks: restart.yml
+  when: server_changed
+
+- name: "Wait for {{ server }}"
+  ansible.builtin.include_tasks: wait.yml
+  vars:
+    wait_must_succeed: true

@@ -1,0 +1,4 @@
+- name: Forget what the host was before
+  ansible.builtin.command:
+    argv: [/bin/bash, "{{ playbook_dir }}/snapshot.sh", drop]
+  changed_when: false

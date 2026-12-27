@@ -1,0 +1,84 @@
+# Takes key_text. No task prints it, in case it is not the public key that it should be.
+- name: Look up the deploy account
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ layout.deploy_user }}"
+    fail_key: false
+
+- name: Require it
+  ansible.builtin.assert:
+    that: ansible_facts.getent_passwd[layout.deploy_user] is not none
+    fail_msg: "user {{ layout.deploy_user }} does not exist; run install.yml first"
+    quiet: true
+
+- name: Check sshd
+  ansible.builtin.import_tasks: check-ssh.yml
+
+- name: Refuse a private key
+  ansible.builtin.assert:
+    that: "'PRIVATE' not in key_text"
+    fail_msg: that is a private key; it must not leave where it was made. Send the .pub file
+    quiet: true
+
+- name: Require one key
+  ansible.builtin.assert:
+    that:
+      - key_text | length > 0
+      - "'\n' not in key_text.removesuffix('\n')"
+    fail_msg: the file must have one public key on one line
+    quiet: true
+
+- name: Require one of the type that the workflows use, without options
+  ansible.builtin.assert:
+    that: key_text is match('ssh-ed25519 [A-Za-z0-9+/]+=*( .*)?\n?$')
+    fail_msg: the file must have one line that starts with ssh-ed25519
+    quiet: true
+
+- name: Have ssh-keygen check it
+  ansible.builtin.command:
+    argv: [ssh-keygen, -l, -f, "-"]
+    stdin: "ssh-ed25519 {{ key_text.split()[1] }}"
+  register: key_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Require that it does
+  ansible.builtin.assert:
+    that: key_check.rc == 0
+    fail_msg: ssh-keygen refuses the key
+    quiet: true
+
+- name: Look for accounts that accept it already
+  ansible.builtin.shell:
+    cmd: |
+      getent passwd | cut -d : -f 6 | sort -u | while IFS= read -r home; do
+        [ "$home" = "{{ layout.deploy_home }}" ] ||
+          find "$home/.ssh" -maxdepth 1 -name 'authorized_keys*' -type f -exec grep -Fl -e "$KEY" {} + 2>/dev/null
+      done
+      true
+  environment:
+    KEY: "{{ key_text.split()[1] }}"
+  register: other_key_files
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: Require one that is only for previews
+  ansible.builtin.assert:
+    that: other_key_files.stdout == ''
+    fail_msg: "{{ other_key_files.stdout_lines | join(', ') }} already accepts this key, for more than previews; make a new one"
+    quiet: true
+
+- name: Let only this key in, and only to the gateway
+  ansible.builtin.copy:
+    content: "restrict,command=\"{{ layout.library_dir }}/ssh-gateway.sh\" ssh-ed25519 {{ key_text.split()[1] }} {{ layout.deploy_user }}\n"
+    dest: "{{ layout.deploy_keys }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Say which key it is
+  ansible.builtin.debug:
+    msg: "only this key can log in to {{ layout.deploy_user }} now: {{ key_check.stdout }}"
