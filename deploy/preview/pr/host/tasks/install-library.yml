@@ -1,6 +1,6 @@
 - name: Compare the installed host scripts with this checkout
   ansible.builtin.shell:
-    cmd: . "{{ scripts }}/layout.sh" && library_digest "" "$library_dir"
+    cmd: set -o pipefail && . "{{ scripts }}/layout.sh" && library_digest "" "$library_dir"
     executable: /bin/bash
   register: installed_library
   changed_when: false
