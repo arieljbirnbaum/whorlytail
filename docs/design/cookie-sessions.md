@@ -74,7 +74,11 @@ Several exact origins may be listed (comma-separated in `WHORLYTAIL_ALLOWED_ORIG
 serves more than one site. Production and the preview stack each run their own API with their own
 allowed origin; see [deploy/preview/README.md](../../deploy/preview/README.md). Pull request
 previews share the preview API host under `/r/pr-<number>/`, so the proxy there gives the browser a
-`__Secure-` cookie for that path instead of `__Host-session`. Sibling hosts under
+`__Secure-` cookie for that path instead of `__Host-session`. That cookie is weaker: a sibling host
+under `ailurid.app` can set one of the same name for the whole domain, and so sign a visitor in to an
+account of its choice or sign them out. Pull request previews also share one site origin, so they do
+not protect their sessions from each other. Both are accepted for previews, which hold only sample
+data, and apply to nothing else. Sibling hosts under
 `ailurid.app` are same-site with that API, so the Origin check is what keeps hosts that are not
 listed out.
 

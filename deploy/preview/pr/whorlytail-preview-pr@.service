@@ -13,10 +13,24 @@ EnvironmentFile=/etc/whorlytail-preview/prs/pr-%i.env
 ExecStart=/srv/whorlytail-preview/prs/pr-%i/bin/whorlytail-server serve
 Restart=on-failure
 RestartSec=5
+Slice=whorlytail-preview-prs.slice
+
+# Every preview server runs as the same user. An instance has its own process namespace, so it
+# cannot signal the others, and it can only listen on the ports of pull request instances.
+PrivatePIDs=yes
+# The server is process 1 there, and the kernel drops a SIGTERM that such a process does not handle.
+KillSignal=SIGINT
+TimeoutStopSec=10
+SocketBindDeny=any
+SocketBindAllow=ipv4:tcp:18000-18999
+# Preview mail goes to the log, so an instance needs no other host. This does not keep it from
+# the other servers on this machine's loopback address.
+IPAddressDeny=any
+IPAddressAllow=localhost
 
 NoNewPrivileges=yes
 ProtectSystem=strict
-# Every preview server runs as the same user. An instance sees only its own directory in /srv.
+# An instance sees only its own directory in /srv.
 TemporaryFileSystem=/srv:ro
 BindReadOnlyPaths=/srv/whorlytail-preview/prs/pr-%i
 BindPaths=/srv/whorlytail-preview/prs/pr-%i/data

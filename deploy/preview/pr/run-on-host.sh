@@ -4,6 +4,7 @@
 #   deploy/preview/pr/run-on-host.sh deploy PR_NUMBER ARTIFACT_DIR CONFIG
 #   deploy/preview/pr/run-on-host.sh remove PR_NUMBER
 #   deploy/preview/pr/run-on-host.sh list
+#   deploy/preview/pr/run-on-host.sh issue-invite PR_NUMBER           (a secret, on stdout)
 #   deploy/preview/pr/run-on-host.sh store-demo-password PR_NUMBER    (password on stdin)
 #   deploy/preview/pr/run-on-host.sh store-site PR_NUMBER             (tar.gz on stdin)
 #   deploy/preview/pr/run-on-host.sh collect-sites                    (tar on stdout)
@@ -19,7 +20,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/layout.sh"
 
 if [ "$#" -lt 1 ]; then
-  echo "usage: run-on-host.sh deploy PR_NUMBER shared | deploy PR_NUMBER ARTIFACT_DIR CONFIG | remove PR_NUMBER | list | store-demo-password PR_NUMBER | store-site PR_NUMBER | collect-sites | list-sites" >&2
+  echo "usage: run-on-host.sh deploy PR_NUMBER shared | deploy PR_NUMBER ARTIFACT_DIR CONFIG | remove PR_NUMBER | list | issue-invite PR_NUMBER | store-demo-password PR_NUMBER | store-site PR_NUMBER | collect-sites | list-sites" >&2
   exit 2
 fi
 case $1 in
@@ -53,8 +54,9 @@ if [ "$1" = "deploy" ] && [ "$#" -eq 4 ]; then
   cp "$config" "$stage/config.yaml"
 fi
 
+# A cancelled job leaves its directory behind, so each call also clears those of past days.
 # shellcheck disable=SC2016 # the host expands these
-unpack='directory=$(mktemp -d /tmp/whorlytail-preview-pr.XXXXXX) && tar -C "$directory" -xzf - && printf "%s\n" "$directory"'
+unpack='find /tmp -maxdepth 1 -name "whorlytail-preview-pr.*" -user "$(id -u)" -mmin +1440 -exec rm -rf {} + ; directory=$(mktemp -d /tmp/whorlytail-preview-pr.XXXXXX) && tar -C "$directory" -xzf - && printf "%s\n" "$directory"'
 remote_dir=$(tar -C "$stage" -czf - . | preview_ssh "$unpack")
 case $remote_dir in
   /tmp/whorlytail-preview-pr.*) ;;

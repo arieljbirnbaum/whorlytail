@@ -4,6 +4,7 @@
 #   instance-on-host.sh deploy PR_NUMBER BINARY SHA256 CONFIG
 #   instance-on-host.sh remove PR_NUMBER
 #   instance-on-host.sh list                             (every PR_NUMBER with an instance or a site)
+#   instance-on-host.sh issue-invite PR_NUMBER           (the invite code on stdout)
 #   instance-on-host.sh store-demo-password PR_NUMBER    (password on stdin)
 #   instance-on-host.sh store-site PR_NUMBER             (the built client as tar.gz on stdin)
 #   instance-on-host.sh collect-sites                    (a tar of every stored tar.gz on stdout)
@@ -21,7 +22,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 ready_attempts=60
 
 usage() {
-  echo "usage: instance-on-host.sh deploy PR_NUMBER shared | deploy PR_NUMBER BINARY SHA256 CONFIG | remove PR_NUMBER | list | store-demo-password PR_NUMBER | store-site PR_NUMBER | collect-sites | list-sites" >&2
+  echo "usage: instance-on-host.sh deploy PR_NUMBER shared | deploy PR_NUMBER BINARY SHA256 CONFIG | remove PR_NUMBER | list | issue-invite PR_NUMBER | store-demo-password PR_NUMBER | store-site PR_NUMBER | collect-sites | list-sites" >&2
   exit 2
 }
 
@@ -32,40 +33,39 @@ fail() {
 
 require_bootstrapped_host() {
   local name
-  for name in nginx.conf pull-request-route.conf; do
+  for name in "${proxy_files[@]}"; do
     cmp -s "$here/$name" "$proxy_dir/$name" ||
       fail "$proxy_dir/$name is missing or out of date; run deploy/preview/pr/bootstrap-host.sh on this host"
   done
-  for name in "$proxy_service" "$instance_unit"; do
-    cmp -s "$here/$name" "/etc/systemd/system/$name" ||
-      fail "/etc/systemd/system/$name is missing or out of date; run deploy/preview/pr/bootstrap-host.sh on this host"
+  for name in "${unit_files[@]}"; do
+    cmp -s "$here/$name" "$unit_dir/$name" ||
+      fail "$unit_dir/$name is missing or out of date; run deploy/preview/pr/bootstrap-host.sh on this host"
   done
   systemctl is-active --quiet "$proxy_service" ||
     fail "$proxy_service is not running; run deploy/preview/pr/bootstrap-host.sh on this host"
 }
 
+# Reloads even when the file is already gone: an earlier attempt may have failed in between, and
+# then the proxy still has the route.
 remove_route() {
-  local route
-  route=$(instance_route "$1")
-  [ -e "$route" ] || return 0
-  rm -f "$route"
-  systemctl try-reload-or-restart "$proxy_service"
+  rm -f "$(instance_route "$1")" &&
+    systemctl try-reload-or-restart "$proxy_service"
 }
 
 stop_instance() {
   local service
   service=$(instance_service "$1")
-  systemctl disable --quiet --now "$service"
+  systemctl disable --quiet --now "$service" || return 1
   systemctl reset-failed "$service" 2>/dev/null || true
 }
 
 remove_instance() {
   # A host that was never prepared has no template unit, and so nothing to remove.
-  [ -e "/etc/systemd/system/$instance_unit" ] || return 0
-  remove_route "$1"
-  stop_instance "$1"
-  rm -rf "$(instance_dir "$1")"
-  rm -f "$(instance_env "$1")" "$(instance_password "$1")"
+  [ -e "$unit_dir/$instance_unit" ] || return 0
+  remove_route "$1" &&
+    stop_instance "$1" &&
+    rm -rf "$(instance_dir "$1")" &&
+    rm -f "$(instance_env "$1")" "$(instance_password "$1")"
 }
 
 wait_until_ready() {
@@ -84,12 +84,16 @@ wait_until_ready() {
   return 1
 }
 
+# Runs when a deploy ends early for any reason, also a signal. A half-made instance would keep
+# one of the slots.
 abandon_deploy() {
   local pr_number=$1
-  local reason=$2
+  if remove_instance "$pr_number"; then
+    echo "instance-on-host.sh: pull request $pr_number has no preview API now" >&2
+  else
+    echo "instance-on-host.sh: pull request $pr_number is only partly removed; run remove $pr_number" >&2
+  fi
   journalctl --no-pager --lines=20 --unit "$(instance_service "$pr_number")" >&2 || true
-  remove_instance "$pr_number"
-  fail "$reason; pull request $pr_number has no preview API now"
 }
 
 deploy_instance() {
@@ -109,13 +113,13 @@ deploy_instance() {
   require_free_slot "$pr_number" "$instance_env_dir"
   [ -f "$binary" ] || fail "$binary is missing; nothing was installed"
   [ -f "$config" ] || fail "$config is missing; nothing was installed"
-  stop_instance "$pr_number"
-  if [ -n "$(ss -Hltn "sport = :$port")" ]; then
+  if ! systemctl is-active --quiet "$service" && [ -n "$(ss -Hltn "sport = :$port")" ]; then
     fail "port $port is in use by something other than pull request $pr_number; nothing was installed"
   fi
 
-  rm -rf "$directory"
-  rm -f "$(instance_password "$pr_number")"
+  # shellcheck disable=SC2064 # the number is fixed now; the function's variables are gone then
+  trap "abandon_deploy $pr_number" EXIT
+  remove_instance "$pr_number"
   install -o root -g root -m 0600 /dev/null "$env_file"
   render_instance_env "$pr_number" "$shared_env" >"$env_file"
   install -d -o root -g "$preview_user" -m 0750 "$directory" "$directory/bin"
@@ -123,27 +127,39 @@ deploy_instance() {
   install -o root -g root -m 0755 "$binary" "$(instance_binary "$pr_number")"
   install -o root -g "$preview_user" -m 0640 "$config" "$directory/config.yaml"
 
-  systemctl enable --quiet --now "$service" || abandon_deploy "$pr_number" "$service did not start"
-  wait_until_ready "$pr_number" || abandon_deploy "$pr_number" "$service did not answer on port $port"
+  systemctl enable --quiet --now "$service" || fail "$service did not start"
+  wait_until_ready "$pr_number" || fail "$service did not answer on port $port"
 
   render_route "$pr_number" >"$(instance_route "$pr_number")"
-  systemctl reload "$proxy_service" || abandon_deploy "$pr_number" "the proxy refused the route"
+  systemctl reload "$proxy_service" || fail "the proxy refused the route"
+  trap - EXIT
   echo "pull request $pr_number answers at /r/pr-$pr_number/ from port $port"
 }
 
-store_site() {
-  local site
-  local incoming
-  site=$(instance_site "$1")
-  incoming=$site.incoming
-  [ -e "$(instance_env "$1")" ] || fail "pull request $1 has no instance"
-  install -o root -g root -m 0600 /dev/null "$incoming"
+# The binary is the pull request's own code, so it runs confined as its server does.
+issue_invite() {
+  local pr_number=$1
+  local setting
+  local -a properties=()
+  while IFS= read -r setting; do
+    properties+=(--property "$setting")
+  done < <(instance_sandbox "$pr_number" "$unit_dir/$instance_unit")
+  systemd-run --quiet --wait --pipe --collect "${properties[@]}" -- \
+    "$(instance_binary "$pr_number")" issue-invite </dev/null
+}
+
+# Reads the upload before the caller takes the lock, so that a slow one holds up nobody else.
+receive_site() {
+  install -d -o root -g root -m 0700 "$sites_dir"
+  incoming=$(mktemp "$sites_dir/incoming.XXXXXX")
+  trap 'rm -f "$incoming"' EXIT
   cat >"$incoming"
-  if ! tar -tzf "$incoming" >/dev/null; then
-    rm -f "$incoming"
+  tar -tzf "$incoming" >/dev/null ||
     fail "the site of pull request $1 is not a complete tar.gz; the stored one is unchanged"
-  fi
-  mv "$incoming" "$site"
+}
+
+require_instance() {
+  [ -e "$(instance_env "$1")" ] || fail "pull request $1 has no instance"
 }
 
 # Prints the file names, so that a host with no stored site gives an empty list.
@@ -160,9 +176,17 @@ fi
 command=$1
 shift
 
-# One change at a time: the slots, the ports and the proxy are shared by every pull request.
-exec 9>/run/lock/whorlytail-preview-prs.lock
-flock -w 600 9 || fail "another pull request instance is still being changed"
+case $command:$# in
+  store-site:1)
+    require_pr_number "$1"
+    receive_site "$1"
+    ;;
+  store-demo-password:1)
+    require_pr_number "$1"
+    password=$(cat)
+    ;;
+esac
+take_host_lock
 
 case $command:$# in
   deploy:2)
@@ -192,15 +216,19 @@ case $command:$# in
       stored_sites | sed 's/^pr-//; s/[.]tar[.]gz$//'
     } | sort -nu
     ;;
-  store-demo-password:1)
+  issue-invite:1)
     require_pr_number "$1"
-    [ -e "$(instance_env "$1")" ] || fail "pull request $1 has no instance"
+    require_instance "$1"
+    issue_invite "$1"
+    ;;
+  store-demo-password:1)
+    require_instance "$1"
     install -o root -g root -m 0600 /dev/null "$(instance_password "$1")"
-    cat >"$(instance_password "$1")"
+    printf '%s\n' "$password" >"$(instance_password "$1")"
     ;;
   store-site:1)
-    require_pr_number "$1"
-    store_site "$1"
+    require_instance "$1"
+    mv "$incoming" "$(instance_site "$1")"
     ;;
   collect-sites:0)
     [ -d "$sites_dir" ] || install -d -o root -g root -m 0700 "$sites_dir"

@@ -97,6 +97,11 @@ must_fail "verify-cookie-localhost without args" \
   python3 deploy/preview/verify-cookie-localhost.py
 
 must_fail "seed-demo-on-host without args" deploy/preview/seed-demo-on-host.sh
+for refused in "" "invite" "invite\n" "invite\npassword\nthird\n"; do
+  # shellcheck disable=SC2059 # the line ends are part of each case
+  printf "$refused" | must_fail "seed-demo-on-host with stdin '$refused'" \
+    deploy/preview/seed-demo-on-host.sh http://127.0.0.1:1 whorlytail-preview.ailurid.app demo Europe/Berlin
+done
 
 must_fail "ci-verify without args" deploy/preview/ci-verify.sh
 must_fail "pr-comment without args" deploy/preview/pr-comment.sh

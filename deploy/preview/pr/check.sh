@@ -96,11 +96,24 @@ must_have_line "$instance_unit" "ExecStart=$(instance_binary %i) serve"
 must_have_line "$instance_unit" "BindReadOnlyPaths=$(instance_dir %i)"
 must_have_line "$instance_unit" "BindPaths=$(instance_dir %i)/data"
 must_have_line "$instance_unit" "ReadWritePaths=$(instance_dir %i)/data"
+must_have_line "$instance_unit" "Slice=$instance_slice"
+must_have_line "$instance_unit" \
+  "SocketBindAllow=ipv4:tcp:$first_instance_port-$((first_instance_port + instance_port_count - 1))"
 must_have_line "$proxy_service" "ExecStart=/usr/sbin/nginx -e stderr -c $proxy_dir/nginx.conf"
 must_have_line "$proxy_service" "ExecReload=/usr/sbin/nginx -t -q -e stderr -c $proxy_dir/nginx.conf"
 must_have_line nginx.conf "listen 127.0.0.1:$public_port;"
 must_have_line nginx.conf "proxy_pass http://127.0.0.1:$shared_port;"
 must_have_line nginx.conf "include $routes_dir/pr-*.conf;"
+
+sandbox=$(instance_sandbox 7 "$root/deploy/preview/pr/$instance_unit")
+for setting in "User=$preview_user" "EnvironmentFile=$(instance_env 7)" "TemporaryFileSystem=/srv:ro" \
+  "BindPaths=$(instance_dir 7)/data" PrivatePIDs=yes NoNewPrivileges=yes 'SystemCallFilter=~@privileged' UMask=0077; do
+  if ! grep -Fqx -- "$setting" <<<"$sandbox"; then
+    echo "check.sh: a command beside the server runs without '$setting'" >&2
+    exit 1
+  fi
+done
+must_equal "what such a command leaves out" "" "$(grep -E '^(Type|Exec|Restart|WantedBy)|%' <<<"$sandbox")"
 
 # From here on, a copy of the scripts runs with stand-ins for the host, GitHub and Cloudflare.
 mkdir "$work/deploy" "$work/bin" "$work/host"
@@ -115,7 +128,10 @@ set -euo pipefail
 cd "$CHECK_WORK/host"
 case $1 in
   list) printf '%s\n' 3 4 ;;
-  remove) echo "$2" >>"$CHECK_WORK/removed" ;;
+  remove)
+    echo "$2" >>"$CHECK_WORK/removed"
+    echo removed=true
+    ;;
   collect-sites) find . -name 'pr-*.tar.gz' -printf '%f\n' | tar -cf - --files-from=- ;;
   list-sites) find . -name 'pr-*.tar.gz' -printf '%f\n' | xargs -r sha256sum ;;
   *) exit 2 ;;
@@ -131,8 +147,10 @@ esac
 STUB
 chmod +x "$work/bin/gh"
 
-"$copy/remove-closed.sh" owner/name
+must_equal "the report of a removal" removed=true "$("$copy/remove-closed.sh" owner/name)"
 must_equal "the closed pull requests" 4 "$(cat "$work/removed")"
+sed -i 's/echo closed/echo open/' "$work/bin/gh"
+must_equal "the report without a removal" removed=false "$("$copy/remove-closed.sh" owner/name)"
 must_fail "a repository that GitHub does not answer for" "$copy/remove-closed.sh" other/name
 
 store_client() {
@@ -204,6 +222,7 @@ must_fail "a missing key" "$with_ssh" true
 must_fail "seed-instance without args" "$root/deploy/preview/pr/seed-instance.sh"
 must_fail "seed-instance with a short DEMO_PASSWORD" \
   env DEMO_PASSWORD=short "$root/deploy/preview/pr/seed-instance.sh" 7 preview.test demo Europe/Berlin
+must_fail "bootstrap-host without args" "$root/deploy/preview/pr/bootstrap-host.sh"
 must_fail "run-on-host without args" "$root/deploy/preview/pr/run-on-host.sh"
 must_fail "check-live outside CI" env -u CI "$root/deploy/preview/pr/check-live.sh" /bin/true
 echo "pull request preview scripts ok"

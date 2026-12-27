@@ -20,7 +20,11 @@ root=$(cd "$here/../../.." && pwd)
 . "$here/layout.sh"
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+cleanup() {
+  jobs -p | xargs -r kill 2>/dev/null || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
 
 expect() {
   local label=$1
@@ -57,7 +61,36 @@ answers() {
 }
 
 is_missing() {
-  [ "$(status_of "$1")" = "404" ]
+  has_status "$1" 404
+}
+
+has_status() {
+  [ "$(status_of "$1")" = "$2" ]
+}
+
+unit_state() {
+  systemctl show --property "$1" --value "$2"
+}
+
+# Runs a shell command before each start of the shared preview.
+before_shared_start() {
+  sudo mkdir -p "/run/systemd/system/$shared_service.d"
+  printf '[Service]\nExecStartPre=/bin/sh -c "%s"\n' "$1" |
+    sudo tee "/run/systemd/system/$shared_service.d/check.conf" >/dev/null
+  sudo systemctl daemon-reload
+}
+
+start_shared_as_before() {
+  sudo rm -r "/run/systemd/system/$shared_service.d"
+  sudo systemctl daemon-reload
+}
+
+# Lists the request bodies that the proxy keeps in files. Those would be in the host's memory.
+stored_bodies() {
+  local pid
+  for pid in $(pgrep -f 'nginx: worker process'); do
+    sudo find "/proc/$pid/fd" -lname '*/client-body/*'
+  done
 }
 
 absent() {
@@ -106,10 +139,36 @@ expect "removing nothing works" test "$("$here/run-on-host.sh" remove 7)" = "rem
 "$here/run-on-host.sh" collect-sites >"$work/none.tar"
 expect "no client is stored" test -z "$(tar -tf "$work/none.tar")"
 
-echo "== the bootstrap, twice =="
-sudo "$here/bootstrap-host.sh"
+echo "== the bootstrap: a dry run, a failure, an interruption, and twice for real =="
+expect "the dry run finds the host ready" test "$(sudo "$here/bootstrap-host.sh" check | tail -n 1)" = "this host is ready for install"
+expect "the dry run changed nothing" absent "$proxy_dir"
+# shellcheck disable=SC2016 # systemd expands it
+before_shared_start 'test ${WHORLYTAIL_PORT} != '"$shared_port"
+expect_refusal "a shared preview that does not start on its new port" "back on port $public_port" \
+  sudo "$here/bootstrap-host.sh" install
+expect "the shared preview answers after the failure" answers ""
+# shellcheck disable=SC2016
+before_shared_start 'test ${WHORLYTAIL_PORT} = '"$public_port"' || sleep 20'
+(sudo "$here/bootstrap-host.sh" install 2>&1 | cat >"$work/interrupted"; exit "${PIPESTATUS[0]}") &
+interrupted=$!
+for _ in $(seq 1 100); do
+  [ "$(unit_state SubState "$shared_service")" != "start-pre" ] || break
+  sleep 0.1
+done
+expect "the cutover is under way" test "$(unit_state SubState "$shared_service")" = "start-pre"
+sudo pkill -TERM -f "^bash $here/bootstrap-host.sh install"
+if wait "$interrupted"; then
+  echo "check-live.sh: an interrupted bootstrap reported success" >&2
+  exit 1
+fi
+expect "the shared preview answers after the interruption" answers ""
+start_shared_as_before
+sudo "$here/bootstrap-host.sh" install
 expect "the shared preview answers behind the proxy" answers ""
-sudo "$here/bootstrap-host.sh"
+sudo systemctl stop "$proxy_service" "$shared_service"
+sudo "$here/bootstrap-host.sh" install
+expect "a second bootstrap recovers a stopped preview" answers ""
+sudo "$here/bootstrap-host.sh" install
 expect "the shared preview answers after a second bootstrap" answers ""
 expect "nothing listens on port 80 for nginx" test -z "$(sudo ss -Hltnp 'sport = :80' | grep nginx || true)"
 
@@ -118,6 +177,8 @@ echo "== one pull request with the shared binary and one with its own =="
 "$here/run-on-host.sh" deploy 8 "$work/artifact" "$root/deploy/preview/config.yaml"
 expect "pull request 7 answers" answers /r/pr-7
 expect "pull request 8 answers" answers /r/pr-8
+expect "an instance stops without waiting for its timeout" timeout 5 sudo systemctl stop "$(instance_service 7)"
+sudo systemctl start "$(instance_service 7)"
 DEMO_PASSWORD=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
 export DEMO_PASSWORD
 for pr_number in 7 8; do
@@ -126,13 +187,51 @@ for pr_number in 7 8; do
 done
 printf '%s\n' "$DEMO_PASSWORD" | python3 "$here/check-live.py" "$public_port" "$site_origin" 7 8
 unset DEMO_PASSWORD
+exec 8<>"/dev/tcp/127.0.0.1/$public_port"
+printf 'POST /rpc HTTP/1.1\r\nHost: preview-api.test\r\nContent-Length: 900000\r\n\r\n' >&8
+head -c 500000 /dev/zero >&8
+sleep 1
+expect "the proxy does not store an unfinished upload" test -z "$(stored_bodies)"
+exec 8>&-
+
+echo "== a bootstrap that brings a broken proxy =="
+cp -R "$root/deploy" "$work/broken-deploy"
+sed -i 's,^ExecStart=.*,ExecStart=/bin/false,' "$work/broken-deploy/preview/pr/$proxy_service"
+expect_refusal "a proxy that does not start" "previous proxy config and units are running again" \
+  sudo "$work/broken-deploy/preview/pr/bootstrap-host.sh" install
+expect "pull request 7 answers through the previous proxy" answers /r/pr-7
+expect "the shared preview answers through it" answers ""
 
 echo "== what one instance can reach =="
 instance_pid=$(systemctl show --property MainPID --value "$(instance_service 7)")
 expect "it sees its own data" sudo test -e "/proc/$instance_pid/root$(instance_dir 7)/data/accounts.sqlite"
 expect "it does not see another pull request" absent "/proc/$instance_pid/root$(instance_dir 8)"
 expect "it does not see the shared preview" absent "/proc/$instance_pid/root$preview_root/data"
-expect "it has the memory limit" test "$(systemctl show --property MemoryMax --value "$(instance_service 7)")" = "$((512 * 1024 * 1024))"
+expect "it has the memory limit" test "$(unit_state MemoryMax "$(instance_service 7)")" = "$((512 * 1024 * 1024))"
+expect "all instances share one limit" test "$(unit_state Slice "$(instance_service 7)") $(unit_state MemoryMax "$instance_slice")" = "$instance_slice $((2 * 1024 * 1024 * 1024))"
+
+mkdir "$work/probe"
+cp "$here/check-live-probe.py" "$work/probe/whorlytail-server"
+(cd "$work/probe" && sha256sum whorlytail-server >whorlytail-server.sha256)
+other_address=$(hostname -I | cut -d ' ' -f 1)
+python3 -m http.server --bind "$other_address" 18999 >/dev/null 2>&1 &
+other_host=$!
+echo "# probe=$other_address:18999 signal=$instance_pid" >"$work/probe.yaml"
+"$here/run-on-host.sh" deploy 9 "$work/probe" "$work/probe.yaml"
+curl -s "http://127.0.0.1:$public_port/r/pr-9/" >"$work/reach-server"
+"$here/run-on-host.sh" issue-invite 9 >"$work/reach-invite"
+kill "$other_host"
+for command in server invite; do
+  expect "the $command sees no other pull request" grep -qx "directories=pr-9" "$work/reach-$command"
+  expect "the $command does not see the shared preview" grep -qx "shared=no" "$work/reach-$command"
+  expect "the $command cannot signal another server" grep -qx "signal=no" "$work/reach-$command"
+  # A container cannot attach the socket filters that these two settings need.
+  if ! systemd-detect-virt --quiet --container; then
+    expect "the $command cannot listen on the shared port" grep -qx "listen=no" "$work/reach-$command"
+    expect "the $command cannot reach another host" grep -qx "connect=no" "$work/reach-$command"
+  fi
+done
+"$here/run-on-host.sh" remove 9 >/dev/null
 
 echo "== stored clients =="
 mkdir "$work/client"
@@ -164,7 +263,24 @@ cp "$work/broken-server" "$work/broken/whorlytail-server"
 expect_refusal "a binary that does not start" "did not answer" \
   "$here/run-on-host.sh" deploy 10 "$work/broken" "$root/deploy/preview/config.yaml"
 expect "nothing of it is left" absent "$(instance_dir 10)"
+expect "nor its settings" absent "$(instance_env 10)"
 expect "the other pull requests still answer" answers /r/pr-8
+sudo mv "$shared_env" "$shared_env.away"
+expect_refusal "a deploy that fails halfway" "has no preview API now" "$here/run-on-host.sh" deploy 10 shared
+sudo mv "$shared_env.away" "$shared_env"
+expect "nothing of that one is left" absent "$(instance_env 10)"
+sudo install -d -m 0755 "$routes_dir/pr-0.conf"
+expect_refusal "a removal while the proxy refuses its config" "$proxy_service" "$here/run-on-host.sh" remove 8
+expect "the instance is kept for another attempt" sudo test -e "$(instance_dir 8)/data/accounts.sqlite"
+sudo rmdir "$routes_dir/pr-0.conf"
+expect "the next attempt removes it" test "$("$here/run-on-host.sh" remove 8)" = "removed=true"
+expect "and its route" is_missing /r/pr-8
+"$here/run-on-host.sh" deploy 8 shared
+(sleep 8 | "$here/run-on-host.sh" store-site 8) >/dev/null 2>&1 &
+slow_upload=$!
+sleep 2
+expect "a slow upload does not hold up the others" timeout 5 "$here/run-on-host.sh" list
+wait "$slow_upload" || true
 for pr_number in 11 12 13 14 15 16; do
   "$here/run-on-host.sh" deploy "$pr_number" shared
 done
@@ -182,9 +298,20 @@ expect "its unit is disabled" test "$(systemctl is-enabled "$(instance_service 7
 expect "removing it again works" test "$("$here/run-on-host.sh" remove 7)" = "removed=false"
 expect "pull request 8 still answers" answers /r/pr-8
 expect "the shared preview still answers" answers ""
-for pr_number in $("$here/run-on-host.sh" list); do
-  "$here/run-on-host.sh" remove "$pr_number" >/dev/null
-done
+
+echo "== undo =="
+sudo "$here/bootstrap-host.sh" undo
+expect "the shared preview answers without the proxy" answers ""
+expect "it has its first settings" sudo grep -qx "WHORLYTAIL_PORT=$public_port" "$shared_env"
 expect "no pull request is left" test -z "$("$here/run-on-host.sh" list)"
+for path in "$proxy_dir" "$instances_dir" "$instance_env_dir" "$sites_dir" "${unit_files[@]/#/$unit_dir/}"; do
+  expect "$path is gone" absent "$path"
+done
+expect "no instance is running" test -z "$(systemctl list-units --all --no-legend 'whorlytail-preview-pr@*')"
+expect "nginx.service is not masked" test "$(systemctl is-enabled nginx.service 2>/dev/null || true)" != "masked"
+sudo "$here/bootstrap-host.sh" undo
+expect "a second undo changes nothing" answers ""
+sudo "$here/bootstrap-host.sh" install
+expect "the host can be prepared again" answers ""
 expect "no staging directory is left" test -z "$(find /tmp -maxdepth 1 -name 'whorlytail-preview-*' 2>/dev/null)"
 echo "pull request previews ok"

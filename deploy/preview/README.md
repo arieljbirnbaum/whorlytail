@@ -40,7 +40,9 @@ A Pages upload replaces the whole preview site. The preview host therefore keeps
 the built client of every open pull request, and each upload contains all of them.
 Two uploads may overlap: when the stored clients changed during an upload, it
 uploads again. A manually published branch is not stored, so it stays only until
-the next upload. Production Pages (`whorlytail.ailurid.app`) and the `production`
+the next upload. When an upload was cancelled or failed, the site may lack a page or
+still have one of a closed pull request. Any later upload corrects that; to start one, rerun
+the failed workflow run. Production Pages (`whorlytail.ailurid.app`) and the `production`
 tag stay unchanged.
 
 The shared preview API uses its own accounts database and tenants directory. It does not
@@ -55,15 +57,17 @@ requires `WHORLYTAIL_SMTP_PASSWORD` and never embeds production reset links.
 [CI](../../.github/workflows/ci.yml) completes. The job starts only when that
 run's conclusion is `success`, the triggering event is `pull_request`, and
 `head_repository.full_name` equals this repository. Fork pull requests never
-enter the job and never receive `preview` environment secrets. A pull request gets
+enter the job and never receive `preview` environment secrets, and neither do pull
+requests that Dependabot starts. A pull request gets
 a preview when it changes `web/`, `server/`, `deploy/`, or a server path from the
 list below. Markdown does not count. Any other pull request deploys and publishes
 nothing.
 
 The workflow file that handles `workflow_run` is the copy on the default branch.
 Scripts that SSH, seed, or publish therefore come from the default-branch
-checkout. The web client is built from the pull request head SHA
-(`github.event.workflow_run.head_sha`). When that head has no `web/package.json`,
+checkout. The job holds the preview secrets, so it runs none of the pull request's code:
+the CI run that just passed built the web client in its preview client job, which has no
+secrets, and uploaded it as an artifact. When that head has no `web/package.json`,
 the job publishes nothing. After a successful publish the workflow
 posts or updates one sticky comment marked `<!-- whorlytail-preview -->` with
 the site URL, the API URL, the deployed commit, and a demo-account dataset note.
@@ -87,9 +91,10 @@ edit its own migrations. That also ends the sessions of the previous push.
 
 [Close pull request preview](../../.github/workflows/close-pr-preview.yml) runs when
 a same-repo pull request closes. It removes the instance, its route, its data and its
-stored client, then publishes the site without it. GitHub does not start that workflow
-for a pull request with merge conflicts, so each preview run first removes whatever
-belongs to pull requests that are no longer open.
+stored client, then publishes the site without it. It uses `pull_request_target`, so a
+pull request cannot change what it does, and it checks out only the default branch. GitHub
+may cancel it when another run for the same branch is waiting, so each preview run also
+removes whatever belongs to pull requests that are no longer open.
 
 The job refuses unless the newest `pull_request` or `workflow_dispatch` CI run
 of that exact commit succeeded (`deploy/preview-green-checks-run.sh`). A push CI
@@ -138,7 +143,10 @@ shared preview API.
 | Its built client | `/srv/whorlytail-preview/sites/pr-N.tar.gz` |
 
 The unit has the hardening of the server's own unit and `MemoryMax=512M`. An instance sees only
-its own directory under `/srv`. At most 8 pull requests have an instance. A ninth deploy fails
+its own directory under `/srv` and only its own processes, can listen only on ports 18000 to 18999,
+and can connect only to loopback addresses. `whorlytail-preview-prs.slice` limits all instances
+together to 2 GB of memory and one CPU. Inviting the demo account runs the pull request's binary
+too, under the same restrictions. At most 8 pull requests have an instance. A ninth deploy fails
 and names the ones that do, and so does one whose port another pull request already has.
 
 The proxy removes `/r/pr-N` from the path and passes `Host`, `Origin`, `CF-Connecting-IP`,
@@ -147,6 +155,17 @@ accept `__Host-session` only with `Path=/`, which every pull request would share
 gets `__Secure-whorlytail-pr-session` with `Path=/r/pr-N/`, and the server still receives
 `__Host-session`. No other cookie reaches the server.
 
+### What is not isolated
+
+All previews of this repository's pull requests are one trust domain. Do not preview a branch whose
+code you would not run beside the others:
+
+- Every page has the origin `https://whorlytail-preview.ailurid.app`. A script in one preview can read
+  the browser storage of another and send requests to its API with the visitor's session.
+- Every instance runs as `whorlytail-preview` and can connect to the other servers on the host's
+  loopback address, production's included. It has no credentials for them.
+- Nothing limits how much an instance writes to `/srv`.
+
 ### Prepare the host
 
 Run this once as root on the host, from a checkout of this repository, and again whenever
@@ -154,13 +173,31 @@ Run this once as root on the host, from a checkout of this repository, and again
 refuses when the host's copies differ.
 
 ```sh
-sudo deploy/preview/pr/bootstrap-host.sh
+sudo deploy/preview/pr/bootstrap-host.sh check
+sudo deploy/preview/pr/bootstrap-host.sh install
 ```
 
-It installs nginx from Ubuntu's packages with the packaged `nginx.service` masked, moves the
-shared preview server from port 8711 to 8712, and starts the proxy on 8711. The Cloudflare tunnel
-keeps its ingress. The preview API is away for a few seconds during the first run. If the proxy does
-not reach the shared preview, the script moves it back to 8711. Production is not touched.
+`check` changes nothing. It prints the state of the services, free memory and disk, and the packages
+that `install` would add, or why the host is not ready. Do not run Deploy preview server during an
+`install`; pull request previews wait for it.
+
+`install` installs nginx from Ubuntu's packages with the packaged `nginx.service` masked, moves the
+shared preview server from port 8711 to 8712, and starts the proxy on 8711. It refuses when apt would
+upgrade or remove another package. The Cloudflare tunnel keeps its ingress. The preview API is away
+for a few seconds during the first run. When a step fails or the script is interrupted, it puts back
+what was running: the previous proxy, or the shared preview on 8711. Production is not touched.
+After a loss of power, run `install` again.
+
+To take all of it back:
+
+```sh
+sudo deploy/preview/pr/bootstrap-host.sh undo
+```
+
+`undo` removes every pull request instance and stored client, returns the shared preview to 8711, and
+removes the proxy, the units and the packages that `install` added. It stops at the first instance it
+cannot remove, before it changes the shared preview. Disable the Preview pull request workflow first,
+because its next run would fail.
 
 ### Deploy or remove one by hand
 
@@ -257,6 +294,11 @@ Optional secret `DEMO_PASSWORD` is the stable preview login for `demo`.
 `SERVER_GLIBC` stays a repository variable, shared with production. The preview
 service user must not be able to read production data or `/etc/whorlytail/server.env`.
 
+Limit the environment's deployment branches to `master`. Without that limit, a workflow file on any
+branch of this repository can ask for these secrets, and `SSH_USER` can use `sudo` on the host that
+also runs production. The automatic workflows run on `master` and keep working. The dispatched ones
+then accept only `master`.
+
 ## Cloudflare and DNS (operator)
 
 These steps change live DNS and Pages. Do them only with explicit approval.
@@ -283,8 +325,8 @@ not touch production paths unless the environment points there by mistake.
 | `classify-preview-paths.sh` | Print whether a pull request gets a preview. |
 | `classify-server-paths.sh` | Print whether a pull request diff changes the server. |
 | `with-ssh.sh` | Run one command with the SSH key in a temporary file. |
-| `pr/bootstrap-host.sh` | Prepare the host for pull request instances. Runs on the host as root. |
-| `pr/run-on-host.sh` | Deploy, remove, or list pull request instances, and store or collect built clients. |
+| `pr/bootstrap-host.sh` | Check or prepare the host for pull request instances, or undo that. Runs on the host as root. |
+| `pr/run-on-host.sh` | Deploy, remove, list, or invite to pull request instances, and store or collect built clients. |
 | `pr/seed-instance.sh` | Create `demo` with the sample data on one pull request's instance. |
 | `pr/remove-closed.sh` | Remove the instances and stored clients of pull requests that are not open. |
 | `pr/publish-sites.sh` | Upload the preview site with every stored client. |
@@ -292,7 +334,7 @@ not touch production paths unless the environment points there by mistake.
 | `issue-invite.sh` | SSH to the host, run `whorlytail-server issue-invite` as the preview service user, print one invite code. |
 | `seed-fixtures.py` | Sign up with `deliverSessionAs: "token"` and load the year-scale demo dataset. Accepts `https://…` or on-host `http://127.0.0.1[:port]`. |
 | `seed-demo.sh` | `issue-invite.sh` plus local `seed-fixtures.py` against a public API origin. Password on stdin; invite is not printed. |
-| `seed-demo-on-host.sh` | `issue-invite.sh`, then run `seed-fixtures.py` on the host against a loopback API. |
+| `seed-demo-on-host.sh` | Run `seed-fixtures.py` on the host against a loopback API. Invite and password on stdin. |
 | `delete-account.sh` | SSH `delete-account USERNAME --confirm` on the preview service. |
 | `verify-cookie-localhost.py` | Cookie log-in wire proof against loopback (`deliverSessionAs: "cookie"`, `__Host-session`, authenticated `/query`). Password on stdin. |
 | `verify-cookie-login.mjs` | Playwright cookie log-in against a live site/API (for agents that can pass Cloudflare). Password on stdin; writes screenshots. |

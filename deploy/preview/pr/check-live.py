@@ -140,6 +140,8 @@ def main(argv: list[str]) -> None:
         "a __Host-session cookie is not passed to a pull request",
         profile(prefix, {**from_site, "Cookie": f"__Host-session={token}"}).status == 401,
     )
+    too_large = send(port, "POST", f"{prefix}/rpc", from_site, {"padding": "x" * 3_000_000})
+    expect("a body over the server's limit is refused", too_large.status in (413, 502))
     twice = f"__Secure-whorlytail-pr-session={token}"
     expect(
         "a session cookie sent twice is refused, as the server does",

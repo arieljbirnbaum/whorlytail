@@ -37,11 +37,8 @@ if [ "${#password}" -lt 8 ] || [ "${#password}" -gt 255 ]; then
   exit 2
 fi
 
-SERVICE_USER=$preview_user
-ENV_FILE=$(instance_env "$pr_number")
-BINARY_PATH=$(instance_binary "$pr_number")
-export SERVICE_USER ENV_FILE BINARY_PATH
-printf '%s\n' "$password" | "$here/../seed-demo-on-host.sh" \
+invite=$("$here/run-on-host.sh" issue-invite "$pr_number")
+printf '%s\n%s\n' "$invite" "$password" | "$here/../seed-demo-on-host.sh" \
   "http://127.0.0.1:$(instance_port "$pr_number")" \
   "$server_name" \
   "$username" \

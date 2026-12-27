@@ -15,11 +15,17 @@ shared_port=8712
 proxy_service=whorlytail-preview-proxy.service
 proxy_dir=/etc/whorlytail-preview-proxy
 routes_dir=$proxy_dir/routes
+proxy_files=(nginx.conf pull-request-route.conf)
 
 instances_dir=$preview_root/prs
 instance_env_dir=/etc/whorlytail-preview/prs
 sites_dir=$preview_root/sites
 instance_unit=whorlytail-preview-pr@.service
+instance_slice=whorlytail-preview-prs.slice
+unit_files=("$proxy_service" "$instance_unit" "$instance_slice")
+unit_dir=/etc/systemd/system
+lock_dir=/run/whorlytail-preview-prs
+lock_wait_seconds=600
 instance_limit=8
 first_instance_port=18000
 instance_port_count=1000
@@ -86,6 +92,28 @@ WHORLYTAIL_ACCOUNTS_DB=$directory/data/accounts.sqlite
 WHORLYTAIL_TENANTS_DIR=$directory/data/tenants
 WHORLYTAIL_CONFIG=$directory/config.yaml
 ENV
+}
+
+# The [Service] settings of the instance unit that confine a process, one per line, for a
+# command that has to run the pull request's binary beside its server.
+instance_sandbox() {
+  local pr_number=$1
+  local unit_file=$2
+  sed -n '/^\[Service\]/,/^\[Install\]/p' "$unit_file" |
+    grep -E '^[A-Za-z]+=' |
+    grep -Ev '^(Type|ExecStart|Restart|RestartSec)=' |
+    sed "s/%i/$pr_number/g"
+}
+
+# One change at a time: the slots, the ports and the proxy are shared by every pull request.
+# The lock ends with the process.
+take_host_lock() {
+  install -d -o root -g root -m 0700 "$lock_dir"
+  exec 9>"$lock_dir/lock"
+  if ! flock -w "$lock_wait_seconds" 9; then
+    echo "${0##*/}: another change to the pull request previews is still running" >&2
+    return 1
+  fi
 }
 
 # Prints the number of each pull request in ENV_DIR that has an instance.
