@@ -67,6 +67,23 @@ async function validateFixtureFile(fileName) {
   return count;
 }
 
+/** Every sample in `refused.json` breaks its schema. The server refuses them too. */
+async function validateRefusals() {
+  const payload = JSON.parse(
+    await readFile(path.join(fixturesDir, "refused.json"), "utf8"),
+  );
+  let count = 0;
+  for (const [schemaName, examples] of Object.entries(payload)) {
+    for (const [index, example] of examples.entries()) {
+      if (ajv.getSchema(schemaName)(example)) {
+        throw new Error(`refused.json:${schemaName}[${index}] is valid`);
+      }
+      count += 1;
+    }
+  }
+  return count;
+}
+
 /** Each vector is a plan, commands with what they are rejected with, and a plan. */
 async function validateCommandVectors() {
   const fileName = "backlog-commands.json";
@@ -138,6 +155,7 @@ async function main() {
   await loadSchemas();
   const requestCount = await validateFixtureFile("requests.json");
   const responseCount = await validateFixtureFile("responses.json");
+  const refusedCount = await validateRefusals();
   const vectorCount = await validateCommandVectors();
   let protocolCount = 0;
   if (await webProtocolPresent()) {
@@ -147,7 +165,7 @@ async function main() {
   }
   const stubCount = await validateStubSamples();
   console.log(
-    `validated fixtures requests=${requestCount} responses=${responseCount} vectors=${vectorCount} protocol=${protocolCount} stub=${stubCount}`,
+    `validated fixtures requests=${requestCount} responses=${responseCount} refused=${refusedCount} vectors=${vectorCount} protocol=${protocolCount} stub=${stubCount}`,
   );
 }
 

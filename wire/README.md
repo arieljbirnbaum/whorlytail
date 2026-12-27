@@ -18,7 +18,13 @@ CI regenerates the tree and fails when it drifts (`scripts/check-wire-schema.sh`
 
 The server's test suite sends every `CommandRequest` and `QueryRequest` sample in
 `wire/fixtures/requests.json` to the real application, in file order, and fails if
-one is refused as malformed.
+one is refused as malformed. It also sends each one with every field in turn removed,
+given the wrong type, or joined by an unknown field, and fails unless the server
+refuses exactly what the published codecs refuse. `wire/fixtures/refused.json` holds
+samples that the server, the schemas and the web client must all refuse.
+
+A date's `pattern` describes what the server writes, for the years 0000 to 9999. When
+it reads a date the server also takes a decimal comma, and an instant without its `Z`.
 
 `wire/fixtures/backlog-commands.json` holds command vectors: a plan before, a list
 of commands, what each one is rejected with (`null` when it is accepted), and the

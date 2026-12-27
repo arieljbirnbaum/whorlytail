@@ -38,7 +38,7 @@ import Data.Time (LocalTime, UTCTime)
 import Data.Time.Format.ISO8601 (iso8601ParseM, iso8601Show)
 import Whorlytail.Time (DateTime (..), Zoned (..))
 import Whorlytail.Time.Zone (UnknownZone, parseZoneName, renderZoneName)
-import Whorlytail.Wire (unexpectedFields)
+import Whorlytail.Wire (patterned, unexpectedFields)
 
 data WireDateTime
   = WireFixed UTCTime Text
@@ -70,8 +70,24 @@ instance HasCodec WireDateTime where
     where
       fixedBody = object "ZonedInstant" (zoned "instant" instantCodec "ISO 8601 instant, in UTC")
       wallBody = object "ZonedLocalTime" (zoned "local" localCodec "ISO 8601 local time, without an offset")
-      instantCodec = bimapCodec (parseEither parseInstant) (Text.pack . iso8601Show) codec
-      localCodec = bimapCodec (parseEither parseLocal) (Text.pack . iso8601Show) codec
+      instantCodec =
+        patterned ("^" <> localPattern <> "Z$") $
+          bimapCodec (parseEither parseInstant) (Text.pack . iso8601Show) codec
+      localCodec =
+        patterned ("^" <> localPattern <> "$") $
+          bimapCodec (parseEither parseLocal) (Text.pack . iso8601Show) codec
+
+-- | What 'iso8601Show' writes for the years 0000 to 9999: a day that exists, and a
+-- time that may be a leap second or the 24:00:00 that ends a day.
+localPattern :: Text
+localPattern = "(?:" <> commonDay <> "|" <> leapDay <> ")T(?:" <> timeOfDay <> "|24:00:00)"
+  where
+    commonDay = "\\d{4}-(?:" <> Text.intercalate "|" [longMonth, shortMonth, february] <> ")"
+    longMonth = "(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])"
+    shortMonth = "(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)"
+    february = "02-(?:0[1-9]|1\\d|2[0-8])"
+    leapDay = "(?:\\d\\d(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29"
+    timeOfDay = "(?:[01]\\d|2[0-3]):[0-5]\\d:(?:[0-5]\\d|60)(?:\\.\\d+)?"
 
 zoned :: Text -> JSONCodec time -> Text -> JSONObjectCodec (time, Text)
 zoned key timeCodec doc =

@@ -3,13 +3,14 @@
 
 module Whorlytail.WireSpec (tests) where
 
-import Data.Aeson (Value (..), encode, object, parseJSON, (.=))
+import Data.Aeson (Value (..), eitherDecodeFileStrict, encode, object, parseJSON, toJSON, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (parseEither)
 import Data.ByteString.Lazy.Char8 qualified as LB
 import Data.Either (isRight)
 import Data.Foldable (for_, toList)
 import Data.List (isInfixOf, nub)
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
@@ -37,6 +38,7 @@ import Whorlytail.Wire.Plan
     parseStoredPlanSnapshot,
   )
 import Whorlytail.Wire.Schema (WireSchemaEntry (..), wireSchemaCatalog)
+import Whorlytail.Wire.Time (WireDateTime)
 import Whorlytail.Wire.Versioned
   ( WireVersionedRead (..),
     parseWireVersionedRead,
@@ -62,6 +64,7 @@ tests =
       testCase "no sealed export leaves a value unspecified" schemaCatalogIsComplete,
       testCase "no union in a sealed export repeats a member" schemaUnionsAreDistinct,
       testCase "a stored date rejects an unknown field" storedDateRejectsUnknown,
+      testCase "dates in the wire fixtures round-trip, and the refused ones fail" dateFixtures,
       testCase "stored snapshots may omit Review fields" storedSnapshotOmitsReview
     ]
 
@@ -357,6 +360,18 @@ schemaUnionsAreDistinct =
   where
     repeats (Object o) | Just (Array members) <- KeyMap.lookup "oneOf" o = nub (toList members) /= toList members
     repeats _ = False
+
+dateFixtures :: IO ()
+dateFixtures = do
+  accepted <- dates "../wire/fixtures/responses.json"
+  refused <- dates "../wire/fixtures/refused.json"
+  for_ accepted $ \date -> fmap toJSON (decoded date) @?= Right date
+  [date | date <- refused, isRight (decoded date)] @?= []
+  where
+    decoded = parseEither (parseJSON @WireDateTime)
+    dates path = do
+      fixtures <- eitherDecodeFileStrict path >>= either assertFailure pure
+      maybe (assertFailure ("no dates in " <> path)) pure (Map.lookup "DateTime" (fixtures :: Map.Map Text [Value]))
 
 storedDateRejectsUnknown :: IO ()
 storedDateRejectsUnknown = do

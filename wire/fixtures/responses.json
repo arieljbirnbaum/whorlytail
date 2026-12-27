@@ -197,5 +197,16 @@
   "RetryAfter": [{ "retryAfterSeconds": 1 }],
   "RateLimited": [{ "retryAfterSeconds": 2, "scope": "username" }],
   "VersionMismatch": [{ "version": 11 }],
-  "PayloadTooLarge": [{ "maxBytes": 1048576 }]
+  "PayloadTooLarge": [{ "maxBytes": 1048576 }],
+  "DateTime": [
+    { "fixed": { "instant": "2026-12-27T09:00:00Z", "timeZone": "Europe/Berlin" } },
+    { "fixed": { "instant": "2026-12-27T09:00:00.123456789012Z", "timeZone": "Europe/Berlin" } },
+    { "fixed": { "instant": "2016-12-31T23:59:60Z", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2026-12-27T09:00:00", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2026-12-27T09:00:00.5", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2024-02-29T00:00:00", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2000-02-29T00:00:00", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2026-12-27T24:00:00", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "0001-01-01T00:00:00", "timeZone": "Europe/Berlin" } }
+  ]
 }
