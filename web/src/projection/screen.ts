@@ -7,8 +7,8 @@ import type {
   WorldPoint,
 } from "./types.ts";
 
-export function cameraScale(layout: ScaleLayout, camera: Camera): number {
-  return contentXToScale(layout, camera.x0);
+export function pixelsPerMs(scale: number, camera: Camera): number {
+  return camera.zt / scale;
 }
 
 export function projectScreen(
@@ -17,14 +17,12 @@ export function projectScreen(
   layout: ScaleLayout,
   viewport: Viewport,
 ): ScreenPoint {
-  const s0 = cameraScale(layout, camera);
-  if (point.s <= 0 || s0 <= 0 || camera.zs === 0 || camera.zt === 0) {
+  if (point.s <= 0 || camera.zs === 0 || camera.zt === 0) {
     throw new Error("Projection requires positive scale and non-zero zooms");
   }
-  const contentX = scaleToContentX(layout, point.s);
   return {
-    x: viewport.centerX + camera.zs * (contentX - camera.x0),
-    y: viewport.centerY + camera.zt * (s0 / point.s) * (point.t - camera.t0),
+    x: screenXFromContentX(scaleToContentX(layout, point.s), camera, viewport),
+    y: screenYFromTime(point.t, point.s, camera, viewport),
   };
 }
 
@@ -34,16 +32,14 @@ export function inverseScreen(
   layout: ScaleLayout,
   viewport: Viewport,
 ): WorldPoint {
-  const s0 = cameraScale(layout, camera);
-  if (s0 <= 0 || camera.zs === 0 || camera.zt === 0) {
-    throw new Error(
-      "Inverse projection requires positive scale and non-zero zooms",
-    );
+  if (camera.zs === 0 || camera.zt === 0) {
+    throw new Error("Inverse projection requires non-zero zooms");
   }
-  const contentX = camera.x0 + (screen.x - viewport.centerX) / camera.zs;
-  const s = contentXToScale(layout, contentX);
-  const t = camera.t0 + ((screen.y - viewport.centerY) * s) / (camera.zt * s0);
-  return { s, t };
+  const s = contentXToScale(
+    layout,
+    contentXFromScreenX(screen.x, camera, viewport),
+  );
+  return { s, t: timeFromScreenY(screen.y, s, camera, viewport) };
 }
 
 export function contentXFromScreenX(
@@ -66,11 +62,18 @@ export function screenYFromTime(
   timeMs: number,
   scale: number,
   camera: Camera,
-  layout: ScaleLayout,
   viewport: Viewport,
 ): number {
-  const s0 = cameraScale(layout, camera);
-  return viewport.centerY + camera.zt * (s0 / scale) * (timeMs - camera.t0);
+  return viewport.centerY + pixelsPerMs(scale, camera) * (timeMs - camera.t0);
+}
+
+export function timeFromScreenY(
+  screenY: number,
+  scale: number,
+  camera: Camera,
+  viewport: Viewport,
+): number {
+  return camera.t0 + ((screenY - viewport.centerY) * scale) / camera.zt;
 }
 
 export function isochroneY(
@@ -80,13 +83,38 @@ export function isochroneY(
   layout: ScaleLayout,
   viewport: Viewport,
 ): number {
-  const world = inverseScreen(
-    { x: screenX, y: viewport.centerY },
-    camera,
-    layout,
-    viewport,
-  );
-  return screenYFromTime(timeMs, world.s, camera, layout, viewport);
+  const contentX = contentXFromScreenX(screenX, camera, viewport);
+  const scale = contentXToScale(layout, contentX);
+  return screenYFromTime(timeMs, scale, camera, viewport);
+}
+
+/** Flat across each track, straight across each gutter, flat to both edges. */
+export function isochronePolyline(
+  timeMs: number,
+  camera: Camera,
+  layout: ScaleLayout,
+  viewport: Viewport,
+): readonly ScreenPoint[] {
+  const points: ScreenPoint[] = [];
+  for (const band of layout.bands) {
+    const y = screenYFromTime(timeMs, band.scale, camera, viewport);
+    points.push(
+      { x: screenXFromContentX(band.contentLeft, camera, viewport), y },
+      { x: screenXFromContentX(band.contentRight, camera, viewport), y },
+    );
+  }
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (first === undefined || last === undefined) {
+    return [];
+  }
+  if (first.x > 0) {
+    points.unshift({ x: 0, y: first.y });
+  }
+  if (last.x < viewport.width) {
+    points.push({ x: viewport.width, y: last.y });
+  }
+  return points;
 }
 
 export function viewportFromSize(

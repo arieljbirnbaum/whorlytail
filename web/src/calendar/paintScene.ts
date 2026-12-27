@@ -1,18 +1,14 @@
 import type { CameraController } from "../camera/CameraController.ts";
 import { TRACK_HEADER_HEIGHT } from "../camera/CameraController.ts";
-import type { PlanAccentId } from "../domain/planAccent.ts";
-import type {
-  CycleMembership,
-  CycleRow,
-  Goal,
-  SchedulePlacement,
-  TrackLayout,
-} from "../domain/types.ts";
+import type { CycleMembership, CycleRow } from "../domain/types.ts";
 import { bandForTrack } from "../projection/layout.ts";
-import { isochroneY, screenXFromContentX } from "../projection/screen.ts";
+import {
+  isochronePolyline,
+  isochroneY,
+  screenXFromContentX,
+  screenYFromTime,
+} from "../projection/screen.ts";
 import type { ScaleLayout } from "../projection/types.ts";
-import type { StoredDependency } from "../store/dependenciesSlice.ts";
-import { strokeDependencyArc } from "./arcs.ts";
 import type { CalendarColors } from "./colors.ts";
 import { cardLod } from "./lod.ts";
 import { cycleScreenRect, paintCalendar } from "./paintCalendar.ts";
@@ -23,21 +19,14 @@ export type NowHud = {
 };
 
 export type SceneModel = {
-  readonly tracks: readonly TrackLayout[];
   readonly cycles: readonly CycleRow[];
-  readonly goals: readonly Goal[];
-  readonly schedule: readonly SchedulePlacement[];
-  readonly dependencies: readonly StoredDependency[];
   readonly layout: ScaleLayout;
-  readonly accentsByPlan: ReadonlyMap<string, PlanAccentId>;
   readonly membershipsByCycle: ReadonlyMap<string, CycleMembership>;
-  readonly scheduleByGoal: ReadonlyMap<string, SchedulePlacement>;
 };
 
 export type SceneNodes = {
   readonly canvas: HTMLCanvasElement;
-  readonly overlay: HTMLDivElement;
-  readonly headers: HTMLDivElement;
+  readonly nowLines: readonly SVGPolylineElement[];
   readonly headerNodes: ReadonlyMap<string, HTMLElement>;
   readonly cardNodes: ReadonlyMap<string, HTMLElement>;
 };
@@ -64,21 +53,12 @@ function nowHudFromCamera(camera: CameraController, model: SceneModel): NowHud {
   for (const band of model.layout.bands) {
     const left = screenXFromContentX(band.contentLeft, snapshot, viewport);
     const right = screenXFromContentX(band.contentRight, snapshot, viewport);
-    const visibleLeft = Math.max(0, Math.min(left, right));
-    const visibleRight = Math.min(viewport.width, Math.max(left, right));
-    if (visibleRight < visibleLeft) {
+    if (right < 0 || left > viewport.width) {
       continue;
     }
-    const samples = [
-      visibleLeft,
-      (visibleLeft + visibleRight) / 2,
-      visibleRight,
-    ];
-    for (const x of samples) {
-      const y = isochroneY(x, snapshot.nowMs, snapshot, model.layout, viewport);
-      minY = Math.min(minY, y);
-      maxY = Math.max(maxY, y);
-    }
+    const y = screenYFromTime(snapshot.nowMs, band.scale, snapshot, viewport);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
   }
   if (!Number.isFinite(minY) || !Number.isFinite(maxY)) {
     const y = isochroneY(
@@ -143,16 +123,19 @@ export function paintScene(
   resizeCanvasBuffer(nodes.canvas, buffer, width, height, ratio);
   const context = requireContext(nodes.canvas);
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  paintCalendar(
-    context,
+  paintCalendar(context, snapshot, layout, colors);
+
+  const nowPoints = isochronePolyline(
+    snapshot.nowMs,
     snapshot,
-    {
-      tracks: model.tracks,
-      accentsByPlan: model.accentsByPlan,
-      layout,
-    },
-    colors,
-  );
+    layout,
+    snapshot.viewport,
+  )
+    .map((point) => `${String(point.x)},${String(point.y)}`)
+    .join(" ");
+  for (const line of nodes.nowLines) {
+    line.setAttribute("points", nowPoints);
+  }
 
   for (const [trackId, node] of nodes.headerNodes) {
     const band = bandForTrack(layout, trackId);
@@ -173,10 +156,6 @@ export function paintScene(
       bandWidth < 72 ? "dot" : bandWidth < 128 ? "name" : "full";
   }
 
-  const rects = new Map<
-    string,
-    { left: number; top: number; width: number; height: number }
-  >();
   for (const cycle of model.cycles) {
     const membership = model.membershipsByCycle.get(cycle.cycle);
     const node = nodes.cardNodes.get(cycle.cycle);
@@ -197,27 +176,12 @@ export function paintScene(
       node.style.display = "none";
       continue;
     }
-    rects.set(cycle.cycle, rect);
     const lod = cardLod(rect.width, rect.height);
     node.style.display = "flex";
     node.dataset.lod = lod;
     node.style.width = `${String(rect.width)}px`;
     node.style.height = `${String(rect.height)}px`;
     node.style.transform = `translate3d(${String(rect.left)}px, ${String(rect.top)}px, 0)`;
-  }
-
-  for (const dependency of model.dependencies) {
-    const blockerSchedule = model.scheduleByGoal.get(dependency.edge.blocker);
-    const blockedSchedule = model.scheduleByGoal.get(dependency.edge.blocked);
-    if (blockerSchedule === undefined || blockedSchedule === undefined) {
-      continue;
-    }
-    const from = rects.get(blockerSchedule.cycle);
-    const to = rects.get(blockedSchedule.cycle);
-    if (from === undefined || to === undefined) {
-      continue;
-    }
-    strokeDependencyArc(context, from, to, colors.dependency);
   }
 
   const nextHud = nowHudFromCamera(camera, model);

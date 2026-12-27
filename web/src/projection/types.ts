@@ -1,3 +1,4 @@
+/** `zt` is pixels per cycle: one `band.scale` spans `zt` pixels on every track. */
 export type Camera = {
   readonly x0: number;
   readonly t0: number;
@@ -34,6 +35,7 @@ export type TrackBand = {
   readonly scale: number;
   readonly contentLeft: number;
   readonly contentRight: number;
+  readonly hasRail: boolean;
 };
 
 export type ScaleLayout = {

@@ -9,7 +9,7 @@ export function idealizedProject(
   }
   return {
     x: camera.zs * Math.log(camera.s0 / point.s),
-    y: camera.zt * (camera.s0 / point.s) * (point.t - camera.t0),
+    y: (camera.zt / point.s) * (point.t - camera.t0),
   };
 }
 
@@ -21,6 +21,6 @@ export function idealizedInverse(
     throw new Error("Camera zooms and scale must be non-zero");
   }
   const s = camera.s0 / Math.exp(screen.x / camera.zs);
-  const t = camera.t0 + (screen.y * s) / (camera.zt * camera.s0);
+  const t = camera.t0 + (screen.y * s) / camera.zt;
   return { s, t };
 }

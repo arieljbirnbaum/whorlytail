@@ -2,6 +2,28 @@
   box-sizing: border-box;
 }
 
+:root {
+  --wt-calendar-gutter: #e6e4dc;
+  --wt-calendar-track: #efece5;
+  --wt-border-subtle: var(--wt-border-strong);
+  --wt-cycle-border: #c5c3b8;
+  --wt-cycle-shadow: 0 1px 3px rgba(15, 23, 26, 0.12);
+  --wt-cycle-shadow-hover: 0 3px 8px rgba(15, 23, 26, 0.18);
+  --wt-now-halo: rgba(255, 255, 255, 0.85);
+}
+
+[data-theme="bamboo"] {
+  --wt-calendar-gutter: #dce6df;
+  --wt-calendar-track: #e8efea;
+  --wt-cycle-border: #b5c3ba;
+}
+
+[data-theme="cobalt"] {
+  --wt-calendar-gutter: #dae2ef;
+  --wt-calendar-track: #e6ecf6;
+  --wt-cycle-border: #b3bed2;
+}
+
 html,
 body,
 #root {
@@ -36,11 +58,13 @@ body,
   min-height: 0;
   overflow: hidden;
   touch-action: none;
-  background: var(--wt-canvas);
+  user-select: none;
+  background: var(--wt-calendar-gutter);
 }
 
 .wt-calendar-canvas,
 .wt-cycle-overlay,
+.wt-now-overlay,
 .wt-track-headers {
   position: absolute;
   inset: 0;
@@ -63,12 +87,51 @@ body,
   display: none;
   flex-direction: column;
   gap: var(--wt-space-1);
-  padding: var(--wt-space-2) 10px;
-  border: 1px solid;
-  border-radius: var(--wt-radius-md);
-  box-shadow: var(--wt-shadow-sm);
+  padding: var(--wt-space-2) var(--wt-space-2) var(--wt-space-2) 11px;
+  border: 1px solid var(--wt-cycle-border);
+  border-radius: var(--wt-radius-sm);
+  background: var(--wt-surface);
+  color: var(--wt-ink);
+  box-shadow: var(--wt-cycle-shadow);
   overflow: hidden;
+  pointer-events: auto;
+  transition: box-shadow var(--wt-dur-fast) var(--wt-ease-out);
   will-change: transform;
+}
+
+@media (hover: hover) {
+  .wt-cycle-card:hover {
+    box-shadow: var(--wt-cycle-shadow-hover);
+  }
+}
+
+.wt-cycle-accent {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+}
+
+.wt-now-overlay {
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.wt-now-halo,
+.wt-now-line {
+  fill: none;
+  stroke-linejoin: round;
+}
+
+.wt-now-halo {
+  stroke: var(--wt-now-halo);
+  stroke-width: 4px;
+}
+
+.wt-now-line {
+  stroke: var(--wt-spark);
+  stroke-width: 2px;
 }
 
 .wt-cycle-title,

@@ -18,8 +18,8 @@ The open-plan surface is a **hybrid**:
 
 | Layer | Owns |
 | --- | --- |
-| **Canvas2D** | Spatial calendar ground, track wells, time ticks, Now isochrone, and curved dashed dependency arcs |
-| **DOM** | Virtualized GPU-translated cycle cards, opaque sticky track headers, off-screen Now HUD, shell chrome, Focus band list chrome, **goal depth editor**, Review forms, account / plan list, a11y text entry |
+| **Canvas2D** | Spatial calendar ground, track surfaces, per-track tick rails and gridlines, and the viewed-time isochrone |
+| **DOM / SVG** | Virtualized GPU-translated cycle cards, the `Now` polyline above them, opaque sticky track headers, off-screen Now HUD, shell chrome, Focus band list chrome, **goal depth editor**, Review forms, account / plan list, a11y text entry |
 
 **React + TypeScript + Vite** is the app composition root. **Redux Toolkit** holds
 normalized slices for plans, tracks, cycles, goals, schedule, and dependency edges.
@@ -30,9 +30,26 @@ wire vocabulary (`PlanListing`, `TrackRow` membership, `CycleRow`, `Goal`,
 
 Camera pan and zoom stay off Redux. A non-Redux 60fps `CameraController` owns
 `(x0, t0, z_s, z_t)` and gesture state (`getSnapshot` / `subscribe` / rAF). Horizontal
-position is content-space `x0`; vertical time scale derives
-`s0 = contentXToScale(layout, x0)`. Panning and zooming never dispatch Redux actions or
+position is content-space `x0`. Panning and zooming never dispatch Redux actions or
 re-render React per frame.
+
+**Vertical mapping.** Each track `i` with scale `s_i` maps time as
+`y_i(t) = centerY + (z_t / s_i) * (t - t0)`, so `z_t` is pixels per cycle and is the same on
+every track. Horizontal pan only translates columns: it never changes `z_t` or any track's
+pixels per millisecond. A vertical drag or wheel moves `t0` at the scale under the pointer.
+Gutters interpolate `1 / s` linearly between their two tracks, which keeps the pointer
+mapping continuous and makes every isochrone an exact polyline: flat across each track,
+straight across each gutter, and flat out to the viewport edges.
+
+**Layers**, bottom to top: canvas, cycle cards, `Now` polyline (non-interactive, with a light
+halo), sticky track headers, off-screen `Now` HUD.
+
+**Tick rail.** Each track reserves a rail on its left edge (44px, or 38px below a 640px
+viewport) and cards start past it, so labels are never covered. A track whose left neighbor
+has the same scale has no rail, because its time axis is identical.
+
+**Dependencies.** The idle calendar draws no dependency arcs. Edges stay in the store for
+hover and selection.
 
 Canvas2D and DOM share one plan model. DOM is for typed editing, cards, and form chrome.
 The calendar ground is Canvas2D.
@@ -88,8 +105,9 @@ node; TipTap stays vanilla `@tiptap/core` for now).
 - Canvas2D + DOM hybrid; **React + TypeScript + Vite + Redux Toolkit** app host.
 - Normalized RTK slices behind `WorkspaceRepository` on the path Redux → IndexedDB → Haskell.
 - Non-Redux 60fps `CameraController` for pan / zoom.
-- Canvas2D owns calendar ground, ticks, Now isochrone, and dependency arcs; DOM owns cards,
-  headers, and the Now HUD.
+- Canvas2D owns calendar ground, tick rails, and gridlines; DOM / SVG owns cards, the `Now`
+  polyline, headers, and the Now HUD.
+- Vertical zoom is independent of horizontal position.
 - Shared plan model for shell / Focus / selection / Review; session stays data owner.
 - Focus = scannable bands + TipTap depth **dialog** (`@tiptap/core` on a React-owned host).
 - TipTap minimal; no full Notion chrome for alpha.

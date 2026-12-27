@@ -5,7 +5,6 @@ import {
   cameraAfterWheelPan,
   cameraCenteredOnNow,
   cameraTowardNow,
-  fittedReferenceScale,
   type GestureKind,
   initialZooms,
   lockPinch,
@@ -54,10 +53,7 @@ export class CameraController {
       layout,
       this.viewport,
     );
-    const zooms = initialZooms(
-      this.viewport,
-      fittedReferenceScale(fitted, layout),
-    );
+    const zooms = initialZooms(this.viewport);
     this.camera = { ...fitted, zs: zooms.zs, zt: zooms.zt };
     this.gesture = "idle";
     this.listeners = new Set();
@@ -108,10 +104,7 @@ export class CameraController {
         this.layout,
         this.viewport,
       );
-      const zooms = initialZooms(
-        this.viewport,
-        fittedReferenceScale(fitted, this.layout),
-      );
+      const zooms = initialZooms(this.viewport);
       this.camera = { ...fitted, zs: zooms.zs, zt: zooms.zt };
       this.sized = true;
     }
@@ -161,10 +154,8 @@ export class CameraController {
     cursorY: number,
   ): void {
     this.animatingNow = false;
-    const intent = wheelIntent(deltaX, deltaY, modifiers, {
-      x: cursorX,
-      y: cursorY,
-    });
+    const cursor = { x: cursorX, y: cursorY };
+    const intent = wheelIntent(deltaX, deltaY, modifiers, cursor);
     if (intent.kind === "zoom") {
       this.camera = cameraAfterCursorZoom(
         this.camera,
@@ -178,6 +169,7 @@ export class CameraController {
         this.camera,
         intent.dx,
         intent.dy,
+        cursor,
         this.layout,
         this.viewport,
       );
@@ -235,7 +227,7 @@ export class CameraController {
         this.pinchLock,
         first,
         second,
-        this.layout,
+        this.camera,
         this.viewport,
       );
       this.emit();
@@ -250,7 +242,6 @@ export class CameraController {
         this.panLock,
         first,
         this.camera,
-        this.layout,
         this.viewport,
       );
       this.emit();

@@ -1,5 +1,4 @@
-import { contentXToScale } from "./layout.ts";
-import { cameraScale, contentXFromScreenX, inverseScreen } from "./screen.ts";
+import { contentXFromScreenX, inverseScreen } from "./screen.ts";
 import type {
   Camera,
   ScaleLayout,
@@ -10,9 +9,10 @@ import type {
 
 export const SCALE_ZOOM_MIN = 0.7;
 export const SCALE_ZOOM_MAX = 2.8;
-export const TIME_ZOOM_MIN = 1e-8;
-export const TIME_ZOOM_MAX = 2e-5;
+export const TIME_ZOOM_MIN = 24;
+export const TIME_ZOOM_MAX = 12_000;
 export const PINCH_AXIS_GUARD_PX = 12;
+const INITIAL_VISIBLE_CYCLES = 3;
 
 export type GestureKind = "idle" | "pan" | "pinch" | "animate";
 
@@ -74,14 +74,11 @@ export function cameraAfterPan(
   lock: PanLock,
   screen: ScreenPoint,
   camera: Camera,
-  layout: ScaleLayout,
   viewport: Viewport,
 ): Camera {
   const x0 = lock.contentX - (screen.x - viewport.centerX) / camera.zs;
-  const s0 = contentXToScale(layout, x0);
   const t0 =
-    lock.world.t -
-    ((screen.y - viewport.centerY) * lock.world.s) / (camera.zt * s0);
+    lock.world.t - ((screen.y - viewport.centerY) * lock.world.s) / camera.zt;
   return { ...camera, x0, t0 };
 }
 
@@ -109,23 +106,24 @@ export function lockPinch(
 function pinchZoom(
   start: number,
   current: number,
-  zoom: number,
+  startZoom: number,
+  heldZoom: number,
   clamp: (value: number) => number,
 ): number {
   if (
     Math.abs(start) < PINCH_AXIS_GUARD_PX ||
     Math.abs(current) < PINCH_AXIS_GUARD_PX
   ) {
-    return zoom;
+    return heldZoom;
   }
-  return clamp(zoom * (Math.abs(current) / Math.abs(start)));
+  return clamp(startZoom * (Math.abs(current) / Math.abs(start)));
 }
 
 export function cameraAfterPinch(
   lock: PinchLock,
   first: ScreenPoint,
   second: ScreenPoint,
-  layout: ScaleLayout,
+  camera: Camera,
   viewport: Viewport,
 ): Camera {
   const distanceX = second.x - first.x;
@@ -134,20 +132,22 @@ export function cameraAfterPinch(
     lock.startDistanceX,
     distanceX,
     lock.startCamera.zs,
+    camera.zs,
     clampScaleZoom,
   );
   const zt = pinchZoom(
     lock.startDistanceY,
     distanceY,
     lock.startCamera.zt,
+    camera.zt,
     clampTimeZoom,
   );
-  const zoomed: Camera = { ...lock.startCamera, zs, zt };
+  const zoomed: Camera = { ...camera, zs, zt };
   const midpoint: ScreenPoint = {
     x: (first.x + second.x) / 2,
     y: (first.y + second.y) / 2,
   };
-  return cameraAfterPan(lock.midpoint, midpoint, zoomed, layout, viewport);
+  return cameraAfterPan(lock.midpoint, midpoint, zoomed, viewport);
 }
 
 export function wheelIntent(
@@ -171,16 +171,13 @@ export function cameraAfterWheelPan(
   camera: Camera,
   dx: number,
   dy: number,
+  cursor: ScreenPoint,
   layout: ScaleLayout,
   viewport: Viewport,
 ): Camera {
-  const center: ScreenPoint = { x: viewport.centerX, y: viewport.centerY };
-  const lock = lockPointer(center, camera, layout, viewport);
-  const moved: ScreenPoint = {
-    x: viewport.centerX - dx,
-    y: viewport.centerY - dy,
-  };
-  return cameraAfterPan(lock, moved, camera, layout, viewport);
+  const lock = lockPointer(cursor, camera, layout, viewport);
+  const moved: ScreenPoint = { x: cursor.x - dx, y: cursor.y - dy };
+  return cameraAfterPan(lock, moved, camera, viewport);
 }
 
 export function cameraAfterCursorZoom(
@@ -196,7 +193,7 @@ export function cameraAfterCursorZoom(
     zs: clampScaleZoom(camera.zs * factor),
     zt: clampTimeZoom(camera.zt * factor),
   };
-  return cameraAfterPan(lock, cursor, zoomed, layout, viewport);
+  return cameraAfterPan(lock, cursor, zoomed, viewport);
 }
 
 export function cameraCenteredOnNow(
@@ -223,21 +220,11 @@ export function cameraTowardNow(
   return { ...camera, t0 };
 }
 
-export function initialZooms(
-  viewport: Viewport,
-  referenceScale: number,
-): {
+export function initialZooms(viewport: Viewport): {
   readonly zs: number;
   readonly zt: number;
 } {
   const usable = Math.max(240, viewport.height - 48);
-  const zt = clampTimeZoom(usable / (referenceScale * 3));
+  const zt = clampTimeZoom(usable / INITIAL_VISIBLE_CYCLES);
   return { zs: 1, zt };
-}
-
-export function fittedReferenceScale(
-  camera: Camera,
-  layout: ScaleLayout,
-): number {
-  return cameraScale(layout, camera);
 }

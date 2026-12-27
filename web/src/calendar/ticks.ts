@@ -98,24 +98,63 @@ export function nextTick(timeMs: number, kind: TickKind): number {
   }
 }
 
+const MONTH_LABELS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+function monthLabel(date: Date): string {
+  const label = MONTH_LABELS[date.getMonth()];
+  if (label === undefined) {
+    throw new Error("Invalid tick date");
+  }
+  return label;
+}
+
+function twoDigits(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+/** ISO 8601: a week belongs to the year that holds its Thursday. */
+function isoWeek(date: Date): number {
+  const weekday = (date.getDay() + 6) % 7;
+  const thursday = Date.UTC(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate() - weekday + 3,
+  );
+  const yearStart = Date.UTC(new Date(thursday).getUTCFullYear(), 0, 1);
+  return 1 + Math.floor((thursday - yearStart) / WEEK_MS);
+}
+
+/** Labels must fit the tick rail; midnight reads as its date, not `00:00`. */
 export function formatTick(timeMs: number, kind: TickKind): string {
   const date = new Date(timeMs);
-  if (kind === "hour" || kind === "sixHour") {
-    return date.toLocaleTimeString("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+  switch (kind) {
+    case "hour":
+    case "sixHour":
+      if (date.getHours() !== 0) {
+        return `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
+      }
+      return `${String(date.getDate())} ${monthLabel(date)}`;
+    case "day":
+      return `${String(date.getDate())} ${monthLabel(date)}`;
+    case "week":
+      return `W${twoDigits(isoWeek(date))}`;
+    case "month":
+    case "quarter":
+      return `${monthLabel(date)} ${twoDigits(date.getFullYear() % 100)}`;
   }
-  if (kind === "day") {
-    return date.toLocaleDateString("en-GB", {
-      weekday: "short",
-      day: "numeric",
-    });
-  }
-  if (kind === "week") {
-    return date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  }
-  return date.toLocaleDateString("en-GB", { month: "short", year: "2-digit" });
 }
 
 export function formatNowClock(nowMs: number): string {

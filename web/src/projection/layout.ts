@@ -25,11 +25,14 @@ export function buildScaleLayout(tracks: readonly LayoutTrack[]): ScaleLayout {
   for (const track of ordered) {
     const contentLeft = cursor;
     const contentRight = cursor + BAND_WIDTH;
+    const scale = scaleDurationMs(track.scale);
+    const previous = bands[bands.length - 1];
     bands.push({
       trackId: track.id,
-      scale: scaleDurationMs(track.scale),
+      scale,
       contentLeft,
       contentRight,
+      hasRail: previous === undefined || previous.scale !== scale,
     });
     cursor = contentRight + GUTTER_WIDTH;
   }
@@ -44,6 +47,10 @@ export function buildScaleLayout(tracks: readonly LayoutTrack[]): ScaleLayout {
   };
 }
 
+/**
+ * Gutters interpolate `1 / scale` linearly, so `y = (zt / s) * (t - t0)` is
+ * linear in x there and an isochrone crosses a gutter as a straight segment.
+ */
 export function contentXToScale(layout: ScaleLayout, contentX: number): number {
   if (layout.bands.length === 0) {
     throw new Error("Scale layout has no track bands");
@@ -71,10 +78,7 @@ export function contentXToScale(layout: ScaleLayout, contentX: number): number {
       }
       const span = next.contentLeft - band.contentRight;
       const fraction = (contentX - band.contentRight) / span;
-      const logScale =
-        Math.log(band.scale) +
-        fraction * (Math.log(next.scale) - Math.log(band.scale));
-      return Math.exp(logScale);
+      return 1 / ((1 - fraction) / band.scale + fraction / next.scale);
     }
   }
   return last.scale;
@@ -107,8 +111,8 @@ export function scaleToContentX(layout: ScaleLayout, scale: number): number {
     const low = Math.min(band.scale, next.scale);
     const high = Math.max(band.scale, next.scale);
     if (scale > low && scale < high) {
-      const span = Math.log(next.scale) - Math.log(band.scale);
-      const fraction = (Math.log(scale) - Math.log(band.scale)) / span;
+      const span = 1 / next.scale - 1 / band.scale;
+      const fraction = (1 / scale - 1 / band.scale) / span;
       return (
         band.contentRight + fraction * (next.contentLeft - band.contentRight)
       );

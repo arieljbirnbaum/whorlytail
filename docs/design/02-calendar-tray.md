@@ -4,7 +4,7 @@
 
 ## 1. Calendar Canvas (`web/src/scene/board.ts`)
 - **Axes:** Vertical columns = tracks (left-to-right); vertical axis = continuous infinite time (top-to-bottom); horizontal amber line = `Now`.
-- **Blocks:** Duration-proportional cycle blocks with Plan accent border/tint; scale ticks at each track's natural cadence.
+- **Blocks:** Duration-proportional white cycle cards with a neutral border and a full-strength 4px Plan accent bar on the left, on recessed track surfaces; scale ticks at each track's natural cadence in a left-edge rail that cards never cover.
 - **Multi-plan & shared scale:** Each track has its own column (never wrapped in Plan group containers). Tracks at the same scale sit narrower side-by-side sharing one scale axis.
 - **Plans Menu (`[Plans ⌄]`):** Three distinct visibility states per Plan — **Show**, **Dim** (reduced opacity/contrast, non-competing), **Hide** (removed from canvas; **no strikethrough** on the `Hide` label).
 

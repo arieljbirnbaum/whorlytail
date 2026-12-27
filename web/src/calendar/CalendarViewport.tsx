@@ -1,17 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CameraController } from "../camera/CameraController.ts";
-import {
-  planAccentBgVar,
-  planAccentFgVar,
-  planAccentSolidVar,
-} from "../domain/planAccent.ts";
+import { planAccentSolidVar } from "../domain/planAccent.ts";
 import { scaleLabel } from "../domain/scale.ts";
 import { instantMs } from "../domain/time.ts";
 import type { Goal, PlanAccentAssignment } from "../domain/types.ts";
 import { buildScaleLayout } from "../projection/layout.ts";
 import { cycleMembershipSelectors } from "../store/cycleMembershipsSlice.ts";
 import { cycleSelectors } from "../store/cyclesSlice.ts";
-import { dependencySelectors } from "../store/dependenciesSlice.ts";
 import { goalSelectors } from "../store/goalsSlice.ts";
 import { useAppSelector } from "../store/hooks.ts";
 import { planAccentSelectors } from "../store/planAccentsSlice.ts";
@@ -63,6 +58,8 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
+  const nowHaloRef = useRef<SVGPolylineElement | null>(null);
+  const nowLineRef = useRef<SVGPolylineElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<CameraController | null>(null);
   const initialNowRef = useRef(props.nowMs);
@@ -91,9 +88,6 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
   const goals = useAppSelector((state) => goalSelectors.selectAll(state.goals));
   const schedule = useAppSelector((state) =>
     scheduleSelectors.selectAll(state.schedule),
-  );
-  const dependencies = useAppSelector((state) =>
-    dependencySelectors.selectAll(state.dependencies),
   );
 
   const layout = useMemo(
@@ -131,33 +125,12 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
     () => indexById(goals, (goal) => goal.goal),
     [goals],
   );
-  const scheduleByGoal = useMemo(
-    () => indexById(schedule, (entry) => entry.goal),
-    [schedule],
-  );
 
-  const modelRef = useRef<SceneModel>({
-    tracks,
-    cycles,
-    goals,
-    schedule,
-    dependencies,
-    layout,
-    accentsByPlan,
-    membershipsByCycle,
-    scheduleByGoal,
-  });
-  modelRef.current = {
-    tracks,
-    cycles,
-    goals,
-    schedule,
-    dependencies,
-    layout,
-    accentsByPlan,
-    membershipsByCycle,
-    scheduleByGoal,
-  };
+  const model = useMemo<SceneModel>(
+    () => ({ cycles, layout, membershipsByCycle }),
+    [cycles, layout, membershipsByCycle],
+  );
+  const modelRef = useRef(model);
 
   useEffect(() => {
     const camera = new CameraController(
@@ -167,13 +140,13 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
     cameraRef.current = camera;
     const host = hostRef.current;
     const canvas = canvasRef.current;
-    const overlay = overlayRef.current;
-    const headers = headerRef.current;
+    const nowHalo = nowHaloRef.current;
+    const nowLine = nowLineRef.current;
     if (
       host === null ||
       canvas === null ||
-      overlay === null ||
-      headers === null
+      nowHalo === null ||
+      nowLine === null
     ) {
       throw new Error("Calendar viewport nodes are missing");
     }
@@ -181,18 +154,11 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
     const paint = () => {
       const colors = readCalendarColors(host);
       if (colors === null) {
-        requestAnimationFrame(() => {
-          const retry = paintRef.current;
-          if (retry !== null) {
-            retry();
-          }
-        });
         return;
       }
       const sceneNodes: SceneNodes = {
         canvas,
-        overlay,
-        headers,
+        nowLines: [nowHalo, nowLine],
         headerNodes: headerNodesRef.current,
         cardNodes: cardNodesRef.current,
       };
@@ -207,7 +173,17 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
     };
     paintRef.current = paint;
 
+    // WebKit can run this before the stylesheet applies. The first resize fits
+    // the zoom, so it must not measure the unstyled host.
     const resize = () => {
+      if (readCalendarColors(host) === null) {
+        requestAnimationFrame(() => {
+          if (paintRef.current === paint) {
+            resize();
+          }
+        });
+        return;
+      }
       camera.resize(host.clientWidth, host.clientHeight);
     };
     resize();
@@ -215,6 +191,8 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
       resize();
     });
     observer.observe(host);
+    // Canvas text painted before the web font arrives keeps the fallback face.
+    document.fonts.addEventListener("loadingdone", paint);
 
     const unsubscribe = camera.subscribe(() => {
       paint();
@@ -270,6 +248,7 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
       unsubscribe();
       camera.dispose();
       observer.disconnect();
+      document.fonts.removeEventListener("loadingdone", paint);
       host.removeEventListener("pointerdown", onPointerDown);
       host.removeEventListener("pointermove", onPointerMove);
       host.removeEventListener("pointerup", onPointerUp);
@@ -295,6 +274,7 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
   }, [layout]);
 
   useLayoutEffect(() => {
+    modelRef.current = model;
     const overlay = overlayRef.current;
     const headers = headerRef.current;
     if (overlay !== null) {
@@ -312,32 +292,10 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
       );
     }
     const paint = paintRef.current;
-    if (
-      paint !== null &&
-      layout.bands.length +
-        cycles.length +
-        memberships.length +
-        goals.length +
-        schedule.length +
-        dependencies.length +
-        plans.length +
-        planAccents.length +
-        tracks.length >=
-        0
-    ) {
+    if (paint !== null) {
       paint();
     }
-  }, [
-    layout,
-    cycles,
-    memberships,
-    goals,
-    schedule,
-    dependencies,
-    plans,
-    planAccents,
-    tracks,
-  ]);
+  }, [model]);
 
   const goalsByCycle = useMemo(() => {
     const map = new Map<string, Goal[]>();
@@ -376,13 +334,11 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
               key={cycle.cycle}
               className="wt-cycle-card"
               data-cycle-card={cycle.cycle}
-              data-lod="full"
-              style={{
-                background: planAccentBgVar(accent),
-                color: planAccentFgVar(accent),
-                borderColor: planAccentSolidVar(accent),
-              }}
             >
+              <span
+                className="wt-cycle-accent"
+                style={{ background: planAccentSolidVar(accent) }}
+              />
               <h2 className="wt-cycle-title">
                 {new Date(
                   instantMs(cycle.interval.startTime),
@@ -409,6 +365,10 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
           );
         })}
       </div>
+      <svg className="wt-now-overlay" aria-hidden="true">
+        <polyline className="wt-now-halo" ref={nowHaloRef} />
+        <polyline className="wt-now-line" ref={nowLineRef} />
+      </svg>
       <div className="wt-track-headers" ref={headerRef}>
         {tracks.map((track) => {
           const plan = plansById.get(track.plan);
