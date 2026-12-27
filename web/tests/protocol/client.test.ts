@@ -8,7 +8,7 @@ import type { WirePath, WireReply } from "../../src/protocol/transport.ts";
 import { wireFixture } from "./fixtures.ts";
 
 const PLAN =
-  "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001";
+  "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001";
 const WORKING_DATA = { idempotencyKey: "key-1", version: 3 };
 
 type SentRequest = { readonly path: WirePath; readonly request: WireRequest };
