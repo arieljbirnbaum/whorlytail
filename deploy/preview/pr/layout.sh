@@ -12,6 +12,7 @@ shared_binary=$preview_root/app/bin/whorlytail-server
 shared_config=$preview_root/app/config.yaml
 shared_env=/etc/whorlytail-preview/server.env
 shared_service=whorlytail-preview.service
+shared_unit=/etc/systemd/system/$shared_service
 shared_accounts_db=$preview_root/data/accounts.sqlite
 shared_tenants_dir=$preview_root/data/tenants
 
@@ -32,10 +33,15 @@ instance_unit=whorlytail-preview-pr@.service
 instance_slice=whorlytail-preview-prs.slice
 unit_dir=/etc/systemd/system
 journal_namespace=whorlytail-preview-prs
-shared_unit=$unit_dir/$shared_service
+# Each runs one command of a server, once. It is a copy of that server's unit with run.conf beside
+# it, so systemd confines the command as it does the server.
+instance_invite_unit=whorlytail-preview-pr-invite@.service
+shared_invite_unit=whorlytail-preview-invite.service
+shared_delete_unit=whorlytail-preview-delete-account@.service
 sudo_rule=/etc/sudoers.d/whorlytail-preview-deploy
 
 # The root-owned copy of the scripts, the only code that the deploy account can have run as root.
+# It is a link to a directory beside it, so that install replaces all of them at once.
 library_dir=/usr/local/lib/whorlytail-preview
 # From the root of the repository. The host has them all in library_dir, by their file names.
 library_sources=(
@@ -45,6 +51,9 @@ library_sources=(
   deploy/preview/pr/caddy.json
   deploy/preview/pr/firewall.nft
   deploy/preview/pr/confine.conf
+  deploy/preview/pr/invite-instance.conf
+  deploy/preview/pr/invite-shared.conf
+  deploy/preview/pr/delete-account-shared.conf
   deploy/preview/pr/whorlytail-preview-deploy
   deploy/preview/pr/whorlytail-preview-proxy.service
   deploy/preview/pr/whorlytail-preview-firewall.service
@@ -58,23 +67,36 @@ library_sources=(
   deploy/server/whorlytail-server.service.template
   deploy/server/server.env.template
 )
-# Each is a copy of the file of the same name in library_dir.
+# The name of a file in library_dir, and where the host has a copy of it.
 host_files=(
-  "$proxy_dir/caddy.json"
-  "$proxy_dir/firewall.nft"
-  "$unit_dir/$proxy_service"
-  "$unit_dir/$firewall_service"
-  "$unit_dir/$firewall_timer"
-  "$unit_dir/$instance_unit"
-  "$unit_dir/$instance_slice"
-  "/etc/systemd/journald@$journal_namespace.conf"
-  "$unit_dir/$shared_service.d/confine.conf"
-  "$sudo_rule"
+  "caddy.json $proxy_dir/caddy.json"
+  "firewall.nft $proxy_dir/firewall.nft"
+  "$proxy_service $unit_dir/$proxy_service"
+  "$firewall_service $unit_dir/$firewall_service"
+  "$firewall_timer $unit_dir/$firewall_timer"
+  "$instance_slice $unit_dir/$instance_slice"
+  "$instance_unit $unit_dir/$instance_unit"
+  "$instance_unit $unit_dir/$instance_invite_unit"
+  "invite-instance.conf $unit_dir/$instance_invite_unit.d/run.conf"
+  "confine.conf $unit_dir/$shared_service.d/confine.conf"
+  "confine.conf $unit_dir/$shared_invite_unit.d/confine.conf"
+  "invite-shared.conf $unit_dir/$shared_invite_unit.d/run.conf"
+  "confine.conf $unit_dir/$shared_delete_unit.d/confine.conf"
+  "delete-account-shared.conf $unit_dir/$shared_delete_unit.d/run.conf"
+  "journald@$journal_namespace.conf /etc/systemd/journald@$journal_namespace.conf"
+  "whorlytail-preview-deploy $sudo_rule"
+)
+# Where the host has the unit that render_shared_unit prints.
+shared_units=(
+  "$shared_unit"
+  "$unit_dir/$shared_invite_unit"
+  "$unit_dir/$shared_delete_unit"
 )
 lock_dir=/run/whorlytail-preview-prs
 lock_wait_seconds=600
-# The pull request's binary issues the invite while the lock is held.
-invite_limit_seconds=30
+# What the last command of a server printed. The units write it before systemd confines them.
+command_output=$lock_dir/command-output
+command_output_limit_bytes=65536
 ready_attempts=60
 instance_limit=8
 data_limit_bytes=$((256 * 1024 * 1024))
@@ -103,12 +125,14 @@ is_slot() {
   [[ $1 =~ ^[1-9][0-9]{4}$ ]] && [ "$1" -ge "$first_slot" ] && [ "$1" -le "$last_slot" ]
 }
 
-# Prints the port in the settings of a pull request's instance, or nothing. That file is the only
-# record of who has which port.
+# Prints the port of a pull request's instance, or nothing. Its drop-in is the only record of the
+# port: systemd takes the server's setting and its permission to listen from there, and
+# sync_routes makes the proxy's routes from it.
 instance_port() {
-  local env_file=$2/pr-$1.env
-  [ -e "$env_file" ] || return 0
-  sed -n 's/^WHORLYTAIL_PORT=//p' "$env_file"
+  local drop_in
+  drop_in=$(instance_drop_in "$1")
+  [ -e "$drop_in" ] || return 0
+  sed -n 's/^SocketBindAllow=ipv4:tcp://p' "$drop_in"
 }
 
 is_listening() {
@@ -118,18 +142,17 @@ is_listening() {
 # Prints the port for a pull request: the one it has, or else a free one.
 choose_slot() {
   local pr_number=$1
-  local env_dir=$2
   local own
   local other
   local slot
   local -a others=()
   local taken=" "
-  own=$(instance_port "$pr_number" "$env_dir")
+  own=$(instance_port "$pr_number")
   while IFS= read -r other; do
     [ "$other" != "$pr_number" ] || continue
     others+=("$other")
-    taken+="$(instance_port "$other" "$env_dir") "
-  done < <(instances_in "$env_dir")
+    taken+="$(instance_port "$other") "
+  done < <(instances)
   if [ "${#others[@]}" -ge "$instance_limit" ]; then
     echo "${0##*/}: $instance_limit pull requests already have an instance (${others[*]}); close one of them first" >&2
     return 1
@@ -173,6 +196,7 @@ instance_drop_in() {
 render_drop_in() {
   cat <<DROP_IN
 [Service]
+Environment=WHORLYTAIL_PORT=$1
 SocketBindAllow=ipv4:tcp:$1
 DROP_IN
 }
@@ -207,36 +231,48 @@ instance_site() {
   printf '%s\n' "$sites_dir/pr-$1.tar.gz"
 }
 
-# The proxy sends /r/pr-N/ to PORT while the file routes_dir/pr-N.PORT exists.
-add_route() {
-  local pr_number=$1
-  local slot=$2
-  remove_route "$pr_number"
-  remove_routes_to "$slot"
-  install -o root -g root -m 0644 /dev/null "$routes_dir/pr-$pr_number.$slot"
+# The proxy sends /r/pr-N/ to PORT while the file routes_dir/pr-N.PORT exists. Prints the names
+# that should exist: a deploy enables an instance only when everything else of it is there.
+wanted_routes() {
+  local pr_number
+  local slot
+  while IFS= read -r pr_number; do
+    slot=$(instance_port "$pr_number")
+    if is_slot "$slot" && systemctl is-enabled --quiet "$(instance_service "$pr_number")"; then
+      printf '%s\n' "pr-$pr_number.$slot"
+    fi
+  done < <(instances)
 }
 
-# A route that a cut off removal left behind would lead to the next instance with that port.
-remove_routes_to() {
+present_routes() {
   [ -d "$routes_dir" ] || return 0
-  find "$routes_dir" -maxdepth 1 -name "pr-*.$1" -delete
+  find "$routes_dir" -mindepth 1 -maxdepth 1 -printf '%f\n'
 }
 
-remove_route() {
-  [ -d "$routes_dir" ] || return 0
-  find "$routes_dir" -maxdepth 1 -name "pr-$1.*" -delete
+# Prints the routes that are there and should not be, and after a tab those that are missing.
+wrong_routes() {
+  LC_ALL=C comm -3 <(present_routes | LC_ALL=C sort) <(wanted_routes | LC_ALL=C sort)
 }
 
-# The shared preview's settings, with this instance's own port, databases and config file.
+sync_routes() {
+  local route
+  while IFS= read -r route; do
+    case $route in
+      $'\t'*) install -o root -g root -m 0644 /dev/null "$routes_dir/${route#$'\t'}" ;;
+      *) rm -rf -- "${routes_dir:?}/$route" ;;
+    esac
+  done < <(wrong_routes)
+}
+
+# The shared preview's settings, with this instance's own databases and config file. The port must not
+# be among them, because it would win over the one in the drop-in.
 render_instance_env() {
   local pr_number=$1
-  local slot=$2
-  local shared_env_file=$3
+  local shared_env_file=$2
   local directory
   directory=$(instance_dir "$pr_number")
   grep -Ev '^(WHORLYTAIL_PORT|WHORLYTAIL_ACCOUNTS_DB|WHORLYTAIL_TENANTS_DIR|WHORLYTAIL_CONFIG)=' "$shared_env_file"
   cat <<ENV
-WHORLYTAIL_PORT=$slot
 WHORLYTAIL_ACCOUNTS_DB=$directory/data/accounts.sqlite
 WHORLYTAIL_TENANTS_DIR=$directory/data/tenants
 WHORLYTAIL_CONFIG=$directory/config.yaml
@@ -245,7 +281,8 @@ ENV
 
 # The shared preview's unit, from the template that production's is made from.
 render_shared_unit() {
-  sed \
+  local unit
+  unit=$(sed \
     -e "s,@SERVICE_USER@,$preview_user," \
     -e "s,@SERVICE_GROUP@,$preview_user," \
     -e "s,@SERVICE_REQUIRES@,local-fs.target," \
@@ -254,19 +291,12 @@ render_shared_unit() {
     -e "s,@SERVICE_READ_WRITE_PATHS@,$preview_root/data," \
     -e "s,@ENV_FILE@,$shared_env," \
     -e "s,@BINARY_PATH@,$shared_binary," \
-    "$1"
-}
-
-# The [Service] settings that confine a process of these unit files, one per line, for a command
-# that has to run the same binary beside its server.
-unit_sandbox() {
-  sed -n '/^\[Service\]/,/^\[Install\]/p' "$@" |
-    grep -E '^[A-Za-z]+=' |
-    grep -Ev '^(Type|ExecStart|Restart|RestartSec)='
-}
-
-instance_sandbox() {
-  unit_sandbox "$2" | sed "s/%i/$1/g"
+    "$1")
+  if grep '@[A-Z0-9_]*@' <<<"$unit" >&2; then
+    echo "${0##*/}: render_shared_unit has no value for the placeholders above" >&2
+    return 1
+  fi
+  printf '%s\n' "$unit"
 }
 
 # One checksum over all of library_sources. The runner sends its own, and the host compares it.
@@ -301,11 +331,11 @@ take_host_lock() {
   fi
 }
 
-# Prints the number of each pull request in ENV_DIR that has an instance.
-instances_in() {
+# Prints the number of each pull request that has an instance.
+instances() {
   local env_file
   local name
-  for env_file in "$1"/pr-*.env; do
+  for env_file in "$instance_env_dir"/pr-*.env; do
     [ -e "$env_file" ] || continue
     name=${env_file##*/pr-}
     printf '%s\n' "${name%.env}"

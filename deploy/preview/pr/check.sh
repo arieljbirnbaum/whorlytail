@@ -51,13 +51,14 @@ ENV
 must_equal "the settings of 7" "# comment
 WHORLYTAIL_SERVER_NAME=preview.test
 WHORLYTAIL_ALLOWED_ORIGIN=https://preview.test
-WHORLYTAIL_PORT=18003
 WHORLYTAIL_ACCOUNTS_DB=/srv/whorlytail-preview/prs/pr-7/data/accounts.sqlite
 WHORLYTAIL_TENANTS_DIR=/srv/whorlytail-preview/prs/pr-7/data/tenants
-WHORLYTAIL_CONFIG=/srv/whorlytail-preview/prs/pr-7/config.yaml" "$(render_instance_env 7 18003 "$work/server.env")"
+WHORLYTAIL_CONFIG=/srv/whorlytail-preview/prs/pr-7/config.yaml" "$(render_instance_env 7 "$work/server.env")"
 
 # Stand-ins for what listens and runs on the host.
-mkdir "$work/envs"
+mkdir "$work/envs" "$work/units"
+instance_env_dir=$work/envs
+unit_dir=$work/units
 listening=" "
 running=" "
 is_listening() {
@@ -67,10 +68,12 @@ systemctl() {
   [[ $running == *" ${*: -1} "* ]]
 }
 give_port() {
-  echo "WHORLYTAIL_PORT=$2" >"$work/envs/pr-$1.env"
+  : >"$work/envs/pr-$1.env"
+  mkdir -p "$(dirname "$(instance_drop_in "$1")")"
+  render_drop_in "$2" >"$(instance_drop_in "$1")"
 }
 must_choose() {
-  must_equal "the port for $1, when $2" "$3" "$(choose_slot "$1" "$work/envs")"
+  must_equal "the port for $1, when $2" "$3" "$(choose_slot "$1")"
 }
 must_choose 7 "nobody has one" 18001
 give_port 7 18001
@@ -90,7 +93,7 @@ must_choose 7 "it has one outside the pool" 18001
 # shellcheck disable=SC2016 # nothing may expand it
 give_port 7 'a[$(id)]'
 must_choose 7 "its settings are broken" 18001
-: >"$work/envs/pr-7.env"
+rm "$(instance_drop_in 7)"
 must_choose 7 "its deploy was cut off early" 18001
 give_port 7 18001
 give_port 8 18001
@@ -101,36 +104,48 @@ for pr_number in 1 2 3 4 5 6; do
 done
 must_choose 8 "seven have one" 18008
 give_port 8 18008
-must_fail "a ninth pull request" choose_slot 9 "$work/envs"
+must_fail "a ninth pull request" choose_slot 9
 must_choose 8 "eight have one and it is among them" 18008
 rm "$work/envs/pr-3.env"
 must_choose 9 "a removed one gave its port back" 18004
 listening=" $(seq -s ' ' "$first_slot" "$last_slot") "
-must_fail "a pool without a free port" choose_slot 9 "$work/envs"
-unset -f systemctl
-# The real one again.
-# shellcheck source-path=SCRIPTDIR source=layout.sh
-. "$root/deploy/preview/pr/layout.sh"
+must_fail "a pool without a free port" choose_slot 9
 
 routes_dir=$work/routes
 mkdir "$routes_dir"
+rm -r "$work/envs" "$work/units"
+mkdir "$work/envs" "$work/units"
 install() {
   touch "${*: -1}"
 }
-routes_now() {
-  find "$routes_dir" -mindepth 1 -printf '%f\n' | LC_ALL=C sort | tr '\n' ' '
+# Stands in for "is-enabled".
+systemctl() {
+  [[ $enabled == *" ${*: -1} "* ]]
 }
-add_route 7 18001
-add_route 70 18002
-must_equal "two routes" "pr-7.18001 pr-70.18002 " "$(routes_now)"
-add_route 7 18003
-must_equal "a route that moves" "pr-7.18003 pr-70.18002 " "$(routes_now)"
-add_route 8 18003
-must_equal "a route to a port that a stale one had" "pr-70.18002 pr-8.18003 " "$(routes_now)"
-remove_route 7
-remove_route 8
-must_equal "the routes after a removal" "pr-70.18002 " "$(routes_now)"
-unset -f install
+must_have_routes() {
+  sync_routes
+  must_equal "the routes $1" "$2" "$(present_routes | LC_ALL=C sort | tr '\n' ' ')"
+  must_equal "what is wrong with them afterwards" "" "$(wrong_routes)"
+}
+enabled=" $(instance_service 7) $(instance_service 70) "
+must_have_routes "of nobody" ""
+give_port 7 18001
+give_port 70 18002
+give_port 8 18003
+must_have_routes "of the enabled ones" "pr-7.18001 pr-70.18002 "
+give_port 7 18004
+must_equal "a route that differs from its drop-in" "pr-7.18001 pr-7.18004" "$(wrong_routes | tr -d '\t' | paste -sd ' ')"
+must_have_routes "after a move" "pr-7.18004 pr-70.18002 "
+touch "$routes_dir/pr-9.18002" "$routes_dir/pr-7.conf" "$routes_dir/a b"
+must_have_routes "without strays" "pr-7.18004 pr-70.18002 "
+give_port 70 8712
+must_have_routes "without a port of another server" "pr-7.18004 "
+enabled=" "
+must_have_routes "after a removal" ""
+unset -f install systemctl is_listening
+# The real names and functions again.
+# shellcheck source-path=SCRIPTDIR source=layout.sh
+. "$root/deploy/preview/pr/layout.sh"
 
 # The preview unit differs from the server's only where an instance has to.
 hardening() {
@@ -143,8 +158,8 @@ must_equal "the hardening of the instance unit" \
   "$(hardening "$root/deploy/preview/pr/$instance_unit")"
 
 for file in "${host_files[@]}"; do
-  if [[ " ${library_sources[*]##*/} " != *" ${file##*/} "* ]]; then
-    echo "check.sh: layout.sh installs $file, which is not among library_sources" >&2
+  if [[ " ${library_sources[*]##*/} " != *" ${file%% *} "* ]]; then
+    echo "check.sh: layout.sh installs ${file%% *}, which is not among library_sources" >&2
     exit 1
   fi
 done
@@ -187,18 +202,16 @@ for refused in "" id "$gateway_digest" "$gateway_digest " "$gateway_digest list;
   must_fail "the command line '$refused'" ask_gateway "$refused"
 done
 
-shared_unit_now=$(render_shared_unit "$root/deploy/server/whorlytail-server.service.template")
-must_equal "what the shared preview's unit leaves open" "" "$(grep '@[A-Z_]*@' <<<"$shared_unit_now" || true)"
-printf '%s\n' "$shared_unit_now" >"$work/shared.service"
-shared_sandbox=$(unit_sandbox "$work/shared.service" "$root/deploy/preview/pr/confine.conf")
+render_shared_unit "$root/deploy/server/whorlytail-server.service.template" >"$work/shared.service"
 for setting in "User=$preview_user" "EnvironmentFile=$shared_env" "ReadWritePaths=$preview_root/data" \
-  NoNewPrivileges=yes IPAddressDeny=any "SocketBindAllow=ipv4:tcp:$shared_port" \
-  "InaccessiblePaths=-/srv/whorlytail -/etc/whorlytail"; do
-  if ! grep -Fqx -- "$setting" <<<"$shared_sandbox"; then
-    echo "check.sh: a command of the shared preview runs without '$setting'" >&2
+  "ExecStart=$shared_binary serve"; do
+  if ! grep -Fqx -- "$setting" "$work/shared.service"; then
+    echo "check.sh: the shared preview's unit has no '$setting'" >&2
     exit 1
   fi
 done
+echo 'New=@SERVICE_NEW@' >"$work/new.template"
+must_fail "a template with a new placeholder" render_shared_unit "$work/new.template"
 
 must_equal "the filesystem of 7" "[Unit]
 Description=Databases of the Whorlytail preview server for pull request 7
@@ -231,6 +244,7 @@ must_have_line "$instance_unit" "BindPaths=$(instance_dir %i)/data"
 must_have_line "$instance_unit" "ReadWritePaths=$(instance_dir %i)/data"
 must_have_line "$instance_unit" "Slice=$instance_slice"
 must_equal "the port that an instance may listen on" "[Service]
+Environment=WHORLYTAIL_PORT=18003
 SocketBindAllow=ipv4:tcp:18003" "$(render_drop_in 18003)"
 must_have_line "$instance_unit" "RestrictAddressFamilies=AF_INET AF_INET6"
 must_have_line "$proxy_service" "ExecStart=/usr/bin/caddy run --config $proxy_dir/caddy.json"
@@ -249,15 +263,19 @@ slot_pattern=$(jq -r '.. | .vars_regexp? // empty | .["{http.matchers.file.relat
 must_equal "the ports that caddy.json accepts" "$(seq "$first_slot" "$last_slot")" \
   "$(python3 -c 'import re, sys; print("\n".join(str(port) for port in range(65536) if re.search(sys.argv[1], f"/pr-7.{port}")))' "$slot_pattern")"
 
-sandbox=$(instance_sandbox 7 "$root/deploy/preview/pr/$instance_unit")
-for setting in "User=$instance_user" "EnvironmentFile=$(instance_env 7)" "TemporaryFileSystem=/srv:ro" \
-  "BindPaths=$(instance_dir 7)/data" PrivatePIDs=yes PrivateIPC=yes SocketBindDeny=any PrivateTmp=disconnected NoNewPrivileges=yes 'SystemCallFilter=~@privileged' UMask=0077; do
-  if ! grep -Fqx -- "$setting" <<<"$sandbox"; then
-    echo "check.sh: a command beside the server runs without '$setting'" >&2
-    exit 1
-  fi
+# These name what a unit runs and what it may do beside its server's own settings, and no more.
+for file in invite-instance.conf invite-shared.conf delete-account-shared.conf; do
+  must_have_line "$file" "StandardOutput=truncate:$command_output"
+  must_equal "the settings of $file" "ExecStart LimitFSIZE Restart StandardOutput TimeoutStartSec Type" \
+    "$(sed -n 's/^\([A-Za-z]*\)=.*/\1/p' "$root/deploy/preview/pr/$file" |
+      grep -Ev '^(Environment|SocketBindAllow|StandardError)$' | LC_ALL=C sort -u | paste -sd ' ')"
 done
-must_equal "what such a command leaves out" "" "$(grep -E '^(Type|Exec|Restart=|RestartSec|SocketBindAllow|WantedBy)|%' <<<"$sandbox")"
+must_have_line invite-instance.conf "ExecStart=$(instance_binary %i) issue-invite"
+for file in invite-shared.conf delete-account-shared.conf; do
+  must_have_line "$file" "SocketBindAllow="
+done
+must_have_line invite-shared.conf "ExecStart=$shared_binary issue-invite"
+must_have_line delete-account-shared.conf "ExecStart=$shared_binary delete-account %i --confirm"
 
 # From here on, a copy of the scripts runs with stand-ins for the host, GitHub and Cloudflare.
 mkdir "$work/deploy" "$work/bin" "$work/host"
@@ -364,6 +382,7 @@ unset SSH_PRIVATE_KEY
 must_fail "a missing key" "$with_ssh" true
 
 must_fail "bootstrap-host without args" "$root/deploy/preview/pr/bootstrap-host.sh"
+must_fail "migrate-from-nginx without root" "$root/deploy/preview/pr/migrate-from-nginx.sh" install
 must_fail "run-on-host without args" "$root/deploy/preview/pr/run-on-host.sh"
 must_fail "check-live outside CI" env -u CI "$root/deploy/preview/pr/check-live.sh" /bin/true
 must_fail "check-proxy without args" python3 "$root/deploy/preview/pr/check-proxy.py"

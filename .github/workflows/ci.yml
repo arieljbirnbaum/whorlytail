@@ -776,7 +776,8 @@ jobs:
           deploy/storybook/check.sh
 
   # The pull request preview scripts against a real host: this runner, with its own systemd,
-  # Caddy and SSH, and the server binary that core built. It starts as the host was with nginx.
+  # Caddy and SSH, and the server binary that core built. The checkout in nginx-version is only for
+  # check-migration.sh, and goes away with it once the host has moved.
   pull-request-previews:
     name: pull request previews
     needs:
@@ -794,7 +795,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: c00d84152f7cf09bc57f989bf236394eeebed429
-          path: previous
+          path: nginx-version
           persist-credentials: false
 
       - name: Download server binary
@@ -805,4 +806,4 @@ jobs:
       - name: Check a whole pull request preview
         run: |
           chmod +x artifact/whorlytail-server
-          deploy/preview/pr/check-live.sh artifact/whorlytail-server previous
+          deploy/preview/pr/check-live.sh artifact/whorlytail-server nginx-version

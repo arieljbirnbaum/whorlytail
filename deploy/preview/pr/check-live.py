@@ -145,7 +145,7 @@ def main(argv: list[str]) -> None:
         too_large = send(port, "POST", f"{prefix}/rpc", from_site, {"padding": "x" * 3_000_000}).status
     except ConnectionError:
         too_large = 0
-    expect("a body over the server's limit is refused", too_large in (413, 502, 0))
+    expect("a body over the server's limit is refused", too_large in (413, 404, 0))
     expect("and the next request works", profile(prefix, signed_in).status == 200)
     twice = f"__Secure-whorlytail-pr-session={token}"
     expect(

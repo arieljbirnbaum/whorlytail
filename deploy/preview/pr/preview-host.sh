@@ -1,17 +1,6 @@
 #!/bin/bash
 # Change the previews on this host. Runs as root, from the root-owned copy in library_dir.
-#   preview-host.sh deploy PR_NUMBER shared
-#   preview-host.sh deploy PR_NUMBER BINARY_SHA256 BINARY_BYTES CONFIG_SHA256 CONFIG_BYTES
-#   preview-host.sh deploy-shared BINARY_SHA256 BINARY_BYTES CONFIG_SHA256 CONFIG_BYTES
-#   preview-host.sh remove PR_NUMBER
-#   preview-host.sh list                    (every PR_NUMBER with an instance or a site)
-#   preview-host.sh store-site PR_NUMBER    (the built client as tar.gz on stdin)
-#   preview-host.sh collect-sites           (a tar of every stored tar.gz on stdout)
-#   preview-host.sh list-sites              (sha256sum lines of the stored tar.gz files)
-#   preview-host.sh issue-invite TARGET     (the invite code on stdout)
-#   preview-host.sh seed TARGET             (the demo password on stdin)
-#   preview-host.sh verify-cookie           (the demo password on stdin)
-#   preview-host.sh delete-account USERNAME
+# usage below lists the commands.
 # TARGET is a PR_NUMBER or "shared", the shared preview. The last two are for the shared preview.
 # The deploys read the binary and then the config from stdin. "shared" instead of them copies
 # what the shared preview runs. Every deploy of a pull request starts with empty databases, so it
@@ -30,7 +19,21 @@ here=$(dirname "$(readlink -f "$0")")
 . "$here/layout.sh"
 
 usage() {
-  sed -n '3,14s/^#   //p' "$here/preview-host.sh" >&2
+  cat >&2 <<'USAGE'
+usage:
+  preview-host.sh deploy PR_NUMBER shared
+  preview-host.sh deploy PR_NUMBER BINARY_SHA256 BINARY_BYTES CONFIG_SHA256 CONFIG_BYTES
+  preview-host.sh deploy-shared BINARY_SHA256 BINARY_BYTES CONFIG_SHA256 CONFIG_BYTES
+  preview-host.sh remove PR_NUMBER
+  preview-host.sh list                    (every PR_NUMBER with an instance or a site)
+  preview-host.sh store-site PR_NUMBER    (the built client as tar.gz on stdin)
+  preview-host.sh collect-sites           (a tar of every stored tar.gz on stdout)
+  preview-host.sh list-sites              (sha256sum lines of the stored tar.gz files)
+  preview-host.sh issue-invite TARGET     (the invite code on stdout)
+  preview-host.sh seed TARGET             (the demo password on stdin)
+  preview-host.sh verify-cookie           (the demo password on stdin)
+  preview-host.sh delete-account USERNAME
+USAGE
   exit 2
 }
 
@@ -56,13 +59,17 @@ require_size() {
 }
 
 require_bootstrapped_host() {
+  local source
   local file
   for file in "${host_files[@]}"; do
-    cmp -s "$here/${file##*/}" "$file" ||
+    read -r source file <<<"$file"
+    cmp -s "$here/$source" "$file" ||
       fail "$file is missing or out of date; run deploy/preview/pr/bootstrap-host.sh on this host"
   done
-  render_shared_unit "$here/whorlytail-server.service.template" | cmp -s - "$shared_unit" ||
-    fail "$shared_unit is missing or out of date; run deploy/preview/pr/bootstrap-host.sh on this host"
+  for file in "${shared_units[@]}"; do
+    render_shared_unit "$here/whorlytail-server.service.template" | cmp -s - "$file" ||
+      fail "$file is missing or out of date; run deploy/preview/pr/bootstrap-host.sh on this host"
+  done
   systemctl is-active --quiet "$proxy_service" ||
     fail "$proxy_service is not running; run deploy/preview/pr/bootstrap-host.sh on this host"
   # Loads the rules again, in case something else on the host deleted them.
@@ -140,7 +147,7 @@ receive_password() {
 stop_instance() {
   local service
   service=$(instance_service "$1")
-  systemctl disable --quiet --now "$service" || return 1
+  systemctl stop "$service" || return 1
   systemctl reset-failed "$service" 2>/dev/null || true
 }
 
@@ -175,12 +182,13 @@ remove_units() {
     systemctl daemon-reload
 }
 
-# The settings go last, because they hold the port and make the pull request appear in list. A
-# removal that was cut off is finished by the next one.
+# The settings go last, because they make the pull request appear in list. A removal that was cut
+# off is finished by the next one.
 remove_instance() {
   # A host that was never prepared has no template unit, and so nothing to remove.
   [ -e "$unit_dir/$instance_unit" ] || return 0
-  remove_route "$1" &&
+  systemctl disable --quiet "$(instance_service "$1")" &&
+    sync_routes &&
     stop_instance "$1" &&
     remove_units "$1" &&
     rm -rf "$(instance_dir "$1")" &&
@@ -190,7 +198,7 @@ remove_instance() {
 # The lines are the pull request's own output. Indented, none of them is a command to the
 # workflow that shows this log.
 print_instance_log() {
-  journalctl --namespace="+$journal_namespace" --no-pager --lines=20 --unit "$(instance_service "$1")" |
+  journalctl --namespace="+$journal_namespace" --no-pager --lines=20 --unit "$1" |
     sed 's/^/  | /' >&2 || true
 }
 
@@ -204,7 +212,7 @@ abandon_deploy() {
     echo "preview-host.sh: pull request $pr_number is only partly removed; run remove $pr_number" >&2
   fi
   # The server's output is in the instances' journal, what systemd says about it in the host's.
-  print_instance_log "$pr_number"
+  print_instance_log "$(instance_service "$pr_number")"
   rm -rf "${upload-}"
 }
 
@@ -223,14 +231,13 @@ deploy_instance() {
   require_bootstrapped_host
   [ -f "$binary" ] || fail "$binary is missing; nothing was installed"
   [ -f "$config" ] || fail "$config is missing; nothing was installed"
-  slot=$(choose_slot "$pr_number" "$instance_env_dir")
+  slot=$(choose_slot "$pr_number")
 
   # shellcheck disable=SC2064 # the number is fixed now; the function's variables are gone then
   trap "abandon_deploy $pr_number" EXIT
   remove_instance "$pr_number"
-  remove_routes_to "$slot"
   install -o root -g root -m 0600 /dev/null "$env_file"
-  render_instance_env "$pr_number" "$slot" "$shared_env" >"$env_file"
+  render_instance_env "$pr_number" "$shared_env" >"$env_file"
   install -d -o root -g "$instance_user" -m 0750 "$directory" "$directory/bin"
   create_units "$pr_number" "$slot"
   install -d -o "$instance_user" -g "$instance_user" -m 0750 "$directory/data" "$directory/data/tenants"
@@ -239,13 +246,14 @@ deploy_instance() {
 
   systemctl enable --quiet --now "$service" || fail "$service did not start"
   wait_until_ready "$pr_number" "$slot" || fail "$service did not answer on port $slot"
-  add_route "$pr_number" "$slot" || fail "the route was not added"
+  sync_routes || fail "the route was not added"
   trap 'rm -rf "${upload-}"' EXIT
   echo "pull request $pr_number answers at /r/pr-$pr_number/ from port $slot"
 }
 
 # Keeps the replaced binary, and only the newest few of those, so that deploys cannot fill the disk.
 keep_previous_binary() {
+  [ -e "$shared_binary" ] || return 0
   previous=$shared_binary.prev-$(sha256sum <"$shared_binary" | cut -c 1-8)
   cp -p "$shared_binary" "$previous"
   touch "$previous"
@@ -254,9 +262,17 @@ keep_previous_binary() {
   echo "previous binary kept as $previous"
 }
 
+# Not its log, because the shared preview's mail is in there and this output can be public.
+fail_shared() {
+  systemctl show --property ActiveState,SubState,Result,ExecMainStatus "$shared_service" >&2
+  [ -z "$previous" ] || echo "preview-host.sh: to go back, copy $previous over $shared_binary and restart $shared_service" >&2
+  fail "$1; see journalctl -u $shared_service on the host"
+}
+
 deploy_shared() {
   local binary=$1
   local config=$2
+  local previous=
   require_bootstrapped_host
   if [ -e "$shared_accounts_db" ]; then
     runuser -u "$preview_user" -- python3 "$here/refuse-old-schema-with-accounts.py" "$shared_accounts_db"
@@ -269,7 +285,7 @@ deploy_shared() {
   runuser -u "$preview_user" -- mkdir -p -m 0750 "$shared_tenants_dir"
   systemctl enable --quiet "$shared_service"
   systemctl reset-failed "$shared_service" 2>/dev/null || true
-  systemctl restart "$shared_service" || true
+  systemctl restart "$shared_service" || fail_shared "$shared_service did not start"
   for _ in $(seq 1 "$ready_attempts"); do
     if curl -s -o /dev/null --max-time 2 -X OPTIONS "http://127.0.0.1:$shared_port/rpc"; then
       echo "installed $shared_binary sha256 $(sha256sum <"$shared_binary" | cut -d ' ' -f 1)"
@@ -277,42 +293,32 @@ deploy_shared() {
     fi
     sleep 0.5
   done
-  fail "$shared_service does not answer after the restart; see journalctl -u $shared_service. To go back, copy $previous over $shared_binary and restart it"
+  fail_shared "$shared_service does not answer after the restart"
 }
 
-# Runs a target's own binary, which someone uploaded, confined as its server is.
-run_server_command() {
-  local target=$1
-  local binary
-  local settings
-  local setting
-  local -a properties=()
-  shift
-  if [ "$target" = "shared" ]; then
-    binary=$shared_binary
-    settings=$(unit_sandbox "$shared_unit" "$unit_dir/$shared_service.d/confine.conf")
-  else
-    binary=$(instance_binary "$target")
-    settings=$(instance_sandbox "$target" "$unit_dir/$instance_unit")
+# Runs the one command of a unit and prints what it wrote. The binary is one that someone uploaded.
+run_command_unit() {
+  local status=0
+  systemctl reset-failed "$1" 2>/dev/null || true
+  rm -f "$command_output"
+  systemctl start "$1" || status=$?
+  if [ -e "$command_output" ]; then
+    head -c "$command_output_limit_bytes" "$command_output"
+    rm "$command_output"
   fi
-  while IFS= read -r setting; do
-    properties+=(--property "$setting")
-  done <<<"$settings"
-  systemd-run --quiet --wait --pipe --collect "${properties[@]}" \
-    --property "Requires=$firewall_service" --property "After=$firewall_service" \
-    --property "RuntimeMaxSec=$invite_limit_seconds" -- "$binary" "$@" </dev/null
+  return "$status"
 }
 
 issue_invite() {
-  run_server_command "$1" issue-invite ||
-    fail "the server of $(name_of "$1") issued no invite within $invite_limit_seconds seconds"
-}
-
-name_of() {
+  local unit=$shared_invite_unit
   if [ "$1" = "shared" ]; then
-    echo "the shared preview"
-  else
-    echo "pull request $1"
+    run_command_unit "$unit" || fail "the shared preview issued no invite; see journalctl -u $unit on the host"
+    return
+  fi
+  unit=${instance_invite_unit/@/@$1}
+  if ! run_command_unit "$unit"; then
+    print_instance_log "$unit"
+    fail "the server of pull request $1 issued no invite"
   fi
 }
 
@@ -334,7 +340,7 @@ seed_demo() {
   local invite
   if [ "$target" != "shared" ]; then
     require_instance "$target"
-    origin=http://127.0.0.1:$(instance_port "$target" "$instance_env_dir")
+    origin=http://127.0.0.1:$(instance_port "$target")
     if [ -z "$password" ]; then
       password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
       install -o root -g root -m 0600 /dev/null "$(instance_password "$target")"
@@ -351,6 +357,11 @@ seed_demo() {
 
 require_instance() {
   [ -e "$(instance_env "$1")" ] || fail "pull request $1 has no instance"
+}
+
+# For what only reads. The caller goes to the directory first.
+as_deploy_user() {
+  setpriv --reuid "$deploy_user" --regid "$deploy_user" --clear-groups --no-new-privs -- "$@"
 }
 
 # Prints the file names, so that a host with no stored site gives an empty list.
@@ -412,24 +423,22 @@ case $command:$# in
     ;;
   list:0)
     {
-      instances_in "$instance_env_dir"
+      instances
       stored_sites | sed 's/^pr-//; s/[.]tar[.]gz$//'
     } | sort -nu
     ;;
   store-site:1)
     require_instance "$1"
-    install -d -o root -g root -m 0700 "$sites_dir"
-    install -o root -g root -m 0600 "$upload/received" "$upload/site"
+    install -o root -g "$deploy_user" -m 0640 "$upload/received" "$upload/site"
     mv "$upload/site" "$(instance_site "$1")"
     ;;
   collect-sites:0)
-    install -d -o root -g root -m 0700 "$sites_dir"
-    stored_sites | tar -C "$sites_dir" -cf - --files-from=-
+    cd "$sites_dir"
+    stored_sites | as_deploy_user tar -cf - --files-from=-
     ;;
   list-sites:0)
-    stored_sites | while IFS= read -r name; do
-      (cd "$sites_dir" && sha256sum "$name")
-    done
+    cd "$sites_dir"
+    stored_sites | as_deploy_user xargs -r -d '\n' sha256sum
     ;;
   issue-invite:1)
     [ "$1" = "shared" ] || require_instance "$1"
@@ -441,5 +450,5 @@ case $command:$# in
     printf '%s\n' "$password" | run_client "$here/verify-cookie-localhost.py" \
       "http://127.0.0.1:$public_port" "$(shared_setting WHORLYTAIL_ALLOWED_ORIGIN)" "$demo_username"
     ;;
-  delete-account:1) run_server_command shared delete-account "$1" --confirm ;;
+  delete-account:1) run_command_unit "${shared_delete_unit/@/@$1}" || fail "the account was not deleted" ;;
 esac

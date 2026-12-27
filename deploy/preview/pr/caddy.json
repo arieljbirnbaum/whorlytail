@@ -282,10 +282,10 @@
                     "path": [
                       "/r/*"
                     ],
-                    "vars_regexp": {
-                      "{http.error.message}": {
-                        "pattern": "^dial "
-                      }
+                    "vars": {
+                      "{http.error.status_code}": [
+                        "502"
+                      ]
                     }
                   }
                 ],

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Run the pull request preview scripts against this machine as if it were the preview host.
-#   deploy/preview/pr/check-live.sh SERVER_BINARY PREVIOUS_CHECKOUT
-# PREVIOUS_CHECKOUT is commit c00d84152f7cf09bc57f989bf236394eeebed429, whose proxy is nginx.
+#   deploy/preview/pr/check-live.sh SERVER_BINARY [NGINX_CHECKOUT]
+# With NGINX_CHECKOUT, check-migration.sh first moves the host there from that version and undoes it.
 # For a disposable machine only, such as a CI runner: it installs packages, users and units.
 # Needs systemd and passwordless sudo. Talks to itself over SSH the way a workflow does.
 set -euo pipefail
 
-if [ "$#" -ne 2 ] || [ ! -x "$1" ] || [ ! -f "$2/deploy/preview/pr/nginx.conf" ]; then
-  echo "usage: check-live.sh SERVER_BINARY PREVIOUS_CHECKOUT" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ] || [ ! -x "$1" ]; then
+  echo "usage: check-live.sh SERVER_BINARY [NGINX_CHECKOUT]" >&2
   exit 2
 fi
 if [ -z "${CI-}" ]; then
@@ -17,7 +17,6 @@ fi
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
-previous=$(cd "$2/deploy/preview/pr" && pwd)
 # shellcheck source-path=SCRIPTDIR source=layout.sh
 . "$here/layout.sh"
 
@@ -113,12 +112,13 @@ production_state() {
     -printf '%p %y %m %u %g %T@ ' -type f -exec sha256sum {} ';' -o -printf '\n' | sort
 }
 
+# Stops SCRIPT install with SIGNAL while the shared preview waits in the shell command WAIT.
 interrupt_install() {
-  local signal=$1
+  local script=$1
+  local signal=$2
   local installing
-  # shellcheck disable=SC2016 # systemd expands it
-  before_shared_start "$2"
-  (sudo "$here/bootstrap-host.sh" install 2>&1 | cat >"$work/interrupted"; exit "${PIPESTATUS[0]}") &
+  before_shared_start "$3"
+  (sudo "$here/$script" install 2>&1 | cat >"$work/interrupted"; exit "${PIPESTATUS[0]}") &
   installing=$!
   for _ in $(seq 1 300); do
     [ "$(unit_state SubState "$shared_service")" != "start-pre" ] || break
@@ -126,7 +126,7 @@ interrupt_install() {
   done
   expect "the install is under way" test "$(unit_state SubState "$shared_service")" = "start-pre"
   expect "and has changed the host" sudo test -e "$library_dir"
-  sudo pkill "-$signal" -f "^bash $here/bootstrap-host.sh install"
+  sudo pkill "-$signal" -f "^bash $here/$script install"
   if wait "$installing"; then
     echo "check-live.sh: an interrupted install reported success" >&2
     exit 1
@@ -138,6 +138,25 @@ demo_can_log_in() {
     python3 "$here/../verify-cookie-localhost.py" "http://127.0.0.1:$1" "$site_origin" demo >/dev/null
 }
 
+is_undone() {
+  # undo also removed the nft command, unless the host had it before.
+  command -v nft >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y nftables >/dev/null
+  expect "the firewall is gone" test -z "$(sudo nft list tables | grep "$firewall_table" || true)"
+  expect "the shared preview answers without the proxy" answers ""
+  expect "it has its first settings" sudo grep -qx "WHORLYTAIL_PORT=$public_port" "$shared_env"
+  for path in "$proxy_dir" "$instances_dir" "$instance_env_dir" "$sites_dir" "$uploads_dir" "$library_dir" \
+    "$deploy_home" "$unit_dir/$shared_service.d" "${host_files[@]#* }" "${shared_units[@]:1}"; do
+    expect "$path is gone" absent "$path"
+  done
+  expect "no instance is running" test -z "$(systemctl list-units --all --no-legend 'whorlytail-preview-pr@*')"
+  for account in "$instance_user" "$deploy_user" caddy; do
+    expect "the user $account is gone" test -z "$(getent passwd "$account" || true)"
+  done
+  expect "the caddy package is gone" absent /usr/bin/caddy
+  expect "and its services are not masked" absent /etc/systemd/system/caddy.service
+  expect "no data filesystem is attached" test -z "$(sudo losetup --list --noheadings --output BACK-FILE | grep "^$instances_dir/" || true)"
+  expect "the instances' journal is gone" test -z "$(sudo find /var/log/journal /run/log/journal -name "*.$journal_namespace" 2>/dev/null)"
+}
 echo "== a host with production and the shared preview server =="
 command -v sshd >/dev/null || [ -x /usr/sbin/sshd ] || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server
 sudo systemctl start ssh
@@ -153,10 +172,12 @@ SSH_USER=$(id -un)
 export SSH_IDENTITY_FILE=$work/admin-key SSH_KNOWN_HOSTS_FILE=$work/known_hosts
 
 sudo install -d -o root -g root -m 0755 /srv/whorlytail /srv/whorlytail/app /srv/whorlytail/data /etc/whorlytail
-echo production | sudo tee /srv/whorlytail/app/index.html /srv/whorlytail/data/accounts.sqlite /etc/whorlytail/server.env >/dev/null
+echo KIND=production | sudo tee /srv/whorlytail/app/index.html /srv/whorlytail/data/accounts.sqlite /etc/whorlytail/server.env >/dev/null
 sudo tee /etc/systemd/system/whorlytail-server.service >/dev/null <<'UNIT'
 [Service]
 DynamicUser=yes
+EnvironmentFile=/etc/whorlytail/server.env
+ReadWritePaths=/srv/whorlytail/data
 ExecStart=/usr/bin/python3 -m http.server --bind ::1 --directory /srv/whorlytail/app 8710
 ExecStartPost=+/usr/bin/systemd-run --unit whorlytail-production-v4 --collect /usr/bin/python3 -m http.server --bind 127.0.0.1 --directory /srv/whorlytail/app 8710
 UNIT
@@ -190,68 +211,85 @@ env \
   "$root/deploy/server/deploy.sh" "$work/artifact/whorlytail-server" \
   "$(cut -d ' ' -f 1 "$work/artifact/whorlytail-server.sha256")"
 expect "the shared preview answers before the bootstrap" answers ""
-
-echo "== the previous version of the host, with instances on ports of their numbers =="
-sudo "$previous/bootstrap-host.sh" install
+render_shared_unit "$root/deploy/server/whorlytail-server.service.template" >"$work/shared-unit"
+expect "deploy.sh and install make the same unit of the template" cmp "$work/shared-unit" "$shared_unit"
 DEMO_PASSWORD=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
 export DEMO_PASSWORD
-for pr_number in 7 121 1052; do
-  "$previous/run-on-host.sh" deploy "$pr_number" shared
-done
-"$previous/seed-instance.sh" 121 "$server_name" demo Europe/Berlin >/dev/null
-sudo systemctl stop "$(instance_service 1052)"
-expect "pull request 121 has a port outside the pool" test "$(sudo sed -n 's/^WHORLYTAIL_PORT=//p' "$(instance_env 121)")" = 18121
 
-echo "== the move to this version: a dry run, a failure, an interruption, a kill, and twice for real =="
+# A copy whose files the checks change.
+mkdir "$work/other"
+cp -R "$root/deploy" "$work/other/deploy"
+other=$work/other/deploy/preview/pr
+
+if [ "$#" -eq 2 ]; then
+  # shellcheck source-path=SCRIPTDIR source=check-migration.sh
+  . "$here/check-migration.sh" "$2"
+fi
+
+echo "== a host that never had the proxy: a dry run, a failure, an interruption, and for real =="
 expect "the dry run finds the host ready" test "$(sudo "$here/bootstrap-host.sh" check | tail -n 1)" = "this host is ready for install"
 expect "the dry run changed nothing" absent "$library_dir"
-cp -R "$root/deploy" "$work/broken-deploy"
-sed -i 's,^ExecStart=.*,ExecStart=/bin/false,' "$work/broken-deploy/preview/pr/$proxy_service"
-expect_refusal "a proxy that does not start" "previous proxy config and units are running again" \
-  sudo "$work/broken-deploy/preview/pr/bootstrap-host.sh" install
-previous_still_works() {
-  expect "the shared preview answers through nginx" answers ""
+sed 's,InaccessiblePaths=.*,InaccessiblePaths=-/srv/whorlytail,' "$here/confine.conf" >"$other/confine.conf"
+expect_refusal "a confinement that leaves out settings of production" "uses /etc/whorlytail/server.env" \
+  sudo "$other/bootstrap-host.sh" check
+cp "$here/confine.conf" "$other/confine.conf"
+# shellcheck disable=SC2016 # systemd expands it
+before_shared_start 'test ${WHORLYTAIL_PORT} != '"$shared_port"
+expect_refusal "a shared preview that does not start on its new port" "back on port $public_port" \
+  sudo "$here/bootstrap-host.sh" install
+expect "the shared preview answers after the failure" answers ""
+# shellcheck disable=SC2016
+interrupt_install bootstrap-host.sh TERM 'test ${WHORLYTAIL_PORT} = '"$public_port"' || sleep 20'
+expect "the shared preview answers after the interruption" answers ""
+start_shared_as_before
+sudo "$here/bootstrap-host.sh" install
+expect "the shared preview answers through Caddy" answers ""
+expect "nothing listens on ports 80 and 2019 for caddy" test -z "$(sudo ss -Hltn 'sport = :80 or sport = :2019')"
+
+echo "== an update of the installed scripts: a failure, an interruption, a kill, and for real =="
+installed_now() {
+  sudo cat "$library_dir/preview-host.sh" "$unit_dir/$proxy_service" "$proxy_dir/caddy.json" | sha256sum
+}
+sudo "$library_dir/preview-host.sh" deploy 7 shared
+sudo "$library_dir/preview-host.sh" deploy 121 shared
+cp -RL "$library_dir" "$work/library-before"
+installed_before=$(installed_now)
+still_works() {
+  expect "the shared preview answers" answers ""
   expect "pull request 7 does too" answers /r/pr-7
   expect "pull request 121 does too" answers /r/pr-121
-  expect "on its old port" test "$(sudo sed -n 's/^WHORLYTAIL_PORT=//p' "$(instance_env 121)")" = 18121
-  expect "from nginx" test "$(unit_state ExecStart "$proxy_service" | grep -c nginx)" = 1
-  expect "and the new scripts are gone" absent "$library_dir"
-  expect "a deploy with the previous scripts works" "$previous/run-on-host.sh" deploy 7 shared
+  expect "with the port it had" test "$(sudo cat "$(instance_drop_in 121)")" = "$(render_drop_in 18002)"
 }
-previous_still_works
-# shellcheck disable=SC2016 # systemd expands it
-interrupt_install TERM 'test -e /etc/systemd/system/whorlytail-preview.service.d/confine.conf && sleep 20 || true'
+echo "# changed" >>"$other/preview-host.sh"
+sed 's,^ExecStart=.*,ExecStart=/bin/false,' "$here/$proxy_service" >"$other/$proxy_service"
+expect_refusal "a proxy that does not start" "$proxy_service did not reach the shared preview" \
+  sudo "$other/bootstrap-host.sh" install
+expect "the scripts are the ones from before" test "$(installed_now)" = "$installed_before"
+still_works
+sed 's/^Description=.*/&, changed/' "$here/$proxy_service" >"$other/$proxy_service"
+# A changed confinement restarts the shared preview, which is where the next two wait.
+echo "# changed" >>"$other/confine.conf"
+when_changed='grep -q changed /etc/systemd/system/whorlytail-preview.service.d/confine.conf && sleep 20 || true'
+here=$other interrupt_install bootstrap-host.sh TERM "$when_changed"
 start_shared_as_before
-previous_still_works
-# shellcheck disable=SC2016
-interrupt_install KILL 'test -e /etc/systemd/system/whorlytail-preview.service.d/confine.conf && sleep 20 || true'
+expect "the scripts are the ones from before the interruption" test "$(installed_now)" = "$installed_before"
+still_works
+here=$other interrupt_install bootstrap-host.sh KILL "$when_changed"
 start_shared_as_before
+sudo "$other/bootstrap-host.sh" install
+still_works
+expect "the scripts are the changed ones" test "$(installed_now)" != "$installed_before"
+expect "no other copy of them is left" test "$(find "$(dirname "$library_dir")" -maxdepth 1 -name "${library_dir##*/}-*" | wc -l)" = 1
+expect_refusal "a deploy with the scripts from before" "is missing or out of date" sudo "$work/library-before/preview-host.sh" deploy 7 shared
 sudo "$here/bootstrap-host.sh" install
-moved_works() {
-  expect "the shared preview answers through Caddy" answers ""
-  expect "pull request 7 keeps its port" test "$(sudo sed -n 's/^WHORLYTAIL_PORT=//p' "$(instance_env 7)")" = 18007
-  expect "pull request 121 has a port of the pool" test "$(sudo sed -n 's/^WHORLYTAIL_PORT=//p' "$(instance_env 121)")" = 18002
-  expect "pull request 7 answers" answers /r/pr-7
-  expect "pull request 121 answers" answers /r/pr-121
-  expect "with its old accounts" demo_can_log_in 18002
-  expect "the instance that was stopped stays stopped" is_missing /r/pr-1052
-}
-moved_works
-for path in "$proxy_dir/nginx.conf" "$proxy_dir/pull-request-route.conf" /usr/sbin/nginx; do
-  expect "$path is gone" absent "$path"
-done
-expect "nginx.service is not masked" test "$(systemctl is-enabled nginx.service 2>/dev/null || true)" != "masked"
-expect "nothing listens on ports 80 and 2019 for caddy" test -z "$(sudo ss -Hltn 'sport = :80 or sport = :2019')"
-sudo "$here/bootstrap-host.sh" install
-moved_works
+still_works
+sudo mv "$routes_dir/pr-7.18001" "$routes_dir/pr-7.18002"
+expect "the dry run names a route that is wrong" grep -q "routes that do not match.*pr-7.18002" <(sudo "$here/bootstrap-host.sh" check)
 sudo systemctl stop "$proxy_service" "$shared_service"
 sudo "$here/bootstrap-host.sh" install
-expect "another install recovers a stopped preview" answers ""
-expect_refusal "a proxy that does not start" "previous proxy config and units are running again" \
-  sudo "$work/broken-deploy/preview/pr/bootstrap-host.sh" install
-moved_works
-expect_refusal "a deploy with the previous scripts" "is missing or out of date" "$previous/run-on-host.sh" deploy 7 shared
-for pr_number in 7 121 1052; do
+expect "another install recovers a stopped preview and a wrong route" test "$(sudo ls "$routes_dir" | tr '\n' ' ')" = "pr-121.18002 pr-7.18001 "
+still_works
+for pr_number in 7 121; do
   sudo "$here/preview-host.sh" remove "$pr_number" >/dev/null
 done
 
@@ -323,7 +361,7 @@ as_deploy_account env "BASH_ENV=$marker/env" sudo -n "$host_program" list >/dev/
 expect_refusal "systemctl" "" as_deploy_account systemctl --no-ask-password restart whorlytail-server.service
 expect "none of these ran anything" test "$(find "$marker" -mindepth 1 -printf '%f ')" = "env "
 for path in "$library_dir" "$deploy_home" "$proxy_dir" "$(dirname "$shared_env")" "$preview_root" /srv/whorlytail; do
-  expect "it cannot write under $path" test -z "$(as_deploy_account find "$path" -writable ! -type l 2>/dev/null || true)"
+  expect "it cannot write under $path" test -z "$(as_deploy_account find -H "$path" -writable ! -type l 2>/dev/null || true)"
 done
 expect "it is in no other group" test "$(id -nG "$deploy_user")" = "$deploy_user"
 expect "nothing of a refused upload is left" test -z "$(sudo ls "$uploads_dir")"
@@ -465,9 +503,9 @@ expect "the stored client is collected" test "$(tar -tf "$work/sites.tar")" = "p
 expect "the stored client is listed" grep -q ' pr-7.tar.gz$' <("$here/run-on-host.sh" list-sites)
 
 echo "== a second push starts with new databases =="
-slot_before=$(sudo sed -n 's/^WHORLYTAIL_PORT=//p' "$(instance_env 7)")
+slot_before=$(instance_port 7)
 "$here/run-on-host.sh" deploy 7 shared
-expect "and the same port" test "$(sudo sed -n 's/^WHORLYTAIL_PORT=//p' "$(instance_env 7)")" = "$slot_before"
+expect "and the same port" test "$(instance_port 7)" = "$slot_before"
 echo | "$here/run-on-host.sh" seed 7 >"$work/seed-again"
 expect "the demo account is seeded again" grep -qx 'plans=3' "$work/seed-again"
 expect "its generated password is for root only" test "$(sudo stat -c '%U %a' "$(instance_password 7)")" = "root 600"
@@ -478,7 +516,7 @@ python3 -m http.server --bind 127.0.0.1 18003 >/dev/null 2>&1 &
 squatter=$!
 sleep 1
 "$here/run-on-host.sh" deploy 1007 shared
-expect "a pull request skips a port that something else uses" test "$(sudo sed -n 's/^WHORLYTAIL_PORT=//p' "$(instance_env 1007)")" = 18004
+expect "a pull request skips a port that something else uses" test "$(instance_port 1007)" = 18004
 kill "$squatter"
 "$here/run-on-host.sh" remove 1007 >/dev/null
 printf '#!/bin/sh\nexit 1\n' >"$work/broken-server"
@@ -499,12 +537,14 @@ expect "the route of a removed pull request is gone" is_missing /r/pr-8
 sudo touch "$routes_dir/pr-900.18002" "$routes_dir/pr-900.8712"
 expect "a stale route and a malformed one lead nowhere" is_missing /r/pr-900
 sudo install -d -m 0750 "$(instance_dir 901)"
-echo WHORLYTAIL_PORT=18002 | sudo tee "$(instance_env 901)" >/dev/null
+sudo install -m 0600 /dev/null "$(instance_env 901)"
+sudo install -d "$(dirname "$(instance_drop_in 901)")"
+render_drop_in 18002 | sudo tee "$(instance_drop_in 901)" >/dev/null
 "$here/run-on-host.sh" deploy 8 shared
-expect "a cut off deploy keeps its port" test "$(sudo sed -n 's/^WHORLYTAIL_PORT=//p' "$(instance_env 8)")" = 18003
+expect "a cut off deploy keeps its port" test "$(instance_port 8)" = 18003
 expect "removing it works" test "$("$here/run-on-host.sh" remove 901)" = "removed=true"
 "$here/run-on-host.sh" deploy 902 shared
-expect "its port is free again" test "$(sudo sed -n 's/^WHORLYTAIL_PORT=//p' "$(instance_env 902)")" = 18002
+expect "its port is free again" test "$(instance_port 902)" = 18002
 expect "a route that was left behind does not lead to it" is_missing /r/pr-900
 "$here/run-on-host.sh" remove 902 >/dev/null
 (sleep 8 | "$here/run-on-host.sh" store-site 8) >/dev/null 2>&1 &
@@ -535,51 +575,13 @@ expect "the shared preview still answers" answers ""
 echo "== undo =="
 expect "the firewall is loaded" has_firewall
 sudo "$here/bootstrap-host.sh" undo
-is_undone() {
-  # undo also removed the nft command, unless the host had it before.
-  command -v nft >/dev/null || sudo DEBIAN_FRONTEND=noninteractive apt-get install -y nftables >/dev/null
-  expect "the firewall is gone" test -z "$(sudo nft list tables | grep "$firewall_table" || true)"
-  expect "the shared preview answers without the proxy" answers ""
-  expect "it has its first settings" sudo grep -qx "WHORLYTAIL_PORT=$public_port" "$shared_env"
-  for path in "$proxy_dir" "$instances_dir" "$instance_env_dir" "$sites_dir" "$uploads_dir" "$library_dir" \
-    "$deploy_home" "$unit_dir/$shared_service.d" "${host_files[@]}"; do
-    expect "$path is gone" absent "$path"
-  done
-  expect "no instance is running" test -z "$(systemctl list-units --all --no-legend 'whorlytail-preview-pr@*')"
-  for account in "$instance_user" "$deploy_user" caddy; do
-    expect "the user $account is gone" test -z "$(getent passwd "$account" || true)"
-  done
-  expect "the caddy package is gone" absent /usr/bin/caddy
-  expect "and its services are not masked" absent /etc/systemd/system/caddy.service
-  expect "no data filesystem is attached" test -z "$(sudo losetup --list --noheadings --output BACK-FILE | grep "^$instances_dir/" || true)"
-  expect "the instances' journal is gone" test -z "$(sudo find /var/log/journal /run/log/journal -name "*.$journal_namespace" 2>/dev/null)"
-}
 is_undone
 expect_refusal "a deploy after it" "Permission denied" "$here/run-on-host.sh" list
 sudo "$here/bootstrap-host.sh" undo
 expect "a second undo changes nothing" answers ""
 
-echo "== a host that never had the proxy: a failure, an interruption, and for real =="
-# shellcheck disable=SC2016 # systemd expands it
-before_shared_start 'test ${WHORLYTAIL_PORT} != '"$shared_port"
-expect_refusal "a shared preview that does not start on its new port" "back on port $public_port" \
-  sudo "$here/bootstrap-host.sh" install
-expect "the shared preview answers after the failure" answers ""
-# shellcheck disable=SC2016
-interrupt_install TERM 'test ${WHORLYTAIL_PORT} = '"$public_port"' || sleep 20'
-expect "the shared preview answers after the interruption" answers ""
-start_shared_as_before
 sudo "$here/bootstrap-host.sh" install
 expect "the host can be prepared again" answers ""
-sudo "$here/bootstrap-host.sh" undo
-is_undone
-
-echo "== back to the previous version =="
-sudo "$previous/bootstrap-host.sh" install
-export SSH_USER SSH_IDENTITY_FILE=$work/admin-key
-SSH_USER=$(id -un)
-"$previous/run-on-host.sh" deploy 7 shared
-expect "a pull request answers through nginx again" answers /r/pr-7
 
 expect "nothing of production changed" diff "$work/production" <(production_state)
 expect "no staging directory is left" test -z "$(find /tmp -maxdepth 1 -name 'whorlytail-preview-*' 2>/dev/null)"

@@ -7,21 +7,21 @@
 # check changes nothing and prints what install would do.
 # install puts a loopback proxy on the port the Cloudflare tunnel already uses, moves the shared
 # preview server behind it, and adds the account that preview workflows deploy with. Run it again
-# to bring changed scripts, units or proxy settings of this directory to the host. It also moves
-# a host with the nginx proxy and its instances to this version. When it fails or is interrupted,
-# it puts back what was there.
+# to bring changed scripts, units or proxy settings of this directory to the host. When it fails or
+# is interrupted, it puts back what was there.
 # authorize makes the public key on stdin the only one that can log in to the deploy account.
 # undo removes every pull request instance and all that install and authorize added.
 # The production service and its files are never touched.
 set -euo pipefail
 
-here=$(cd "$(dirname "$0")" && pwd)
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../../.." && pwd)
 # shellcheck source-path=SCRIPTDIR source=layout.sh
 . "$here/layout.sh"
 
 caddy_binary=/usr/bin/caddy
 nft_binary=/usr/sbin/nft
+production_service=whorlytail-server.service
 sshd_binary=/usr/sbin/sshd
 visudo_binary=/usr/sbin/visudo
 installed_packages=$proxy_dir/installed-packages
@@ -32,6 +32,8 @@ caddy_package_services=(caddy.service caddy-api.service)
 answer_attempts=60
 # The one that this is tested with. An older one may ignore part of the instances' sandbox.
 needed_systemd=259
+# The one that check-proxy.py runs caddy.json with. An older one may read the config differently.
+needed_caddy=2.6.2
 
 usage() {
   echo "usage: bootstrap-host.sh check | install | authorize | undo" >&2
@@ -82,6 +84,23 @@ listeners_on() {
 
 systemd_version() {
   systemctl --version | sed -n '1s/^systemd \([0-9]*\).*/\1/p'
+}
+
+# Prints the version that is installed, or else the one that apt would install.
+caddy_version() {
+  if [ -x "$caddy_binary" ]; then
+    HOME=/nonexistent "$caddy_binary" version | sed -n '1s/^v\{0,1\}\([0-9][0-9.]*\).*/\1/p'
+  else
+    apt-cache policy caddy | sed -n 's/^  Candidate: //p'
+  fi
+}
+
+require_caddy_version() {
+  local version
+  version=$(caddy_version)
+  if [ -z "$version" ] || ! dpkg --compare-versions "$version" ge "$needed_caddy"; then
+    fail "caddy is ${version:-not available}, but caddy.json needs $needed_caddy"
+  fi
 }
 
 missing_packages() {
@@ -140,6 +159,21 @@ require_shared_settings() {
     fail "WHORLYTAIL_CONFIG in $shared_env is not $shared_config"
 }
 
+# The shared preview must see nothing of production, wherever that keeps its data and settings.
+require_hidden_production() {
+  local path
+  local hidden
+  local -a hidden_paths
+  read -r -a hidden_paths < <(sed -n 's/^InaccessiblePaths=//p' "$here/confine.conf")
+  while IFS= read -r path; do
+    for hidden in "${hidden_paths[@]#-}"; do
+      [[ $path/ != "$hidden"/* ]] || continue 2
+    done
+    fail "$production_service uses $path, which confine.conf does not hide from the shared preview"
+  done < <(systemctl show --property ReadWritePaths --property EnvironmentFiles --value "$production_service" |
+    sed 's/ (ignore_errors=.*//' | tr ' ' '\n' | grep '^/')
+}
+
 require_ready_host() {
   local current_port
   local file
@@ -149,6 +183,7 @@ require_ready_host() {
     [ -f "$file" ] || fail "$file is missing; set up the shared preview server first"
   done
   require_shared_settings
+  require_hidden_production
   current_port=$(shared_port_now)
   case $current_port in
     "$public_port")
@@ -188,20 +223,12 @@ require_ssh_access() {
   fi
 }
 
-# Prints the instances that install gives another port.
-instances_to_move() {
-  local pr_number
-  instances_in "$instance_env_dir" | while IFS= read -r pr_number; do
-    is_slot "$(instance_port "$pr_number" "$instance_env_dir")" || echo "$pr_number"
-  done
-}
-
 check_host() {
   local -a missing
   local added
-  local pr_number
   require_ready_host
   require_ssh_access
+  require_caddy_version
   mapfile -t missing < <(missing_packages)
   echo "shared preview: $(systemctl is-active "$shared_service" || true) on port $(shared_port_now)"
   echo "proxy: $(systemctl is-active "$proxy_service" || true)"
@@ -209,9 +236,10 @@ check_host() {
   echo "user $instance_user: $(id "$instance_user" 2>/dev/null || echo "install will add it")"
   echo "user $deploy_user: $(id "$deploy_user" 2>/dev/null || echo "install will add it")"
   echo "installed scripts: $(library_state)"
-  for pr_number in $(instances_to_move); do
-    echo "pull request $pr_number: port $(instance_port "$pr_number" "$instance_env_dir") moves to one from $first_slot to $last_slot"
-  done
+  if [ -d "$proxy_dir" ] && [ -n "$(wrong_routes)" ]; then
+    echo "routes that do not match the instances, which install corrects: $(wrong_routes | tr -d '\t' | tr '\n' ' ')"
+  fi
+  echo "caddy: $(caddy_version)"
   echo "systemd: $(systemctl --version | sed -n 1p)"
   echo "memory:"
   free -h
@@ -223,9 +251,6 @@ check_host() {
     echo "$added"
   else
     echo "packages to install: none"
-  fi
-  if [ -s "$installed_packages" ] && grep -q '^nginx' "$installed_packages"; then
-    echo "packages to remove afterwards: $(grep '^nginx' "$installed_packages" | sort -u | tr '\n' ' ')"
   fi
   if [ -x "$nft_binary" ]; then
     accepts_firewall || fail "the kernel refuses firewall.nft"
@@ -249,7 +274,10 @@ install_packages() {
   local -a missing
   local added
   mapfile -t missing < <(missing_packages)
-  [ "${#missing[@]}" -gt 0 ] || return 0
+  if [ "${#missing[@]}" -eq 0 ]; then
+    require_caddy_version
+    return
+  fi
   apt-get update
   added=$(packages_to_add "${missing[@]}")
   if [ ! -x "$caddy_binary" ]; then
@@ -260,25 +288,24 @@ install_packages() {
   # needrestart would restart other services whose libraries it finds outdated.
   NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive apt_install -y "${missing[@]}"
   [ -x "$caddy_binary" ] || fail "the caddy package did not install $caddy_binary"
+  require_caddy_version
   [ -x "$nft_binary" ] || fail "the nftables package did not install $nft_binary"
 }
 
 # Prints everything of install that a failure puts back, except packages and accounts.
 managed_paths() {
   local path
-  for path in "${host_files[@]}" "$proxy_dir" "$library_dir" "$(dirname "$shared_env")" "$shared_unit" \
-    "$unit_dir/$shared_service.d" "$unit_dir/${instance_unit%.service}"*.service.d; do
+  {
+    printf '%s\n' "${host_files[@]#* }" "${shared_units[@]}" "$proxy_dir" "$library_dir" "$(dirname "$shared_env")"
+    printf '%s\n' "$library_dir"-* "$unit_dir/${instance_unit%.service}"*.service.d
+  } | while IFS= read -r path; do
     [ ! -e "$path" ] || printf '%s\n' "$path"
   done
 }
 
 remember_host() {
   local service
-  local -a services=("$firewall_timer" "$shared_service" "$proxy_service")
-  while IFS= read -r service; do
-    services+=("$(instance_service "$service")")
-  done < <(instances_in "$instance_env_dir")
-  for service in "${services[@]}"; do
+  for service in "$firewall_timer" "$shared_service" "$proxy_service"; do
     if systemctl is-active --quiet "$service"; then
       was_active+=("$service")
     fi
@@ -304,7 +331,6 @@ return_shared_preview() {
 
 restore_host() {
   local service
-  local pr_number
   say "putting back what was there before"
   for service in "$proxy_service" "$firewall_timer"; do
     if [ -e "$unit_dir/$service" ] && ! was_running "$service"; then
@@ -322,15 +348,6 @@ restore_host() {
   for service in "$firewall_timer" "$shared_service" "$proxy_service"; do
     if was_running "$service"; then
       restart_unit "$service"
-    fi
-  done
-  for pr_number in "${moved[@]}"; do
-    service=$(instance_service "$pr_number")
-    systemctl stop "$service"
-    if was_running "$service"; then
-      restart_unit "$service"
-      wait_until_ready "$pr_number" "$(instance_port "$pr_number" "$instance_env_dir")" ||
-        say "pull request $pr_number does not answer; deploy it again"
     fi
   done
   if was_running "$proxy_service" && answers_on "$public_port"; then
@@ -363,94 +380,53 @@ add_accounts() {
   install -d -o root -g root -m 0755 "$deploy_home" "$(dirname "$deploy_keys")"
 }
 
-# Replaces the directory as a whole, because a script that is running still reads its old file.
+# Replaces the link, because a script that is running still reads its old directory, and one that
+# starts meanwhile must find all of the old files or all of the new ones.
 install_library() {
+  local new
+  local old
   local source
-  rm -rf "$library_dir.new" "$library_dir.old"
-  install -d -o root -g root -m 0755 "$library_dir.new"
+  new=$(mktemp -d "$library_dir-XXXXXX")
+  chmod 0755 "$new"
   for source in "${library_sources[@]}"; do
-    install -o root -g root -m 0644 "$root/$source" "$library_dir.new/${source##*/}"
+    install -o root -g root -m 0644 "$root/$source" "$new/${source##*/}"
   done
-  chmod 0755 "$library_dir.new/preview-host.sh" "$library_dir.new/ssh-gateway.sh"
-  if [ -e "$library_dir" ]; then
-    mv "$library_dir" "$library_dir.old"
-  fi
-  mv "$library_dir.new" "$library_dir"
-  rm -rf "$library_dir.old"
+  chmod 0755 "$new/preview-host.sh" "$new/ssh-gateway.sh"
+  ln -s "$new" "$new/link"
+  mv -T "$new/link" "$library_dir"
+  for old in "$library_dir"-*; do
+    [ "$old" = "$new" ] || rm -rf "$old"
+  done
 }
 
 install_files() {
+  local source
   local file
   local mode
   for file in "${host_files[@]}"; do
+    read -r source file <<<"$file"
     mode=0644
     [ "$file" != "$sudo_rule" ] || mode=0440
     install -d -o root -g root "$(dirname "$file")"
-    install -o root -g root -m "$mode" "$library_dir/${file##*/}" "$file"
+    install -o root -g root -m "$mode" "$library_dir/$source" "$file"
   done
   render_shared_unit "$library_dir/whorlytail-server.service.template" >"$scratch/shared-unit"
-  install -o root -g root -m 0644 "$scratch/shared-unit" "$shared_unit"
+  for file in "${shared_units[@]}"; do
+    install -o root -g root -m 0644 "$scratch/shared-unit" "$file"
+  done
 }
 
 shared_files_now() {
   { cat "$shared_unit" "$unit_dir/$shared_service.d/confine.conf" "$shared_env" 2>/dev/null || true; } | sha256sum
 }
 
-# Gives each instance a port of the pool and a route for the proxy, and keeps its databases.
-place_instances() {
-  local pr_number
-  local slot
-  local service
-  local drop_in
-  for pr_number in $(instances_in "$instance_env_dir"); do
-    service=$(instance_service "$pr_number")
-    drop_in=$(instance_drop_in "$pr_number")
-    slot=$(choose_slot "$pr_number" "$instance_env_dir") || return 1
-    if [ "$(instance_port "$pr_number" "$instance_env_dir")" != "$slot" ] || ! render_drop_in "$slot" | cmp -s - "$drop_in"; then
-      moved+=("$pr_number")
-      systemctl stop "$service"
-      remove_routes_to "$slot"
-      install -d -o root -g root -m 0755 "$(dirname "$drop_in")"
-      render_drop_in "$slot" >"$drop_in"
-      sed -i "s/^WHORLYTAIL_PORT=.*/WHORLYTAIL_PORT=$slot/" "$(instance_env "$pr_number")"
-      systemctl daemon-reload
-      if was_running "$service"; then
-        restart_unit "$service"
-        wait_until_ready "$pr_number" "$slot" || fail "pull request $pr_number does not answer on port $slot"
-      fi
-      echo "pull request $pr_number now has port $slot"
-    fi
-    # A deploy enables the unit only when everything else of the instance is there.
-    if systemctl is-enabled --quiet "$service"; then
-      add_route "$pr_number" "$slot"
-    else
-      remove_route "$pr_number"
-    fi
-  done
-}
-
-# What the version of this directory with nginx left on the host.
-remove_nginx() {
-  local -a packages
-  rm -f "$proxy_dir/nginx.conf" "$proxy_dir/pull-request-route.conf" "$routes_dir"/pr-*.conf
-  [ -s "$installed_packages" ] || return 0
-  mapfile -t packages < <(grep '^nginx' "$installed_packages" | sort -u)
-  [ "${#packages[@]}" -gt 0 ] || return 0
-  if DEBIAN_FRONTEND=noninteractive dpkg --purge "${packages[@]}"; then
-    sed -i '/^nginx/d' "$installed_packages"
-    systemctl unmask --quiet nginx.service
-  else
-    say "nginx is not in use any more, but these packages could not be removed: ${packages[*]}"
-  fi
-}
-
-install_host() {
-  local shared_before
+# Everything up to here leaves the servers as they are. From its end on, finish_install puts back
+# what was there, until the caller sets changing to false.
+begin_install() {
   require_ready_host
   require_ssh_access
   changing=false
   was_active=()
-  moved=()
   scratch=$(mktemp -d)
   trap finish_install EXIT
 
@@ -467,11 +443,16 @@ install_host() {
   add_accounts
   remember_host
   changing=true
+}
+
+apply_install() {
+  local shared_before
   shared_before=$(shared_files_now)
   install_library
   install_files
   install -d -o root -g "$instance_user" -m 0750 "$instances_dir"
-  install -d -o root -g root -m 0700 "$instance_env_dir" "$sites_dir" "$uploads_dir"
+  install -d -o root -g root -m 0700 "$instance_env_dir" "$uploads_dir"
+  install -d -o root -g "$deploy_user" -m 0750 "$sites_dir"
   systemctl daemon-reload
   load_firewall || fail "$firewall_service did not load the rules"
   systemctl enable --quiet --now "$firewall_timer"
@@ -483,15 +464,22 @@ install_host() {
     restart_unit "$shared_service"
   fi
   answers_on "$shared_port" || fail "$shared_service did not answer on port $shared_port"
-  place_instances
+  sync_routes
   systemctl enable --quiet "$proxy_service"
   restart_unit "$proxy_service" || fail "$proxy_service did not start"
   answers_on "$public_port" || fail "$proxy_service did not reach the shared preview"
-  changing=false
+}
 
-  remove_nginx
+report_install() {
   echo "proxy on 127.0.0.1:$public_port, shared preview on 127.0.0.1:$shared_port, pull requests under $instances_dir"
   [ -s "$deploy_keys" ] || echo "no key can log in to $deploy_user yet; add one with bootstrap-host.sh authorize"
+}
+
+install_host() {
+  begin_install
+  apply_install
+  changing=false
+  report_install
 }
 
 # Prints the authorized_keys files of every other account.
@@ -535,7 +523,6 @@ remove_packages() {
     DEBIAN_FRONTEND=noninteractive dpkg --purge "${packages[@]}" ||
       say "some of these packages stay, because others need them: ${packages[*]}"
   fi
-  [ -x /usr/sbin/nginx ] || systemctl unmask --quiet nginx.service
   [ ! -x "$caddy_binary" ] || return 0
   systemctl unmask --quiet "${caddy_package_services[@]}"
   if [ -e "$added_caddy_account" ] && id caddy >/dev/null 2>&1; then
@@ -582,13 +569,13 @@ undo_host() {
       fail "pull request $pr_number could not be removed; the proxy and the shared preview were not changed"
   done
   take_host_lock
-  left=$(instances_in "$instance_env_dir")
+  left=$(instances)
   [ -z "$left" ] || fail "pull request $left was deployed meanwhile; stop the preview workflow and run this again"
 
   if [ -e "$unit_dir/$proxy_service" ]; then
     systemctl disable --quiet --now "$proxy_service"
   fi
-  rm -rf "$unit_dir/$shared_service.d"
+  rm -f "$unit_dir/$shared_service.d/confine.conf"
   systemctl daemon-reload
   if [ "$(shared_port_now)" != "$public_port" ]; then
     set_shared_port "$public_port"
@@ -600,8 +587,9 @@ undo_host() {
   fi
   remove_firewall
   remove_journal
-  rm -f "${host_files[@]}"
-  rm -rf "$library_dir"
+  rm -f "${host_files[@]#* }" "$unit_dir/$shared_invite_unit" "$unit_dir/$shared_delete_unit"
+  find "$unit_dir" -mindepth 1 -maxdepth 1 -type d -name 'whorlytail-preview*.d' -empty -delete
+  rm -rf "$library_dir" "$library_dir"-*
   systemctl daemon-reload
   rm -rf "$instances_dir" "$instance_env_dir" "$sites_dir" "$uploads_dir" "$deploy_home"
   remove_account "$instance_user"
@@ -611,8 +599,12 @@ undo_host() {
   echo "shared preview on 127.0.0.1:$public_port, without the proxy, the pull requests and the deploy account"
 }
 
+# migrate-from-nginx.sh sources this file for its functions.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+
 [ "$#" -eq 1 ] || usage
 [ "$(id -u)" -eq 0 ] || fail "run this as root on the preview host"
+[ ! -e "$proxy_dir/nginx.conf" ] || fail "this host has the nginx proxy; move it with migrate-from-nginx.sh first"
 case $1 in
   check) check_host ;;
   install)

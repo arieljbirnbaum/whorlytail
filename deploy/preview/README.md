@@ -141,8 +141,9 @@ shared preview API.
 | Instance of pull request N | `whorlytail-preview-pr@N.service` on a port of `127.0.0.1:18001` to `18050` |
 | Its binary, settings and databases | `/srv/whorlytail-preview/prs/pr-N/` |
 | Its data filesystem | `/srv/whorlytail-preview/prs/pr-N/data.img`, mounted at `data/` beside it |
-| Its environment file, with its port | `/etc/whorlytail-preview/prs/pr-N.env` |
-| Its route | the empty file `/etc/whorlytail-preview-proxy/routes/pr-N.PORT` |
+| Its port | `whorlytail-preview-pr@N.service.d/port.conf` in `/etc/systemd/system/` |
+| Its environment file | `/etc/whorlytail-preview/prs/pr-N.env` |
+| Its route, made from its port | the empty file `/etc/whorlytail-preview-proxy/routes/pr-N.PORT` |
 | Its built client | `/srv/whorlytail-preview/sites/pr-N.tar.gz` |
 | Scripts that the deploy account can run | `/usr/local/lib/whorlytail-preview/`, copies that belong to root |
 | Firewall for all preview servers | `whorlytail-preview-firewall.service` and its `.timer`, nftables table `inet whorlytail_preview` |
@@ -152,8 +153,8 @@ The unit has the hardening of the server's own unit and `MemoryMax=512M`. An ins
 own directory under `/srv` and only its own processes, and can listen only on its own port. It cannot
 use Unix sockets or share memory with other processes.
 `whorlytail-preview-prs.slice` limits all instances together to 2 GB of memory and one CPU. Inviting
-the demo account runs the pull request's binary too, under the same restrictions, without a port and
-for at most 30 seconds.
+the demo account runs the pull request's binary too, for at most 30 seconds. It is started by
+`whorlytail-preview-pr-invite@N.service`, a copy of the instance's unit without permission to listen.
 
 Instances run as `whorlytail-preview-pr`, a user that nothing else has. The firewall lets that user
 and the shared preview's answer connections but not open any, so an instance cannot reach production on 8710, the shared
@@ -169,13 +170,14 @@ server binary or a built client over 128 MB is refused.
 At most 8 pull requests have an instance. A ninth deploy fails and names the ones that do.
 
 A deploy gives a pull request the lowest port of the pool that no other instance has and nothing
-else listens on. The pull request keeps it across pushes until it is removed. The port in its
-environment file is the only record. That file is written first and deleted last, so a deploy or
-removal that was cut off keeps its port until the next one cleans up.
+else listens on. The pull request keeps it across pushes until it is removed. `port.conf` is the only
+record: it gives the server its port and the permission to listen there, and every deploy, removal
+and `install` makes the proxy's routes from these files again. `bootstrap-host.sh check` names a
+route that does not match them.
 
 The proxy's config never changes. For each request to `/r/pr-N/` it looks for the route file, and
-answers 404 when there is none, when its name has no port of the pool, or when nothing listens on
-that port. A deploy adds the file and a removal deletes it, so the next request sees the change,
+answers 404 when there is none, when its name has no port of the pool, or when the server on that
+port does not answer. A deploy adds the file and a removal deletes it, so the next request sees the change,
 also on a connection that was already open, and no other request is interrupted. The proxy has no
 admin endpoint, runs as a user that exists only while it runs, and can use 256 MB of memory.
 
@@ -189,7 +191,8 @@ domain or another path.
 
 The shared preview's binary comes from a workflow too. It is confined in the same way: it can open no
 connection, use no Unix socket, listen only on 8712 and see nothing of production
-(`confine.conf`).
+(`confine.conf`). `install` refuses when production keeps its data or settings somewhere that this
+does not hide.
 
 ### What is not isolated
 
@@ -213,8 +216,8 @@ Run `install` again whenever a file in `library_sources` of `deploy/preview/pr/l
 Until then every preview workflow stops with "the preview scripts on this host differ from the ones
 of this commit" and changes nothing. Previews that are already deployed keep running.
 
-`check` changes nothing. It prints the state of the services, free memory and disk, the instances
-that get another port, and the packages that `install` would add, or why the host is not ready. It
+`check` changes nothing. It prints the state of the services, free memory and disk, and the packages
+that `install` would add, or why the host is not ready. It
 refuses systemd before 259, the version this is tested with, because an older one may ignore part of
 the sandbox. The first `install` needs 5 GB free on `/srv`, which is what 8 instances and 4 uploads at
 once can take.
@@ -228,11 +231,19 @@ once can take.
 - loads the firewall, moves the shared preview server from port 8711 to 8712, and starts the proxy on
   8711. The Cloudflare tunnel keeps its ingress. The preview API is away for a few seconds.
 
-On a host that still has the nginx proxy, it also gives each instance a port of the pool, keeps their
-databases, and removes nginx if the previous `install` added it.
+When a step fails or the script is interrupted, it puts back what was there. After a loss of power,
+run `install` again. Production is not touched.
 
-When a step fails or the script is interrupted, it puts back what was there, including nginx and the
-old ports. After a loss of power, run `install` again. Production is not touched.
+A host that still has the nginx proxy moves with another script, which `bootstrap-host.sh` asks for:
+
+```sh
+sudo deploy/preview/pr/migrate-from-nginx.sh check
+sudo deploy/preview/pr/migrate-from-nginx.sh install
+```
+
+It does the same as `install`, gives each instance a port of the pool, keeps their databases, and
+removes nginx if the previous `install` added it. When it fails, nginx and the old ports are back.
+That script and `check-migration.sh` have no use after the move and can be deleted then.
 
 To take all of it back:
 
@@ -255,7 +266,8 @@ port forwarding. sshd runs `ssh-gateway.sh` for every connection, which accepts 
 words and passes it to `preview-host.sh`, the only program that the account may run with `sudo`. That
 one knows a fixed list of commands and checks every argument and upload again. All of these files belong
 to root, and nothing that the account sends is run as root: a server binary runs only as its preview
-user, inside the sandbox above.
+user, inside the sandbox above. The fixture scripts run as a user that exists only for that long, and
+stored clients are read as the deploy account itself.
 
 The account can change every preview, including the shared one and its accounts. It cannot reach
 production.
@@ -386,13 +398,14 @@ only what the deploy account can.
 | `classify-server-paths.sh` | Print whether a pull request diff changes the server. |
 | `with-ssh.sh` | Run one command with the SSH key in a temporary file. |
 | `pr/bootstrap-host.sh` | Check or prepare the host for pull request instances, or undo that. Runs on the host as root. |
+| `pr/migrate-from-nginx.sh` | Move a host from the nginx proxy to this version, once. |
 | `pr/run-on-host.sh` | Send one command to the host over SSH: deploy, remove, list, invite, seed, and store or collect built clients. |
-| `pr/preview-host.sh` | Run that command on the host, as root. Lists all commands at its top. |
+| `pr/preview-host.sh` | Run that command on the host, as root. Prints all commands when it gets none. |
 | `pr/ssh-gateway.sh` | The only thing that the deploy account's key can start. |
 | `pr/remove-closed.sh` | Remove the instances and stored clients of pull requests that are not open. |
 | `pr/publish-sites.sh` | Upload the preview site with every stored client. |
 | `pr/check-proxy.py` | Run the proxy's config against stand-ins: routes, cookies, streaming, and route changes under load. |
-| `pr/check-live.sh` | Run all of it against a disposable machine. CI's pull request previews job runs this. |
+| `pr/check-live.sh` | Run all of it against a disposable machine. CI's pull request previews job runs this, with `check-migration.sh` for the move from nginx. |
 | `seed-fixtures.py` | Sign up with `deliverSessionAs: "token"` and load the year-scale demo dataset. Accepts `https://…` or on-host `http://127.0.0.1[:port]`. |
 | `seed-demo.sh` | An invite from the host plus local `seed-fixtures.py` against a public API origin. Password on stdin; invite is not printed. |
 | `verify-cookie-localhost.py` | Cookie log-in wire proof against loopback (`deliverSessionAs: "cookie"`, `__Host-session`, authenticated `/query`). Password on stdin. |
