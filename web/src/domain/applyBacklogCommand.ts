@@ -7,14 +7,14 @@ import {
   type PlanTables,
 } from "./planTables.ts";
 import { rowsWhere, sameValue, withoutRow, withRow } from "./rows.ts";
-import { instantMs } from "./time.ts";
+import { firstUnknownZone, instantMs } from "./time.ts";
 import type {
   BacklogCommand,
   BacklogStep,
   CycleInterval,
   CycleReview,
+  DateTime,
   DependencyEdge,
-  Goal,
   ParentEdge,
 } from "./types.ts";
 
@@ -32,7 +32,24 @@ type StepRefusal =
   | { readonly cycleAlreadyExists: CycleId }
   | { readonly trackIndexInvalid: number }
   | { readonly trackNotEmpty: TrackId }
+  | { readonly timeZoneInvalid: string }
   | Extract<Rejection, { readonly cycleOverlap: unknown }>;
+
+type BacklogEdit = Extract<
+  BacklogStep,
+  {
+    readonly command:
+      | "setGoal"
+      | "removeGoal"
+      | "addDependencyEdge"
+      | "removeDependencyEdge"
+      | "setParent"
+      | "unsetParent"
+      | "setState";
+  }
+>;
+
+type PlanStep = Exclude<BacklogStep, BacklogEdit>;
 
 type GraphRefusal = Extract<Rejection, { readonly dependencyCycle: unknown }>;
 
@@ -52,24 +69,48 @@ function edgeOfParent(parent: ParentEdge): DependencyEdge {
   return { blocker: parent.child, blocked: parent.parent };
 }
 
+type Graph = ReadonlyMap<GoalId, readonly DependencyEdge[]>;
+
+function inIdOrder(left: string, right: string): number {
+  if (left === right) {
+    return 0;
+  }
+  return left < right ? -1 : 1;
+}
+
+/** Edges by blocker. The server visits goals in id order, and reports what it meets first. */
+function graphOf(tables: PlanTables): Graph {
+  const edges = Object.values(tables.blocks).sort(
+    (left, right) =>
+      inIdOrder(left.blocker, right.blocker) ||
+      inIdOrder(left.blocked, right.blocked),
+  );
+  const graph = new Map<GoalId, DependencyEdge[]>();
+  for (const edge of edges) {
+    const known = graph.get(edge.blocker);
+    if (known === undefined) {
+      graph.set(edge.blocker, [edge]);
+    } else {
+      known.push(edge);
+    }
+  }
+  return graph;
+}
+
 /** The path that `edge` would close, ending with `edge` itself. */
 function cycleWitness(
-  tables: PlanTables,
+  graph: Graph,
   edge: DependencyEdge,
 ): DependencyEdge[] | null {
   if (edge.blocker === edge.blocked) {
     return [edge];
   }
-  const edges = Object.values(tables.blocks);
   const visited = new Set<GoalId>([edge.blocked]);
   const queue: { readonly goal: GoalId; readonly path: DependencyEdge[] }[] = [
     { goal: edge.blocked, path: [] },
   ];
   for (const { goal, path } of queue) {
-    for (const next of edges) {
-      if (next.blocker !== goal) {
-        continue;
-      }
+    for (const next of graph.get(goal) ?? []) {
       if (next.blocked === edge.blocker) {
         return [...path, next, edge];
       }
@@ -82,6 +123,20 @@ function cycleWitness(
   return null;
 }
 
+function newEdgeRefusal(
+  tables: PlanTables,
+  edge: DependencyEdge,
+): StepRefusal | GraphRefusal | null {
+  const missing = [edge.blocker, edge.blocked].find(
+    (goal) => tables.goals[goal] === undefined,
+  );
+  if (missing !== undefined) {
+    return { goalNotFound: missing };
+  }
+  const witness = cycleWitness(graphOf(tables), edge);
+  return witness === null ? null : { dependencyCycle: witness };
+}
+
 function withBlock(tables: PlanTables, edge: DependencyEdge): PlanTables {
   return {
     ...tables,
@@ -89,70 +144,105 @@ function withBlock(tables: PlanTables, edge: DependencyEdge): PlanTables {
   };
 }
 
-function withParent(tables: PlanTables, parent: ParentEdge): PlanTables {
-  return {
-    ...tables,
-    parents: withRow(tables.parents, parent.child, parent),
-  };
-}
-
-function addEdge(
+/** Writes an edit without checking the graph or the rows that name its goal. */
+function writeEdit(
   tables: PlanTables,
-  edge: DependencyEdge,
-): Applied<StepRefusal | GraphRefusal> {
-  for (const goal of [edge.blocker, edge.blocked]) {
-    if (tables.goals[goal] === undefined) {
-      return rejected({ goalNotFound: goal });
-    }
-  }
-  const witness = cycleWitness(tables, edge);
-  return witness === null
-    ? applied(withBlock(tables, edge))
-    : rejected({ dependencyCycle: witness });
-}
-
-function removeEdge(tables: PlanTables, edge: DependencyEdge): PlanTables {
-  return {
-    ...tables,
-    blocks: withoutRow(tables.blocks, dependencyId(edge)),
-    parents: rowsWhere(
-      tables.parents,
-      (parent) =>
-        parent.child !== edge.blocker || parent.parent !== edge.blocked,
-    ),
-  };
-}
-
-function removeGoal(tables: PlanTables, goal: GoalId): PlanTables {
-  return {
-    ...tables,
-    goals: withoutRow(tables.goals, goal),
-    blocks: rowsWhere(
-      tables.blocks,
-      (edge) => edge.blocker !== goal && edge.blocked !== goal,
-    ),
-    parents: rowsWhere(
-      tables.parents,
-      (parent) => parent.child !== goal && parent.parent !== goal,
-    ),
-    schedule: withoutRow(tables.schedule, goal),
-    dues: withoutRow(tables.dues, goal),
-    goalOutcomes: withoutRow(tables.goalOutcomes, goal),
-  };
-}
-
-function updateGoal(
-  tables: PlanTables,
-  goal: GoalId,
-  update: (existing: Goal) => Goal,
+  edit: BacklogEdit,
 ): Applied<StepRefusal> {
-  const existing = tables.goals[goal];
-  return existing === undefined
-    ? rejected({ goalNotFound: goal })
-    : applied({
+  return match(edit)
+    .returnType<Applied<StepRefusal>>()
+    .with({ command: "setGoal" }, ({ goal, title, description }) =>
+      applied({
         ...tables,
-        goals: withRow(tables.goals, goal, update(existing)),
-      });
+        goals: withRow(tables.goals, goal, {
+          goal,
+          title,
+          description,
+          state: tables.goals[goal]?.state ?? "needsAction",
+        }),
+      }),
+    )
+    .with({ command: "removeGoal" }, ({ goal }) =>
+      applied({
+        ...tables,
+        goals: withoutRow(tables.goals, goal),
+        blocks: rowsWhere(
+          tables.blocks,
+          (edge) => edge.blocker !== goal && edge.blocked !== goal,
+        ),
+        parents: rowsWhere(
+          tables.parents,
+          (parent) => parent.child !== goal && parent.parent !== goal,
+        ),
+      }),
+    )
+    .with({ command: "addDependencyEdge" }, ({ edge }) =>
+      applied(withBlock(tables, edge)),
+    )
+    .with({ command: "removeDependencyEdge" }, ({ edge }) =>
+      applied({
+        ...tables,
+        blocks: withoutRow(tables.blocks, dependencyId(edge)),
+        parents: rowsWhere(
+          tables.parents,
+          (parent) =>
+            parent.child !== edge.blocker || parent.parent !== edge.blocked,
+        ),
+      }),
+    )
+    .with({ command: "setParent" }, ({ child, parent }) =>
+      applied({
+        ...withBlock(tables, edgeOfParent({ child, parent })),
+        parents: withRow(tables.parents, child, { child, parent }),
+      }),
+    )
+    .with({ command: "unsetParent" }, ({ goal }) =>
+      applied({ ...tables, parents: withoutRow(tables.parents, goal) }),
+    )
+    .with({ command: "setState" }, ({ goal, state }) => {
+      const existing = tables.goals[goal];
+      return existing === undefined
+        ? rejected({ goalNotFound: goal })
+        : applied({
+            ...tables,
+            goals: withRow(tables.goals, goal, { ...existing, state }),
+          });
+    })
+    .exhaustive();
+}
+
+function withoutRowsOfMissingGoals(tables: PlanTables): PlanTables {
+  const exists = ({ goal }: { readonly goal: GoalId }) =>
+    tables.goals[goal] !== undefined;
+  return {
+    ...tables,
+    schedule: rowsWhere(tables.schedule, exists),
+    dues: rowsWhere(tables.dues, exists),
+    goalOutcomes: rowsWhere(tables.goalOutcomes, exists),
+  };
+}
+
+function edgeAddedBy(edit: BacklogEdit): DependencyEdge | null {
+  return match(edit)
+    .returnType<DependencyEdge | null>()
+    .with({ command: "addDependencyEdge" }, ({ edge }) => edge)
+    .with({ command: "setParent" }, edgeOfParent)
+    .otherwise(() => null);
+}
+
+function applyEdit(
+  tables: PlanTables,
+  edit: BacklogEdit,
+): Applied<StepRefusal | GraphRefusal> {
+  const edge = edgeAddedBy(edit);
+  const refusal = edge === null ? null : newEdgeRefusal(tables, edge);
+  if (refusal !== null) {
+    return rejected(refusal);
+  }
+  const written = writeEdit(tables, edit);
+  return written.kind === "rejected"
+    ? written
+    : applied(withoutRowsOfMissingGoals(written.tables));
 }
 
 function insertTrack(
@@ -232,42 +322,17 @@ function reviewExistingCycle(
     : applied(reviewCycle(tables, cycle, update));
 }
 
-function applyStep(
+function zoneRefusal(dates: readonly DateTime[]): StepRefusal | null {
+  const zone = firstUnknownZone(dates);
+  return zone === null ? null : { timeZoneInvalid: zone };
+}
+
+function applyPlanStep(
   tables: PlanTables,
-  step: BacklogStep,
-): Applied<StepRefusal | GraphRefusal> {
+  step: PlanStep,
+): Applied<StepRefusal> {
   return match(step)
-    .returnType<Applied<StepRefusal | GraphRefusal>>()
-    .with({ command: "setGoal" }, ({ goal, title, description }) =>
-      applied({
-        ...tables,
-        goals: withRow(tables.goals, goal, {
-          goal,
-          title,
-          description,
-          state: tables.goals[goal]?.state ?? "needsAction",
-        }),
-      }),
-    )
-    .with({ command: "removeGoal" }, ({ goal }) =>
-      applied(removeGoal(tables, goal)),
-    )
-    .with({ command: "addDependencyEdge" }, ({ edge }) => addEdge(tables, edge))
-    .with({ command: "removeDependencyEdge" }, ({ edge }) =>
-      applied(removeEdge(tables, edge)),
-    )
-    .with({ command: "setParent" }, ({ child, parent }) => {
-      const linked = addEdge(tables, edgeOfParent({ child, parent }));
-      return linked.kind === "rejected"
-        ? linked
-        : applied(withParent(linked.tables, { child, parent }));
-    })
-    .with({ command: "unsetParent" }, ({ goal }) =>
-      applied({ ...tables, parents: withoutRow(tables.parents, goal) }),
-    )
-    .with({ command: "setState" }, ({ goal, state }) =>
-      updateGoal(tables, goal, (existing) => ({ ...existing, state })),
-    )
+    .returnType<Applied<StepRefusal>>()
     .with({ command: "addTrack" }, ({ track, index }) =>
       tables.trackOrder.includes(track)
         ? rejected({ trackIndexInvalid: index })
@@ -292,6 +357,10 @@ function applyStep(
         : rejected({ trackNotFound: track }),
     )
     .with({ command: "addCycle" }, ({ cycle, track, interval }) => {
+      const unknownZone = zoneRefusal([interval.startTime, interval.endTime]);
+      if (unknownZone !== null) {
+        return rejected(unknownZone);
+      }
       if (!tables.trackOrder.includes(track)) {
         return rejected({ trackNotFound: track });
       }
@@ -314,6 +383,10 @@ function applyStep(
       }),
     )
     .with({ command: "setCycleInterval" }, ({ cycle, interval }) => {
+      const unknownZone = zoneRefusal([interval.startTime, interval.endTime]);
+      if (unknownZone !== null) {
+        return rejected(unknownZone);
+      }
       const existing = tables.cycles[cycle];
       if (existing === undefined) {
         return rejected({ cycleNotFound: cycle });
@@ -351,14 +424,18 @@ function applyStep(
     .with({ command: "unsetSchedule" }, ({ goal }) =>
       applied({ ...tables, schedule: withoutRow(tables.schedule, goal) }),
     )
-    .with({ command: "setDue" }, ({ goal, due }) =>
-      tables.goals[goal] === undefined
+    .with({ command: "setDue" }, ({ goal, due }) => {
+      const unknownZone = zoneRefusal([due]);
+      if (unknownZone !== null) {
+        return rejected(unknownZone);
+      }
+      return tables.goals[goal] === undefined
         ? rejected({ goalNotFound: goal })
         : applied({
             ...tables,
             dues: withRow(tables.dues, goal, { goal, due }),
-          }),
-    )
+          });
+    })
     .with({ command: "unsetDue" }, ({ goal }) =>
       applied({ ...tables, dues: withoutRow(tables.dues, goal) }),
     )
@@ -412,18 +489,17 @@ function applyStep(
     .exhaustive();
 }
 
-/** Graph checks that a bulk makes once per run of backlog edits. */
 function invalidGraph(tables: PlanTables): Rejection | null {
-  const edges = Object.values(tables.blocks);
-  for (const { blocker, blocked } of edges) {
-    for (const goal of [blocker, blocked]) {
-      if (tables.goals[goal] === undefined) {
-        return { invalidBacklog: { unknownGoal: goal } };
-      }
-    }
+  const graph = graphOf(tables);
+  const edges = [...graph.values()].flat();
+  const missing = edges
+    .flatMap(({ blocker, blocked }) => [blocker, blocked])
+    .find((goal) => tables.goals[goal] === undefined);
+  if (missing !== undefined) {
+    return { invalidBacklog: { unknownGoal: missing } };
   }
   for (const edge of edges) {
-    const witness = cycleWitness(tables, edge);
+    const witness = cycleWitness(graph, edge);
     if (witness !== null) {
       return { invalidBacklog: { dependencyCycle: witness } };
     }
@@ -431,70 +507,87 @@ function invalidGraph(tables: PlanTables): Rejection | null {
   return null;
 }
 
-const BACKLOG_EDITS: ReadonlySet<BacklogStep["command"]> = new Set([
-  "setGoal",
-  "removeGoal",
-  "addDependencyEdge",
-  "removeDependencyEdge",
-  "setParent",
-  "unsetParent",
-  "setState",
-]);
-
-/** Inside a run, an edge may come before the goals it joins. */
-function applyUnchecked(
-  tables: PlanTables,
-  step: BacklogStep,
-): Applied<StepRefusal | GraphRefusal> {
-  if (step.command === "addDependencyEdge") {
-    return applied(withBlock(tables, step.edge));
-  }
-  if (step.command === "setParent") {
-    const parent = { child: step.child, parent: step.parent };
-    return applied(withParent(withBlock(tables, edgeOfParent(parent)), parent));
-  }
-  return applyStep(tables, step);
+function isBacklogEdit(step: BacklogStep): step is BacklogEdit {
+  return match(step)
+    .with(
+      { command: "setGoal" },
+      { command: "removeGoal" },
+      { command: "addDependencyEdge" },
+      { command: "removeDependencyEdge" },
+      { command: "setParent" },
+      { command: "unsetParent" },
+      { command: "setState" },
+      () => true,
+    )
+    .otherwise(() => false);
 }
 
-function bulkFailure(
-  index: number,
-  refusal: StepRefusal | GraphRefusal,
-): Rejection {
-  if ("dependencyCycle" in refusal) {
-    return { invalidBacklog: refusal };
-  }
+function stepFailure(index: number, refusal: StepRefusal): Applied<Rejection> {
   const commandFailed: CommandFailure = { index, ...refusal };
-  return { commandFailed };
+  return rejected({ commandFailed });
 }
 
+/** Inside a run, an edge may come before its goals and a loop may be undone later. */
+function applyRun(
+  tables: PlanTables,
+  edits: readonly BacklogEdit[],
+  firstIndex: number,
+): Applied<Rejection> {
+  if (edits.length === 0) {
+    return applied(tables);
+  }
+  let current = tables;
+  for (const [offset, edit] of edits.entries()) {
+    const written = writeEdit(current, edit);
+    if (written.kind === "rejected") {
+      return stepFailure(firstIndex + offset, written.rejection);
+    }
+    current = written.tables;
+  }
+  const invalid = invalidGraph(current);
+  return invalid === null
+    ? applied(withoutRowsOfMissingGoals(current))
+    : rejected(invalid);
+}
+
+/**
+ * The server numbers a run's edits from the step that ends the run, or from 0
+ * when the bulk ends it, so a reported index can be off. This gives the same one.
+ */
 function applyBulk(
   tables: PlanTables,
   steps: readonly BacklogStep[],
 ): Applied<Rejection> {
   let current = tables;
+  let run: BacklogEdit[] = [];
   for (const [index, step] of steps.entries()) {
-    const invalid = BACKLOG_EDITS.has(step.command)
-      ? null
-      : invalidGraph(current);
-    if (invalid !== null) {
-      return rejected(invalid);
+    if (isBacklogEdit(step)) {
+      run.push(step);
+      continue;
     }
-    const next = applyUnchecked(current, step);
+    const edited = applyRun(current, run, index);
+    if (edited.kind === "rejected") {
+      return edited;
+    }
+    const next = applyPlanStep(edited.tables, step);
     if (next.kind === "rejected") {
-      return rejected(bulkFailure(index, next.rejection));
+      return stepFailure(index, next.rejection);
     }
     current = next.tables;
+    run = [];
   }
-  const invalid = invalidGraph(current);
-  return invalid === null ? applied(current) : rejected(invalid);
+  return applyRun(current, run, 0);
 }
 
-/** Mirrors `applyBacklogCommand` in the Haskell core. */
+/** Mirrors `applyBacklogCommand` in the Haskell server. */
 export function applyBacklogCommand(
   tables: PlanTables,
   command: BacklogCommand,
 ): Applied<Rejection> {
-  return command.command === "bulk"
-    ? applyBulk(tables, command.commands)
-    : applyStep(tables, command);
+  if (command.command === "bulk") {
+    return applyBulk(tables, command.commands);
+  }
+  return isBacklogEdit(command)
+    ? applyEdit(tables, command)
+    : applyPlanStep(tables, command);
 }

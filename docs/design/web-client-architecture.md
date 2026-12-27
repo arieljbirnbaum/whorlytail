@@ -135,6 +135,11 @@ The calendar ground is Canvas2D.
 **Wire types.** `web/src/protocol/schema.generated.ts` is generated from `wire/schema/`. Every
 object is closed, and a test fails when the file no longer matches the schemas.
 
+**Command rules.** An edit shows before the server answers, so `domain/applyBacklogCommand.ts`
+repeats the server's rules, refusals included. Both sides run the vectors in
+`wire/fixtures/backlog-commands.json`, and a test fails on the side that differs. A time zone that
+the browser does not know is refused in an edit, but still shows in stored dates.
+
 **Boot.** L1 hydrates from L2 before the first render, so a reload shows plans and unsent edits
 without the server. Reconciling replaces only the rows that changed, and never moves the camera.
 A device with nothing stored shows skeleton tracks.
