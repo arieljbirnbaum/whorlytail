@@ -13,7 +13,9 @@ export type IdealizedCamera = {
   readonly zt: number;
 };
 
+/** `top` is where the track headers end and visible time begins. */
 export type Viewport = {
+  readonly top: number;
   readonly width: number;
   readonly height: number;
   readonly centerX: number;

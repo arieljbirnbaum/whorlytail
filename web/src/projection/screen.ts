@@ -123,6 +123,7 @@ export function viewportFromSize(
   headerHeight: number,
 ): Viewport {
   return {
+    top: headerHeight,
     width,
     height,
     centerX: width / 2,

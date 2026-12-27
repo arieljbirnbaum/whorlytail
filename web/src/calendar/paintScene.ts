@@ -1,5 +1,4 @@
 import type { CameraController } from "../camera/CameraController.ts";
-import { TRACK_HEADER_HEIGHT } from "../camera/CameraController.ts";
 import { DAY_MS } from "../domain/scale.ts";
 import type { CycleMembership, CycleRow } from "../domain/types.ts";
 import { bandForTrack, contentXToScale } from "../projection/layout.ts";
@@ -19,7 +18,7 @@ import {
   placeNowPill,
 } from "./nowPill.ts";
 import { cycleScreenRect, paintCalendar } from "./paintCalendar.ts";
-import { formatNow } from "./ticks.ts";
+import { formatNow, formatViewed } from "./ticks.ts";
 
 export type SceneModel = {
   readonly cycles: readonly CycleRow[];
@@ -32,9 +31,16 @@ export type SceneNodes = {
   readonly nowLines: readonly SVGPolylineElement[];
   readonly nowPill: HTMLElement;
   readonly nowLabel: HTMLElement;
+  readonly caliper: HTMLElement;
+  readonly caliperSizer: HTMLElement;
+  readonly viewedLabel: HTMLElement;
+  readonly latchStatus: HTMLElement;
   readonly headerNodes: ReadonlyMap<string, HTMLElement>;
   readonly cardNodes: ReadonlyMap<string, HTMLElement>;
 };
+
+export const LATCHED_STATUS = "Following live time";
+export const OPEN_STATUS = "Not following live time";
 
 export type CanvasBuffer = {
   width: number;
@@ -75,9 +81,17 @@ export function resizeCanvasBuffer(
   buffer.ratio = ratio;
 }
 
+function setText(node: HTMLElement, text: string): void {
+  if (node.textContent !== text) {
+    node.textContent = text;
+  }
+}
+
+/** `headerStripLeft` is where the corner mark, when shown, ends. */
 export function paintScene(
   camera: CameraController,
   nodes: SceneNodes,
+  headerStripLeft: number,
   buffer: CanvasBuffer,
   model: SceneModel,
   colors: CalendarColors,
@@ -117,30 +131,40 @@ export function paintScene(
     NOW_PILL_HEIGHT_PX,
     snapshot.viewport,
   );
-  const nowText = formatNow(
-    snapshot.nowMs,
-    pixelsPerMs(pillScale, snapshot) * DAY_MS,
+  const pixelsPerDay = pixelsPerMs(pillScale, snapshot) * DAY_MS;
+  const nowText = formatNow(snapshot.nowMs, pixelsPerDay);
+  setText(nodes.nowLabel, nowText);
+  setText(nodes.caliperSizer, nowText);
+  setText(
+    nodes.viewedLabel,
+    formatViewed(snapshot.t0, snapshot.nowMs, pixelsPerDay),
   );
-  if (nodes.nowLabel.textContent !== nowText) {
-    nodes.nowLabel.textContent = nowText;
-  }
+  setText(
+    nodes.latchStatus,
+    snapshot.latch === "open" ? OPEN_STATUS : LATCHED_STATUS,
+  );
+  nodes.caliper.dataset.latch = snapshot.latch;
+  const caliperTop = snapshot.viewport.centerY - NOW_PILL_HEIGHT_PX / 2;
+  nodes.caliper.style.transform = `translate3d(0, ${String(caliperTop)}px, 0)`;
   nodes.nowPill.dataset.dir = pill.direction;
   nodes.nowPill.style.transform = `translate3d(0, ${String(pill.top)}px, 0)`;
 
   for (const [trackId, node] of nodes.headerNodes) {
     const band = bandForTrack(layout, trackId);
-    const left = screenXFromContentX(
+    const bandLeft = screenXFromContentX(
       band.contentLeft,
       snapshot,
       snapshot.viewport,
     );
+    const left =
+      headerStripLeft > 0 ? Math.max(bandLeft, headerStripLeft) : bandLeft;
     const right = screenXFromContentX(
       band.contentRight,
       snapshot,
       snapshot.viewport,
     );
     const bandWidth = Math.max(0, right - left);
-    node.style.transform = `translate3d(${String(left)}px, 0, 0)`;
+    node.style.transform = `translate3d(${String(left - headerStripLeft)}px, 0, 0)`;
     node.style.width = `${String(bandWidth)}px`;
     node.dataset.density =
       bandWidth < 72 ? "dot" : bandWidth < 128 ? "name" : "full";
@@ -158,7 +182,7 @@ export function paintScene(
     const rect = cycleScreenRect(cycle, membership, snapshot, layout);
     if (
       rect === null ||
-      rect.top + rect.height < TRACK_HEADER_HEIGHT ||
+      rect.top + rect.height < snapshot.viewport.top ||
       rect.top > snapshot.viewport.height ||
       rect.left + rect.width < 0 ||
       rect.left > snapshot.viewport.width

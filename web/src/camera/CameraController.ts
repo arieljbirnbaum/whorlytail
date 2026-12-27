@@ -4,65 +4,78 @@ import {
   cameraAfterPinch,
   cameraAfterWheelPan,
   cameraCenteredOnNow,
-  cameraTowardNow,
   type GestureKind,
   initialZooms,
+  latchedPan,
   lockPinch,
   lockPointer,
   movePinch,
+  NO_TRAVEL,
   type PanLock,
+  type PanTravel,
   type PinchLock,
   type WheelModifiers,
+  type WheelPan,
   wheelIntent,
 } from "../projection/gestures.ts";
-import { viewportFromSize } from "../projection/screen.ts";
-import type { Camera, ScaleLayout, Viewport } from "../projection/types.ts";
+import { pixelsPerMs, viewportFromSize } from "../projection/screen.ts";
+import type {
+  Camera,
+  ScaleLayout,
+  ScreenPoint,
+  Viewport,
+} from "../projection/types.ts";
+import { type LatchMotion, type NowLatch, springOffset } from "./nowLatch.ts";
 
 export type CameraSnapshot = Camera & {
   readonly gesture: GestureKind;
+  readonly latch: NowLatch["kind"];
   readonly viewport: Viewport;
   readonly nowMs: number;
 };
 
 type Listener = () => void;
 
-const HEADER_HEIGHT = 36;
-const NOW_EASE = 0.18;
+const UNSIZED_VIEWPORT = viewportFromSize(1440, 900, 0);
+const SPRING_REST_PX = 0.5;
+/** A pause this long ends one wheel or trackpad pan and starts the next. */
+const WHEEL_PAN_GAP_MS = 200;
 
 export class CameraController {
   private camera: Camera;
   private gesture: GestureKind;
+  private latch: NowLatch;
   private viewport: Viewport;
   private layout: ScaleLayout;
   private nowMs: number;
   private listeners: Set<Listener>;
   private frame: number | null;
   private panLock: PanLock | null;
+  private panPoint: ScreenPoint;
+  private panTravel: PanTravel;
+  private wheelTravel: PanTravel;
+  private wheeledAtMs: number;
   private pinchLock: PinchLock | null;
-  private pointers: Map<number, { x: number; y: number }>;
-  private animatingNow: boolean;
+  private pointers: Map<number, ScreenPoint>;
   private sized: boolean;
   private disposed: boolean;
 
   constructor(layout: ScaleLayout, nowMs: number) {
     this.layout = layout;
     this.nowMs = nowMs;
-    this.viewport = viewportFromSize(1440, 900, HEADER_HEIGHT);
-    const fitted = cameraCenteredOnNow(
-      { x0: 0, t0: nowMs, zs: 1, zt: 1 },
-      nowMs,
-      layout,
-      this.viewport,
-    );
-    const zooms = initialZooms(this.viewport);
-    this.camera = { ...fitted, zs: zooms.zs, zt: zooms.zt };
+    this.viewport = UNSIZED_VIEWPORT;
+    this.camera = this.firstView({ x0: 0, t0: nowMs, zs: 1, zt: 1 });
     this.gesture = "idle";
+    this.latch = { kind: "open" };
     this.listeners = new Set();
     this.frame = null;
     this.panLock = null;
+    this.panPoint = { x: 0, y: 0 };
+    this.panTravel = NO_TRAVEL;
+    this.wheelTravel = NO_TRAVEL;
+    this.wheeledAtMs = Number.NEGATIVE_INFINITY;
     this.pinchLock = null;
     this.pointers = new Map();
-    this.animatingNow = false;
     this.sized = false;
     this.disposed = false;
   }
@@ -71,6 +84,7 @@ export class CameraController {
     return {
       ...this.camera,
       gesture: this.gesture,
+      latch: this.latch.kind,
       viewport: this.viewport,
       nowMs: this.nowMs,
     };
@@ -92,35 +106,53 @@ export class CameraController {
   }
 
   setNow(nowMs: number): void {
+    if (this.nowMs === nowMs) {
+      return;
+    }
     this.nowMs = nowMs;
+    if (this.latch.kind === "latched") {
+      this.camera = { ...this.camera, t0: nowMs };
+    }
     this.emit();
   }
 
-  resize(width: number, height: number): void {
-    this.viewport = viewportFromSize(width, height, HEADER_HEIGHT);
+  resize(width: number, height: number, headerHeight: number): void {
+    this.viewport = viewportFromSize(width, height, headerHeight);
     if (!this.sized) {
-      const fitted = cameraCenteredOnNow(
-        this.camera,
-        this.nowMs,
-        this.layout,
-        this.viewport,
-      );
-      const zooms = initialZooms(this.viewport);
-      this.camera = { ...fitted, zs: zooms.zs, zt: zooms.zt };
+      this.camera = this.firstView(this.camera);
       this.sized = true;
     }
     this.emit();
   }
 
-  centerOnNow(): void {
-    this.animatingNow = true;
-    this.gesture = "animate";
-    this.scheduleFrame();
+  latchToNow(motion: LatchMotion): void {
+    if (this.latch.kind !== "open") {
+      return;
+    }
+    const startOffsetMs = this.camera.t0 - this.nowMs;
+    if (motion === "instant" || this.isAtRest(startOffsetMs)) {
+      this.finishLatching();
+    } else {
+      this.latch = {
+        kind: "springing",
+        startedAtMs: performance.now(),
+        startOffsetMs,
+      };
+      this.scheduleFrame();
+    }
+    this.syncGestureFromPointers();
+  }
+
+  releaseNow(): void {
+    if (this.latch.kind === "open") {
+      return;
+    }
+    this.latch = { kind: "open" };
+    this.syncGestureFromPointers();
   }
 
   dispose(): void {
     this.disposed = true;
-    this.animatingNow = false;
     if (this.frame !== null) {
       cancelAnimationFrame(this.frame);
       this.frame = null;
@@ -129,7 +161,6 @@ export class CameraController {
   }
 
   pointerDown(pointerId: number, x: number, y: number): void {
-    this.animatingNow = false;
     this.pointers.set(pointerId, { x, y });
     this.syncGestureFromPointers();
   }
@@ -153,30 +184,96 @@ export class CameraController {
     modifiers: WheelModifiers,
     cursorX: number,
     cursorY: number,
+    timeMs: number,
   ): void {
-    this.animatingNow = false;
     const cursor = { x: cursorX, y: cursorY };
     const intent = wheelIntent(deltaX, deltaY, modifiers, cursor);
     if (intent.kind === "zoom") {
-      this.camera = cameraAfterCursorZoom(
-        this.camera,
-        intent.factor,
-        intent.cursor,
-        this.layout,
-        this.viewport,
+      this.moveCamera(
+        cameraAfterCursorZoom(
+          this.camera,
+          intent.factor,
+          intent.cursor,
+          this.layout,
+          this.viewport,
+        ),
       );
     } else {
-      this.camera = cameraAfterWheelPan(
-        this.camera,
-        intent.dx,
-        intent.dy,
-        cursor,
-        this.layout,
-        this.viewport,
-      );
+      this.wheelPan(intent, cursor, timeMs);
     }
     this.gesture = "idle";
     this.emit();
+  }
+
+  private firstView(camera: Camera): Camera {
+    const centered = cameraCenteredOnNow(
+      camera,
+      this.nowMs,
+      this.layout,
+      this.viewport,
+    );
+    return { ...centered, ...initialZooms(this.viewport) };
+  }
+
+  /** While `Now` is latched or springing in, only the latch moves time. */
+  private moveCamera(next: Camera): void {
+    this.camera =
+      this.latch.kind === "open" ? next : { ...next, t0: this.camera.t0 };
+  }
+
+  private wheelPan(pan: WheelPan, cursor: ScreenPoint, timeMs: number): void {
+    let dy = pan.dy;
+    if (this.latch.kind !== "open") {
+      const continues = timeMs - this.wheeledAtMs < WHEEL_PAN_GAP_MS;
+      const step = latchedPan(
+        continues ? this.wheelTravel : NO_TRAVEL,
+        pan.dx,
+        pan.dy,
+      );
+      this.wheelTravel = step.travel;
+      if (step.kind === "vertical") {
+        this.latch = { kind: "open" };
+        dy = step.travel.dy;
+      }
+    }
+    this.wheeledAtMs = timeMs;
+    this.moveCamera(
+      cameraAfterWheelPan(
+        this.camera,
+        pan.dx,
+        dy,
+        cursor,
+        this.layout,
+        this.viewport,
+      ),
+    );
+  }
+
+  private pointerPan(lock: PanLock, point: ScreenPoint): void {
+    this.moveCamera(cameraAfterPan(lock, point, this.camera, this.viewport));
+    if (this.latch.kind !== "open") {
+      const step = latchedPan(
+        this.panTravel,
+        point.x - this.panPoint.x,
+        point.y - this.panPoint.y,
+      );
+      this.panTravel = step.travel;
+      if (step.kind === "vertical") {
+        this.latch = { kind: "open" };
+        const from = { x: point.x, y: point.y - step.travel.dy };
+        const released = lockPointer(
+          from,
+          this.camera,
+          this.layout,
+          this.viewport,
+        );
+        this.panLock = released;
+        this.moveCamera(
+          cameraAfterPan(released, point, this.camera, this.viewport),
+        );
+      }
+    }
+    this.panPoint = point;
   }
 
   private syncGestureFromPointers(): void {
@@ -203,6 +300,8 @@ export class CameraController {
         this.layout,
         this.viewport,
       );
+      this.panPoint = first;
+      this.panTravel = NO_TRAVEL;
       this.pinchLock = null;
       this.gesture = "pan";
       this.emit();
@@ -225,12 +324,14 @@ export class CameraController {
       second !== undefined
     ) {
       this.pinchLock = movePinch(this.pinchLock, first, second);
-      this.camera = cameraAfterPinch(
-        this.pinchLock,
-        first,
-        second,
-        this.camera,
-        this.viewport,
+      this.moveCamera(
+        cameraAfterPinch(
+          this.pinchLock,
+          first,
+          second,
+          this.camera,
+          this.viewport,
+        ),
       );
       this.emit();
       return;
@@ -240,12 +341,7 @@ export class CameraController {
       this.panLock !== null &&
       first !== undefined
     ) {
-      this.camera = cameraAfterPan(
-        this.panLock,
-        first,
-        this.camera,
-        this.viewport,
-      );
+      this.pointerPan(this.panLock, first);
       this.emit();
     }
   }
@@ -256,25 +352,38 @@ export class CameraController {
     }
     this.frame = requestAnimationFrame(() => {
       this.frame = null;
-      this.tickAnimation();
+      this.tickSpring();
     });
   }
 
-  private tickAnimation(): void {
-    if (this.disposed || !this.animatingNow) {
+  private tickSpring(): void {
+    if (this.disposed || this.latch.kind !== "springing") {
       return;
     }
-    const remaining = Math.abs(this.nowMs - this.camera.t0);
-    if (remaining < 1) {
-      this.camera = { ...this.camera, t0: this.nowMs };
-      this.animatingNow = false;
-      this.gesture = "idle";
-      this.emit();
-      return;
+    const offset = springOffset(
+      this.latch.startOffsetMs,
+      performance.now() - this.latch.startedAtMs,
+    );
+    if (this.isAtRest(offset)) {
+      this.finishLatching();
+    } else {
+      this.camera = { ...this.camera, t0: this.nowMs + offset };
+      this.scheduleFrame();
     }
-    this.camera = cameraTowardNow(this.camera, this.nowMs, NOW_EASE);
     this.emit();
-    this.scheduleFrame();
+  }
+
+  private finishLatching(): void {
+    this.latch = { kind: "latched" };
+    this.camera = { ...this.camera, t0: this.nowMs };
+  }
+
+  private isAtRest(offsetMs: number): boolean {
+    return this.layout.bands.every(
+      (band) =>
+        Math.abs(offsetMs) * pixelsPerMs(band.scale, this.camera) <
+        SPRING_REST_PX,
+    );
   }
 
   private emit(): void {
@@ -286,5 +395,3 @@ export class CameraController {
     }
   }
 }
-
-export const TRACK_HEADER_HEIGHT = HEADER_HEIGHT;

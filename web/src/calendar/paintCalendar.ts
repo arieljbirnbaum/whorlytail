@@ -1,5 +1,4 @@
 import type { CameraSnapshot } from "../camera/CameraController.ts";
-import { TRACK_HEADER_HEIGHT } from "../camera/CameraController.ts";
 import { instantMs } from "../domain/time.ts";
 import type { CycleMembership, CycleRow } from "../domain/types.ts";
 import { bandForTrack } from "../projection/layout.ts";
@@ -11,7 +10,7 @@ import {
   timeFromScreenY,
 } from "../projection/screen.ts";
 import type { ScaleLayout, TrackBand } from "../projection/types.ts";
-import type { CalendarColors } from "./colors.ts";
+import type { CalendarColors, LabeledTickColors } from "./colors.ts";
 import {
   CARD_INSET_PX,
   railWidth,
@@ -20,7 +19,11 @@ import {
 } from "./rail.ts";
 import { calendarTicks } from "./ticks.ts";
 
-const RAIL_FONT = "600 11px Inter, sans-serif";
+/** Canvas text never waits for a web font, so callers load these and repaint. */
+export const TICK_FONTS: Readonly<Record<"major" | "standard", string>> = {
+  major: "700 11px Inter, sans-serif",
+  standard: "600 11px Inter, sans-serif",
+};
 const TICK_PILL_PADDING_PX = 4;
 const TICK_PILL_RADIUS_PX = 3;
 const MIN_CARD_HEIGHT_PX = 18;
@@ -68,7 +71,8 @@ function paintTickPill(
   label: string,
   right: number,
   y: number,
-  colors: CalendarColors,
+  surface: string,
+  colors: LabeledTickColors,
 ): void {
   const runs = tabularRuns(context, label);
   const labelWidth = runs.reduce((total, run) => total + run.advance, 0);
@@ -82,12 +86,12 @@ function paintTickPill(
     height,
     TICK_PILL_RADIUS_PX,
   );
-  context.fillStyle = colors.tickPillSurface;
+  context.fillStyle = surface;
   context.fill();
-  context.strokeStyle = colors.tickPillBorder;
+  context.strokeStyle = colors.border;
   context.stroke();
 
-  context.fillStyle = colors.tickPillInk;
+  context.fillStyle = colors.ink;
   let x = right - (width - labelWidth) / 2 - labelWidth;
   for (const run of runs) {
     context.fillText(run.text, x + (run.advance - run.width) / 2, y);
@@ -108,38 +112,46 @@ function paintTrack(
     return;
   }
   context.fillStyle = colors.track;
-  context.fillRect(left, TRACK_HEADER_HEIGHT, right - left, viewport.height);
+  context.fillRect(left, viewport.top, right - left, viewport.height);
 
-  const laneLeft = left + railWidth(viewport);
+  const laneLeft = left + railWidth(viewport, camera.zs);
   const hairlineX = crisp(laneLeft);
   context.lineWidth = 1;
   context.strokeStyle = colors.railLine;
-  strokeSegment(
-    context,
-    hairlineX,
-    TRACK_HEADER_HEIGHT,
-    hairlineX,
-    viewport.height,
-  );
+  strokeSegment(context, hairlineX, viewport.top, hairlineX, viewport.height);
 
   const ticks = calendarTicks(
-    timeFromScreenY(TRACK_HEADER_HEIGHT, band.scale, camera, viewport),
+    timeFromScreenY(viewport.top, band.scale, camera, viewport),
     timeFromScreenY(viewport.height, band.scale, camera, viewport),
     band.scale,
     pixelsPerMs(band.scale, camera),
   );
+  const notchLeft = hairlineX - TICK_NOTCH_PX;
   for (const tick of ticks) {
     const y = screenYFromTime(tick.time, band.scale, camera, viewport);
-    if (y < TRACK_HEADER_HEIGHT) {
+    if (y < viewport.top) {
       continue;
     }
     const lineY = crisp(y);
-    const pillRight = hairlineX - TICK_NOTCH_PX;
-    context.strokeStyle = colors.gridline;
+    if (tick.tier === "minor") {
+      context.strokeStyle = colors.minorNotch;
+      strokeSegment(context, notchLeft, lineY, hairlineX, lineY);
+      continue;
+    }
+    const tierColors = colors[tick.tier];
+    context.strokeStyle = tierColors.line;
     strokeSegment(context, laneLeft, lineY, right, lineY);
     context.strokeStyle = colors.railLine;
-    strokeSegment(context, pillRight, lineY, hairlineX, lineY);
-    paintTickPill(context, tick.label, pillRight, lineY, colors);
+    strokeSegment(context, notchLeft, lineY, hairlineX, lineY);
+    context.font = TICK_FONTS[tick.tier];
+    paintTickPill(
+      context,
+      tick.label,
+      notchLeft,
+      lineY,
+      colors.tickPillSurface,
+      tierColors,
+    );
   }
 }
 
@@ -172,12 +184,11 @@ export function paintCalendar(
   const viewport = camera.viewport;
   context.fillStyle = colors.gutter;
   context.fillRect(0, 0, viewport.width, viewport.height);
-  context.font = RAIL_FONT;
   context.textBaseline = "middle";
   for (const band of layout.bands) {
     paintTrack(context, camera, band, colors);
   }
-  if (Math.abs(camera.t0 - camera.nowMs) > 1_000) {
+  if (camera.latch !== "latched") {
     strokeViewedIsochrone(context, camera, layout, colors.viewedIsochrone);
   }
 }
@@ -192,7 +203,7 @@ export function cycleScreenRect(
   const band = bandForTrack(layout, membership.track);
   const left =
     screenXFromContentX(band.contentLeft, camera, viewport) +
-    railWidth(viewport) +
+    railWidth(viewport, camera.zs) +
     CARD_INSET_PX;
   const right =
     screenXFromContentX(band.contentRight, camera, viewport) - CARD_INSET_PX;
