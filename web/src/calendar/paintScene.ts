@@ -123,7 +123,6 @@ export function paintScene(
   );
   if (nodes.nowLabel.textContent !== nowText) {
     nodes.nowLabel.textContent = nowText;
-    nodes.nowPill.setAttribute("aria-label", `Now · ${nowText}`);
   }
   nodes.nowPill.dataset.dir = pill.direction;
   nodes.nowPill.style.transform = `translate3d(0, ${String(pill.top)}px, 0)`;

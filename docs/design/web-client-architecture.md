@@ -53,7 +53,8 @@ other one scrolls away.
 month, the 1st of the quarter, and 1 January. A track always shows its own unit's boundaries
 and adds finer ticks where they fit. Each label sits in a micro-pill, and two ticks are never
 closer than the pill height plus its gap: a finer tick gives way, or the unit coarsens.
-A wide label's pill may reach a few pixels into the gutter, never over a card.
+Pills take the gutter color, so a wide label that reaches past the rail recedes into the
+gutter. Month ticks are bare names (`Dec`, `Jan`); the `Now` pill carries the year.
 
 **First view.** Tracks run coarse to fine, left to right, in track order. When they do not
 all fit, the view opens on the finest track at the right end, with its neighbor peeking in.

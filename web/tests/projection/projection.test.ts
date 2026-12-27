@@ -776,7 +776,11 @@ describe("local ticks", () => {
     expect(formatTick(at(12, 25, 0), "sixHour")).toBe("25 Dec");
     expect(formatTick(at(9, 25, 0), "day")).toBe("25 Sep");
     expect(formatTick(at(12, 21, 0), "week")).toBe("W52");
-    expect(formatTick(new Date(2027, 0, 1).getTime(), "month")).toBe("Jan 27");
+    const january = new Date(2027, 0, 1).getTime();
+    expect(formatTick(at(10, 1, 0), "month")).toBe("Oct");
+    expect(formatTick(at(10, 1, 0), "quarter")).toBe("Oct");
+    expect(formatTick(january, "month")).toBe("Jan");
+    expect(formatTick(january, "quarter")).toBe("Jan");
   });
 
   it("numbers ISO weeks across year boundaries", () => {
@@ -924,11 +928,11 @@ describe("tick density", () => {
 
   it("keeps the 1st on a month track and drops weeks that crowd it", () => {
     expect(labels(MONTH_MS, 268)).toEqual([
-      "Dec 26",
+      "Dec",
       "W51",
       "W52",
       "W53",
-      "Jan 27",
+      "Jan",
       "W01",
     ]);
     const beside = Math.abs(
@@ -939,7 +943,7 @@ describe("tick density", () => {
       calendarTicks(start, start + 21 * DAY_MS, MONTH_MS, crowded).map(
         (tick) => tick.label,
       ),
-    ).toEqual(["Dec 26", "Jan 27"]);
+    ).toEqual(["Dec", "Jan"]);
   });
 
   it("coarsens past the track's own unit when its pills would touch", () => {
@@ -958,11 +962,23 @@ describe("now label", () => {
     const at = (scale: number, zt: number) =>
       formatNow(now, (zt / scale) * DAY_MS);
     for (const zt of [239, 268]) {
-      expect(at(DAY_MS, zt)).toBe("07:02");
-      expect(at(WEEK_MS, zt)).toBe("27 Dec · 07:02");
-      expect(at(MONTH_MS, zt)).toBe("27 Dec");
-      expect(at(QUARTER_MS, zt)).toBe("Dec 2026");
+      expect(at(DAY_MS, zt)).toBe("Now · 07:02");
+      expect(at(WEEK_MS, zt)).toBe("Now · 27 Dec");
+      expect(at(MONTH_MS, zt)).toBe("Now · Dec 2026");
+      expect(at(QUARTER_MS, zt)).toBe("Now · Q4 2026");
     }
-    expect(at(DAY_MS, 24)).toBe("27 Dec · 07:02");
+    expect(at(DAY_MS, 24)).toBe("Now · 27 Dec");
+    expect(at(QUARTER_MS, 24)).toBe("Now · 2026");
+  });
+
+  it("names the quarter that holds each month", () => {
+    const quarters = Array.from({ length: 12 }, (_, month) =>
+      formatNow(new Date(2026, month, 15).getTime(), 3),
+    );
+    expect(quarters).toEqual(
+      [1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4].map(
+        (quarter) => `Now · Q${String(quarter)} 2026`,
+      ),
+    );
   });
 });

@@ -237,7 +237,7 @@ export function formatTick(timeMs: number, kind: TickKind): string {
       return `W${twoDigits(isoWeek(date))}`;
     case "month":
     case "quarter":
-      return `${monthLabel(date)} ${twoDigits(date.getFullYear() % 100)}`;
+      return monthLabel(date);
     case "year":
       return String(date.getFullYear());
   }
@@ -246,14 +246,19 @@ export function formatTick(timeMs: number, kind: TickKind): string {
 /** Says only as much as the track under the pill can resolve. */
 export function formatNow(nowMs: number, pixelsPerDay: number): string {
   const date = new Date(nowMs);
+  const year = String(date.getFullYear());
   if (pixelsPerDay >= 120) {
-    return clockLabel(date);
+    return `Now · ${clockLabel(date)}`;
   }
   if (pixelsPerDay >= 20) {
-    return `${dayLabel(date)} · ${clockLabel(date)}`;
+    return `Now · ${dayLabel(date)}`;
   }
   if (pixelsPerDay >= 5) {
-    return dayLabel(date);
+    return `Now · ${monthLabel(date)} ${year}`;
   }
-  return `${monthLabel(date)} ${String(date.getFullYear())}`;
+  if (pixelsPerDay >= 0.5) {
+    const quarter = Math.floor(date.getMonth() / 3) + 1;
+    return `Now · Q${String(quarter)} ${year}`;
+  }
+  return `Now · ${year}`;
 }

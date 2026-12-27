@@ -87,7 +87,7 @@ function paintTickPill(
   context.strokeStyle = colors.tickPillBorder;
   context.stroke();
 
-  context.fillStyle = colors.railInk;
+  context.fillStyle = colors.tickPillInk;
   let x = right - (width - labelWidth) / 2 - labelWidth;
   for (const run of runs) {
     context.fillText(run.text, x + (run.advance - run.width) / 2, y);

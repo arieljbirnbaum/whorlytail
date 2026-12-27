@@ -138,9 +138,17 @@ body,
   line-height: 1.3;
 }
 
+/* A column break falls between lines, so text that does not fit moves into a
+   hidden second column instead of being cut through. */
 .wt-cycle-items {
+  flex: 1 1 0;
+  min-height: 0;
   padding: 0;
   list-style: none;
+  columns: 1;
+  column-fill: auto;
+  orphans: 1;
+  widows: 1;
 }
 
 .wt-cycle-card[data-lod="compact"] .wt-cycle-items,
@@ -149,16 +157,34 @@ body,
   display: none;
 }
 
+/* Two single lines need 39px here, and `cardLod` shows both from 40px. */
+.wt-cycle-card[data-lod="compact"] {
+  gap: 0;
+  padding-block: var(--wt-space-1);
+  padding-right: var(--wt-space-1);
+}
+
 .wt-cycle-card[data-lod="title"] {
   justify-content: center;
   padding-block: 0;
+  padding-right: var(--wt-space-1);
 }
 
+.wt-cycle-card[data-lod="compact"] .wt-cycle-title,
 .wt-cycle-card[data-lod="title"] .wt-cycle-title {
-  -webkit-line-clamp: 1;
+  display: block;
+  line-height: 15px;
+}
+
+.wt-cycle-card[data-lod="compact"] .wt-cycle-when {
+  line-height: 13px;
+}
+
+.wt-cycle-card[data-lod="compact"] .wt-cycle-title,
+.wt-cycle-card[data-lod="compact"] .wt-cycle-when,
+.wt-cycle-card[data-lod="title"] .wt-cycle-title {
   white-space: nowrap;
   text-overflow: ellipsis;
-  display: block;
 }
 
 .wt-track-headers {

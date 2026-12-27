@@ -11,7 +11,7 @@
 ## 2. `Now` Pill
 - Always visible near the right viewport edge, centered on the `Now` polyline with no arrow while the line is in view.
 - When the line would carry it past the top or bottom edge, it stops there, gains an elevated shadow, and shows a **chubby amber arrow SVG beside the pill** (never above or below) pointing to `Now`.
-- Its label is as precise as the track under it: `07:02` on Days, `27 Dec · 07:02` on Weeks, `27 Dec` on Months, `Dec 2026` on Quarters. The pill never shifts sideways on detach/reattach.
+- Its label is as precise as the track under it: `Now · 07:02` on Days, `Now · 27 Dec` on Weeks, `Now · Dec 2026` on Months, `Now · Q4 2026` on Quarters, and `Now · 2026` when a quarter is too short to tell apart. The pill never shifts sideways on detach/reattach.
 - Click/tap smoothly scrolls `Now` back into view.
 - Overlaps track elements naturally — **zero reserved horizontal gutter**.
 

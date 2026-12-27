@@ -42,7 +42,7 @@ test("the now pill rides the line, clamps to an edge, and jumps back", async ({
   const hud = page.locator(".wt-now-hud");
   const pill = page.locator(".wt-now-pill");
   const arrow = page.locator(".wt-now-arrow");
-  await expect(pill).toHaveText(/^\d{2}:\d{2}$/);
+  await expect(pill).toHaveText(/^Now · \d{2}:\d{2}$/);
   await expect(hud).toHaveAccessibleName(/^Now · \d{2}:\d{2}$/);
   await expect(hud).toHaveAttribute("data-dir", "attached");
   await expect(arrow).toBeHidden();
@@ -205,12 +205,12 @@ test("the now pill says less as the track under it gets coarser", async ({
   await page.goto("/app/");
   const hud = page.locator(".wt-now-hud");
   const pill = page.locator(".wt-now-pill");
-  await expect(pill).toHaveText(/^\d{2}:\d{2}$/);
+  await expect(pill).toHaveText(/^Now · \d{2}:\d{2}$/);
   await page.mouse.move(180, 300);
   const steps = [
-    { dx: -280, label: /^\d{1,2} [A-Z][a-z]{2} · \d{2}:\d{2}$/ },
-    { dx: -560, label: /^\d{1,2} [A-Z][a-z]{2}$/ },
-    { dx: -280, label: /^[A-Z][a-z]{2} \d{4}$/ },
+    { dx: -280, label: /^Now · \d{1,2} [A-Z][a-z]{2}$/ },
+    { dx: -560, label: /^Now · [A-Z][a-z]{2} \d{4}$/ },
+    { dx: -280, label: /^Now · Q[1-4] \d{4}$/ },
   ];
   for (const { dx, label } of steps) {
     await page.mouse.wheel(dx, 0);
@@ -218,5 +218,82 @@ test("the now pill says less as the track under it gets coarser", async ({
     await expect(hud).toHaveAttribute("data-dir", "attached");
     const box = await pill.boundingBox();
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeCloseTo(375 - 12, 0);
+  }
+});
+
+/** Lines of card text that a card or its own box cuts through. */
+function slicedLines(page: Page): Promise<string[]> {
+  return page.locator("[data-cycle-card]").evaluateAll((cards) => {
+    // A line's box is a little taller than its letters.
+    const slack = 2;
+    const sliced: string[] = [];
+    for (const card of cards) {
+      const texts = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(texts.currentNode);
+        for (const line of range.getClientRects()) {
+          const top = line.top + slack;
+          const bottom = line.bottom - slack;
+          const clips = [
+            range.startContainer.parentElement?.parentElement,
+            card,
+          ]
+            .concat(range.startContainer.parentElement)
+            .flatMap((element) =>
+              element instanceof Element
+                ? [element.getBoundingClientRect()]
+                : [],
+            );
+          const hidden = clips.some(
+            (clip) =>
+              bottom <= clip.top ||
+              top >= clip.bottom ||
+              line.left >= clip.right,
+          );
+          if (
+            !hidden &&
+            clips.some((clip) => top < clip.top || bottom > clip.bottom)
+          ) {
+            const height = card.getBoundingClientRect().height.toFixed(1);
+            sliced.push(`${String(range)} in a ${height}px card`);
+          }
+        }
+      }
+    }
+    return sliced;
+  });
+}
+
+test("card text is never sliced at any zoom", async ({ page }) => {
+  test.slow();
+  for (const viewport of [
+    { width: 375, height: 812 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/app/");
+    const card = page.locator('[data-cycle-card="cycle-today"]');
+    await expect(card).toHaveAttribute("data-lod", "full");
+    await page.mouse.move(viewport.width / 2, viewport.height / 2);
+    const seen = new Set<string | undefined>();
+    await page.keyboard.down("Control");
+    for (let step = 0; step < 120; step += 1) {
+      expect(await slicedLines(page)).toEqual([]);
+      for (const lod of await cardLods(page)) {
+        seen.add(lod);
+      }
+      await page.mouse.wheel(0, 12);
+      await page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            requestAnimationFrame(resolve);
+          }),
+      );
+    }
+    await page.keyboard.up("Control");
+    expect([...seen]).toEqual(
+      expect.arrayContaining(["full", "compact", "title"]),
+    );
   }
 });

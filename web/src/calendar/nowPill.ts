@@ -9,7 +9,7 @@ export const NOW_PILL_HEIGHT_PX = 28;
  * its shortest label. It stays put because a label that changed its own anchor
  * could flip between two formats over a gutter.
  */
-export const NOW_PILL_ANCHOR_PX = 42;
+export const NOW_PILL_ANCHOR_PX = 60;
 const NOW_PILL_MARGIN_PX = 8;
 
 export type NowPillPlacement = {
