@@ -15,7 +15,7 @@ export const PINCH_AXIS_GUARD_PX = 12;
 const INITIAL_VISIBLE_CYCLES = 3;
 const INITIAL_EDGE_PX = 12;
 
-export type GestureKind = "idle" | "pan" | "pinch" | "animate";
+export type GestureKind = "idle" | "pan" | "pinch";
 
 export type WheelModifiers = {
   readonly shiftKey: boolean;
@@ -212,15 +212,6 @@ export function cameraCenteredOnNow(
       (viewport.width - INITIAL_EDGE_PX - viewport.centerX) / camera.zs;
   }
   return { ...camera, x0: contentAtCenter, t0: nowMs };
-}
-
-export function cameraTowardNow(
-  camera: Camera,
-  nowMs: number,
-  amount: number,
-): Camera {
-  const t0 = camera.t0 + (nowMs - camera.t0) * amount;
-  return { ...camera, t0 };
 }
 
 export function initialZooms(viewport: Viewport): {

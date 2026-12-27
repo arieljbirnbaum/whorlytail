@@ -19,7 +19,7 @@ The open-plan surface is a **hybrid**:
 | Layer | Owns |
 | --- | --- |
 | **Canvas2D** | Spatial calendar ground, track surfaces, per-track tick rails and gridlines, and the viewed-time isochrone |
-| **DOM / SVG** | Virtualized GPU-translated cycle cards, the `Now` polyline above them, opaque sticky track headers, Now pill, shell chrome, Focus band list chrome, **goal depth editor**, Review forms, account / plan list, a11y text entry |
+| **DOM / SVG** | Virtualized GPU-translated cycle cards, the `Now` polyline above them, opaque sticky track headers, Now pill, `t₀` pill and caliper jaws, shell chrome, Focus band list chrome, **goal depth editor**, Review forms, account / plan list, a11y text entry |
 
 **React + TypeScript + Vite** is the app composition root. **Redux Toolkit** holds
 normalized slices for plans, tracks, cycles, goals, schedule, and dependency edges.
@@ -42,19 +42,71 @@ mapping continuous and makes every isochrone an exact polyline: flat across each
 straight across each gutter, and flat out to the viewport edges.
 
 **Layers**, bottom to top: canvas, cycle cards, `Now` polyline (non-interactive, with a light
-halo), sticky track headers, `Now` pill.
+halo), sticky track headers, `t₀` pill with its caliper jaws (non-interactive), `Now` pill.
 
 **Tick rail.** Every track reserves a rail on its left edge (44px, or 38px below a 640px
 viewport) and cards start past it, so labels are never covered. Neighbors that share a scale
 each keep their rail, so cards stay the same width and no track loses its axis when the
-other one scrolls away.
+other one scrolls away. As horizontal zoom narrows the gutters, the rail widens to keep its
+widest label clear of the neighbor's cards. That width is measured on the canvas, and again
+whenever a font loads.
 
-**Ticks.** Tick times are local calendar boundaries: midnight, ISO Monday, the 1st of the
-month, the 1st of the quarter, and 1 January. A track always shows its own unit's boundaries
-and adds finer ticks where they fit. Each label sits in a micro-pill, and two ticks are never
-closer than the pill height plus its gap: a finer tick gives way, or the unit coarsens.
-Pills take the gutter color, so a wide label that reaches past the rail recedes into the
-gutter. Month ticks are bare names (`Dec`, `Jan`); the `Now` pill carries the year.
+**Track headers.** A header stays at the left edge while any of its track is in view, and
+slides out with the track's last 24px.
+
+**Ticks.** Each rail is a graduated ruler. Tick times are local calendar boundaries: midnight,
+ISO Monday, the 1st of the month, the 1st of the quarter, and 1 January. A track labels one
+unit at a time, in three tiers:
+
+| Tier | Marks | Drawn as |
+| --- | --- | --- |
+| **Major** | a labeled unit that also starts its parent | pill, heavy label, strong gridline |
+| **Standard** | every other labeled unit | pill, medium label, light gridline |
+| **Minor** | unlabeled sub-units | a short notch on the rail |
+
+| Labeled unit | Standard | Major | Minor |
+| --- | --- | --- | --- |
+| Hours | `06:00` | `27 Dec` at midnight | hours between 6-hour labels |
+| Days | `26` | `1 Jan` on the 1st | 6 hours, else 12 hours |
+| Weeks | `W52` | `W01 2027` on the first ISO week | days |
+| Months | `Dec` | `Jan 2027` in January | weeks, else half-months |
+| Quarters | `Q4` | `Q1 2027` on Q1 | months |
+| Years | `2026` | none | quarters |
+
+A track starts from its own unit. Hours take over from days once they have room, since they
+still label every midnight. Any other finer unit takes over when the view holds fewer than two
+of the current one. When labels would touch, the unit coarsens, so two pills never overlap.
+Minor notches need 8px between marks and disappear below that. Pills take the gutter color, so
+a wide label that reaches past the rail recedes into the gutter.
+
+**Canvas fonts.** Tick labels repaint on `document.fonts.ready` and after each tick font loads
+by name. `loadingdone` alone is not enough: WebKit can leave the canvas in its fallback font
+until the next pan.
+
+**Live time and the latch.** The camera's `now` advances every second. A latch ties `t0` to
+it. `nextLatch` in `camera/nowLatch.ts` is a pure reducer that owns every transition, and
+`CameraController` only applies its result. React renders the jaws' state and the announcement
+from latch changes, never from the paint loop.
+
+| State | `t0` | Leaves when |
+| --- | --- | --- |
+| `open` | moved by pan and zoom | `Now` is activated |
+| `springing` | on a critically damped spring toward `now` | it arrives, or a vertical pan |
+| `latched` | equal to `now` | a vertical pan, or Escape on the `Now` pill |
+
+- A pan counts as vertical once it has moved 6px up or down and further than it has moved
+  sideways. Every 16px of sideways travel starts that count again, so slow drift in a long
+  horizontal drag never adds up. Wheel and trackpad pans follow the same rule, and a 200ms pause
+  starts a new one. The travel that opened the latch is then applied, so content stays under
+  the finger.
+- While not `open`, zoom keeps `now` on the center line and anchors horizontally at the cursor or
+  the pinch midpoint. A pinch never opens the latch.
+- Nothing latches by proximity. The view opens centered on `Now` with the latch open.
+- Under `prefers-reduced-motion`, the camera and the jaws move at once.
+
+**Short viewports.** At `max-height: 500px` the top bar collapses to a corner mark beside 26px
+track headers, and the mark toggles the full bar. The camera's viewport takes the measured
+header strip, so the center line and the `Now` limits follow the chrome in both states.
 
 **First view.** Tracks run coarse to fine, left to right, in track order. When they do not
 all fit, the view opens on the finest track at the right end, with its neighbor peeking in.
@@ -120,7 +172,8 @@ node; TipTap stays vanilla `@tiptap/core` for now).
 - Normalized RTK slices behind `WorkspaceRepository` on the path Redux → IndexedDB → Haskell.
 - Non-Redux 60fps `CameraController` for pan / zoom.
 - Canvas2D owns calendar ground, tick rails, and gridlines; DOM / SVG owns cards, the `Now`
-  polyline, headers, and the Now pill.
+  polyline, headers, the `Now` pill, and the caliper.
+- `Now` latches only when activated; vertical pan opens it, horizontal pan and zoom keep it.
 - Vertical zoom is independent of horizontal position.
 - Shared plan model for shell / Focus / selection / Review; session stays data owner.
 - Focus = scannable bands + TipTap depth **dialog** (`@tiptap/core` on a React-owned host).

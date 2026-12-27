@@ -4,6 +4,7 @@
 export type IconName =
   | "chevron"
   | "now-arrow"
+  | "caliper-jaw"
   | "mark"
   | "undo"
   | "redo"
@@ -45,6 +46,11 @@ export const ICON_REGISTRY: Readonly<Record<IconName, IconDefinition>> = {
     viewBox: "0 0 16 16",
     note: "Chubby directional arrow strictly for the off-screen Now HUD pill (points up by default; rotate 180deg for down). Never reuse for guidance or menus.",
     body: '<path d="M8 2.2c.45 0 .88.2 1.18.56l4.15 4.85c.57.67.1 1.69-.78 1.69h-2.1v3.3c0 .88-.72 1.6-1.6 1.6h-1.7c-.88 0-1.6-.72-1.6-1.6V9.3h-2.1c-.88 0-1.35-1.02-.78-1.69l4.15-4.85c.3-.36.73-.56 1.18-.56Z" fill="currentColor"/>',
+  },
+  "caliper-jaw": {
+    viewBox: "0 0 5 16",
+    note: "Left jaw of the calendar's live-time caliper (mirror it for the right). 2.6px thick, tips flared outward.",
+    body: '<path d="M5 0V16H.8Q2.4 13.6 2.4 11V5Q2.4 2.4 .8 0Z" fill="currentColor"/>',
   },
   mark: {
     viewBox: "0 0 512 512",
@@ -171,6 +177,7 @@ export const ICON_REGISTRY: Readonly<Record<IconName, IconDefinition>> = {
 export const ICON_NAMES: ReadonlyArray<IconName> = [
   "chevron",
   "now-arrow",
+  "caliper-jaw",
   "mark",
   "undo",
   "redo",

@@ -23,6 +23,7 @@ All shared primitives consume `tokens.css` and `icons.svg` / `icons.ts`.
   - Center: `Calendar | Focus` segmented switcher (`Focus` carries subtle warm `--wt-spark-soft` active pill).
   - Right: `Undo (↩)` and `Redo (↪)` icon buttons.
 - **States:** `default`, `hover` (`--wt-surface-hover`), `focus-visible` (`2px solid --wt-primary` ring), `active/open` (chevron rotates `180deg`, `150ms ease-out`), `disabled` (`opacity: 0.38`, pointer-events none).
+- **Short viewports (`max-height: 500px`):** collapses to a floating `44×26px` corner mark beside `26px` track headers, with a touch target that reaches `44px` down. The mark is a button (`aria-expanded`) that toggles the full bar and keeps its place and focus.
 
 ## 3. Unified Auto-Save Modal Shell
 - Opens beneath `--wt-z-topbar`; top bar stays interactive.

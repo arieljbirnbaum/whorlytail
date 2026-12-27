@@ -18,10 +18,20 @@ body,
   flex-direction: column;
 }
 
+.wt-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .wt-topbar {
   flex: 0 0 var(--wt-topbar-height);
   display: flex;
   align-items: center;
+  gap: var(--wt-space-2);
   padding: 0 var(--wt-space-4);
   background: var(--wt-surface);
   border-bottom: 1px solid var(--wt-border);
@@ -30,8 +40,67 @@ body,
   color: var(--wt-primary);
 }
 
-.wt-calendar {
+.wt-chrome-toggle {
   position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: var(--wt-corner-mark-width);
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--wt-radius-sm);
+  background: transparent;
+  color: var(--wt-ink-muted);
+  cursor: pointer;
+}
+
+/* The mark is as slim as the headers, so the touch target hangs below it. */
+.wt-chrome-toggle::after {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--wt-touch-min);
+  content: "";
+}
+
+.wt-app {
+  --wt-corner-mark-width: 44px;
+  --wt-track-header-height: 36px;
+  --wt-track-headers-left: 0px;
+}
+
+.wt-app[data-chrome="collapsed"] {
+  --wt-track-header-height: 26px;
+  --wt-track-headers-left: var(--wt-corner-mark-width);
+}
+
+.wt-app[data-chrome="expanded"] .wt-topbar {
+  padding-left: 0;
+}
+
+.wt-app[data-chrome="collapsed"] .wt-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--wt-z-topbar);
+  padding: 0;
+  border: 0;
+  border-bottom-right-radius: var(--wt-radius-sm);
+  box-shadow: var(--wt-shadow-sm);
+}
+
+/* The layers stack inside the calendar, apart from the page-wide z scale. */
+.wt-calendar {
+  --wt-layer-canvas: 1;
+  --wt-layer-cards: 3;
+  --wt-layer-now-line: 4;
+  --wt-layer-headers: 5;
+  --wt-layer-caliper: 6;
+  --wt-layer-now-pill: 7;
+  position: relative;
+  isolation: isolate;
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
@@ -49,12 +118,12 @@ body,
 }
 
 .wt-calendar-canvas {
-  z-index: 1;
+  z-index: var(--wt-layer-canvas);
   touch-action: none;
 }
 
 .wt-cycle-overlay {
-  z-index: 3;
+  z-index: var(--wt-layer-cards);
   pointer-events: none;
 }
 
@@ -90,7 +159,7 @@ body,
 }
 
 .wt-now-overlay {
-  z-index: 4;
+  z-index: var(--wt-layer-now-line);
   width: 100%;
   height: 100%;
   pointer-events: none;
@@ -188,9 +257,10 @@ body,
 }
 
 .wt-track-headers {
-  z-index: 5;
+  left: var(--wt-track-headers-left);
+  z-index: var(--wt-layer-headers);
   pointer-events: none;
-  height: 36px;
+  height: var(--wt-track-header-height);
   overflow: hidden;
   background: var(--wt-canvas);
 }
@@ -202,7 +272,7 @@ body,
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 36px;
+  height: var(--wt-track-header-height);
   padding: 0 var(--wt-space-2);
   background: var(--wt-canvas);
   box-shadow: 0 1px 0 var(--wt-border);
@@ -243,7 +313,7 @@ body,
   position: absolute;
   top: 0;
   right: var(--wt-space-3);
-  z-index: 6;
+  z-index: var(--wt-layer-now-pill);
   display: inline-flex;
   flex-direction: row;
   align-items: center;
@@ -255,20 +325,82 @@ body,
   will-change: transform;
 }
 
-.wt-now-pill {
+.wt-instant-pill {
   display: inline-flex;
   align-items: center;
   height: 28px;
   padding: 0 var(--wt-space-3);
   border-radius: var(--wt-radius-pill);
-  background: var(--wt-spark);
-  color: var(--wt-spark-on-fill);
   font-family: var(--wt-font-ui);
   font-size: var(--wt-text-sm);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.wt-now-pill {
+  background: var(--wt-spark);
+  color: var(--wt-spark-on-fill);
   transition: box-shadow var(--wt-dur-fast) var(--wt-ease-out);
+}
+
+/* The hidden sizer holds the Now label, so the jaws fit either pill. */
+.wt-caliper {
+  position: absolute;
+  top: 0;
+  right: var(--wt-space-3);
+  z-index: var(--wt-layer-caliper);
+  display: grid;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.wt-caliper > .wt-instant-pill {
+  grid-area: 1 / 1;
+}
+
+.wt-caliper-sizer {
+  visibility: hidden;
+}
+
+.wt-viewed-pill {
+  justify-content: center;
+  background: var(--wt-surface);
+  box-shadow: inset 0 0 0 1px var(--wt-border-strong);
+  color: var(--wt-ink);
+}
+
+.wt-caliper[data-latch="latched"] .wt-viewed-pill {
+  display: none;
+}
+
+.wt-caliper-jaw {
+  position: absolute;
+  top: 50%;
+  margin-top: -8px;
+  color: var(--wt-caliper-jaw);
+  transition: translate var(--wt-dur-snap) var(--wt-ease-spring);
+}
+
+.wt-caliper-jaw[data-side="left"] {
+  right: 100%;
+  translate: -6px;
+}
+
+.wt-caliper-jaw[data-side="right"] {
+  left: 100%;
+  translate: 6px;
+  scale: -1 1;
+}
+
+.wt-caliper[data-latch="latched"] .wt-caliper-jaw {
+  translate: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wt-caliper-jaw {
+    transition: none;
+  }
 }
 
 .wt-now-hud[data-dir="up"] .wt-now-pill,
@@ -287,4 +419,18 @@ body,
 
 .wt-now-hud[data-dir="down"] .wt-now-arrow {
   transform: rotate(180deg);
+}
+
+.wt-chrome-toggle:focus-visible {
+  outline: 2px solid var(--wt-primary);
+  outline-offset: -2px;
+}
+
+.wt-now-hud:focus-visible {
+  outline: none;
+}
+
+.wt-now-hud:focus-visible .wt-now-pill {
+  outline: 2px solid var(--wt-primary);
+  outline-offset: 1px;
 }

@@ -1,5 +1,4 @@
 import type { CameraController } from "../camera/CameraController.ts";
-import { TRACK_HEADER_HEIGHT } from "../camera/CameraController.ts";
 import { DAY_MS } from "../domain/scale.ts";
 import type { CycleMembership, CycleRow } from "../domain/types.ts";
 import { bandForTrack, contentXToScale } from "../projection/layout.ts";
@@ -19,7 +18,7 @@ import {
   placeNowPill,
 } from "./nowPill.ts";
 import { cycleScreenRect, paintCalendar } from "./paintCalendar.ts";
-import { formatNow } from "./ticks.ts";
+import { formatNow, formatViewed } from "./ticks.ts";
 
 export type SceneModel = {
   readonly cycles: readonly CycleRow[];
@@ -32,9 +31,15 @@ export type SceneNodes = {
   readonly nowLines: readonly SVGPolylineElement[];
   readonly nowPill: HTMLElement;
   readonly nowLabel: HTMLElement;
+  readonly caliper: HTMLElement;
+  readonly caliperSizer: HTMLElement;
+  readonly viewedLabel: HTMLElement;
   readonly headerNodes: ReadonlyMap<string, HTMLElement>;
   readonly cardNodes: ReadonlyMap<string, HTMLElement>;
 };
+
+/** A header this narrow still shows its plan dot; past it, it slides away. */
+const NARROWEST_HEADER_PX = 24;
 
 export type CanvasBuffer = {
   width: number;
@@ -42,7 +47,9 @@ export type CanvasBuffer = {
   ratio: number;
 };
 
-function requireContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
+export function requireContext(
+  canvas: HTMLCanvasElement,
+): CanvasRenderingContext2D {
   const context = canvas.getContext("2d");
   if (context === null) {
     throw new Error("Canvas 2D is unavailable");
@@ -75,10 +82,17 @@ export function resizeCanvasBuffer(
   buffer.ratio = ratio;
 }
 
+function setText(node: HTMLElement, text: string): void {
+  if (node.textContent !== text) {
+    node.textContent = text;
+  }
+}
+
 export function paintScene(
   camera: CameraController,
   nodes: SceneNodes,
   buffer: CanvasBuffer,
+  widestPillPx: number,
   model: SceneModel,
   colors: CalendarColors,
 ): void {
@@ -87,10 +101,11 @@ export function paintScene(
   const ratio = window.devicePixelRatio;
   const width = snapshot.viewport.width;
   const height = snapshot.viewport.height;
+  const headersLeft = snapshot.viewport.headersLeft;
   resizeCanvasBuffer(nodes.canvas, buffer, width, height, ratio);
   const context = requireContext(nodes.canvas);
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  paintCalendar(context, snapshot, layout, colors);
+  paintCalendar(context, snapshot, layout, widestPillPx, colors);
 
   const nowPoints = isochronePolyline(
     snapshot.nowMs,
@@ -117,19 +132,22 @@ export function paintScene(
     NOW_PILL_HEIGHT_PX,
     snapshot.viewport,
   );
-  const nowText = formatNow(
-    snapshot.nowMs,
-    pixelsPerMs(pillScale, snapshot) * DAY_MS,
+  const pixelsPerDay = pixelsPerMs(pillScale, snapshot) * DAY_MS;
+  const nowText = formatNow(snapshot.nowMs, pixelsPerDay);
+  setText(nodes.nowLabel, nowText);
+  setText(nodes.caliperSizer, nowText);
+  setText(
+    nodes.viewedLabel,
+    formatViewed(snapshot.t0, snapshot.nowMs, pixelsPerDay),
   );
-  if (nodes.nowLabel.textContent !== nowText) {
-    nodes.nowLabel.textContent = nowText;
-  }
+  const caliperTop = snapshot.viewport.centerY - NOW_PILL_HEIGHT_PX / 2;
+  nodes.caliper.style.transform = `translate3d(0, ${String(caliperTop)}px, 0)`;
   nodes.nowPill.dataset.dir = pill.direction;
   nodes.nowPill.style.transform = `translate3d(0, ${String(pill.top)}px, 0)`;
 
   for (const [trackId, node] of nodes.headerNodes) {
     const band = bandForTrack(layout, trackId);
-    const left = screenXFromContentX(
+    const bandLeft = screenXFromContentX(
       band.contentLeft,
       snapshot,
       snapshot.viewport,
@@ -139,8 +157,12 @@ export function paintScene(
       snapshot,
       snapshot.viewport,
     );
-    const bandWidth = Math.max(0, right - left);
-    node.style.transform = `translate3d(${String(left)}px, 0, 0)`;
+    const left = Math.min(
+      Math.max(bandLeft, headersLeft),
+      right - NARROWEST_HEADER_PX,
+    );
+    const bandWidth = right - left;
+    node.style.transform = `translate3d(${String(left - headersLeft)}px, 0, 0)`;
     node.style.width = `${String(bandWidth)}px`;
     node.dataset.density =
       bandWidth < 72 ? "dot" : bandWidth < 128 ? "name" : "full";
@@ -155,10 +177,16 @@ export function paintScene(
       }
       continue;
     }
-    const rect = cycleScreenRect(cycle, membership, snapshot, layout);
+    const rect = cycleScreenRect(
+      cycle,
+      membership,
+      snapshot,
+      layout,
+      widestPillPx,
+    );
     if (
       rect === null ||
-      rect.top + rect.height < TRACK_HEADER_HEIGHT ||
+      rect.top + rect.height < snapshot.viewport.top ||
       rect.top > snapshot.viewport.height ||
       rect.left + rect.width < 0 ||
       rect.left > snapshot.viewport.width

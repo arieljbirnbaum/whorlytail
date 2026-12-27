@@ -18,7 +18,7 @@ Every contributor and CI check enforces these non-negotiable laws across Whorlyt
 - **MUST** render Calendar and Chronograph tracks as **vertical columns side-by-side (left-to-right)** with **time running vertically (top-to-bottom)** and the **`Now` polyline running horizontally**.
 - **NEVER** stack parallel tracks vertically on any viewport (including mobile resting slivers).
 - **NEVER** reserve a dedicated horizontal gutter for the `Now` pill; it naturally overlaps track elements beneath it.
-- **MUST** keep the global top bar visible and unoccluded in every context (`z-index` mathematically above modal scrims and drawers).
+- **MUST** keep the global top bar visible and unoccluded in every context (`z-index` mathematically above modal scrims and drawers). At `max-height: 500px` its collapsed corner mark, one tap from the full bar, satisfies this.
 
 ## Interaction & Copy Grammar
 - **MUST** auto-save all edits immediately across Goal, Cycle, Plan/Track, and Settings modals, backed by global Undo/Redo (`↩` / `↪`).

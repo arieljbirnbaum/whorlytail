@@ -12,13 +12,13 @@ if (rootNode === null) {
   throw new Error("Missing #root");
 }
 
-const nowMs = Date.now();
-const store = createWorkspaceStore(createMemoryRepository(nowMs));
+const initialNowMs = Date.now();
+const store = createWorkspaceStore(createMemoryRepository(initialNowMs));
 
 createRoot(rootNode).render(
   <StrictMode>
     <Provider store={store}>
-      <App nowMs={nowMs} />
+      <App initialNowMs={initialNowMs} />
     </Provider>
   </StrictMode>,
 );

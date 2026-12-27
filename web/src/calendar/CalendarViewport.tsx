@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CameraController } from "../camera/CameraController.ts";
+import type { NowLatch } from "../camera/nowLatch.ts";
 import { planAccentSolidVar } from "../domain/planAccent.ts";
 import { scaleLabel } from "../domain/scale.ts";
 import { instantMs } from "../domain/time.ts";
@@ -13,14 +14,21 @@ import { planAccentSelectors } from "../store/planAccentsSlice.ts";
 import { planSelectors } from "../store/plansSlice.ts";
 import { scheduleSelectors } from "../store/scheduleSlice.ts";
 import { trackSelectors } from "../store/tracksSlice.ts";
+import { CaliperJaw } from "./CaliperJaw.tsx";
 import { readCalendarColors } from "./colors.ts";
 import { NowArrow } from "./NowArrow.tsx";
+import { TICK_FONTS, widestTickPill } from "./paintCalendar.ts";
 import {
   type CanvasBuffer,
   paintScene,
+  requireContext,
   type SceneModel,
   type SceneNodes,
 } from "./paintScene.ts";
+
+const LIVE_CLOCK_MS = 1_000;
+const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
+const LATCH_STATUS_ID = "wt-latch-status";
 
 function indexById<T>(
   values: readonly T[],
@@ -52,7 +60,7 @@ function collectNodes(
   return map;
 }
 
-export function CalendarViewport(props: { readonly nowMs: number }) {
+export function CalendarViewport(props: { readonly initialNowMs: number }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
@@ -60,9 +68,13 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
   const nowLineRef = useRef<SVGPolylineElement | null>(null);
   const nowHudRef = useRef<HTMLButtonElement | null>(null);
   const nowLabelRef = useRef<HTMLSpanElement | null>(null);
+  const caliperRef = useRef<HTMLDivElement | null>(null);
+  const caliperSizerRef = useRef<HTMLSpanElement | null>(null);
+  const viewedLabelRef = useRef<HTMLSpanElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<CameraController | null>(null);
-  const initialNowRef = useRef(props.nowMs);
+  const [latch, setLatch] = useState<NowLatch["kind"]>("open");
+  const initialNowRef = useRef(props.initialNowMs);
   const paintRef = useRef<(() => void) | null>(null);
   const bufferRef = useRef<CanvasBuffer>({ width: 0, height: 0, ratio: 0 });
   const headerNodesRef = useRef<Map<string, HTMLElement>>(new Map());
@@ -140,17 +152,26 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
     const nowLine = nowLineRef.current;
     const nowHud = nowHudRef.current;
     const nowLabel = nowLabelRef.current;
+    const caliper = caliperRef.current;
+    const caliperSizer = caliperSizerRef.current;
+    const viewedLabel = viewedLabelRef.current;
+    const headerStrip = headerRef.current;
     if (
       host === null ||
       canvas === null ||
       nowHalo === null ||
       nowLine === null ||
       nowHud === null ||
-      nowLabel === null
+      nowLabel === null ||
+      caliper === null ||
+      caliperSizer === null ||
+      viewedLabel === null ||
+      headerStrip === null
     ) {
       throw new Error("Calendar viewport nodes are missing");
     }
 
+    let widestPillPx = widestTickPill(requireContext(canvas));
     const paint = () => {
       const colors = readCalendarColors(host);
       if (colors === null) {
@@ -161,6 +182,9 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
         nowLines: [nowHalo, nowLine],
         nowPill: nowHud,
         nowLabel,
+        caliper,
+        caliperSizer,
+        viewedLabel,
         headerNodes: headerNodesRef.current,
         cardNodes: cardNodesRef.current,
       };
@@ -168,6 +192,7 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
         camera,
         sceneNodes,
         bufferRef.current,
+        widestPillPx,
         modelRef.current,
         colors,
       );
@@ -185,18 +210,42 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
         });
         return;
       }
-      camera.resize(host.clientWidth, host.clientHeight);
+      camera.resize(host.clientWidth, host.clientHeight, {
+        left: headerStrip.offsetLeft,
+        height: headerStrip.offsetHeight,
+      });
     };
     resize();
     const observer = new ResizeObserver(() => {
       resize();
     });
     observer.observe(host);
+    observer.observe(headerStrip);
+
     // Canvas text painted before the web font arrives keeps the fallback face.
-    document.fonts.addEventListener("loadingdone", paint);
+    // WebKit can settle `ready` before it requests a face only canvas uses, and
+    // may skip `loadingdone`, so each face is also loaded by name.
+    const repaintWithFonts = () => {
+      if (paintRef.current === paint) {
+        widestPillPx = widestTickPill(requireContext(canvas));
+        paint();
+      }
+    };
+    document.fonts.addEventListener("loadingdone", repaintWithFonts);
+    void document.fonts.ready.then(repaintWithFonts);
+    for (const font of Object.values(TICK_FONTS)) {
+      document.fonts.load(font).then(repaintWithFonts, repaintWithFonts);
+    }
+
+    const clock = window.setInterval(() => {
+      camera.setNow(Date.now());
+    }, LIVE_CLOCK_MS);
 
     const unsubscribe = camera.subscribe(() => {
       paint();
+    });
+    const unsubscribeFromLatch = camera.subscribeToLatch(() => {
+      setLatch(camera.getSnapshot().latch);
     });
     paint();
 
@@ -236,6 +285,7 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
         },
         event.clientX - box.left,
         event.clientY - box.top,
+        event.timeStamp,
       );
     };
 
@@ -247,9 +297,11 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
 
     return () => {
       unsubscribe();
+      unsubscribeFromLatch();
       camera.dispose();
       observer.disconnect();
-      document.fonts.removeEventListener("loadingdone", paint);
+      window.clearInterval(clock);
+      document.fonts.removeEventListener("loadingdone", repaintWithFonts);
       host.removeEventListener("pointerdown", onPointerDown);
       host.removeEventListener("pointermove", onPointerMove);
       host.removeEventListener("pointerup", onPointerUp);
@@ -259,13 +311,6 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
       cameraRef.current = null;
     };
   }, []);
-
-  useEffect(() => {
-    const camera = cameraRef.current;
-    if (camera !== null) {
-      camera.setNow(props.nowMs);
-    }
-  }, [props.nowMs]);
 
   useEffect(() => {
     const camera = cameraRef.current;
@@ -392,9 +437,27 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
           );
         })}
       </div>
+      <div className="wt-caliper" ref={caliperRef} data-latch={latch}>
+        <CaliperJaw side="left" />
+        <span
+          className="wt-instant-pill wt-caliper-sizer"
+          aria-hidden="true"
+          ref={caliperSizerRef}
+        />
+        <span className="wt-instant-pill wt-viewed-pill">
+          <span className="wt-visually-hidden">Viewed time </span>
+          <span ref={viewedLabelRef} />
+        </span>
+        <CaliperJaw side="right" />
+      </div>
+      <span className="wt-visually-hidden" id={LATCH_STATUS_ID} role="status">
+        {latch === "open" ? "Not following live time" : "Following live time"}
+      </span>
       <button
         type="button"
         className="wt-now-hud"
+        aria-describedby={LATCH_STATUS_ID}
+        aria-keyshortcuts="Escape"
         ref={nowHudRef}
         onPointerDown={(event) => {
           event.stopPropagation();
@@ -402,12 +465,18 @@ export function CalendarViewport(props: { readonly nowMs: number }) {
         onClick={() => {
           const camera = cameraRef.current;
           if (camera !== null) {
-            camera.centerOnNow();
+            camera.latchToNow(REDUCED_MOTION.matches ? "instant" : "spring");
+          }
+        }}
+        onKeyDown={(event) => {
+          const camera = cameraRef.current;
+          if (event.key === "Escape" && camera !== null) {
+            camera.releaseNow();
           }
         }}
       >
         <NowArrow />
-        <span className="wt-now-pill" ref={nowLabelRef} />
+        <span className="wt-instant-pill wt-now-pill" ref={nowLabelRef} />
       </button>
     </div>
   );

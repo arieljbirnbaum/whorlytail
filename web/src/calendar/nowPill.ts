@@ -1,7 +1,6 @@
-import { TRACK_HEADER_HEIGHT } from "../camera/CameraController.ts";
 import type { Viewport } from "../projection/types.ts";
 
-/** Matches the pill's height in `index.css`. */
+/** Matches `.wt-instant-pill` in `index.css`. */
 export const NOW_PILL_HEIGHT_PX = 28;
 
 /**
@@ -23,7 +22,7 @@ export function placeNowPill(
   pillHeight: number,
   viewport: Viewport,
 ): NowPillPlacement {
-  const highest = TRACK_HEADER_HEIGHT + NOW_PILL_MARGIN_PX;
+  const highest = viewport.top + NOW_PILL_MARGIN_PX;
   const lowest = viewport.height - pillHeight - NOW_PILL_MARGIN_PX;
   const top = nowY - pillHeight / 2;
   if (top < highest) {
