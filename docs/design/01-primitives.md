@@ -19,9 +19,9 @@ All shared primitives consume `tokens.css` and `icons.svg` / `icons.ts`.
 
 ## 2. Global Top Bar (`height: 48px`)
 - Identical control order on desktop and mobile (no separate `AB` avatar):
-  - Left: `[mark ⌄]` pill trigger + `[Plans ⌄]` pill trigger + conditional `Offline · N queued` pill.
+  - Left: `[mark ⌄]` pill trigger + `[Plans ⌄]` pill trigger.
   - Center: `Calendar | Focus` segmented switcher (`Focus` carries subtle warm `--wt-spark-soft` active pill).
-  - Right: `Undo (↩)` and `Redo (↪)` icon buttons.
+  - Right: conditional sync pill (such as `Offline · N queued`), then `Undo (↩)` and `Redo (↪)` icon buttons.
 - **States:** `default`, `hover` (`--wt-surface-hover`), `focus-visible` (`2px solid --wt-primary` ring), `active/open` (chevron rotates `180deg`, `150ms ease-out`), `disabled` (`opacity: 0.38`, pointer-events none).
 - **Short viewports (`max-height: 500px`):** collapses to a floating `44×26px` corner mark beside `26px` track headers, with a touch target that reaches `44px` down. The mark is a button (`aria-expanded`) that toggles the full bar and keeps its place and focus.
 

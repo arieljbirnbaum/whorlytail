@@ -23,6 +23,7 @@ function ConflictVersion(props: {
 }
 
 export function ConflictCard(props: {
+  readonly id: string;
   readonly conflict: ConflictView;
   readonly count: number;
   readonly onResolve: (id: string, choice: ConflictChoice) => void;
@@ -30,7 +31,11 @@ export function ConflictCard(props: {
   const { conflict } = props;
   const headingId = useId();
   return (
-    <article className="wt-conflict-card" aria-labelledby={headingId}>
+    <article
+      id={props.id}
+      className="wt-conflict-card"
+      aria-labelledby={headingId}
+    >
       <header>
         <h2 id={headingId}>{conflict.subject}</h2>
         <span className="wt-conflict-count">1 of {props.count}</span>

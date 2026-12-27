@@ -186,8 +186,11 @@ never changes; a new shape appends one. A stored plan that cannot be read is fet
 unsent edit that cannot be read is kept but not sent, and the top bar counts it. A tab that still
 holds an older version open makes the start fail at once and retry, rather than hang.
 
-**Status.** The top bar shows nothing while sync is healthy. `Syncing` appears after 800ms. On a
-short viewport the corner mark carries the status as a dot and in its accessible name.
+**Status.** The top bar shows nothing while sync is healthy. `Loading…` shows beside the skeleton
+tracks, and `Syncing…` appears after 800ms. While a paused sync tries again, a disabled `Retrying…`
+replaces its Retry. All three carry a spinning icon, which pulses instead under reduced motion.
+The conflict pill opens and closes the conflict card, which starts open. On a short viewport the
+corner mark carries the status as a dot and in its accessible name.
 
 **Simulated server.** A pull request preview answers from an in-memory server with sample plans,
 and has a switcher for each failure above. A build includes it only when its base path is

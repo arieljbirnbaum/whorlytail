@@ -17,6 +17,7 @@ import type { WorkspaceRepository } from "./sync/workspaceRepository.ts";
 
 const SHORT_VIEWPORT = window.matchMedia("(max-height: 500px)");
 const TOPBAR_CONTENT_ID = "wt-topbar-content";
+const CONFLICT_CARD_ID = "wt-conflict-card";
 
 function subscribeToShortViewport(onChange: () => void): () => void {
   SHORT_VIEWPORT.addEventListener("change", onChange);
@@ -41,6 +42,7 @@ function Workspace(props: { readonly initialNowMs: number }) {
 
 function Notices(props: {
   readonly repository: WorkspaceRepository;
+  readonly isConflictCardOpen: boolean;
   readonly children: ReactNode;
 }) {
   const { repository } = props;
@@ -52,8 +54,9 @@ function Notices(props: {
   const [conflict] = conflicts;
   return (
     <div className="wt-notices">
-      {conflict === undefined ? null : (
+      {conflict === undefined || !props.isConflictCardOpen ? null : (
         <ConflictCard
+          id={CONFLICT_CARD_ID}
           key={conflict.id}
           conflict={conflict}
           count={conflicts.length}
@@ -91,12 +94,24 @@ export function App(props: {
   if (!short && expanded) {
     setExpanded(false);
   }
+  const hasConflicts = useAppSelector(
+    (state) => state.sync.conflicts.length > 0,
+  );
+  const isPillForConflicts = useAppSelector(
+    (state) => state.sync.status === "conflict",
+  );
+  const [isConflictCardClosed, setIsConflictCardClosed] = useState(false);
+  if (!hasConflicts && isConflictCardClosed) {
+    setIsConflictCardClosed(false);
+  }
+  /** Only the conflict pill can reopen the card, so it stays closed only beside it. */
+  const isConflictCardOpen = !(isConflictCardClosed && isPillForConflicts);
   const chrome = short ? (expanded ? "expanded" : "collapsed") : "full";
   const indicator = useSyncIndicator();
   const toggleStatus =
     indicator === null
       ? ""
-      : `, ${indicator.label === "" ? indicator.action : indicator.label}`;
+      : `, ${indicator.label === "" ? (indicator.action?.label ?? "") : indicator.label}`;
 
   return (
     <div className="wt-app" data-chrome={chrome}>
@@ -132,6 +147,11 @@ export function App(props: {
           <span>Whorlytail</span>
           <SyncPill
             indicator={indicator}
+            conflictCardId={CONFLICT_CARD_ID}
+            isConflictCardOpen={isConflictCardOpen}
+            onToggleConflictCard={() => {
+              setIsConflictCardClosed(isConflictCardOpen);
+            }}
             onRetry={() => {
               repository.retry();
             }}
@@ -139,7 +159,9 @@ export function App(props: {
         </div>
       </header>
       <Workspace initialNowMs={props.initialNowMs} />
-      <Notices repository={repository}>{props.previewControls}</Notices>
+      <Notices repository={repository} isConflictCardOpen={isConflictCardOpen}>
+        {props.previewControls}
+      </Notices>
     </div>
   );
 }

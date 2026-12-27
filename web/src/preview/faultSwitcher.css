@@ -17,6 +17,8 @@
   background: var(--wt-surface);
   color: var(--wt-ink);
   font: inherit;
+  /* Plus Jakarta Sans would draw the "x" in "5xx" as a multiplication sign. */
+  font-variant-ligatures: no-contextual;
   cursor: pointer;
 }
 

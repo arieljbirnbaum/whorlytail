@@ -7,7 +7,20 @@ export type SyncIndicator = {
   readonly icon: IconName | null;
   readonly label: string;
   /** Null when only waiting helps. */
-  readonly action: string | null;
+  readonly action: SyncAction | null;
+};
+
+type SyncAction = { readonly label: string; readonly icon: IconName | null };
+
+const RETRY: SyncAction = { label: "Retry", icon: null };
+
+/** A server that answered with a pause is not a fault to look into. */
+const ERROR_ICONS: Readonly<Record<SyncErrorCause, IconName>> = {
+  rateLimited: "pause",
+  server: "pause",
+  refused: "warning",
+  misconfigured: "warning",
+  storage: "warning",
 };
 
 const ERROR_LABELS: Readonly<Record<SyncErrorCause, string>> = {
@@ -35,6 +48,10 @@ function unreadableEdits(count: number): SyncIndicator | null {
       };
 }
 
+function underWay(label: string): SyncIndicator {
+  return { tone: "neutral", icon: "sync", label, action: null };
+}
+
 export function syncIndicator(
   sync: SyncState,
   isSlow: boolean,
@@ -43,32 +60,35 @@ export function syncIndicator(
   return match(sync)
     .returnType<SyncIndicator | null>()
     .with({ status: "idle" }, () => unreadableEdits(sync.unreadableEditCount))
-    .with({ status: "syncing" }, () =>
-      isSlow
-        ? { tone: "neutral", icon: null, label: "Syncing", action: null }
-        : unreadableEdits(sync.unreadableEditCount),
-    )
+    .with({ status: "syncing" }, () => {
+      if (!sync.isWorkspaceKnown) {
+        return underWay("Loading…");
+      }
+      return isSlow
+        ? underWay("Syncing…")
+        : unreadableEdits(sync.unreadableEditCount);
+    })
     .with({ status: "offline" }, () => ({
       tone: "neutral",
       icon: "offline",
       label: queued("Offline"),
-      action: "Retry",
+      action: RETRY,
     }))
     .with({ status: "unauthenticated" }, () => ({
       tone: "primary",
       icon: null,
       label: sync.pendingCount === 0 ? "" : `${sync.pendingCount} queued`,
-      action: "Sign in to sync",
+      action: { label: "Sign in to sync", icon: "lock" },
     }))
     .with({ status: "error" }, ({ cause }) => ({
       tone: "spark",
-      icon: "warning",
+      icon: ERROR_ICONS[cause],
       label: queued(ERROR_LABELS[cause]),
-      action: cause === "rateLimited" ? null : "Retry",
+      action: cause === "rateLimited" ? null : RETRY,
     }))
     .with({ status: "conflict" }, () => ({
       tone: "danger",
-      icon: "warning",
+      icon: "conflict",
       label:
         sync.conflicts.length === 1
           ? "1 conflict"
