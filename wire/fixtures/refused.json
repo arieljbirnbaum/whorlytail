@@ -1,0 +1,50 @@
+{
+  "DateTime": [
+    {},
+    { "fixed": { "instant": "2026-12-27T09:00:00Z" } },
+    { "wall": { "instant": "2026-12-27T09:00:00Z", "timeZone": "Europe/Berlin" } },
+    { "fixed": { "instant": "2026-12-27T09:00:00Z", "timeZone": "Europe/Berlin" }, "wall": { "local": "2026-12-27T09:00:00", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2026-12-27T09:00:00", "timeZone": "Europe/Berlin", "offset": 1 } },
+    { "fixed": { "instant": "", "timeZone": "Europe/Berlin" } },
+    { "fixed": { "instant": "soon", "timeZone": "Europe/Berlin" } },
+    { "fixed": { "instant": "2026-12-27", "timeZone": "Europe/Berlin" } },
+    { "fixed": { "instant": "2026-12-27T09:00:00+01:00", "timeZone": "Europe/Berlin" } },
+    { "fixed": { "instant": "2026-12-27T09:00:00z", "timeZone": "Europe/Berlin" } },
+    { "fixed": { "instant": "2026-02-29T09:00:00Z", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "soon", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2026-12-27", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2026-12-27T09:00", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2026-12-27 09:00:00", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2026-12-27T09:00:00Z", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2026-12-27T09:00:00.", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2026-12-27T24:00:01", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2026-12-27T09:60:00", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2026-12-27T09:00:61", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2026-13-01T09:00:00", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "2026-04-31T09:00:00", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "1900-02-29T09:00:00", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": "12026-12-27T09:00:00", "timeZone": "Europe/Berlin" } },
+    { "wall": { "local": " 2026-12-27T09:00:00", "timeZone": "Europe/Berlin" } }
+  ],
+  "QueryRequest": [
+    {},
+    { "goals": {} },
+    { "plans": {} },
+    { "plans": { "query": "listPlans" }, "profile": { "query": "account" } },
+    { "plan": { "query": "goals" } },
+    { "plan": { "query": "notes", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001" } },
+    { "plans": { "query": "listPlans", "version": "4" } }
+  ],
+  "CommandRequest": [
+    {},
+    { "logOut": {}, "account": { "command": "verifyEmail", "token": "email-token" } },
+    { "plans": { "command": "dropPlan", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-1", "version": 1 } },
+    { "plans": { "command": "renamePlan", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "name": "Main" } },
+    { "plan": { "command": "setGoal", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "title": "Ship", "description": "", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-1" } },
+    { "plan": { "command": "addDependencyEdge", "blocker": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "blocked": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000002", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-1", "version": 1 } },
+    { "plan": { "command": "setState", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "state": "paused", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-1", "version": 1 } },
+    { "plan": { "command": "bulk", "commands": [{ "command": "bulk", "commands": [] }], "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-1", "version": 1 } },
+    { "plan": { "command": "setDue", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "due": { "wall": { "local": "2026-12-27", "timeZone": "Europe/Berlin" } }, "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-1", "version": 1 } }
+  ]
+}

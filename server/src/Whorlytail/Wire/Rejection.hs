@@ -132,10 +132,9 @@ instance HasCodec WireInvalidBacklog where
     disjointMatchChoicesCodec
       [ (matchUnknown, object "UnknownGoal" unknownGoal),
         (matchEmpty, object "EmptyBlockSet" emptyBlocks),
-        (matchParent, object "ParentWithoutBlock" parentMissing),
-        (matchCycle, object "DependencyCycle" invalidCycle)
+        (matchParent, object "ParentWithoutBlock" parentMissing)
       ]
-      (object "UnknownGoal" unknownGoal)
+      (object "DependencyCycle" invalidCycle)
     where
       unknownGoal =
         WireInvalidUnknownGoal
@@ -166,9 +165,6 @@ instance HasCodec WireInvalidBacklog where
       matchParent = \case
         detail@WireInvalidParentWithoutBlock {} -> Just detail
         _ -> Nothing
-      matchCycle = \case
-        detail@WireInvalidDependencyCycle {} -> Just detail
-        _ -> Nothing
 
 instance HasCodec WireCommandFailed where
   codec =
@@ -181,10 +177,9 @@ instance HasCodec WireCommandFailed where
         (matchExists, object "FailedCycleAlreadyExists" exists),
         (matchIndex, object "FailedTrackIndexInvalid" badIndex),
         (matchNotEmpty, object "FailedTrackNotEmpty" notEmpty),
-        (matchZone, object "FailedTimeZoneInvalid" zone),
-        (matchOverlap, object "FailedCycleOverlap" overlap)
+        (matchZone, object "FailedTimeZoneInvalid" zone)
       ]
-      (object "FailedGoalNotFound" goal)
+      (object "FailedCycleOverlap" overlap)
     where
       indexField = requiredField "index" "Failed command index"
       goal =
@@ -292,9 +287,6 @@ instance HasCodec WireCommandFailed where
       matchZone = \case
         detail@WireFailedTimeZoneInvalid {} -> Just detail
         _ -> Nothing
-      matchOverlap = \case
-        detail@WireFailedCycleOverlap {} -> Just detail
-        _ -> Nothing
 
 requiredFieldWithEmpty :: Text -> Text -> ObjectCodec input ()
 requiredFieldWithEmpty key doc =
@@ -316,10 +308,9 @@ instance HasCodec WireStructuredRejection where
         (matchNotEmpty, object "TrackNotEmpty" notEmpty),
         (matchZone, object "TimeZoneInvalid" zone),
         (matchOverlap, object "CycleOverlapRejection" overlap),
-        (matchFailed, object "CommandFailed" failed),
-        (matchInvalid, object "InvalidBacklog" invalid)
+        (matchFailed, object "CommandFailed" failed)
       ]
-      (object "GoalNotFound" goal)
+      (object "InvalidBacklog" invalid)
     where
       goal =
         WireRejectionGoalNotFound
@@ -437,7 +428,4 @@ instance HasCodec WireStructuredRejection where
         _ -> Nothing
       matchFailed = \case
         detail@WireRejectionCommandFailed {} -> Just detail
-        _ -> Nothing
-      matchInvalid = \case
-        detail@WireRejectionInvalidBacklog {} -> Just detail
         _ -> Nothing

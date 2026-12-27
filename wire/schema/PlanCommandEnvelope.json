@@ -1,0 +1,137 @@
+{
+  "$comment": "PlanCommandEnvelope",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "clearPlanTimeZone"
+        },
+        "idempotencyKey": {
+          "$comment": "Client write key",
+          "type": "string"
+        },
+        "plan": {
+          "$comment": "Plan URI",
+          "type": "string"
+        },
+        "version": {
+          "$comment": "Expected resource version",
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "command",
+        "version",
+        "idempotencyKey",
+        "plan"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "createPlan"
+        },
+        "idempotencyKey": {
+          "$comment": "Client write key",
+          "type": "string"
+        },
+        "name": {
+          "$comment": "Plan name",
+          "type": "string"
+        },
+        "plan": {
+          "$comment": "Plan URI",
+          "type": "string"
+        },
+        "version": {
+          "$comment": "Expected resource version",
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "command",
+        "version",
+        "idempotencyKey",
+        "name",
+        "plan"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "renamePlan"
+        },
+        "idempotencyKey": {
+          "$comment": "Client write key",
+          "type": "string"
+        },
+        "name": {
+          "$comment": "Plan name",
+          "type": "string"
+        },
+        "plan": {
+          "$comment": "Plan URI",
+          "type": "string"
+        },
+        "version": {
+          "$comment": "Expected resource version",
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "command",
+        "version",
+        "idempotencyKey",
+        "name",
+        "plan"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "setPlanTimeZone"
+        },
+        "idempotencyKey": {
+          "$comment": "Client write key",
+          "type": "string"
+        },
+        "plan": {
+          "$comment": "Plan URI",
+          "type": "string"
+        },
+        "timeZone": {
+          "$comment": "Requested plan time zone",
+          "type": "string"
+        },
+        "version": {
+          "$comment": "Expected resource version",
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "command",
+        "version",
+        "idempotencyKey",
+        "timeZone",
+        "plan"
+      ],
+      "type": "object"
+    }
+  ],
+  "type": "object"
+}

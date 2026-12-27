@@ -44,9 +44,9 @@ cyclicBacklogIsRejected =
     cyclic :: Value
     cyclic =
       object
-        [ "goals" .= encodeGoals plainGoalIds (Map.fromList [(goalA, (GoalPayload "A" "", NeedsAction)), (goalB, (GoalPayload "B" "", NeedsAction))]),
-          "blocks" .= encodeBlocks plainGoalIds (Map.fromList [(goalA, Set.singleton goalB), (goalB, Set.singleton goalA)]),
-          "parents" .= encodeParents plainGoalIds Map.empty
+        [ "goals" .= goalRows plainGoalIds (Map.fromList [(goalA, (GoalPayload "A" "", NeedsAction)), (goalB, (GoalPayload "B" "", NeedsAction))]),
+          "blocks" .= blockRows plainGoalIds (Map.fromList [(goalA, Set.singleton goalB), (goalB, Set.singleton goalA)]),
+          "parents" .= parentRows plainGoalIds Map.empty
         ]
 
 malformedBacklogIsReported :: IO ()

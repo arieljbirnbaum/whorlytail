@@ -1,18 +1,14 @@
-import { createEntityAdapter, createSlice } from "@reduxjs/toolkit";
+import { createEntityAdapter } from "@reduxjs/toolkit";
 import type { CycleRow } from "../domain/types.ts";
+import { hydratedReducer } from "./hydration.ts";
 
-export const cyclesAdapter = createEntityAdapter<CycleRow, string>({
+const cyclesAdapter = createEntityAdapter<CycleRow, string>({
   selectId: (cycle) => cycle.cycle,
 });
 
-export const cyclesSlice = createSlice({
-  name: "cycles",
-  initialState: cyclesAdapter.getInitialState(),
-  reducers: {
-    cyclesHydrated: cyclesAdapter.setAll,
-  },
-});
-
-export const { cyclesHydrated } = cyclesSlice.actions;
+export const cyclesReducer = hydratedReducer(
+  cyclesAdapter,
+  (workspace) => workspace.cycles,
+);
 
 export const cycleSelectors = cyclesAdapter.getSelectors();

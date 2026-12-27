@@ -21,6 +21,10 @@ export type IconName =
   | "log"
   | "offline"
   | "warning"
+  | "sync"
+  | "lock"
+  | "conflict"
+  | "pause"
   | "state-todo"
   | "state-active"
   | "state-done"
@@ -132,6 +136,26 @@ export const ICON_REGISTRY: Readonly<Record<IconName, IconDefinition>> = {
     note: "Cascading delete blast-radius modal / DST ambiguity notice.",
     body: '<path d="M8 2.4L13.8 12.8a.9.9 0 0 1-.78 1.35H2.98a.9.9 0 0 1-.78-1.35L8 2.4ZM8 6.4v3.2" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/><circle cx="8" cy="11.7" r=".85" fill="currentColor"/>',
   },
+  sync: {
+    viewBox: "0 0 16 16",
+    note: "Spins while a sync, retry or first load is under way.",
+    body: '<path d="M8 2.8a5.2 5.2 0 1 1-4.5 7.8" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>',
+  },
+  lock: {
+    viewBox: "0 0 16 16",
+    note: "Sign in to sync.",
+    body: '<rect x="3.5" y="7.4" width="9" height="6.2" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round"/><path d="M5.4 7.4V5.4a2.6 2.6 0 0 1 5.2 0v2" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>',
+  },
+  conflict: {
+    viewBox: "0 0 16 16",
+    note: "Edits that wait for Keep mine or Use server's.",
+    body: '<circle cx="4.5" cy="4" r="1.5" fill="none" stroke="currentColor" stroke-width="1.55"/><circle cx="11.5" cy="4" r="1.5" fill="none" stroke="currentColor" stroke-width="1.55"/><circle cx="8" cy="12" r="1.5" fill="none" stroke="currentColor" stroke-width="1.55"/><path d="M4.5 5.5v1.3c0 1.6 3.5 1.8 3.5 3.7M11.5 5.5v1.3c0 1.6-3.5 1.8-3.5 3.7" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>',
+  },
+  pause: {
+    viewBox: "0 0 16 16",
+    note: "Sync paused by a server error or a rate limit.",
+    body: '<circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.55"/><path d="M6.4 5.8v4.4M9.6 5.8v4.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  },
   "state-todo": {
     viewBox: "0 0 16 16",
     note: "Goal state: open / scheduled.",
@@ -194,6 +218,10 @@ export const ICON_NAMES: ReadonlyArray<IconName> = [
   "log",
   "offline",
   "warning",
+  "sync",
+  "lock",
+  "conflict",
+  "pause",
   "state-todo",
   "state-active",
   "state-done",

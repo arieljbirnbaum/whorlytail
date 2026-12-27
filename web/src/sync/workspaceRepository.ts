@@ -1,0 +1,643 @@
+import { match } from "ts-pattern";
+import { tablesFromSnapshot } from "../domain/planTables.ts";
+import { rowsBy } from "../domain/rows.ts";
+import {
+  type WorkspaceSnapshot,
+  workspaceFromPlans,
+} from "../domain/workspace.ts";
+import type {
+  ProtocolClient,
+  RequestFailure,
+  WriteOutcome,
+} from "../protocol/client.ts";
+import {
+  changeSubject,
+  describeConflict,
+  rejectionReason,
+  unsendableReason,
+} from "../replica/describe.ts";
+import {
+  applyChange,
+  confirmedContents,
+  optimisticContents,
+} from "../replica/optimistic.ts";
+import { findCollisions, hasSameRows } from "../replica/reconcile.ts";
+import {
+  type AccountRecord,
+  applyReplicaChange,
+  EMPTY_REPLICA,
+  nextSequence,
+  type OutboxEntry,
+  type PlanRecord,
+  type Replica,
+  type ReplicaChange,
+  type WorkspaceChange,
+} from "../replica/replica.ts";
+import type { ReplicaStore } from "../replica/replicaStore.ts";
+import {
+  INITIAL_SCHEDULER_STATE,
+  type Moment,
+  type Pause,
+  retryDelayMs,
+  type SchedulerEvent,
+  type SyncDepth,
+  type SyncOutcome,
+  shownPause,
+  stepScheduler,
+} from "./scheduler.ts";
+import type { Cancel, SyncEnvironment } from "./syncEnvironment.ts";
+import type { Rollback, SyncCondition, SyncState } from "./syncState.ts";
+
+export type ConflictChoice = "mine" | "server";
+
+/** Redux is L1, the replica store is L2 and the server is L3. */
+export type WorkspaceRepository = {
+  /** Resolves once L1 holds what this device has stored; syncing goes on. */
+  readonly start: () => Promise<void>;
+  /** Shows the edit at once and stores it until the server has it. */
+  readonly enqueue: (change: WorkspaceChange) => Promise<void>;
+  readonly retry: () => void;
+  readonly resolveConflict: (
+    id: string,
+    choice: ConflictChoice,
+  ) => Promise<void>;
+  readonly dismissRejection: () => void;
+  readonly stop: () => Promise<void>;
+};
+
+export type WorkspaceRepositoryDependencies = {
+  readonly client: ProtocolClient;
+  readonly store: ReplicaStore;
+  readonly environment: SyncEnvironment;
+  readonly publishWorkspace: (workspace: WorkspaceSnapshot) => void;
+  readonly publishSync: (sync: SyncState) => void;
+};
+
+/** What a step of the sync reports: go on, or stop with this failure. */
+type StepResult = RequestFailure | null;
+
+type PlanListRecord = NonNullable<AccountRecord["planList"]>;
+
+type FreshReads = {
+  readonly planList: PlanListRecord | null;
+  readonly plans: readonly PlanRecord[];
+};
+
+const FOCUS_SYNC_INTERVAL_MS = 15_000;
+const MISMATCHES_BEFORE_PAUSE = 5;
+
+/** "Unmodified" answers only a request that names a version. */
+const UNASKED_UNMODIFIED: RequestFailure = {
+  kind: "unexpectedReply",
+  status: 200,
+};
+
+function conditionOf(pause: Pause): SyncCondition {
+  return match(pause)
+    .returnType<SyncCondition>()
+    .with({ kind: "offline" }, ({ pausedAt, retryAfterMs }) => ({
+      status: "offline",
+      pausedAt,
+      retryAfterMs,
+    }))
+    .with({ kind: "unauthenticated" }, () => ({ status: "unauthenticated" }))
+    .with({ kind: "error" }, ({ cause, pausedAt, retryAfterMs }) => ({
+      status: "error",
+      cause,
+      pausedAt,
+      retryAfterMs,
+    }))
+    .exhaustive();
+}
+
+/** Stores fresh server state and parks the edits that it collides with. */
+function fastForward(
+  replica: Replica,
+  reads: FreshReads,
+  settledKey: string | null,
+  environment: SyncEnvironment,
+): readonly ReplicaChange[] {
+  const { account } = replica;
+  if (account === null) {
+    return [];
+  }
+  const settled: readonly ReplicaChange[] =
+    settledKey === null
+      ? []
+      : [{ kind: "dequeue", idempotencyKey: settledKey }];
+  const planList = reads.planList ?? account.planList;
+  const stored: readonly ReplicaChange[] = [
+    { kind: "putAccount", account: { ...account, planList } },
+    ...Object.keys(replica.plans)
+      .filter((plan) => planList?.plans[plan] === undefined)
+      .map((plan): ReplicaChange => ({ kind: "deletePlan", plan })),
+    ...reads.plans.map(
+      (record): ReplicaChange => ({ kind: "putPlan", record }),
+    ),
+  ];
+  const settledEntry = replica.outbox.find(
+    ({ idempotencyKey }) => idempotencyKey === settledKey,
+  );
+  const confirmed = confirmedContents(replica);
+  const withSettled =
+    settledEntry === undefined
+      ? null
+      : applyChange(confirmed, settledEntry.change, settledEntry.enqueuedAtMs);
+  const collisions = findCollisions({
+    confirmed:
+      withSettled?.kind === "applied" ? withSettled.contents : confirmed,
+    fresh: confirmedContents(stored.reduce(applyReplicaChange, replica)),
+    outbox: replica.outbox.filter((entry) => entry !== settledEntry),
+  });
+  return [
+    ...stored,
+    ...settled,
+    ...collisions.flatMap(({ entries, rows }): readonly ReplicaChange[] => [
+      ...entries.map(
+        ({ idempotencyKey }): ReplicaChange => ({
+          kind: "dequeue",
+          idempotencyKey,
+        }),
+      ),
+      {
+        kind: "park",
+        conflict: {
+          id: environment.newId(),
+          parkedAtMs: environment.now(),
+          changes: entries.map(({ change }) => change),
+          rows: [...rows],
+        },
+      },
+    ]),
+  ];
+}
+
+export function createWorkspaceRepository(
+  dependencies: WorkspaceRepositoryDependencies,
+): WorkspaceRepository {
+  const { client, store, environment } = dependencies;
+
+  let replica: Replica = EMPTY_REPLICA;
+  let scheduler = INITIAL_SCHEDULER_STATE;
+  let cancelRetry: Cancel | null = null;
+  let lastRejection: Rollback | null = null;
+  let subscriptions: readonly Cancel[] = [];
+  let storage: Promise<unknown> = Promise.resolve();
+
+  const isStopped = (): boolean => scheduler.phase === "stopped";
+
+  const moment = (): Moment => ({
+    now: environment.now(),
+    random: environment.random(),
+  });
+
+  const publishSync = (): void => {
+    const contents = optimisticContents(replica);
+    const conflicts = replica.conflicts.map((conflict) =>
+      describeConflict(conflict, contents),
+    );
+    const pause = shownPause(scheduler);
+    const isActive = scheduler.phase === "syncing";
+    const unpaused: SyncCondition = {
+      status: conflicts.length > 0 ? "conflict" : isActive ? "syncing" : "idle",
+    };
+    dependencies.publishSync({
+      ...(pause === null ? unpaused : conditionOf(pause)),
+      isActive,
+      pendingCount: replica.outbox.length,
+      unreadableEditCount: replica.unreadableEditCount,
+      lastSyncedAt: replica.account?.lastSyncedAtMs ?? null,
+      lastRejection,
+      conflicts,
+      isWorkspaceKnown: (replica.account?.planList ?? null) !== null,
+    });
+  };
+
+  const adopt = (next: Replica): void => {
+    replica = next;
+    const { plans, tables } = optimisticContents(replica);
+    dependencies.publishWorkspace(
+      workspaceFromPlans(plans, new Map(Object.entries(tables))),
+    );
+    publishSync();
+  };
+
+  /** One storage call at a time, so an older read never replaces a newer one. */
+  const withStorage = (run: () => Promise<Replica>): Promise<void> => {
+    const result = storage.then(async () => {
+      if (!isStopped()) {
+        adopt(await run());
+      }
+    });
+    storage = result.catch(() => undefined);
+    return result;
+  };
+
+  const commit = async (
+    plan: (current: Replica) => readonly ReplicaChange[],
+  ): Promise<void> => {
+    let changed = false;
+    await withStorage(() =>
+      store.transact((current) => {
+        const changes = plan(current);
+        changed = changes.length > 0;
+        return changes;
+      }),
+    );
+    if (changed) {
+      environment.announceChange();
+    }
+  };
+
+  const rollBack = async (
+    entry: OutboxEntry,
+    reason: string,
+  ): Promise<void> => {
+    lastRejection = {
+      id: entry.idempotencyKey,
+      subject: changeSubject(entry.change, optimisticContents(replica)),
+      reason,
+    };
+    await commit(() => [
+      { kind: "dequeue", idempotencyKey: entry.idempotencyKey },
+    ]);
+  };
+
+  const readWorkspace = async (
+    settledKey: string | null,
+  ): Promise<StepResult> => {
+    const list = await client.readPlanList(
+      replica.account?.planList?.version ?? null,
+    );
+    if (list.kind !== "read" && list.kind !== "unmodified") {
+      return list;
+    }
+    const planList =
+      list.kind === "read"
+        ? {
+            version: list.version,
+            plans: rowsBy(list.result, ({ plan }) => plan),
+          }
+        : null;
+    if (planList === null && (replica.account?.planList ?? null) === null) {
+      return UNASKED_UNMODIFIED;
+    }
+    const listed = Object.keys(
+      planList?.plans ?? replica.account?.planList?.plans ?? {},
+    );
+    const outcomes = await Promise.all(
+      listed.map(async (plan) => ({
+        plan,
+        outcome: await client.readSnapshot(
+          plan,
+          replica.plans[plan]?.version ?? null,
+        ),
+      })),
+    );
+    const plans: PlanRecord[] = [];
+    for (const { plan, outcome } of outcomes) {
+      if (outcome.kind === "read") {
+        plans.push({
+          plan,
+          version: outcome.version,
+          tables: tablesFromSnapshot(outcome.result),
+        });
+      } else if (outcome.kind !== "unmodified" && outcome.kind !== "planGone") {
+        return outcome;
+      }
+    }
+    await commit((current) =>
+      fastForward(current, { planList, plans }, settledKey, environment),
+    );
+    return null;
+  };
+
+  const readPlan = async (
+    plan: string,
+    settledKey: string | null,
+  ): Promise<StepResult> => {
+    const outcome = await client.readSnapshot(plan, null);
+    if (outcome.kind === "unmodified") {
+      return UNASKED_UNMODIFIED;
+    }
+    if (outcome.kind !== "read") {
+      return outcome;
+    }
+    const record = {
+      plan,
+      version: outcome.version,
+      tables: tablesFromSnapshot(outcome.result),
+    };
+    await commit((current) =>
+      fastForward(
+        current,
+        { planList: null, plans: [record] },
+        settledKey,
+        environment,
+      ),
+    );
+    return null;
+  };
+
+  const refresh = (
+    { change }: OutboxEntry,
+    settledKey: string | null,
+  ): Promise<StepResult> =>
+    change.scope === "plans"
+      ? readWorkspace(settledKey)
+      : readPlan(change.plan, settledKey);
+
+  /** Null until the server's state that the change builds on is stored. */
+  const confirmedVersion = (change: WorkspaceChange): number | null =>
+    change.scope === "plans"
+      ? (replica.account?.planList?.version ?? null)
+      : (replica.plans[change.plan]?.version ?? null);
+
+  const send = (
+    { change, idempotencyKey }: OutboxEntry,
+    version: number,
+  ): Promise<WriteOutcome> =>
+    change.scope === "plans"
+      ? client.writePlanCommand(change.command, { idempotencyKey, version })
+      : client.writeBacklogCommand(change.plan, change.command, {
+          idempotencyKey,
+          version,
+        });
+
+  const settle = async (
+    entry: OutboxEntry,
+    version: number,
+  ): Promise<StepResult> => {
+    const { change, idempotencyKey } = entry;
+    const dequeue: ReplicaChange = { kind: "dequeue", idempotencyKey };
+    if (change.scope === "plans") {
+      return readWorkspace(idempotencyKey);
+    }
+    const confirmed = replica.plans[change.plan];
+    if (confirmed !== undefined && version <= confirmed.version) {
+      await commit(() => [dequeue]);
+      return null;
+    }
+    const result = applyChange(
+      confirmedContents(replica),
+      change,
+      entry.enqueuedAtMs,
+    );
+    const tables =
+      result.kind === "applied"
+        ? result.contents.tables[change.plan]
+        : undefined;
+    if (
+      confirmed === undefined ||
+      version !== confirmed.version + 1 ||
+      tables === undefined
+    ) {
+      return readPlan(change.plan, idempotencyKey);
+    }
+    await commit(() => [
+      { kind: "putPlan", record: { plan: change.plan, version, tables } },
+      dequeue,
+    ]);
+    return null;
+  };
+
+  const failOrRollBack = async (
+    entry: OutboxEntry,
+    failure: RequestFailure,
+  ): Promise<StepResult> => {
+    if (failure.kind !== "planGone" && failure.kind !== "unsendable") {
+      return failure;
+    }
+    await rollBack(entry, unsendableReason(failure));
+    return null;
+  };
+
+  const sendOutbox = async (): Promise<StepResult> => {
+    let mismatches = 0;
+    for (;;) {
+      const [entry] = replica.outbox;
+      if (entry === undefined || isStopped()) {
+        return null;
+      }
+      const version = confirmedVersion(entry.change);
+      if (version === null) {
+        const failure = await refresh(entry, null);
+        if (failure !== null) {
+          const unresolved = await failOrRollBack(entry, failure);
+          if (unresolved !== null) {
+            return unresolved;
+          }
+        }
+        continue;
+      }
+      const outcome = await send(entry, version);
+      let failure: StepResult;
+      if (outcome.kind === "accepted") {
+        mismatches = 0;
+        failure = await settle(entry, outcome.version);
+      } else if (outcome.kind === "rejected") {
+        await rollBack(entry, rejectionReason(outcome.rejection));
+        failure = null;
+      } else if (outcome.kind === "versionMismatch") {
+        mismatches += 1;
+        failure =
+          mismatches > MISMATCHES_BEFORE_PAUSE
+            ? { kind: "serverError", retryAfterMs: null }
+            : await refresh(entry, null);
+      } else {
+        failure = await failOrRollBack(entry, outcome);
+      }
+      if (failure !== null) {
+        return failure;
+      }
+    }
+  };
+
+  /** The session cookie decides whose plans the server answers for. */
+  const confirmAccount = async (): Promise<StepResult> => {
+    const outcome = await client.readProfile();
+    if (outcome.kind === "unmodified") {
+      return null;
+    }
+    if (outcome.kind !== "read") {
+      return outcome;
+    }
+    const profile = outcome.result;
+    if (
+      replica.account?.username !== profile.username ||
+      replica.account.timeZone !== profile.timeZone
+    ) {
+      await withStorage(() => store.activateAccount(profile));
+      environment.announceChange();
+    }
+    return null;
+  };
+
+  const syncOnce = async (depth: SyncDepth): Promise<StepResult> => {
+    await withStorage(() => store.load());
+    const failure =
+      (await confirmAccount()) ??
+      (await sendOutbox()) ??
+      (depth === "sendAndRead" || (replica.account?.planList ?? null) === null
+        ? ((await readWorkspace(null)) ?? (await sendOutbox()))
+        : null);
+    if (failure !== null) {
+      return failure;
+    }
+    await commit(({ account }) =>
+      account === null
+        ? []
+        : [
+            {
+              kind: "putAccount",
+              account: { ...account, lastSyncedAtMs: environment.now() },
+            },
+          ],
+    );
+    return null;
+  };
+
+  const runSync = (depth: SyncDepth): void => {
+    let outcome: SyncOutcome = { kind: "storageUnavailable" };
+    environment
+      .withSyncLock(async () => {
+        outcome = (await syncOnce(depth)) ?? { kind: "succeeded" };
+      })
+      .catch((error: unknown) => {
+        outcome = { kind: "storageUnavailable" };
+        console.error("Sync stopped on a local failure", error);
+      })
+      .finally(() => {
+        dispatch({ kind: "finished", outcome, moment: moment() });
+      });
+  };
+
+  /** The retry timer belongs to the paused state and ends with it. */
+  const dispatch = (event: SchedulerEvent): void => {
+    const { state, run } = stepScheduler(scheduler, event);
+    if (state === scheduler) {
+      return;
+    }
+    scheduler = state;
+    cancelRetry?.();
+    const delayMs = retryDelayMs(state);
+    cancelRetry =
+      delayMs === null
+        ? null
+        : environment.setTimer(delayMs, () => {
+            dispatch({ kind: "retryTimerElapsed" });
+          });
+    if (!isStopped()) {
+      publishSync();
+    }
+    if (run !== null) {
+      runSync(run);
+    }
+  };
+
+  const enqueueAll = (
+    changes: readonly WorkspaceChange[],
+    current: Replica,
+  ): readonly ReplicaChange[] =>
+    changes.map((change, index) => ({
+      kind: "enqueue",
+      entry: {
+        idempotencyKey: environment.newId(),
+        sequence: nextSequence(current) + index,
+        enqueuedAtMs: environment.now(),
+        change,
+      },
+    }));
+
+  const sendStoredEdits = (): void => {
+    if (replica.outbox.length > 0) {
+      dispatch({ kind: "editStored" });
+    }
+  };
+
+  const listen = (): readonly Cancel[] => [
+    environment.onChangeElsewhere(() => {
+      withStorage(() => store.load()).then(sendStoredEdits, reportStorage);
+    }),
+    environment.onOnline(() => {
+      dispatch({ kind: "retryRequested" });
+    }),
+    environment.onOffline(() => {
+      dispatch({ kind: "connectionLost", moment: moment() });
+    }),
+    environment.onFocus(() => {
+      const lastSyncedAt = replica.account?.lastSyncedAtMs ?? 0;
+      dispatch({
+        kind: "focused",
+        isStale: environment.now() - lastSyncedAt > FOCUS_SYNC_INTERVAL_MS,
+      });
+    }),
+  ];
+
+  const reportStorage = (error: unknown): void => {
+    console.error("The device's storage is unavailable", error);
+    dispatch({ kind: "storageFailed", moment: moment() });
+  };
+
+  const commitEdit = async (
+    plan: (current: Replica) => readonly ReplicaChange[],
+  ): Promise<void> => {
+    try {
+      await commit(plan);
+    } catch (error) {
+      reportStorage(error);
+      return;
+    }
+    sendStoredEdits();
+  };
+
+  return {
+    start: async () => {
+      subscriptions = listen();
+      try {
+        await withStorage(() => store.load());
+      } catch (error) {
+        reportStorage(error);
+        return;
+      }
+      dispatch({ kind: "loaded" });
+    },
+    enqueue: (change) =>
+      commitEdit((current) => {
+        const contents = optimisticContents(current);
+        const result = applyChange(contents, change, environment.now());
+        const isNoOp =
+          result.kind === "applied" && hasSameRows(contents, result.contents);
+        return current.account === null || isNoOp
+          ? []
+          : enqueueAll([change], current);
+      }),
+    retry: () => {
+      dispatch({ kind: "retryRequested" });
+    },
+    resolveConflict: (id, choice) =>
+      commitEdit((current) => {
+        const conflict = current.conflicts.find((other) => other.id === id);
+        return conflict === undefined
+          ? []
+          : [
+              { kind: "unpark", id },
+              ...(choice === "mine"
+                ? enqueueAll(conflict.changes, current)
+                : []),
+            ];
+      }),
+    dismissRejection: () => {
+      lastRejection = null;
+      publishSync();
+    },
+    stop: async () => {
+      dispatch({ kind: "stopped" });
+      for (const unsubscribe of subscriptions) {
+        unsubscribe();
+      }
+      await storage;
+      await store.close();
+    },
+  };
+}

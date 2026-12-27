@@ -26,7 +26,27 @@
       "additionalProperties": false,
       "properties": {
         "result": {
-          "$comment": "Resource representation"
+          "$comment": "Resource representation",
+          "items": {
+            "$comment": "SchedulePlacement",
+            "additionalProperties": false,
+            "properties": {
+              "cycle": {
+                "$comment": "Target cycle",
+                "type": "string"
+              },
+              "goal": {
+                "$comment": "Scheduled goal",
+                "type": "string"
+              }
+            },
+            "required": [
+              "cycle",
+              "goal"
+            ],
+            "type": "object"
+          },
+          "type": "array"
         },
         "version": {
           "$comment": "Current resource version",

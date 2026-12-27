@@ -1,0 +1,65 @@
+{
+  "oneOf": [
+    {
+      "$comment": "UnmodifiedRead",
+      "additionalProperties": false,
+      "properties": {
+        "unmodified": {
+          "$comment": "Conditional read matched the current version",
+          "type": "null"
+        },
+        "version": {
+          "$comment": "Current resource version",
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "unmodified"
+      ],
+      "type": "object"
+    },
+    {
+      "$comment": "SnapshotRead",
+      "additionalProperties": false,
+      "properties": {
+        "result": {
+          "$comment": "Resource representation",
+          "items": {
+            "$comment": "ParentEdge",
+            "additionalProperties": false,
+            "properties": {
+              "child": {
+                "$comment": "Child goal",
+                "type": "string"
+              },
+              "parent": {
+                "$comment": "Parent goal",
+                "type": "string"
+              }
+            },
+            "required": [
+              "parent",
+              "child"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "version": {
+          "$comment": "Current resource version",
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "result",
+        "version"
+      ],
+      "type": "object"
+    }
+  ]
+}

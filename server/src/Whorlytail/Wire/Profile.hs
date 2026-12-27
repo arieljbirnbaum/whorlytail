@@ -8,6 +8,7 @@ module Whorlytail.Wire.Profile
     WireProfileQuery (..),
     WireProfileEmail (..),
     WireProfile (..),
+    profileCommandUnion,
     profileCommandKeys,
     profileQueryKeys,
     profileEmailKeys,
@@ -25,7 +26,6 @@ import Autodocodec
     JSONCodec,
     boolCodec,
     dimapCodec,
-    discriminatedUnionCodec,
     mapToDecoder,
     mapToEncoder,
     object,
@@ -43,6 +43,7 @@ import Data.HashMap.Strict qualified as HashMap
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
 import Whorlytail.Wire (parseJSONClosedViaCodec, unexpectedFields)
+import Whorlytail.Wire.Union (CommandUnion (..), commandUnionCodec)
 
 data WireProfileCommand
   = WireSetTimeZone Text
@@ -62,32 +63,35 @@ instance HasCodec WireProfileCommand where
   codec = object "ProfileCommand" objectCodec
 
 instance HasObjectCodec WireProfileCommand where
-  objectCodec = discriminatedUnionCodec "command" enc dec
-    where
-      timeZoneField = requiredField "timeZone" "Requested time zone"
-      currentPasswordField = requiredField "currentPassword" "Current password"
-      newPasswordField = requiredField "newPassword" "Replacement password"
-      emailField = requiredField "email" "New email address"
-      changePasswordFields =
-        (,)
-          <$> currentPasswordField .= fst
-          <*> newPasswordField .= snd
-      enc = \case
-        WireSetTimeZone zone -> ("setTimeZone", mapToEncoder zone timeZoneField)
-        WireChangePassword current new ->
-          ("changePassword", mapToEncoder (current, new) changePasswordFields)
-        WireRequestEmailChange email ->
-          ("requestEmailChange", mapToEncoder email emailField)
-      dec =
-        HashMap.fromList
-          [ ("setTimeZone", ("setTimeZone", mapToDecoder WireSetTimeZone timeZoneField)),
-            ( "changePassword",
-              ("changePassword", mapToDecoder (uncurry WireChangePassword) changePasswordFields)
-            ),
-            ( "requestEmailChange",
-              ("requestEmailChange", mapToDecoder WireRequestEmailChange emailField)
-            )
-          ]
+  objectCodec = commandUnionCodec profileCommandUnion
+
+profileCommandUnion :: CommandUnion WireProfileCommand
+profileCommandUnion = CommandUnion {commandEncoder = enc, commandDecoders = dec}
+  where
+    timeZoneField = requiredField "timeZone" "Requested time zone"
+    currentPasswordField = requiredField "currentPassword" "Current password"
+    newPasswordField = requiredField "newPassword" "Replacement password"
+    emailField = requiredField "email" "New email address"
+    changePasswordFields =
+      (,)
+        <$> currentPasswordField .= fst
+        <*> newPasswordField .= snd
+    enc = \case
+      WireSetTimeZone zone -> ("setTimeZone", mapToEncoder zone timeZoneField)
+      WireChangePassword current new ->
+        ("changePassword", mapToEncoder (current, new) changePasswordFields)
+      WireRequestEmailChange email ->
+        ("requestEmailChange", mapToEncoder email emailField)
+    dec =
+      HashMap.fromList
+        [ ("setTimeZone", ("setTimeZone", mapToDecoder WireSetTimeZone timeZoneField)),
+          ( "changePassword",
+            ("changePassword", mapToDecoder (uncurry WireChangePassword) changePasswordFields)
+          ),
+          ( "requestEmailChange",
+            ("requestEmailChange", mapToDecoder WireRequestEmailChange emailField)
+          )
+        ]
 
 parseWireProfileCommand :: [Key] -> Object -> Parser WireProfileCommand
 parseWireProfileCommand extra fields = do

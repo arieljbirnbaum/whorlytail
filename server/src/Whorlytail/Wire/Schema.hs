@@ -32,7 +32,7 @@ import Whorlytail.Wire.Backlog
     WireGoal,
     WireParentEdge,
   )
-import Whorlytail.Wire.Command (WireBacklogCommand)
+import Whorlytail.Wire.Command (WireBacklogCommand, WireBacklogStep)
 import Whorlytail.Wire.Envelope
   ( WireBacklogQueryEnvelope,
     WirePlanQueryEnvelope,
@@ -68,6 +68,13 @@ import Whorlytail.Wire.Profile
     WireProfileQuery,
   )
 import Whorlytail.Wire.Query (WireBacklogQuery)
+import Whorlytail.Wire.Request
+  ( WireBacklogCommandEnvelope,
+    WireCommandRequest,
+    WirePlanCommandEnvelope,
+    WireProfileCommandEnvelope,
+    WireQueryRequest,
+  )
 import Whorlytail.Wire.Time (WireDateTime)
 import Whorlytail.Wire.Versioned (WireVersionedRead)
 import Whorlytail.Wire.WorkingData (WireWorkingData)
@@ -84,6 +91,7 @@ wireSchemaCatalog =
     entry "Goal" (jsonSchemaSealedViaCodec @WireGoal),
     entry "Backlog" (jsonSchemaSealedViaCodec @WireBacklog),
     entry "BacklogCommand" (jsonSchemaSealedViaCodec @WireBacklogCommand),
+    entry "BacklogStep" (jsonSchemaSealedViaCodec @WireBacklogStep),
     entry "CycleInterval" (jsonSchemaSealedViaCodec @WireInterval),
     entry "SchedulePlacement" (jsonSchemaSealedViaCodec @WirePlacement),
     entry "CycleRow" (jsonSchemaSealedViaCodec @WireCycleRow),
@@ -94,7 +102,15 @@ wireSchemaCatalog =
     entry "GoalOutcome" (jsonSchemaSealedViaCodec @WireGoalOutcome),
     entry "PlanSnapshot" (jsonSchemaSealedViaCodec @WirePlanSnapshot),
     entry "DateTime" (jsonSchemaSealedViaCodec @WireDateTime),
-    entry "VersionedRead" (jsonSchemaSealedViaCodec @WireVersionedRead),
+    entry "GoalsRead" (jsonSchemaSealedViaCodec @(WireVersionedRead [WireGoal])),
+    entry "BlocksRead" (jsonSchemaSealedViaCodec @(WireVersionedRead [WireDependencyEdge])),
+    entry "ParentsRead" (jsonSchemaSealedViaCodec @(WireVersionedRead [WireParentEdge])),
+    entry "TracksRead" (jsonSchemaSealedViaCodec @(WireVersionedRead [WireTrackRow])),
+    entry "ScheduleRead" (jsonSchemaSealedViaCodec @(WireVersionedRead [WirePlacement])),
+    entry "DuesRead" (jsonSchemaSealedViaCodec @(WireVersionedRead [WireDueRow])),
+    entry "PlanSnapshotRead" (jsonSchemaSealedViaCodec @(WireVersionedRead WirePlanSnapshot)),
+    entry "PlanListRead" (jsonSchemaSealedViaCodec @(WireVersionedRead [WirePlanListing])),
+    entry "ProfileRead" (jsonSchemaSealedViaCodec @(WireVersionedRead WireProfile)),
     entry "Accepted" (jsonSchemaSealedViaCodec @WireAccepted),
     entry "AcceptedAt" (jsonSchemaSealedViaCodec @WireAcceptedAt),
     entry "Rejected" (jsonSchemaSealedViaCodec @WireRejected),
@@ -111,6 +127,11 @@ wireSchemaCatalog =
     entry "BacklogQueryEnvelope" (jsonSchemaSealedViaCodec @WireBacklogQueryEnvelope),
     entry "PlanQueryEnvelope" (jsonSchemaSealedViaCodec @WirePlanQueryEnvelope),
     entry "ProfileQueryEnvelope" (jsonSchemaSealedViaCodec @WireProfileQueryEnvelope),
+    entry "BacklogCommandEnvelope" (jsonSchemaSealedViaCodec @WireBacklogCommandEnvelope),
+    entry "PlanCommandEnvelope" (jsonSchemaSealedViaCodec @WirePlanCommandEnvelope),
+    entry "ProfileCommandEnvelope" (jsonSchemaSealedViaCodec @WireProfileCommandEnvelope),
+    entry "QueryRequest" (jsonSchemaSealedViaCodec @WireQueryRequest),
+    entry "CommandRequest" (jsonSchemaSealedViaCodec @WireCommandRequest),
     entry "PlanRouting" (jsonSchemaSealedViaCodec @WirePlanRouting),
     entry "EmptyObject" (jsonSchemaSealedViaCodec @WireEmptyObject),
     entry "RetryAfter" (jsonSchemaSealedViaCodec @WireRetryAfter),

@@ -47,22 +47,22 @@
   "PlanCommand": [
     {
       "command": "createPlan",
-      "plan": "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
+      "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001",
       "name": "Main"
     },
     {
       "command": "renamePlan",
-      "plan": "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
+      "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001",
       "name": "Renamed"
     },
     {
       "command": "setPlanTimeZone",
-      "plan": "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001",
+      "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001",
       "timeZone": "UTC"
     },
     {
       "command": "clearPlanTimeZone",
-      "plan": "whorlytail://whorlytail.test/u/alice/plan/00000000-0000-0000-0000-000000000001"
+      "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001"
     }
   ],
   "PlanQuery": [{ "query": "listPlans" }],
@@ -146,5 +146,60 @@
       "child": "00000000-0000-0000-0000-000000000002",
       "parent": "00000000-0000-0000-0000-000000000001"
     }
+  ],
+  "QueryRequest": [
+    {"profile": {"query": "account"}},
+    {"profile": {"query": "account", "version": 4}},
+    {"plans": {"query": "listPlans"}},
+    {"plans": {"query": "listPlans", "version": 4}},
+    {"plan": {"query": "goals", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001"}},
+    {"plan": {"query": "blocks", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001"}},
+    {"plan": {"query": "parents", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001"}},
+    {"plan": {"query": "tracks", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001"}},
+    {"plan": {"query": "schedule", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001"}},
+    {"plan": {"query": "dues", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001"}},
+    {"plan": {"query": "snapshot", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001"}},
+    {"plan": {"query": "snapshot", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "version": 4}}
+  ],
+  "CommandRequest": [
+    {"account": {"command": "signUp", "invite": "dev-invite", "username": "alice", "password": "password1", "timeZone": "Europe/Berlin", "deliverSessionAs": "cookie"}},
+    {"account": {"command": "logIn", "username": "alice", "password": "password1", "deliverSessionAs": "token"}},
+    {"account": {"command": "requestPasswordReset", "username": "alice"}},
+    {"account": {"command": "completePasswordReset", "token": "reset-token", "newPassword": "password2"}},
+    {"account": {"command": "verifyEmail", "token": "email-token"}},
+    {"profile": {"command": "setTimeZone", "timeZone": "Europe/Berlin", "idempotencyKey": "key-0", "version": 0}},
+    {"profile": {"command": "changePassword", "currentPassword": "password1", "newPassword": "password2"}},
+    {"profile": {"command": "requestEmailChange", "email": "alice@example.com"}},
+    {"plans": {"command": "createPlan", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "name": "Main", "idempotencyKey": "key-1", "version": 1}},
+    {"plans": {"command": "renamePlan", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "name": "Renamed", "idempotencyKey": "key-2", "version": 2}},
+    {"plans": {"command": "setPlanTimeZone", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "timeZone": "UTC", "idempotencyKey": "key-3", "version": 3}},
+    {"plans": {"command": "clearPlanTimeZone", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-4", "version": 4}},
+    {"plan": {"command": "setGoal", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000002", "title": "Pack", "description": "Two boxes", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-0", "version": 0}},
+    {"plan": {"command": "setGoal", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "title": "Ship", "description": "", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-1", "version": 1}},
+    {"plan": {"command": "setState", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "state": "inProgress", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-2", "version": 2}},
+    {"plan": {"command": "addDependencyEdge", "edge": {"blocker": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "blocked": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000002"}, "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-3", "version": 3}},
+    {"plan": {"command": "removeDependencyEdge", "edge": {"blocker": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "blocked": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000002"}, "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-4", "version": 4}},
+    {"plan": {"command": "setParent", "child": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000002", "parent": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-5", "version": 5}},
+    {"plan": {"command": "unsetParent", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000002", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-6", "version": 6}},
+    {"plan": {"command": "addTrack", "track": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/track/00000000-0000-0000-0000-000000000010", "index": 0, "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-7", "version": 7}},
+    {"plan": {"command": "moveTrack", "track": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/track/00000000-0000-0000-0000-000000000010", "index": 0, "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-8", "version": 8}},
+    {"plan": {"command": "addCycle", "track": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/track/00000000-0000-0000-0000-000000000010", "cycle": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/cycle/00000000-0000-0000-0000-000000000020", "interval": {"startTime": {"wall": {"local": "2026-12-08T00:00:00", "timeZone": "Europe/Berlin"}}, "endTime": {"wall": {"local": "2026-12-15T00:00:00", "timeZone": "Europe/Berlin"}}}, "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-9", "version": 9}},
+    {"plan": {"command": "setCycleInterval", "cycle": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/cycle/00000000-0000-0000-0000-000000000020", "interval": {"startTime": {"wall": {"local": "2026-12-08T00:00:00", "timeZone": "Europe/Berlin"}}, "endTime": {"wall": {"local": "2026-12-15T00:00:00", "timeZone": "Europe/Berlin"}}}, "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-10", "version": 10}},
+    {"plan": {"command": "moveCycle", "cycle": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/cycle/00000000-0000-0000-0000-000000000020", "track": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/track/00000000-0000-0000-0000-000000000010", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-11", "version": 11}},
+    {"plan": {"command": "setSchedule", "placement": {"goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "cycle": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/cycle/00000000-0000-0000-0000-000000000020"}, "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-12", "version": 12}},
+    {"plan": {"command": "unsetSchedule", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-13", "version": 13}},
+    {"plan": {"command": "setDue", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "due": {"fixed": {"instant": "2026-12-12T16:00:00Z", "timeZone": "Europe/Berlin"}}, "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-14", "version": 14}},
+    {"plan": {"command": "unsetDue", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-15", "version": 15}},
+    {"plan": {"command": "setCycleOutcome", "cycle": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/cycle/00000000-0000-0000-0000-000000000020", "outcome": "Shipped the planned work.", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-16", "version": 16}},
+    {"plan": {"command": "setGoalOutcome", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "outcome": "Kept the deadline.", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-17", "version": 17}},
+    {"plan": {"command": "appendCycleRemark", "cycle": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/cycle/00000000-0000-0000-0000-000000000020", "remark": {"atMs": 1767225600000, "text": "Ran hot mid-week"}, "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-18", "version": 18}},
+    {"plan": {"command": "removeCycleRemark", "cycle": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/cycle/00000000-0000-0000-0000-000000000020", "remark": {"atMs": 1767225600000, "text": "Ran hot mid-week"}, "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-19", "version": 19}},
+    {"plan": {"command": "finishCycle", "cycle": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/cycle/00000000-0000-0000-0000-000000000020", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-20", "version": 20}},
+    {"plan": {"command": "unfinishCycle", "cycle": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/cycle/00000000-0000-0000-0000-000000000020", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-21", "version": 21}},
+    {"plan": {"command": "bulk", "commands": [{"command": "setGoal", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000003", "title": "Pack", "description": ""}, {"command": "setDue", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000003", "due": {"wall": {"local": "2026-12-12T00:00:00", "timeZone": "Europe/Berlin"}}}], "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-22", "version": 22}},
+    {"plan": {"command": "removeCycle", "cycle": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/cycle/00000000-0000-0000-0000-000000000020", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-23", "version": 23}},
+    {"plan": {"command": "removeTrack", "track": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/track/00000000-0000-0000-0000-000000000010", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-24", "version": 24}},
+    {"plan": {"command": "removeGoal", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-25", "version": 25}},
+    {"logOut": {}}
   ]
 }

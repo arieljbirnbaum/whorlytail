@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { SEED } from "../../src/preview/seed.ts";
+import { PREVIEW_PATH } from "./builds.ts";
 
 const MORNING = new Date("2026-12-27T10:00:00");
 const DISTINCT_FONT = readFileSync("../site/fonts/Nunito-Variable.ttf");
@@ -48,7 +50,7 @@ test("tick labels repaint by themselves when the web font arrives", async ({
     });
   });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/app/", { waitUntil: "commit" });
+  await page.goto(PREVIEW_PATH, { waitUntil: "commit" });
   await expect(page.locator("[data-cycle-card]").first()).toBeVisible();
   const fallback = await canvasImage(page);
 
@@ -62,7 +64,7 @@ test("tick labels repaint by themselves when the web font arrives", async ({
 test("each ruler tier paints in its theme's own colors", async ({ page }) => {
   await page.clock.setFixedTime(MORNING);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
   for (const theme of ["peacock", "bamboo", "cobalt"]) {
     await page.evaluate((next) => {
       document.documentElement.dataset.theme = next;
@@ -114,9 +116,9 @@ test("each ruler tier paints in its theme's own colors", async ({ page }) => {
 test("tick pills never reach under the neighbor's cards", async ({ page }) => {
   await page.clock.setFixedTime(MORNING);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/app/");
+  await page.goto(PREVIEW_PATH);
   await page.evaluate(() => document.fonts.load("700 11px Inter"));
-  const card = page.locator('[data-cycle-card="cycle-this-week"]');
+  const card = page.locator(`[data-cycle-card="${SEED.cycles.thisWeek}"]`);
   await expect(card).toBeVisible();
   const before = (await card.boundingBox())?.width ?? 0;
   await page.mouse.move(720, 476);

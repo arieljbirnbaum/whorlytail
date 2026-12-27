@@ -71,6 +71,13 @@ The job refuses unless the newest `pull_request` or `workflow_dispatch` CI run
 of that exact commit succeeded (`deploy/preview-green-checks-run.sh`). A push CI
 run does not count.
 
+### What a pull request preview talks to
+
+A build at `/r/pr-<number>/app/` answers from an in-memory simulated server with sample plans, and
+never calls the preview API. The chip at the bottom left, open by default with `?debug=sync`,
+switches faults. Edits stay in that browser. A manual Publish site preview dispatch uses a branch
+slug, so its client talks to the preview API.
+
 ## What to dispatch
 
 Push does not publish or deploy. These workflows stay available as a manual

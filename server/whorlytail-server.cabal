@@ -74,8 +74,10 @@ library
     Whorlytail.Wire.Profile
     Whorlytail.Wire.Query
     Whorlytail.Wire.Rejection
+    Whorlytail.Wire.Request
     Whorlytail.Wire.Schema
     Whorlytail.Wire.Time
+    Whorlytail.Wire.Union
     Whorlytail.Wire.Versioned
     Whorlytail.Wire.WorkingData
 
@@ -145,6 +147,7 @@ test-suite whorlytail-server-test
     Whorlytail.AccountsMigrationsSpec
     Whorlytail.BacklogCommandSpec
     Whorlytail.ClientAddressSpec
+    Whorlytail.CommandVectorsSpec
     Whorlytail.ConfigSpec
     Whorlytail.CookieSessionSpec
     Whorlytail.CorsSpec
@@ -188,6 +191,7 @@ test-suite whorlytail-server-test
     temporary,
     text,
     time,
+    unordered-containers,
     uuid-types,
     wai,
     wai-extra,

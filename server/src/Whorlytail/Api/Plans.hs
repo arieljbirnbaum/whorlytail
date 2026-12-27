@@ -14,13 +14,13 @@ module Whorlytail.Api.Plans
     runPlanOn,
     runPlanQuery,
     encodePlanCommandResult,
-    encodePlanQueryResult,
+    planListings,
   )
 where
 
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Except (except)
-import Data.Aeson (Object, Value (..), toJSON)
+import Data.Aeson (Object, Value (..))
 import Data.Aeson.Types (Parser)
 import Data.Int (Int64)
 import Database.SQLite.Simple (Connection)
@@ -146,9 +146,9 @@ encodeSetPlanTimeZoneRejection :: SetPlanTimeZoneRejection -> Value
 encodeSetPlanTimeZoneRejection PlanTimeZoneInvalid = "timeZoneInvalid"
 encodeSetPlanTimeZoneRejection PlanTimeZoneUnknownPlan = "unknownPlan"
 
-encodePlanQueryResult :: UriContext -> PlanQuery r -> r -> Value
-encodePlanQueryResult context query = case query of
-  ListPlans -> toJSON . map toWireListing
+planListings :: UriContext -> PlanQuery r -> r -> [WirePlanListing]
+planListings context query = case query of
+  ListPlans -> map toWireListing
   where
     toWireListing (PlanListing (PlanSummary plan (PlanName name) createdAt override) effective) =
       WirePlanListing

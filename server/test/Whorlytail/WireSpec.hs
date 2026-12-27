@@ -3,12 +3,14 @@
 
 module Whorlytail.WireSpec (tests) where
 
-import Data.Aeson (Value (..), encode, object, parseJSON, (.=))
+import Data.Aeson (Value (..), eitherDecodeFileStrict, encode, object, parseJSON, toJSON, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (parseEither)
 import Data.ByteString.Lazy.Char8 qualified as LB
-import Data.Foldable (for_)
-import Data.List (isInfixOf)
+import Data.Either (isRight)
+import Data.Foldable (for_, toList)
+import Data.List (isInfixOf, nub)
+import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertFailure, testCase, (@?=))
@@ -32,9 +34,11 @@ import Whorlytail.Wire.Command
   )
 import Whorlytail.Wire.Plan
   ( WirePlanSnapshot (..),
+    WireTrackRow,
     parseStoredPlanSnapshot,
   )
 import Whorlytail.Wire.Schema (WireSchemaEntry (..), wireSchemaCatalog)
+import Whorlytail.Wire.Time (WireDateTime)
 import Whorlytail.Wire.Versioned
   ( WireVersionedRead (..),
     parseWireVersionedRead,
@@ -57,6 +61,10 @@ tests =
       testCase "account command codec rejects unknown fields" accountCommandRejectsUnknown,
       testCase "accepted envelope encodes null accepted" acceptedEnvelope,
       testCase "schema catalog covers every sealed export" schemaCatalogNonEmpty,
+      testCase "no sealed export leaves a value unspecified" schemaCatalogIsComplete,
+      testCase "no union in a sealed export repeats a member" schemaUnionsAreDistinct,
+      testCase "a stored date rejects an unknown field" storedDateRejectsUnknown,
+      testCase "dates in the wire fixtures round-trip, and the refused ones fail" dateFixtures,
       testCase "stored snapshots may omit Review fields" storedSnapshotOmitsReview
     ]
 
@@ -208,34 +216,35 @@ sealedSchemaClosesObjects = do
         "properties" .= object [],
         "additionalProperties" .= False
       ]
-  let versionedSchema = jsonSchemaSealedViaCodec @WireVersionedRead
+  let versionedSchema = jsonSchemaSealedViaCodec @(WireVersionedRead WireBacklog)
   assertBool ("missing additionalProperties on versioned read: " <> LB.unpack (encode versionedSchema)) $
     hasClosedObjects versionedSchema
 
 versionedReadCodec :: IO ()
 versionedReadCodec = do
-  toJSONViaCodec (WireUnmodified 7)
+  toJSONViaCodec (WireUnmodified 7 :: WireVersionedRead [Text])
     @?= object ["unmodified" .= Null, "version" .= (7 :: Int)]
-  toJSONViaCodec (WireSnapshot 8 (Array mempty))
-    @?= object ["version" .= (8 :: Int), "result" .= Array mempty]
-  case parseEither parseWireVersionedRead (object ["unmodified" .= Null, "version" .= (7 :: Int)]) of
+  toJSONViaCodec (WireSnapshot 8 ["a" :: Text])
+    @?= object ["version" .= (8 :: Int), "result" .= ["a" :: Text]]
+  case parseEither parseTextsRead (object ["unmodified" .= Null, "version" .= (7 :: Int)]) of
     Right (WireUnmodified 7) -> pure ()
     other -> assertFailure ("unmodified decode failed: " <> show other)
-  case parseEither parseWireVersionedRead (object ["version" .= (8 :: Int), "result" .= Array mempty]) of
-    Right (WireSnapshot 8 (Array xs)) | null xs -> pure ()
+  case parseEither parseTextsRead (object ["version" .= (8 :: Int), "result" .= ["a" :: Text]]) of
+    Right (WireSnapshot 8 ["a"]) -> pure ()
     other -> assertFailure ("snapshot decode failed: " <> show other)
-  case parseEither parseWireVersionedRead (object ["version" .= (7 :: Int)]) of
+  case parseEither parseTextsRead (object ["version" .= (7 :: Int)]) of
     Left message -> assertBool message ("needs unmodified or result" `isInfixOf` message)
     Right _ -> assertFailure "bare version was accepted"
-  case parseEither parseWireVersionedRead invalidUnmodified of
+  case parseEither parseTextsRead invalidUnmodified of
     Left message -> assertBool message ("unexpected" `isInfixOf` message)
     Right _ -> assertFailure "unknown unmodified field was accepted"
-  case parseEither parseWireVersionedRead invalidSnapshot of
+  case parseEither parseTextsRead invalidSnapshot of
     Left message -> assertBool message ("unexpected" `isInfixOf` message)
     Right _ -> assertFailure "unknown snapshot field was accepted"
   unmodifiedKeys @?= ["unmodified", "version"]
   snapshotKeys @?= ["version", "result"]
   where
+    parseTextsRead = parseWireVersionedRead @[Text]
     invalidUnmodified =
       object
         [ "unmodified" .= Null,
@@ -324,3 +333,65 @@ schemaCatalogNonEmpty = do
     assertBool
       ("schema " <> show (schemaName entry) <> " is not fully sealed")
       (hasClosedObjects (schemaValue entry))
+
+-- | Every schema inside a schema, itself included.
+subschemas :: Value -> [Value]
+subschemas schema = schema : case schema of
+  Object o ->
+    concatMap subschemas $
+      foldMap (foldMap KeyMap.elems . asObject) (KeyMap.lookup "properties" o)
+        <> foldMap pure (KeyMap.lookup "items" o)
+        <> concat [toList members | key <- ["oneOf", "anyOf"], Just (Array members) <- [KeyMap.lookup key o]]
+  _ -> []
+  where
+    asObject (Object o) = Just o
+    asObject _ = Nothing
+
+schemaCatalogIsComplete :: IO ()
+schemaCatalogIsComplete =
+  [schemaName entry | entry <- wireSchemaCatalog, any unspecified (subschemas (schemaValue entry))] @?= []
+  where
+    unspecified (Object o) = KeyMap.null (KeyMap.delete "$comment" o)
+    unspecified _ = True
+
+schemaUnionsAreDistinct :: IO ()
+schemaUnionsAreDistinct =
+  [schemaName entry | entry <- wireSchemaCatalog, any repeats (subschemas (schemaValue entry))] @?= []
+  where
+    repeats (Object o) | Just (Array members) <- KeyMap.lookup "oneOf" o = nub (toList members) /= toList members
+    repeats _ = False
+
+dateFixtures :: IO ()
+dateFixtures = do
+  accepted <- dates "../wire/fixtures/responses.json"
+  refused <- dates "../wire/fixtures/refused.json"
+  for_ accepted $ \date -> fmap toJSON (decoded date) @?= Right date
+  [date | date <- refused, isRight (decoded date)] @?= []
+  where
+    decoded = parseEither (parseJSON @WireDateTime)
+    dates path = do
+      fixtures <- eitherDecodeFileStrict path >>= either assertFailure pure
+      maybe (assertFailure ("no dates in " <> path)) pure (Map.lookup "DateTime" (fixtures :: Map.Map Text [Value]))
+
+storedDateRejectsUnknown :: IO ()
+storedDateRejectsUnknown = do
+  accepts (interval []) @?= True
+  accepts (interval ["note" .= ("x" :: Text)]) @?= False
+  where
+    accepts bounds = isRight (parseEither (parseJSON @WireTrackRow) (trackRow bounds))
+    trackRow bounds =
+      object
+        [ "track" .= ("t" :: Text),
+          "cycles" .= [object ["cycle" .= ("c" :: Text), "interval" .= bounds]]
+        ]
+    interval extra = object ["startTime" .= date [], "endTime" .= date extra]
+    date extra =
+      object
+        [ "wall"
+            .= object
+              ( [ "local" .= ("2026-12-08T00:00:00" :: Text),
+                  "timeZone" .= ("Europe/Berlin" :: Text)
+                ]
+                  <> extra
+              )
+        ]

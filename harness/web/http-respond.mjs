@@ -16,18 +16,24 @@ export function contentType(extension) {
   return "application/octet-stream";
 }
 
-/** Serve files under `/app` from `staticRoot`. Redirects bare `/app` to `/app/`. */
-export function serveAppStatic(res, requestPath, staticRoot, spaFallback) {
+/** Serve files under `basePath` from `staticRoot`. A bare base gains its slash. */
+export function serveAppStatic(
+  res,
+  requestPath,
+  basePath,
+  staticRoot,
+  spaFallback,
+) {
   if (typeof staticRoot !== "string" || staticRoot.length === 0) {
     sendJson(res, 404, { error: { notFound: requestPath } }, {});
     return;
   }
-  if (requestPath === "/app") {
-    res.writeHead(302, { location: "/app/", "cache-control": "no-store" });
+  if (requestPath === basePath) {
+    res.writeHead(302, { location: `${basePath}/`, "cache-control": "no-store" });
     res.end();
     return;
   }
-  let relative = requestPath.slice("/app/".length);
+  let relative = requestPath.slice(basePath.length + 1);
   if (relative.length === 0) relative = "index.html";
   const resolvedRoot = resolve(staticRoot);
   const candidate = resolve(join(resolvedRoot, normalize(relative)));

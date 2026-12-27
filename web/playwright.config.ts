@@ -36,6 +36,7 @@ export default defineConfig({
       CERT: "tests/cert.pem",
       KEY: "tests/key.pem",
       STATIC_DIR: "dist",
+      PREVIEW_STATIC_DIR: "dist-preview",
       CONFIG_JSON: JSON.stringify({
         apiOrigin: "",
         serverName: "whorlytail.test",

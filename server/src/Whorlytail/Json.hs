@@ -20,12 +20,13 @@ module Whorlytail.Json
     parseDependencyEdge,
     encodeEdge,
     parseStoredEdge,
-    encodeGoals,
-    encodeBlocks,
-    encodeParents,
-    encodeTracks,
-    encodeSchedule,
-    encodeDues,
+    goalRows,
+    blockRows,
+    parentRows,
+    trackRows,
+    scheduleRows,
+    dueRows,
+    planSnapshot,
     BacklogDecodeError (..),
     PlanDecodeError (..),
     encodeBacklog,
@@ -193,37 +194,34 @@ encodeEdge ids (from `Blocks` to) =
         wireBlocked = renderGoalId ids to
       }
 
-encodeGoals :: GoalIds e -> Map GoalId (GoalPayload, GoalStatus) -> Value
-encodeGoals ids goalMap =
-  toJSONViaCodec
-    [ WireGoal
-        { wireGoal = renderGoalId ids goalId,
-          wireGoalPayload = payload,
-          wireGoalState = status
-        }
-    | (goalId, (payload, status)) <- Map.toList goalMap
-    ]
+goalRows :: GoalIds e -> Map GoalId (GoalPayload, GoalStatus) -> [WireGoal]
+goalRows ids goalMap =
+  [ WireGoal
+      { wireGoal = renderGoalId ids goalId,
+        wireGoalPayload = payload,
+        wireGoalState = status
+      }
+  | (goalId, (payload, status)) <- Map.toList goalMap
+  ]
 
-encodeBlocks :: GoalIds e -> Map GoalId (Set GoalId) -> Value
-encodeBlocks ids blockMap =
-  toJSONViaCodec
-    [ WireDependencyEdge
-        { wireBlocker = renderGoalId ids blocker,
-          wireBlocked = renderGoalId ids blocked
-        }
-    | (blocker, blockedSet) <- Map.toList blockMap,
-      blocked <- Set.toList blockedSet
-    ]
+blockRows :: GoalIds e -> Map GoalId (Set GoalId) -> [WireDependencyEdge]
+blockRows ids blockMap =
+  [ WireDependencyEdge
+      { wireBlocker = renderGoalId ids blocker,
+        wireBlocked = renderGoalId ids blocked
+      }
+  | (blocker, blockedSet) <- Map.toList blockMap,
+    blocked <- Set.toList blockedSet
+  ]
 
-encodeParents :: GoalIds e -> Map GoalId GoalId -> Value
-encodeParents ids parentMap =
-  toJSONViaCodec
-    [ WireParentEdge
-        { wireChild = renderGoalId ids child,
-          wireParent = renderGoalId ids parent
-        }
-    | (child, parent) <- Map.toList parentMap
-    ]
+parentRows :: GoalIds e -> Map GoalId GoalId -> [WireParentEdge]
+parentRows ids parentMap =
+  [ WireParentEdge
+      { wireChild = renderGoalId ids child,
+        wireParent = renderGoalId ids parent
+      }
+  | (child, parent) <- Map.toList parentMap
+  ]
 
 data BacklogDecodeError e
   = UndecodableBacklog (DecodeError e)
@@ -234,29 +232,9 @@ encodeBacklog :: GoalIds e -> Backlog -> Value
 encodeBacklog ids backlog =
   toJSONViaCodec
     WireBacklog
-      { wireGoals =
-          [ WireGoal
-              { wireGoal = renderGoalId ids goalId,
-                wireGoalPayload = payload,
-                wireGoalState = status
-              }
-          | (goalId, (payload, status)) <- Map.toList (goals backlog)
-          ],
-        wireBlocks =
-          [ WireDependencyEdge
-              { wireBlocker = renderGoalId ids blocker,
-                wireBlocked = renderGoalId ids blocked
-              }
-          | (blocker, blockedSet) <- Map.toList (blocks backlog),
-            blocked <- Set.toList blockedSet
-          ],
-        wireParents =
-          [ WireParentEdge
-              { wireChild = renderGoalId ids child,
-                wireParent = renderGoalId ids parent
-              }
-          | (child, parent) <- Map.toList (parents backlog)
-          ]
+      { wireGoals = goalRows ids (goals backlog),
+        wireBlocks = blockRows ids (blocks backlog),
+        wireParents = parentRows ids (parents backlog)
       }
 
 decodeBacklog :: GoalIds e -> Value -> Either (BacklogDecodeError e) Backlog
@@ -336,21 +314,20 @@ encodeOutcome :: (rejection -> Value) -> (a -> Value) -> Either rejection a -> V
 encodeOutcome encodeRejection _ (Left rejection) = encodeWireRejected (encodeRejection rejection)
 encodeOutcome _ encodeResult (Right result) = encodeResult result
 
-encodeTracks :: PlanIds e -> Plan -> Value
-encodeTracks ids plan =
-  toJSONViaCodec
-    [ WireTrackRow
-        { wireTrackId = renderTrackId ids trackId,
-          wireTrackCycles =
-            [ WireCycleRow
-                { wireCycleId = renderCycleId ids cycleId,
-                  wireCycleInterval = encodeInterval interval
-                }
-            | (cycleId, interval) <- orderedCycles plan trackId
-            ]
-        }
-    | trackId <- tracks plan
-    ]
+trackRows :: PlanIds e -> Plan -> [WireTrackRow]
+trackRows ids plan =
+  [ WireTrackRow
+      { wireTrackId = renderTrackId ids trackId,
+        wireTrackCycles =
+          [ WireCycleRow
+              { wireCycleId = renderCycleId ids cycleId,
+                wireCycleInterval = encodeInterval interval
+              }
+          | (cycleId, interval) <- orderedCycles plan trackId
+          ]
+      }
+  | trackId <- tracks plan
+  ]
 
 orderedCycles :: Plan -> TrackId -> [(CycleId, CycleInterval)]
 orderedCycles plan trackId =
@@ -363,25 +340,23 @@ encodeInterval :: CycleInterval -> WireInterval
 encodeInterval (CycleInterval start end) =
   WireInterval (encodeDateTime start) (encodeDateTime end)
 
-encodeSchedule :: PlanIds e -> Plan -> Value
-encodeSchedule ids plan =
-  toJSONViaCodec
-    [ WirePlacement
-        { wirePlacementGoal = renderGoalId (planGoalIds ids) goalId,
-          wirePlacementCycle = renderCycleId ids cycleId
-        }
-    | (goalId, cycleId) <- Map.toList (scheduleMap plan)
-    ]
+scheduleRows :: PlanIds e -> Plan -> [WirePlacement]
+scheduleRows ids plan =
+  [ WirePlacement
+      { wirePlacementGoal = renderGoalId (planGoalIds ids) goalId,
+        wirePlacementCycle = renderCycleId ids cycleId
+      }
+  | (goalId, cycleId) <- Map.toList (scheduleMap plan)
+  ]
 
-encodeDues :: PlanIds e -> Plan -> Value
-encodeDues ids plan =
-  toJSONViaCodec
-    [ WireDueRow
-        { wireDueGoal = renderGoalId (planGoalIds ids) goalId,
-          wireDueAt = encodeDateTime due
-        }
-    | (goalId, due) <- Map.toList (dueMap plan)
-    ]
+dueRows :: PlanIds e -> Plan -> [WireDueRow]
+dueRows ids plan =
+  [ WireDueRow
+      { wireDueGoal = renderGoalId (planGoalIds ids) goalId,
+        wireDueAt = encodeDateTime due
+      }
+  | (goalId, due) <- Map.toList (dueMap plan)
+  ]
 
 data PlanDecodeError e
   = UndecodablePlan (DecodeError e)
@@ -397,84 +372,54 @@ data PlanDecodeError e
   deriving (Eq, Show)
 
 encodePlan :: PlanIds e -> Plan -> Value
-encodePlan ids plan =
-  toJSONViaCodec
-    WirePlanSnapshot
-      { wireSnapshotGoals =
-          [ WireGoal
-              { wireGoal = renderGoalId (planGoalIds ids) goalId,
-                wireGoalPayload = payload,
-                wireGoalState = status
-              }
-          | (goalId, (payload, status)) <- Map.toList (goals (planBacklog plan))
-          ],
-        wireSnapshotBlocks =
-          [ WireDependencyEdge
-              { wireBlocker = renderGoalId (planGoalIds ids) blocker,
-                wireBlocked = renderGoalId (planGoalIds ids) blocked
-              }
-          | (blocker, blockedSet) <- Map.toList (blocks (planBacklog plan)),
-            blocked <- Set.toList blockedSet
-          ],
-        wireSnapshotParents =
-          [ WireParentEdge
-              { wireChild = renderGoalId (planGoalIds ids) child,
-                wireParent = renderGoalId (planGoalIds ids) parent
-              }
-          | (child, parent) <- Map.toList (parents (planBacklog plan))
-          ],
-        wireSnapshotTracks =
-          [ WireTrackRow
-              { wireTrackId = renderTrackId ids trackId,
-                wireTrackCycles =
-                  [ WireCycleRow
-                      { wireCycleId = renderCycleId ids cycleId,
-                        wireCycleInterval = encodeInterval interval
-                      }
-                  | -- Snapshot order is plan insertion order so overlap witnesses
-                    -- survive reload. Tracks query responses still sort by start.
-                    (cycleId, interval) <- cyclesOnTrack plan trackId
-                  ]
-              }
-          | trackId <- tracks plan
-          ],
-        wireSnapshotSchedule =
-          [ WirePlacement
-              { wirePlacementGoal = renderGoalId (planGoalIds ids) goalId,
-                wirePlacementCycle = renderCycleId ids cycleId
-              }
-          | (goalId, cycleId) <- Map.toList (scheduleMap plan)
-          ],
-        wireSnapshotDues =
-          [ WireDueRow
-              { wireDueGoal = renderGoalId (planGoalIds ids) goalId,
-                wireDueAt = encodeDateTime due
-              }
-          | (goalId, due) <- Map.toList (dueMap plan)
-          ],
-        wireSnapshotCycleReviews =
-          [ WireCycleReview
-              { wireReviewCycle = renderCycleId ids cycleId,
-                wireReviewOutcome = cycleOutcome review,
-                wireReviewRemarks =
-                  [ WireCycleRemark
-                      { wireRemarkAtMs = remarkAtMs remark,
-                        wireRemarkText = remarkText remark
-                      }
-                  | remark <- cycleRemarks review
-                  ],
-                wireReviewFinished = cycleFinished review
-              }
-          | (cycleId, review) <- Map.toList (cycleReviewMap plan)
-          ],
-        wireSnapshotGoalOutcomes =
-          [ WireGoalOutcome
-              { wireOutcomeGoal = renderGoalId (planGoalIds ids) goalId,
-                wireOutcomeText = outcome
-              }
-          | (goalId, outcome) <- Map.toList (goalOutcomeMap plan)
-          ]
-      }
+encodePlan ids = toJSONViaCodec . planSnapshot ids
+
+planSnapshot :: PlanIds e -> Plan -> WirePlanSnapshot
+planSnapshot ids plan =
+  WirePlanSnapshot
+    { wireSnapshotGoals = goalRows (planGoalIds ids) (goals (planBacklog plan)),
+      wireSnapshotBlocks = blockRows (planGoalIds ids) (blocks (planBacklog plan)),
+      wireSnapshotParents = parentRows (planGoalIds ids) (parents (planBacklog plan)),
+      wireSnapshotTracks =
+        [ WireTrackRow
+            { wireTrackId = renderTrackId ids trackId,
+              wireTrackCycles =
+                [ WireCycleRow
+                    { wireCycleId = renderCycleId ids cycleId,
+                      wireCycleInterval = encodeInterval interval
+                    }
+                | -- Snapshot order is plan insertion order so overlap witnesses
+                  -- survive reload. Tracks query responses still sort by start.
+                  (cycleId, interval) <- cyclesOnTrack plan trackId
+                ]
+            }
+        | trackId <- tracks plan
+        ],
+      wireSnapshotSchedule = scheduleRows ids plan,
+      wireSnapshotDues = dueRows ids plan,
+      wireSnapshotCycleReviews =
+        [ WireCycleReview
+            { wireReviewCycle = renderCycleId ids cycleId,
+              wireReviewOutcome = cycleOutcome review,
+              wireReviewRemarks =
+                [ WireCycleRemark
+                    { wireRemarkAtMs = remarkAtMs remark,
+                      wireRemarkText = remarkText remark
+                    }
+                | remark <- cycleRemarks review
+                ],
+              wireReviewFinished = cycleFinished review
+            }
+        | (cycleId, review) <- Map.toList (cycleReviewMap plan)
+        ],
+      wireSnapshotGoalOutcomes =
+        [ WireGoalOutcome
+            { wireOutcomeGoal = renderGoalId (planGoalIds ids) goalId,
+              wireOutcomeText = outcome
+            }
+        | (goalId, outcome) <- Map.toList (goalOutcomeMap plan)
+        ]
+    }
 
 decodePlan :: PlanIds e -> Value -> Either (PlanDecodeError e) Plan
 decodePlan ids value = do

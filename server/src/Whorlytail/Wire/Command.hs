@@ -1,10 +1,11 @@
 {-# LANGUAGE DerivingVia #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE TypeApplications #-}
 
 module Whorlytail.Wire.Command
   ( WireBacklogCommand (..),
+    WireBacklogStep (..),
+    backlogCommandUnion,
     commandKeys,
     legacyFlatDependencyKeys,
     parseWireBacklogCommand,
@@ -19,20 +20,19 @@ import Autodocodec
     HasObjectCodec (..),
     JSONCodec,
     JSONObjectCodec,
-    bimapCodec,
-    discriminatedUnionCodec,
+    dimapCodec,
+    listCodec,
     mapToDecoder,
     mapToEncoder,
     object,
     parseJSONVia,
     requiredField,
     requiredFieldWith,
-    toJSONVia,
     (.=),
   )
 import Data.Aeson (Key, Object, ToJSON (..), Value, withObject, (.:))
 import Data.Aeson.KeyMap qualified as KeyMap
-import Data.Aeson.Types (Parser, parseEither)
+import Data.Aeson.Types (Parser)
 import Data.HashMap.Strict qualified as HashMap
 import Data.Text (Text)
 import Whorlytail.Backlog (GoalPayload (..), GoalStatus)
@@ -51,6 +51,7 @@ import Whorlytail.Wire.Plan
     wireIntervalCodec,
   )
 import Whorlytail.Wire.Time (WireDateTime, wireDateTimeCodec)
+import Whorlytail.Wire.Union (CommandUnion (..), commandUnionCodec)
 
 data WireBacklogCommand
   = WireSetGoal Text GoalPayload
@@ -120,148 +121,158 @@ instance HasCodec WireBacklogCommand where
   codec = object "BacklogCommand" objectCodec
 
 instance HasObjectCodec WireBacklogCommand where
-  objectCodec = discriminatedUnionCodec "command" enc dec
-    where
-      goalField = requiredField "goal" "Goal id"
-      trackField = requiredField "track" "Track id"
-      cycleField = requiredField "cycle" "Cycle id"
-      indexField = requiredField "index" "Track index"
-      intervalField = requiredFieldWith "interval" wireIntervalCodec "Cycle interval"
-      placementField = requiredField "placement" "Schedule placement"
-      dueField = requiredFieldWith "due" wireDateTimeCodec "Due point"
-      outcomeField = requiredField "outcome" "Outcome text"
-      remarkField = requiredFieldWith "remark" wireCycleRemarkCodec "Cycle remark"
-      parentFields = objectCodec :: JSONObjectCodec WireParentEdge
-      setGoalFields =
-        (,)
-          <$> goalField .= fst
-          <*> goalPayloadObjectCodec .= snd
-      edgeField = requiredField "edge" "Dependency edge"
-      setStateFields =
-        (,)
-          <$> requiredFieldWith "state" goalStatusCodec "New status" .= fst
-          <*> goalField .= snd
-      addTrackFields =
-        (,)
-          <$> trackField .= fst
-          <*> indexField .= snd
-      moveTrackFields = addTrackFields
-      addCycleFields =
-        (,,)
-          <$> trackField .= (\(trackId, _, _) -> trackId)
-          <*> cycleField .= (\(_, cycleId, _) -> cycleId)
-          <*> intervalField .= (\(_, _, bounds) -> bounds)
-      setCycleIntervalFields =
-        (,)
-          <$> cycleField .= fst
-          <*> intervalField .= snd
-      moveCycleFields =
-        (,)
-          <$> cycleField .= fst
-          <*> trackField .= snd
-      setDueFields =
-        (,)
-          <$> goalField .= fst
-          <*> dueField .= snd
-      setCycleOutcomeFields =
-        (,)
-          <$> cycleField .= fst
-          <*> outcomeField .= snd
-      setGoalOutcomeFields =
-        (,)
-          <$> goalField .= fst
-          <*> outcomeField .= snd
-      cycleRemarkFields =
-        (,)
-          <$> cycleField .= fst
-          <*> remarkField .= snd
-      commandsField =
-        requiredFieldWith "commands" closedCommandListCodec "Bulk entries"
-      enc = \case
-        WireSetGoal goalId payload -> ("setGoal", mapToEncoder (goalId, payload) setGoalFields)
-        WireRemoveGoal goalId -> ("removeGoal", mapToEncoder goalId goalField)
-        WireAddDependencyEdge edge -> ("addDependencyEdge", mapToEncoder edge edgeField)
-        WireRemoveDependencyEdge edge -> ("removeDependencyEdge", mapToEncoder edge edgeField)
-        WireSetParent edge -> ("setParent", mapToEncoder edge parentFields)
-        WireUnsetParent goalId -> ("unsetParent", mapToEncoder goalId goalField)
-        WireSetState status goalId -> ("setState", mapToEncoder (status, goalId) setStateFields)
-        WireAddTrack trackId index -> ("addTrack", mapToEncoder (trackId, index) addTrackFields)
-        WireRemoveTrack trackId -> ("removeTrack", mapToEncoder trackId trackField)
-        WireMoveTrack trackId index -> ("moveTrack", mapToEncoder (trackId, index) moveTrackFields)
-        WireAddCycle trackId cycleId bounds ->
-          ("addCycle", mapToEncoder (trackId, cycleId, bounds) addCycleFields)
-        WireRemoveCycle cycleId -> ("removeCycle", mapToEncoder cycleId cycleField)
-        WireSetCycleInterval cycleId bounds ->
-          ("setCycleInterval", mapToEncoder (cycleId, bounds) setCycleIntervalFields)
-        WireMoveCycle cycleId trackId -> ("moveCycle", mapToEncoder (cycleId, trackId) moveCycleFields)
-        WireSetSchedule placement -> ("setSchedule", mapToEncoder placement placementField)
-        WireUnsetSchedule goalId -> ("unsetSchedule", mapToEncoder goalId goalField)
-        WireSetDue goalId due -> ("setDue", mapToEncoder (goalId, due) setDueFields)
-        WireUnsetDue goalId -> ("unsetDue", mapToEncoder goalId goalField)
-        WireSetCycleOutcome cycleId outcome ->
-          ("setCycleOutcome", mapToEncoder (cycleId, outcome) setCycleOutcomeFields)
-        WireSetGoalOutcome goalId outcome ->
-          ("setGoalOutcome", mapToEncoder (goalId, outcome) setGoalOutcomeFields)
-        WireAppendCycleRemark cycleId remark ->
-          ("appendCycleRemark", mapToEncoder (cycleId, remark) cycleRemarkFields)
-        WireRemoveCycleRemark cycleId remark ->
-          ("removeCycleRemark", mapToEncoder (cycleId, remark) cycleRemarkFields)
-        WireFinishCycle cycleId -> ("finishCycle", mapToEncoder cycleId cycleField)
-        WireUnfinishCycle cycleId -> ("unfinishCycle", mapToEncoder cycleId cycleField)
-        WireBulk commands -> ("bulk", mapToEncoder commands commandsField)
-      dec =
-        HashMap.fromList
-          [ ("setGoal", ("setGoal", mapToDecoder (uncurry WireSetGoal) setGoalFields)),
-            ("removeGoal", ("removeGoal", mapToDecoder WireRemoveGoal goalField)),
-            ( "addDependencyEdge",
-              ("addDependencyEdge", mapToDecoder WireAddDependencyEdge edgeField)
-            ),
-            ( "removeDependencyEdge",
-              ("removeDependencyEdge", mapToDecoder WireRemoveDependencyEdge edgeField)
-            ),
-            ("setParent", ("setParent", mapToDecoder WireSetParent parentFields)),
-            ("unsetParent", ("unsetParent", mapToDecoder WireUnsetParent goalField)),
-            ("setState", ("setState", mapToDecoder (uncurry WireSetState) setStateFields)),
-            ("addTrack", ("addTrack", mapToDecoder (uncurry WireAddTrack) addTrackFields)),
-            ("removeTrack", ("removeTrack", mapToDecoder WireRemoveTrack trackField)),
-            ("moveTrack", ("moveTrack", mapToDecoder (uncurry WireMoveTrack) moveTrackFields)),
-            ("addCycle", ("addCycle", mapToDecoder (\(t, c, i) -> WireAddCycle t c i) addCycleFields)),
-            ("removeCycle", ("removeCycle", mapToDecoder WireRemoveCycle cycleField)),
-            ( "setCycleInterval",
-              ("setCycleInterval", mapToDecoder (uncurry WireSetCycleInterval) setCycleIntervalFields)
-            ),
-            ("moveCycle", ("moveCycle", mapToDecoder (uncurry WireMoveCycle) moveCycleFields)),
-            ("setSchedule", ("setSchedule", mapToDecoder WireSetSchedule placementField)),
-            ("unsetSchedule", ("unsetSchedule", mapToDecoder WireUnsetSchedule goalField)),
-            ("setDue", ("setDue", mapToDecoder (uncurry WireSetDue) setDueFields)),
-            ("unsetDue", ("unsetDue", mapToDecoder WireUnsetDue goalField)),
-            ( "setCycleOutcome",
-              ("setCycleOutcome", mapToDecoder (uncurry WireSetCycleOutcome) setCycleOutcomeFields)
-            ),
-            ( "setGoalOutcome",
-              ("setGoalOutcome", mapToDecoder (uncurry WireSetGoalOutcome) setGoalOutcomeFields)
-            ),
-            ( "appendCycleRemark",
-              ( "appendCycleRemark",
-                mapToDecoder (uncurry WireAppendCycleRemark) cycleRemarkFields
-              )
-            ),
-            ( "removeCycleRemark",
-              ( "removeCycleRemark",
-                mapToDecoder (uncurry WireRemoveCycleRemark) cycleRemarkFields
-              )
-            ),
-            ("finishCycle", ("finishCycle", mapToDecoder WireFinishCycle cycleField)),
-            ("unfinishCycle", ("unfinishCycle", mapToDecoder WireUnfinishCycle cycleField)),
-            ("bulk", ("bulk", mapToDecoder WireBulk commandsField))
-          ]
+  objectCodec = commandUnionCodec backlogCommandUnion
 
-closedCommandListCodec :: JSONCodec [WireBacklogCommand]
-closedCommandListCodec =
-  bimapCodec decode encode (codec @[Value])
+-- | One entry of a bulk: every command but another bulk.
+newtype WireBacklogStep = WireBacklogStep WireBacklogCommand
+  deriving stock (Eq, Show)
+
+instance HasCodec WireBacklogStep where
+  codec = dimapCodec WireBacklogStep (\(WireBacklogStep step) -> step) backlogStepCodec
+
+-- Encodes a nested bulk like any other command, which is what the server then refuses.
+backlogStepCodec :: JSONCodec WireBacklogCommand
+backlogStepCodec =
+  object "BacklogStep" $
+    commandUnionCodec
+      backlogCommandUnion {commandDecoders = HashMap.delete "bulk" (commandDecoders backlogCommandUnion)}
+
+backlogCommandUnion :: CommandUnion WireBacklogCommand
+backlogCommandUnion = CommandUnion {commandEncoder = enc, commandDecoders = dec}
   where
-    decode values = traverse (parseEither (parseWireBacklogCommand [])) values
-    encode = map (toJSONVia codec)
+    goalField = requiredField "goal" "Goal id"
+    trackField = requiredField "track" "Track id"
+    cycleField = requiredField "cycle" "Cycle id"
+    indexField = requiredField "index" "Track index"
+    intervalField = requiredFieldWith "interval" wireIntervalCodec "Cycle interval"
+    placementField = requiredField "placement" "Schedule placement"
+    dueField = requiredFieldWith "due" wireDateTimeCodec "Due point"
+    outcomeField = requiredField "outcome" "Outcome text"
+    remarkField = requiredFieldWith "remark" wireCycleRemarkCodec "Cycle remark"
+    parentFields = objectCodec :: JSONObjectCodec WireParentEdge
+    setGoalFields =
+      (,)
+        <$> goalField .= fst
+        <*> goalPayloadObjectCodec .= snd
+    edgeField = requiredField "edge" "Dependency edge"
+    setStateFields =
+      (,)
+        <$> requiredFieldWith "state" goalStatusCodec "New status" .= fst
+        <*> goalField .= snd
+    addTrackFields =
+      (,)
+        <$> trackField .= fst
+        <*> indexField .= snd
+    moveTrackFields = addTrackFields
+    addCycleFields =
+      (,,)
+        <$> trackField .= (\(trackId, _, _) -> trackId)
+        <*> cycleField .= (\(_, cycleId, _) -> cycleId)
+        <*> intervalField .= (\(_, _, bounds) -> bounds)
+    setCycleIntervalFields =
+      (,)
+        <$> cycleField .= fst
+        <*> intervalField .= snd
+    moveCycleFields =
+      (,)
+        <$> cycleField .= fst
+        <*> trackField .= snd
+    setDueFields =
+      (,)
+        <$> goalField .= fst
+        <*> dueField .= snd
+    setCycleOutcomeFields =
+      (,)
+        <$> cycleField .= fst
+        <*> outcomeField .= snd
+    setGoalOutcomeFields =
+      (,)
+        <$> goalField .= fst
+        <*> outcomeField .= snd
+    cycleRemarkFields =
+      (,)
+        <$> cycleField .= fst
+        <*> remarkField .= snd
+    commandsField =
+      requiredFieldWith "commands" (listCodec backlogStepCodec) "Bulk entries"
+    enc = \case
+      WireSetGoal goalId payload -> ("setGoal", mapToEncoder (goalId, payload) setGoalFields)
+      WireRemoveGoal goalId -> ("removeGoal", mapToEncoder goalId goalField)
+      WireAddDependencyEdge edge -> ("addDependencyEdge", mapToEncoder edge edgeField)
+      WireRemoveDependencyEdge edge -> ("removeDependencyEdge", mapToEncoder edge edgeField)
+      WireSetParent edge -> ("setParent", mapToEncoder edge parentFields)
+      WireUnsetParent goalId -> ("unsetParent", mapToEncoder goalId goalField)
+      WireSetState status goalId -> ("setState", mapToEncoder (status, goalId) setStateFields)
+      WireAddTrack trackId index -> ("addTrack", mapToEncoder (trackId, index) addTrackFields)
+      WireRemoveTrack trackId -> ("removeTrack", mapToEncoder trackId trackField)
+      WireMoveTrack trackId index -> ("moveTrack", mapToEncoder (trackId, index) moveTrackFields)
+      WireAddCycle trackId cycleId bounds ->
+        ("addCycle", mapToEncoder (trackId, cycleId, bounds) addCycleFields)
+      WireRemoveCycle cycleId -> ("removeCycle", mapToEncoder cycleId cycleField)
+      WireSetCycleInterval cycleId bounds ->
+        ("setCycleInterval", mapToEncoder (cycleId, bounds) setCycleIntervalFields)
+      WireMoveCycle cycleId trackId -> ("moveCycle", mapToEncoder (cycleId, trackId) moveCycleFields)
+      WireSetSchedule placement -> ("setSchedule", mapToEncoder placement placementField)
+      WireUnsetSchedule goalId -> ("unsetSchedule", mapToEncoder goalId goalField)
+      WireSetDue goalId due -> ("setDue", mapToEncoder (goalId, due) setDueFields)
+      WireUnsetDue goalId -> ("unsetDue", mapToEncoder goalId goalField)
+      WireSetCycleOutcome cycleId outcome ->
+        ("setCycleOutcome", mapToEncoder (cycleId, outcome) setCycleOutcomeFields)
+      WireSetGoalOutcome goalId outcome ->
+        ("setGoalOutcome", mapToEncoder (goalId, outcome) setGoalOutcomeFields)
+      WireAppendCycleRemark cycleId remark ->
+        ("appendCycleRemark", mapToEncoder (cycleId, remark) cycleRemarkFields)
+      WireRemoveCycleRemark cycleId remark ->
+        ("removeCycleRemark", mapToEncoder (cycleId, remark) cycleRemarkFields)
+      WireFinishCycle cycleId -> ("finishCycle", mapToEncoder cycleId cycleField)
+      WireUnfinishCycle cycleId -> ("unfinishCycle", mapToEncoder cycleId cycleField)
+      WireBulk commands -> ("bulk", mapToEncoder commands commandsField)
+    dec =
+      HashMap.fromList
+        [ ("setGoal", ("setGoal", mapToDecoder (uncurry WireSetGoal) setGoalFields)),
+          ("removeGoal", ("removeGoal", mapToDecoder WireRemoveGoal goalField)),
+          ( "addDependencyEdge",
+            ("addDependencyEdge", mapToDecoder WireAddDependencyEdge edgeField)
+          ),
+          ( "removeDependencyEdge",
+            ("removeDependencyEdge", mapToDecoder WireRemoveDependencyEdge edgeField)
+          ),
+          ("setParent", ("setParent", mapToDecoder WireSetParent parentFields)),
+          ("unsetParent", ("unsetParent", mapToDecoder WireUnsetParent goalField)),
+          ("setState", ("setState", mapToDecoder (uncurry WireSetState) setStateFields)),
+          ("addTrack", ("addTrack", mapToDecoder (uncurry WireAddTrack) addTrackFields)),
+          ("removeTrack", ("removeTrack", mapToDecoder WireRemoveTrack trackField)),
+          ("moveTrack", ("moveTrack", mapToDecoder (uncurry WireMoveTrack) moveTrackFields)),
+          ("addCycle", ("addCycle", mapToDecoder (\(t, c, i) -> WireAddCycle t c i) addCycleFields)),
+          ("removeCycle", ("removeCycle", mapToDecoder WireRemoveCycle cycleField)),
+          ( "setCycleInterval",
+            ("setCycleInterval", mapToDecoder (uncurry WireSetCycleInterval) setCycleIntervalFields)
+          ),
+          ("moveCycle", ("moveCycle", mapToDecoder (uncurry WireMoveCycle) moveCycleFields)),
+          ("setSchedule", ("setSchedule", mapToDecoder WireSetSchedule placementField)),
+          ("unsetSchedule", ("unsetSchedule", mapToDecoder WireUnsetSchedule goalField)),
+          ("setDue", ("setDue", mapToDecoder (uncurry WireSetDue) setDueFields)),
+          ("unsetDue", ("unsetDue", mapToDecoder WireUnsetDue goalField)),
+          ( "setCycleOutcome",
+            ("setCycleOutcome", mapToDecoder (uncurry WireSetCycleOutcome) setCycleOutcomeFields)
+          ),
+          ( "setGoalOutcome",
+            ("setGoalOutcome", mapToDecoder (uncurry WireSetGoalOutcome) setGoalOutcomeFields)
+          ),
+          ( "appendCycleRemark",
+            ( "appendCycleRemark",
+              mapToDecoder (uncurry WireAppendCycleRemark) cycleRemarkFields
+            )
+          ),
+          ( "removeCycleRemark",
+            ( "removeCycleRemark",
+              mapToDecoder (uncurry WireRemoveCycleRemark) cycleRemarkFields
+            )
+          ),
+          ("finishCycle", ("finishCycle", mapToDecoder WireFinishCycle cycleField)),
+          ("unfinishCycle", ("unfinishCycle", mapToDecoder WireUnfinishCycle cycleField)),
+          ("bulk", ("bulk", mapToDecoder WireBulk commandsField))
+        ]
 
 parseWireBacklogCommand :: [Key] -> Value -> Parser WireBacklogCommand
 parseWireBacklogCommand = parseCommand LiveWire

@@ -13,6 +13,7 @@ body,
 }
 
 .wt-app {
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -38,6 +39,18 @@ body,
   font-family: var(--wt-font-ui);
   font-weight: 800;
   color: var(--wt-primary);
+}
+
+.wt-topbar-content {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--wt-space-3);
+  min-width: 0;
+}
+
+.wt-topbar-content[hidden] {
+  display: none;
 }
 
 .wt-chrome-toggle {

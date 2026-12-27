@@ -11,10 +11,14 @@
 --   * declares its key whitelist,
 --   * checks that list on decode via 'parseJSONClosedVia',
 --   * seals generated JSON Schema with 'sealObjectSchemas'.
+--
+-- It has no place for a string's @pattern@ either, so 'patterned' carries one in
+-- the codec's comment and the schema export moves it out.
 module Whorlytail.Wire
   ( parseJSONClosedVia,
     parseJSONClosedViaCodec,
     toJSONViaCodec,
+    patterned,
     sealObjectSchemas,
     jsonSchemaSealedViaCodec,
     unexpectedFields,
@@ -27,11 +31,15 @@ import Autodocodec
     codec,
     parseJSONVia,
     toJSONViaCodec,
+    (<?>),
   )
 import Autodocodec.Schema (jsonSchemaViaCodec)
 import Data.Aeson (Key, Object, Value (..), toJSON, withObject)
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.Aeson.Types (Parser)
+import Data.Maybe (mapMaybe)
+import Data.Text (Text)
+import Data.Text qualified as Text
 
 -- | A present field outside this list is a malformed request. Absence is left to the field parsers.
 unexpectedFields :: [Key] -> Object -> Parser ()
@@ -47,6 +55,31 @@ parseJSONClosedVia c allowed = withObject "Object" $ \o -> do
 
 parseJSONClosedViaCodec :: (HasCodec a) => [Key] -> Value -> Parser a
 parseJSONClosedViaCodec = parseJSONClosedVia codec
+
+-- | Publish the ECMA-262 regular expression that a string matches. Decoding does not
+-- apply it, so the codec must refuse at least what the expression refuses.
+patterned :: Text -> JSONCodec a -> JSONCodec a
+patterned expression = (<?> (patternMark <> expression))
+
+patternMark :: Text
+patternMark = "pattern: "
+
+placePatterns :: Value -> Value
+placePatterns = go
+  where
+    go (Object o) = Object (place (fmap go o))
+    go (Array xs) = Array (fmap go xs)
+    go other = other
+
+    place o = case KeyMap.lookup "$comment" o of
+      Just (String comment)
+        | expression : _ <- mapMaybe (Text.stripPrefix patternMark) (Text.lines comment) ->
+            KeyMap.insert "pattern" (String expression)
+              . KeyMap.insert "$comment" (String (withoutPatterns comment))
+              $ o
+      _ -> o
+
+    withoutPatterns = Text.intercalate "\n" . filter (not . Text.isPrefixOf patternMark) . Text.lines
 
 -- | Recursively set @additionalProperties: false@ on every JSON Schema object
 -- that does not already set @additionalProperties@. Objects without
@@ -81,4 +114,4 @@ sealObjectSchemas = go
         || KeyMap.member "allOf" o
 
 jsonSchemaSealedViaCodec :: forall a. (HasCodec a) => Value
-jsonSchemaSealedViaCodec = sealObjectSchemas (toJSON (jsonSchemaViaCodec @a))
+jsonSchemaSealedViaCodec = sealObjectSchemas (placePatterns (toJSON (jsonSchemaViaCodec @a)))

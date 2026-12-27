@@ -14,7 +14,7 @@ module Whorlytail.Api.Conditional
   )
 where
 
-import Autodocodec (toJSONViaCodec)
+import Autodocodec (HasCodec, toJSONViaCodec)
 import Data.Aeson (Object, Value, (.:))
 import Data.Aeson.Key (Key)
 import Data.Aeson.KeyMap qualified as KeyMap
@@ -50,11 +50,13 @@ parseWrite fields = do
 parseRequestedVersion :: Object -> Parser (Maybe Int64)
 parseRequestedVersion = requestedVersion
 
-readResponse :: Maybe Int64 -> Int64 -> Value -> Value
-readResponse (Just wanted) current _ | wanted == current =
-  toJSONViaCodec (WireUnmodified current)
-readResponse _ current result =
-  toJSONViaCodec (WireSnapshot current result)
+-- Typed by the result's codec, so an answer always has the shape its schema publishes
+readResponse :: (HasCodec result) => Maybe Int64 -> Int64 -> result -> Value
+readResponse requested current result = toJSONViaCodec (conditionalRead requested current result)
+
+conditionalRead :: Maybe Int64 -> Int64 -> result -> WireVersionedRead result
+conditionalRead (Just wanted) current _ | wanted == current = WireUnmodified current
+conditionalRead _ current result = WireSnapshot current result
 
 acceptedAt :: Int64 -> Value
 acceptedAt version = encodeWireAcceptedAt version

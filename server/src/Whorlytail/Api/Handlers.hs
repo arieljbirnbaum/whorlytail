@@ -44,7 +44,7 @@ import Whorlytail.Api.Account
   )
 import Whorlytail.Api.Auth (AuthFailure (..), Channel (..), Presented (..), presented, sessionFor)
 import Whorlytail.Api.BacklogCommandResult (backlogCommandOutcome)
-import Whorlytail.Api.BacklogQuery (SomeBacklogQuery (..), encodeQueryResult, parseBacklogQuery, runQuery)
+import Whorlytail.Api.BacklogQuery (SomeBacklogQuery (..), answerQuery, parseBacklogQuery, runQuery)
 import Whorlytail.Api.ClientAddress (Client (..), clientOf)
 import Whorlytail.Api.Conditional (acceptedAt, keyText, parseRequestedVersion, parseWrite, readResponse, workingDataFields)
 import Whorlytail.Api.Cors (cors, isAllowedOrigin)
@@ -209,22 +209,19 @@ query env authorization cookie posted = do
     "plans" -> do
       (SomePlanQuery planQuery, requested) <- decodeRequest (\fields -> lift ((,) <$> parsePlanQuery fields <*> parseRequestedVersion fields)) payload
       (revision, plans) <- liftIO (runPlanQuery (accountsDb env) session planQuery)
-      pure (readResponse requested revision (encodePlanQueryResult context planQuery plans))
+      pure (readResponse requested revision (planListings context planQuery plans))
     "profile" -> do
       (SomeProfileQuery profileQuery, requested) <- decodeRequest (\fields -> lift ((,) <$> parseProfileQuery fields <*> parseRequestedVersion fields)) payload
       account <- liftIO (readAccount (accountsDb env) (sessionAccount session))
       case account of
         Nothing -> respondInternal ("missing account" :: Text)
         Just (name, zone, email, revision) ->
-          pure (readResponse requested revision (encodeProfileQueryResult profileQuery (profileFacts profileQuery name zone email)))
+          pure (readResponse requested revision (wireProfile profileQuery (profileFacts profileQuery name zone email)))
     "plan" -> do
       (plan, (SomeBacklogQuery backlogQuery, requested)) <-
         decodeRequest (addressed context (\_ fields -> (,) <$> lift (parseBacklogQuery fields) <*> lift (parseRequestedVersion fields))) payload
       loaded <- withPlan env session plan loadPlan
-      pure
-        ( readResponse requested (loadedVersion loaded) $
-            encodeQueryResult (planUris context plan) backlogQuery (runQuery backlogQuery (loadedPlan loaded))
-        )
+      pure (answerQuery (planUris context plan) requested (loadedVersion loaded) backlogQuery (runQuery backlogQuery (loadedPlan loaded)))
     _ -> throwApiError (MalformedRequest ("unknown query kind " <> Text.pack (show kind)))
 
 callerOf :: PostedBody -> Client

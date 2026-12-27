@@ -23,10 +23,11 @@ The open-plan surface is a **hybrid**:
 
 **React + TypeScript + Vite** is the app composition root. **Redux Toolkit** holds
 normalized slices for plans, tracks, cycles, goals, schedule, and dependency edges.
-Those slices hydrate from a typed `WorkspaceRepository`. The planned persistence path is
-**Redux → IndexedDB → Haskell**; the first scaffold seeds the repository in memory with
-wire vocabulary (`PlanListing`, `TrackRow` membership, `CycleRow`, `Goal`,
-`DependencyEdge`).
+Those slices hydrate from a typed `WorkspaceRepository`, on the path
+**Redux → IndexedDB → Haskell** described in [Sync](#sync). There is one slice per table, and
+all of them update from the same `workspace/hydrated` action, so no render sees half an update.
+Separate slices keep a table's identity when only another table changed, which is what the
+memoized calendar selectors compare.
 
 Camera pan and zoom stay off Redux. A non-Redux 60fps `CameraController` owns
 `(x0, t0, z_s, z_t)` and gesture state (`getSnapshot` / `subscribe` / rAF). Horizontal
@@ -120,6 +121,82 @@ hover and selection.
 Canvas2D and DOM share one plan model. DOM is for typed editing, cards, and form chrome.
 The calendar ground is Canvas2D.
 
+## Sync
+
+`WorkspaceRepository` is the only writer of plan data. Redux (L1) is a view of what IndexedDB
+(L2) holds; the Haskell server (L3) decides.
+
+| Layer | Holds |
+| --- | --- |
+| **L1 Redux** | the confirmed plans with every unsent edit applied, and the sync state |
+| **L2 IndexedDB** | per account: the last confirmed plan list and plans with their versions, the outbox, and parked conflicts |
+| **L3 server** | plan versions and idempotency receipts, over `POST /query` and `POST /rpc` |
+
+**Wire types.** `web/src/protocol/schema.generated.ts` is generated from `wire/schema/`. Every
+object is closed, and a test fails when the file no longer matches the schemas.
+
+**Command rules.** An edit shows before the server answers, so `domain/applyBacklogCommand.ts`
+repeats the server's rules, refusals included. Both sides run the vectors in
+`wire/fixtures/backlog-commands.json`, and a test fails on the side that differs. A time zone that
+the browser does not know is refused in an edit, but still shows in stored dates.
+
+**Boot.** L1 hydrates from L2 before the first render, so a reload shows plans and unsent edits
+without the server. Reconciling replaces only the rows that changed, and never moves the camera.
+A device with nothing stored shows skeleton tracks.
+
+**Reads.** The client reads on boot, on `online`, on Retry, and on focus once the last sync is 15
+seconds old. Each read sends the version it holds, and first confirms which account the session
+belongs to. Nothing polls.
+
+**Outbox.** An edit is stored in L2 before it is sent. Its UUID is both its row key and its
+`idempotencyKey`, and stays the same on every retry, so a lost answer cannot apply an edit twice.
+Edits go out in order, one at a time. A Web Lock lets one tab send at a time, and a
+`BroadcastChannel` tells the other tabs when L2 changes.
+
+**Scheduling.** `sync/scheduler.ts` is a pure step function over `loading`, `resting`, `syncing`,
+`paused` and `stopped`. It alone decides when a sync starts, and `WorkspaceRepository` carries out
+the step. The retry timer belongs to `paused` and ends with it. A connection lost during a sync
+still counts after that sync succeeds.
+
+**Answers.**
+
+| Answer | Effect | Next attempt |
+| --- | --- | --- |
+| No answer | `offline`; edits keep queueing | backoff, `online`, or Retry |
+| 401 | `unauthenticated`; L2 and the outbox stay | focus, or `Sign in to sync` |
+| 429 | `error` | after exactly the server's `retryAfterSeconds` |
+| 503 | `error` | the longer of `retryAfterSeconds` and backoff, or Retry |
+| Other 5xx | `error` | backoff, or Retry |
+| `config.json` missing or unreadable | `error`, not `offline` | backoff, or Retry |
+| `rejected` | that edit alone is undone, with a toast | at once, for the next edit |
+| 412 | read the plan, then replay or park | at once |
+
+A proxy's `Retry-After` header counts when the body carries no wire error, as seconds or as a date.
+Backoff is 1, 2, 4, 8, 16, 32, then 60 seconds, each shortened by up to 25% at random.
+
+**Conflicts.** After a 412, or any read that finds a newer version, each queued edit is compared
+with what changed on the server. An edit collides when it writes a row that the server also
+changed and would still change it. A track's position belongs to the plan's track order, which is
+one row. Other edits replay silently. A colliding edit moves to `conflicts` with later edits to
+the same rows, and the calendar shows the server's version meanwhile. **Keep mine** queues the
+edit again under a new key. **Use server's** drops it.
+
+**Schema versions.** The IndexedDB version is the number of migrations. A released migration
+never changes; a new shape appends one. A stored plan that cannot be read is fetched again. An
+unsent edit that cannot be read is kept but not sent, and the top bar counts it. A tab that still
+holds an older version open makes the start fail at once and retry, rather than hang.
+
+**Status.** The top bar shows nothing while sync is healthy. `Loading…` shows beside the skeleton
+tracks, and `Syncing…` appears after 800ms. While a paused sync tries again, a disabled `Retrying…`
+replaces its Retry. All three carry a spinning icon, which pulses instead under reduced motion.
+The conflict pill opens and closes the conflict card, which starts open. On a short viewport the
+corner mark carries the status as a dot and in its accessible name.
+
+**Simulated server.** A pull request preview answers from an in-memory server with sample plans,
+and has a switcher for each failure above. A build includes it only when its base path is
+`/r/pr-<number>/app/`. Any other build that would contain `web/src/preview/` fails. The default
+build never shows sample plans.
+
 ## Backlog tray
 
 The Backlog tray shares the calendar camera. Tray ↔ cell drag stays one gesture pipeline.
@@ -183,7 +260,6 @@ node; TipTap stays vanilla `@tiptap/core` for now).
 
 ## Provisional
 
-- Persist the in-memory repository through IndexedDB, then the Haskell HTTP API.
 - Tray rendering may stay DOM-overlaid until schedule-drag needs a shared canvas layer.
 
 ## Out of scope here
@@ -191,4 +267,5 @@ node; TipTap stays vanilla `@tiptap/core` for now).
 - Exact Focus toggle glyph and Finalize settle easing/audio assets (intent locked in visual
   structure; polish experiments OK).
 - Full schedule-drag continuum, tension magnets, and UB quest markers.
-- Outcome / remark wire + DB (Review close-out persistence).
+- Review close-out screens. The client stores and replays outcome and remark commands, but no
+  screen writes them yet.

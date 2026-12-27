@@ -22,7 +22,7 @@ import Hedgehog (Property, evalIO, forAllWith, property, withTests, (===))
 import Hedgehog.Range qualified as Range
 import Test.Tasty.Hedgehog (testProperty)
 import Whorlytail.Generators (acceptedBacklog, genCommands, showCommands)
-import Whorlytail.Json (DecodeError (..), PlanDecodeError (..), encodeBacklog, encodeBlocks, encodeGoals, encodeParents, encodePlan, plainGoalIds, plainPlanIds)
+import Whorlytail.Json (DecodeError (..), PlanDecodeError (..), blockRows, encodeBacklog, encodePlan, goalRows, parentRows, plainGoalIds, plainPlanIds)
 import Whorlytail.Plan (CycleId, CycleOverlapError (..), TrackId, emptyPlan, planBacklog)
 import Whorlytail.BacklogCommand
 import Whorlytail.Backlog
@@ -277,7 +277,7 @@ undecodableSnapshotIsSkipped = withSnapshottedTenant $ \tenant _ -> do
 
 invalidSnapshotIsSkipped :: IO ()
 invalidSnapshotIsSkipped = withSnapshottedTenant $ \tenant _ -> do
-  replaceSnapshot tenant (object ["goals" .= encodeGoals plainGoalIds Map.empty, "blocks" .= encodeBlocks plainGoalIds (Map.singleton goalA (Set.singleton goalB)), "parents" .= encodeParents plainGoalIds Map.empty])
+  replaceSnapshot tenant (object ["goals" .= goalRows plainGoalIds Map.empty, "blocks" .= blockRows plainGoalIds (Map.singleton goalA (Set.singleton goalB)), "parents" .= parentRows plainGoalIds Map.empty])
   loaded <- loadPlan tenant
   case loaded of
     Right LoadedPlan {loadedPlan = plan, skippedSnapshot = Just (SnapshotUndecodable _ _)} ->

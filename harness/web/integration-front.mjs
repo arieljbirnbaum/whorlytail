@@ -98,7 +98,7 @@ async function handle(req, res, path) {
     return;
   }
   if (req.method === "GET" && (path === "/app" || path.startsWith("/app/"))) {
-    serveAppStatic(res, path, staticDir, true);
+    serveAppStatic(res, path, "/app", staticDir, true);
     return;
   }
   if (req.method === "POST" && (path === "/rpc" || path === "/query")) {
