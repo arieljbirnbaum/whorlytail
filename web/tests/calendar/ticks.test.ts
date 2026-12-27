@@ -6,6 +6,7 @@ import {
   formatViewed,
   type LabelKind,
   labeledTick,
+  labelShapes,
   MIN_MINOR_SPACING_PX,
   nextTick,
   startOfTick,
@@ -445,4 +446,20 @@ describe("pill labels", () => {
     expect(formatViewed(viewed, now, 3)).toBe("Q4 2026");
     expect(formatViewed(viewed, now, 0.2)).toBe("2026");
   });
+});
+
+it("lists every label the ruler can show, once per tier", () => {
+  const shapes = labelShapes().map(({ tier, label }) => `${tier} ${label}`);
+  expect(new Set(shapes).size).toBe(shapes.length);
+  expect(shapes).toEqual(
+    expect.arrayContaining([
+      "standard 00:00",
+      "major 00 Dec",
+      "standard W00",
+      "major W00 0000",
+      "major Jan 0000",
+      "major Q0 0000",
+      "standard 0000",
+    ]),
+  );
 });

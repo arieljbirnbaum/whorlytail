@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CameraController } from "../camera/CameraController.ts";
+import type { NowLatch } from "../camera/nowLatch.ts";
 import { planAccentSolidVar } from "../domain/planAccent.ts";
 import { scaleLabel } from "../domain/scale.ts";
 import { instantMs } from "../domain/time.ts";
@@ -16,11 +17,11 @@ import { trackSelectors } from "../store/tracksSlice.ts";
 import { CaliperJaw } from "./CaliperJaw.tsx";
 import { readCalendarColors } from "./colors.ts";
 import { NowArrow } from "./NowArrow.tsx";
-import { TICK_FONTS } from "./paintCalendar.ts";
+import { TICK_FONTS, widestTickPill } from "./paintCalendar.ts";
 import {
   type CanvasBuffer,
-  OPEN_STATUS,
   paintScene,
+  requireContext,
   type SceneModel,
   type SceneNodes,
 } from "./paintScene.ts";
@@ -70,9 +71,9 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
   const caliperRef = useRef<HTMLDivElement | null>(null);
   const caliperSizerRef = useRef<HTMLSpanElement | null>(null);
   const viewedLabelRef = useRef<HTMLSpanElement | null>(null);
-  const latchStatusRef = useRef<HTMLSpanElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<CameraController | null>(null);
+  const [latch, setLatch] = useState<NowLatch["kind"]>("open");
   const initialNowRef = useRef(props.initialNowMs);
   const paintRef = useRef<(() => void) | null>(null);
   const bufferRef = useRef<CanvasBuffer>({ width: 0, height: 0, ratio: 0 });
@@ -154,7 +155,6 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
     const caliper = caliperRef.current;
     const caliperSizer = caliperSizerRef.current;
     const viewedLabel = viewedLabelRef.current;
-    const latchStatus = latchStatusRef.current;
     const headerStrip = headerRef.current;
     if (
       host === null ||
@@ -166,13 +166,12 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
       caliper === null ||
       caliperSizer === null ||
       viewedLabel === null ||
-      latchStatus === null ||
       headerStrip === null
     ) {
       throw new Error("Calendar viewport nodes are missing");
     }
 
-    let headerStripLeft = 0;
+    let widestPillPx = widestTickPill(requireContext(canvas));
     const paint = () => {
       const colors = readCalendarColors(host);
       if (colors === null) {
@@ -186,15 +185,14 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
         caliper,
         caliperSizer,
         viewedLabel,
-        latchStatus,
         headerNodes: headerNodesRef.current,
         cardNodes: cardNodesRef.current,
       };
       paintScene(
         camera,
         sceneNodes,
-        headerStripLeft,
         bufferRef.current,
+        widestPillPx,
         modelRef.current,
         colors,
       );
@@ -212,12 +210,10 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
         });
         return;
       }
-      headerStripLeft = headerStrip.offsetLeft;
-      camera.resize(
-        host.clientWidth,
-        host.clientHeight,
-        headerStrip.offsetHeight,
-      );
+      camera.resize(host.clientWidth, host.clientHeight, {
+        left: headerStrip.offsetLeft,
+        height: headerStrip.offsetHeight,
+      });
     };
     resize();
     const observer = new ResizeObserver(() => {
@@ -231,6 +227,7 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
     // may skip `loadingdone`, so each face is also loaded by name.
     const repaintWithFonts = () => {
       if (paintRef.current === paint) {
+        widestPillPx = widestTickPill(requireContext(canvas));
         paint();
       }
     };
@@ -246,6 +243,9 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
 
     const unsubscribe = camera.subscribe(() => {
       paint();
+    });
+    const unsubscribeFromLatch = camera.subscribeToLatch(() => {
+      setLatch(camera.getSnapshot().latch);
     });
     paint();
 
@@ -297,6 +297,7 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
 
     return () => {
       unsubscribe();
+      unsubscribeFromLatch();
       camera.dispose();
       observer.disconnect();
       window.clearInterval(clock);
@@ -436,7 +437,7 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
           );
         })}
       </div>
-      <div className="wt-caliper" ref={caliperRef} data-latch="open">
+      <div className="wt-caliper" ref={caliperRef} data-latch={latch}>
         <CaliperJaw side="left" />
         <span
           className="wt-instant-pill wt-caliper-sizer"
@@ -449,13 +450,8 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
         </span>
         <CaliperJaw side="right" />
       </div>
-      <span
-        className="wt-visually-hidden"
-        id={LATCH_STATUS_ID}
-        role="status"
-        ref={latchStatusRef}
-      >
-        {OPEN_STATUS}
+      <span className="wt-visually-hidden" id={LATCH_STATUS_ID} role="status">
+        {latch === "open" ? "Not following live time" : "Following live time"}
       </span>
       <button
         type="button"

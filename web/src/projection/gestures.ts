@@ -12,8 +12,6 @@ export const SCALE_ZOOM_MAX = 1.87;
 export const TIME_ZOOM_MIN = 24;
 export const TIME_ZOOM_MAX = 12_000;
 export const PINCH_AXIS_GUARD_PX = 12;
-const VERTICAL_PAN_SLOP_PX = 6;
-const HORIZONTAL_STRIDE_PX = 16;
 const INITIAL_VISIBLE_CYCLES = 3;
 const INITIAL_EDGE_PX = 12;
 
@@ -86,38 +84,6 @@ export function cameraAfterPan(
   const t0 =
     lock.world.t - ((screen.y - viewport.centerY) * lock.world.s) / camera.zt;
   return { ...camera, x0, t0 };
-}
-
-/** Travel since the pan last made a full stride sideways. */
-export type PanTravel = { readonly dx: number; readonly dy: number };
-
-export const NO_TRAVEL: PanTravel = { dx: 0, dy: 0 };
-
-export type LatchedPan = {
-  readonly kind: "horizontal" | "vertical";
-  readonly travel: PanTravel;
-};
-
-/**
- * Tells a vertical pan from the drift of a horizontal one. Each sideways stride
- * forgives the drift made along it, so a long drag never adds up to a vertical
- * pan, while turning to vertical is noticed within one stride.
- */
-export function latchedPan(
-  before: PanTravel,
-  dx: number,
-  dy: number,
-): LatchedPan {
-  const travel: PanTravel = { dx: before.dx + dx, dy: before.dy + dy };
-  const across = Math.abs(travel.dx);
-  const along = Math.abs(travel.dy);
-  if (along >= VERTICAL_PAN_SLOP_PX && along > across) {
-    return { kind: "vertical", travel };
-  }
-  return {
-    kind: "horizontal",
-    travel: across >= HORIZONTAL_STRIDE_PX ? NO_TRAVEL : travel,
-  };
 }
 
 export function lockPinch(

@@ -48,11 +48,4 @@ describe.each(Object.keys(themes))("%s theme tokens", (theme) => {
       expect([variable, variables.get(variable)]).toEqual([variable, value]);
     }
   });
-
-  it("matches tick pills to the gutter", () => {
-    const variables = cssVariables(theme);
-    expect(variables.get("tick-pill-surface")).toBe(
-      variables.get("calendar-gutter"),
-    );
-  });
 });

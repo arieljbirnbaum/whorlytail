@@ -13,9 +13,16 @@ export type IdealizedCamera = {
   readonly zt: number;
 };
 
+/** The track headers' measured box, inside the calendar. */
+export type HeaderStrip = {
+  readonly left: number;
+  readonly height: number;
+};
+
 /** `top` is where the track headers end and visible time begins. */
 export type Viewport = {
   readonly top: number;
+  readonly headersLeft: number;
   readonly width: number;
   readonly height: number;
   readonly centerX: number;

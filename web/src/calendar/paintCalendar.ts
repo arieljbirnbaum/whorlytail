@@ -17,7 +17,7 @@ import {
   TICK_NOTCH_PX,
   TICK_PILL_HEIGHT_PX,
 } from "./rail.ts";
-import { calendarTicks } from "./ticks.ts";
+import { calendarTicks, labelShapes } from "./ticks.ts";
 
 /** Canvas text never waits for a web font, so callers load these and repaint. */
 export const TICK_FONTS: Readonly<Record<"major" | "standard", string>> = {
@@ -65,6 +65,32 @@ function tabularRuns(
   });
 }
 
+type TickPill = {
+  readonly runs: readonly LabelRun[];
+  readonly labelWidth: number;
+  readonly width: number;
+};
+
+function measureTickPill(
+  context: CanvasRenderingContext2D,
+  label: string,
+): TickPill {
+  const runs = tabularRuns(context, label);
+  const labelWidth = runs.reduce((total, run) => total + run.advance, 0);
+  const width = Math.ceil(labelWidth) + 2 * TICK_PILL_PADDING_PX + 1;
+  return { runs, labelWidth, width };
+}
+
+/** Depends on the loaded font, so callers measure again when one arrives. */
+export function widestTickPill(context: CanvasRenderingContext2D): number {
+  return Math.max(
+    ...labelShapes().map(({ tier, label }) => {
+      context.font = TICK_FONTS[tier];
+      return measureTickPill(context, label).width;
+    }),
+  );
+}
+
 /** `right` and `y` are pixel centers, which keeps the 1px border sharp. */
 function paintTickPill(
   context: CanvasRenderingContext2D,
@@ -74,9 +100,7 @@ function paintTickPill(
   surface: string,
   colors: LabeledTickColors,
 ): void {
-  const runs = tabularRuns(context, label);
-  const labelWidth = runs.reduce((total, run) => total + run.advance, 0);
-  const width = Math.ceil(labelWidth) + 2 * TICK_PILL_PADDING_PX + 1;
+  const { runs, labelWidth, width } = measureTickPill(context, label);
   const height = TICK_PILL_HEIGHT_PX - 1;
   context.beginPath();
   context.roundRect(
@@ -103,6 +127,7 @@ function paintTrack(
   context: CanvasRenderingContext2D,
   camera: CameraSnapshot,
   band: TrackBand,
+  widestPillPx: number,
   colors: CalendarColors,
 ): void {
   const viewport = camera.viewport;
@@ -114,7 +139,7 @@ function paintTrack(
   context.fillStyle = colors.track;
   context.fillRect(left, viewport.top, right - left, viewport.height);
 
-  const laneLeft = left + railWidth(viewport, camera.zs);
+  const laneLeft = left + railWidth(viewport, camera.zs, widestPillPx);
   const hairlineX = crisp(laneLeft);
   context.lineWidth = 1;
   context.strokeStyle = colors.railLine;
@@ -179,6 +204,7 @@ export function paintCalendar(
   context: CanvasRenderingContext2D,
   camera: CameraSnapshot,
   layout: ScaleLayout,
+  widestPillPx: number,
   colors: CalendarColors,
 ): void {
   const viewport = camera.viewport;
@@ -186,7 +212,7 @@ export function paintCalendar(
   context.fillRect(0, 0, viewport.width, viewport.height);
   context.textBaseline = "middle";
   for (const band of layout.bands) {
-    paintTrack(context, camera, band, colors);
+    paintTrack(context, camera, band, widestPillPx, colors);
   }
   if (camera.latch !== "latched") {
     strokeViewedIsochrone(context, camera, layout, colors.viewedIsochrone);
@@ -198,12 +224,13 @@ export function cycleScreenRect(
   membership: CycleMembership,
   camera: CameraSnapshot,
   layout: ScaleLayout,
+  widestPillPx: number,
 ): { left: number; top: number; width: number; height: number } | null {
   const viewport = camera.viewport;
   const band = bandForTrack(layout, membership.track);
   const left =
     screenXFromContentX(band.contentLeft, camera, viewport) +
-    railWidth(viewport, camera.zs) +
+    railWidth(viewport, camera.zs, widestPillPx) +
     CARD_INSET_PX;
   const right =
     screenXFromContentX(band.contentRight, camera, viewport) - CARD_INSET_PX;

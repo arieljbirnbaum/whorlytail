@@ -48,7 +48,11 @@ halo), sticky track headers, `t₀` pill with its caliper jaws (non-interactive)
 viewport) and cards start past it, so labels are never covered. Neighbors that share a scale
 each keep their rail, so cards stay the same width and no track loses its axis when the
 other one scrolls away. As horizontal zoom narrows the gutters, the rail widens to keep its
-widest label clear of the neighbor's cards.
+widest label clear of the neighbor's cards. That width is measured on the canvas, and again
+whenever a font loads.
+
+**Track headers.** A header stays at the left edge while any of its track is in view, and
+slides out with the track's last 24px.
 
 **Ticks.** Each rail is a graduated ruler. Tick times are local calendar boundaries: midnight,
 ISO Monday, the 1st of the month, the 1st of the quarter, and 1 January. A track labels one
@@ -79,8 +83,10 @@ a wide label that reaches past the rail recedes into the gutter.
 by name. `loadingdone` alone is not enough: WebKit can leave the canvas in its fallback font
 until the next pan.
 
-**Live time and the latch.** The camera's `now` advances every second. A latch in
-`CameraController` ties `t0` to it:
+**Live time and the latch.** The camera's `now` advances every second. A latch ties `t0` to
+it. `nextLatch` in `camera/nowLatch.ts` is a pure reducer that owns every transition, and
+`CameraController` only applies its result. React renders the jaws' state and the announcement
+from latch changes, never from the paint loop.
 
 | State | `t0` | Leaves when |
 | --- | --- | --- |
@@ -100,7 +106,7 @@ until the next pan.
 
 **Short viewports.** At `max-height: 500px` the top bar collapses to a corner mark beside 26px
 track headers, and the mark toggles the full bar. The camera's viewport takes the measured
-header height, so the center line and the `Now` limits follow the chrome in both states.
+header strip, so the center line and the `Now` limits follow the chrome in both states.
 
 **First view.** Tracks run coarse to fine, left to right, in track order. When they do not
 all fit, the view opens on the finest track at the right end, with its neighbor peeking in.

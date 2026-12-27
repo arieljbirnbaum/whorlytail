@@ -12,13 +12,24 @@ export type LabelKind =
 
 export type TickKind = LabelKind | "twelveHour" | "halfMonth";
 
+export type LabeledTick = {
+  readonly tier: "major" | "standard";
+  readonly time: number;
+  readonly label: string;
+};
+
 export type Tick =
-  | {
-      readonly tier: "major" | "standard";
-      readonly time: number;
-      readonly label: string;
-    }
+  | LabeledTick
   | { readonly tier: "minor"; readonly time: number };
+
+const LABEL_KINDS: readonly LabelKind[] = [
+  "sixHour",
+  "day",
+  "week",
+  "month",
+  "quarter",
+  "year",
+];
 
 const HOUR_MS = 3_600_000;
 
@@ -307,15 +318,15 @@ function startsParent(timeMs: number, parent: LabelKind): boolean {
 }
 
 /** Names only the local unit, plus its parent on the parent's boundary. */
-export function labeledTick(timeMs: number, kind: LabelKind): Tick {
+export function labeledTick(timeMs: number, kind: LabelKind): LabeledTick {
   const date = new Date(timeMs);
   const year = String(date.getFullYear());
-  const major = (label: string): Tick => ({
+  const major = (label: string): LabeledTick => ({
     tier: "major",
     time: timeMs,
     label,
   });
-  const standard = (label: string): Tick => ({
+  const standard = (label: string): LabeledTick => ({
     tier: "standard",
     time: timeMs,
     label,
@@ -348,6 +359,26 @@ export function labeledTick(timeMs: number, kind: LabelKind): Tick {
     case "year":
       return standard(year);
   }
+}
+
+export type LabelShape = {
+  readonly tier: "major" | "standard";
+  readonly label: string;
+};
+
+/** One of each label the ruler can show, with every digit as `0`. */
+export function labelShapes(): readonly LabelShape[] {
+  const start = new Date(2026, 0, 1).getTime();
+  const end = new Date(2026, 11, 31).getTime();
+  const shapes = new Map<string, LabelShape>();
+  for (const kind of LABEL_KINDS) {
+    for (const time of boundariesBetween(start, end, kind)) {
+      const tick = labeledTick(time, kind);
+      const label = tick.label.replace(/\d/g, "0");
+      shapes.set(`${tick.tier} ${label}`, { tier: tick.tier, label });
+    }
+  }
+  return [...shapes.values()];
 }
 
 const CLOCK_PIXELS_PER_DAY = 120;

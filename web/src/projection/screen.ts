@@ -1,6 +1,7 @@
 import { contentXToScale, scaleToContentX } from "./layout.ts";
 import type {
   Camera,
+  HeaderStrip,
   ScaleLayout,
   ScreenPoint,
   Viewport,
@@ -120,13 +121,14 @@ export function isochronePolyline(
 export function viewportFromSize(
   width: number,
   height: number,
-  headerHeight: number,
+  headerStrip: HeaderStrip,
 ): Viewport {
   return {
-    top: headerHeight,
+    top: headerStrip.height,
+    headersLeft: headerStrip.left,
     width,
     height,
     centerX: width / 2,
-    centerY: headerHeight + (height - headerHeight) / 2,
+    centerY: headerStrip.height + (height - headerStrip.height) / 2,
   };
 }

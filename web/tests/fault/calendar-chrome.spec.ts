@@ -96,3 +96,39 @@ test("taller viewports keep the full chrome without a toggle", async ({
   await expect(page.getByText("Whorlytail")).toBeVisible();
   expect((await boxOf(page.locator(".wt-calendar"))).y).toBe(48);
 });
+
+test("the bar is collapsed again after a turn to portrait and back", async ({
+  page,
+}) => {
+  await page.setViewportSize(LANDSCAPE);
+  await page.goto("/app/");
+  await chromeToggle(page).click();
+  await expect(chromeToggle(page)).toHaveAttribute("aria-expanded", "true");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(chromeToggle(page)).toHaveCount(0);
+  await page.setViewportSize(LANDSCAPE);
+  await expect(chromeToggle(page)).toHaveAttribute("aria-expanded", "false");
+});
+
+test("a header stays at the left edge until its track has left", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/app/");
+  const first = page.locator('[data-track-header="track-atlas-quarter"]');
+  await expect(first).toBeVisible();
+  const card = page.locator("[data-cycle-card]").first();
+  await expect(card).toBeVisible();
+  const start = await boxOf(first);
+  await page.mouse.move(700, 500);
+  await page.mouse.wheel(start.x + 100, 0);
+  await expect.poll(async () => (await boxOf(first)).x).toBeCloseTo(0, 0);
+  expect((await boxOf(first)).right).toBeCloseTo(
+    start.right - start.x - 100,
+    0,
+  );
+  await page.mouse.wheel(start.width - 100, 0);
+  await expect
+    .poll(async () => (await boxOf(first)).right)
+    .toBeLessThanOrEqual(0.5);
+});

@@ -47,7 +47,7 @@ body,
   align-items: center;
   justify-content: center;
   gap: 2px;
-  width: var(--corner-mark-width);
+  width: var(--wt-corner-mark-width);
   height: 26px;
   padding: 0;
   border: 0;
@@ -66,14 +66,14 @@ body,
 }
 
 .wt-app {
-  --corner-mark-width: 44px;
-  --track-header-height: 36px;
-  --track-headers-left: 0px;
+  --wt-corner-mark-width: 44px;
+  --wt-track-header-height: 36px;
+  --wt-track-headers-left: 0px;
 }
 
 .wt-app[data-chrome="collapsed"] {
-  --track-header-height: 26px;
-  --track-headers-left: var(--corner-mark-width);
+  --wt-track-header-height: 26px;
+  --wt-track-headers-left: var(--wt-corner-mark-width);
 }
 
 .wt-app[data-chrome="expanded"] .wt-topbar {
@@ -91,8 +91,16 @@ body,
   box-shadow: var(--wt-shadow-sm);
 }
 
+/* The layers stack inside the calendar, apart from the page-wide z scale. */
 .wt-calendar {
+  --wt-layer-canvas: 1;
+  --wt-layer-cards: 3;
+  --wt-layer-now-line: 4;
+  --wt-layer-headers: 5;
+  --wt-layer-caliper: 6;
+  --wt-layer-now-pill: 7;
   position: relative;
+  isolation: isolate;
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
@@ -110,12 +118,12 @@ body,
 }
 
 .wt-calendar-canvas {
-  z-index: 1;
+  z-index: var(--wt-layer-canvas);
   touch-action: none;
 }
 
 .wt-cycle-overlay {
-  z-index: 3;
+  z-index: var(--wt-layer-cards);
   pointer-events: none;
 }
 
@@ -151,7 +159,7 @@ body,
 }
 
 .wt-now-overlay {
-  z-index: 4;
+  z-index: var(--wt-layer-now-line);
   width: 100%;
   height: 100%;
   pointer-events: none;
@@ -249,10 +257,10 @@ body,
 }
 
 .wt-track-headers {
-  left: var(--track-headers-left);
-  z-index: 5;
+  left: var(--wt-track-headers-left);
+  z-index: var(--wt-layer-headers);
   pointer-events: none;
-  height: var(--track-header-height);
+  height: var(--wt-track-header-height);
   overflow: hidden;
   background: var(--wt-canvas);
 }
@@ -264,7 +272,7 @@ body,
   display: flex;
   align-items: center;
   gap: 6px;
-  height: var(--track-header-height);
+  height: var(--wt-track-header-height);
   padding: 0 var(--wt-space-2);
   background: var(--wt-canvas);
   box-shadow: 0 1px 0 var(--wt-border);
@@ -305,7 +313,7 @@ body,
   position: absolute;
   top: 0;
   right: var(--wt-space-3);
-  z-index: 7;
+  z-index: var(--wt-layer-now-pill);
   display: inline-flex;
   flex-direction: row;
   align-items: center;
@@ -341,7 +349,7 @@ body,
   position: absolute;
   top: 0;
   right: var(--wt-space-3);
-  z-index: 6;
+  z-index: var(--wt-layer-caliper);
   display: grid;
   pointer-events: none;
   will-change: transform;
@@ -371,21 +379,22 @@ body,
   top: 50%;
   margin-top: -8px;
   color: var(--wt-caliper-jaw);
-  transition: transform 140ms var(--wt-ease-spring);
+  transition: translate var(--wt-dur-snap) var(--wt-ease-spring);
 }
 
 .wt-caliper-jaw[data-side="left"] {
   right: 100%;
-  transform: translateX(-6px);
+  translate: -6px;
 }
 
 .wt-caliper-jaw[data-side="right"] {
   left: 100%;
-  transform: translateX(6px);
+  translate: 6px;
+  scale: -1 1;
 }
 
 .wt-caliper[data-latch="latched"] .wt-caliper-jaw {
-  transform: none;
+  translate: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -18,6 +18,9 @@ export function App(props: { readonly initialNowMs: number }) {
     () => SHORT_VIEWPORT.matches,
   );
   const [expanded, setExpanded] = useState(false);
+  if (!short && expanded) {
+    setExpanded(false);
+  }
   const chrome = short ? (expanded ? "expanded" : "collapsed") : "full";
 
   return (

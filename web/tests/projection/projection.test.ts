@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { placeNowPill } from "../../src/calendar/nowPill.ts";
 import { cycleScreenRect } from "../../src/calendar/paintCalendar.ts";
-import { railWidth } from "../../src/calendar/rail.ts";
+import {
+  CARD_INSET_PX,
+  railWidth,
+  TICK_NOTCH_PX,
+} from "../../src/calendar/rail.ts";
 import {
   CameraController,
   type CameraSnapshot,
@@ -34,7 +38,6 @@ import {
 import {
   buildScaleLayout,
   contentXToScale,
-  GUTTER_WIDTH,
   scaleToContentX,
 } from "../../src/projection/layout.ts";
 import {
@@ -63,7 +66,7 @@ const duplicateLayout = buildScaleLayout([
   { id: "garden-month", scale: "month", order: 2 },
 ]);
 
-const viewport = viewportFromSize(1440, 900, 36);
+const viewport = viewportFromSize(1440, 900, { left: 0, height: 36 });
 
 function cameraOnLayout(
   target: typeof layout,
@@ -439,8 +442,8 @@ describe("gestures", () => {
   });
 
   it("frames the finest track first and leaves the next one peeking", () => {
-    const wide = viewportFromSize(1440, 900, 36);
-    const narrow = viewportFromSize(375, 812, 36);
+    const wide = viewportFromSize(1440, 900, { left: 0, height: 36 });
+    const narrow = viewportFromSize(375, 812, { left: 0, height: 36 });
     const rest: Camera = { x0: 0, t0: 0, zs: initialZooms(narrow).zs, zt: 1 };
     const finest = layout.bands[3];
     const neighbor = layout.bands[2];
@@ -554,9 +557,9 @@ describe("tick rail", () => {
         gesture: "idle",
         latch: "open",
         nowMs: camera.t0,
-        viewport: viewportFromSize(width, 800, 36),
+        viewport: viewportFromSize(width, 800, { left: 0, height: 36 }),
       };
-      expect(railWidth(snapshot.viewport, snapshot.zs)).toBe(rail);
+      expect(railWidth(snapshot.viewport, snapshot.zs, 68)).toBe(rail);
       for (const band of duplicateLayout.bands) {
         const rect = cycleScreenRect(
           {
@@ -569,6 +572,7 @@ describe("tick rail", () => {
           { cycle: "cycle", track: band.trackId },
           snapshot,
           duplicateLayout,
+          68,
         );
         if (rect === null) {
           throw new Error("missing card rect");
@@ -591,17 +595,28 @@ describe("tick rail", () => {
 });
 
 describe("rail under horizontal zoom", () => {
-  it("always leaves the widest label clear of the neighbor's cards", () => {
-    const widestPill = 68;
-    const notch = 4;
-    const cardInset = 6;
-    for (const width of [375, 812, 1440]) {
-      for (let zoom = SCALE_ZOOM_MIN; zoom <= SCALE_ZOOM_MAX; zoom += 0.1) {
-        const rail = railWidth(viewportFromSize(width, 800, 36), zoom);
-        const reach = widestPill + notch - rail;
-        expect(reach).toBeLessThanOrEqual(
-          GUTTER_WIDTH * zoom + cardInset + 1e-9,
-        );
+  it("leaves a label of any width clear of the neighbor's cards", () => {
+    for (const widestPill of [50, 68, 90]) {
+      for (const width of [375, 1440]) {
+        for (let zs = SCALE_ZOOM_MIN; zs <= SCALE_ZOOM_MAX; zs += 0.1) {
+          const zoomed = { ...camera, zs };
+          const strip = { left: 0, height: 36 };
+          const screen = viewportFromSize(width, 800, strip);
+          const [before, after] = duplicateLayout.bands;
+          if (before === undefined || after === undefined) {
+            throw new Error("layout needs neighbors");
+          }
+          const rail = railWidth(screen, zs, widestPill);
+          const pillLeft =
+            screenXFromContentX(after.contentLeft, zoomed, screen) +
+            rail -
+            TICK_NOTCH_PX -
+            widestPill;
+          const cardRight =
+            screenXFromContentX(before.contentRight, zoomed, screen) -
+            CARD_INSET_PX;
+          expect(pillLeft).toBeGreaterThanOrEqual(cardRight - 1e-9);
+        }
       }
     }
   });
@@ -627,6 +642,7 @@ describe("cycle seams", () => {
         viewport,
       },
       layout,
+      68,
     );
     if (rect === null) {
       throw new Error("missing card rect");
@@ -669,7 +685,10 @@ describe("now pill", () => {
       { hostHeight: 375, headerHeight: 26 },
       { hostHeight: 327, headerHeight: 36 },
     ]) {
-      const short = viewportFromSize(812, hostHeight, headerHeight);
+      const short = viewportFromSize(812, hostHeight, {
+        left: 0,
+        height: headerHeight,
+      });
       expect(short.centerY).toBe((headerHeight + hostHeight) / 2);
       expect(placeNowPill(-5_000, height, short).top).toBe(headerHeight + 8);
       expect(placeNowPill(5_000, height, short).top).toBe(
@@ -699,7 +718,7 @@ describe("pinch guard", () => {
 
   function pinchThrough(start: Separation, moves: readonly Separation[]) {
     const controller = new CameraController(layout, camera.t0);
-    controller.resize(1440, 900, 36);
+    controller.resize(1440, 900, { left: 0, height: 36 });
     controller.pointerDown(1, 500, 300);
     controller.pointerDown(2, 500 + start.x, 300 + start.y);
     const zooms = [controller.getSnapshot()];

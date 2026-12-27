@@ -110,3 +110,60 @@ test("each ruler tier paints in its theme's own colors", async ({ page }) => {
     expect([theme, missing]).toEqual([theme, []]);
   }
 });
+
+test("tick pills never reach under the neighbor's cards", async ({ page }) => {
+  await page.clock.setFixedTime(MORNING);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/app/");
+  await page.evaluate(() => document.fonts.load("700 11px Inter"));
+  const card = page.locator('[data-cycle-card="cycle-this-week"]');
+  await expect(card).toBeVisible();
+  const before = (await card.boundingBox())?.width ?? 0;
+  await page.mouse.move(720, 476);
+  await page.keyboard.down("Control");
+  for (let step = 0; step < 12; step += 1) {
+    await page.mouse.wheel(0, 100);
+  }
+  await page.keyboard.up("Control");
+  await expect
+    .poll(async () => (await card.boundingBox())?.width ?? 0)
+    .toBeLessThan(before / 2);
+
+  const { pills, covered } = await page
+    .locator(".wt-calendar-canvas")
+    .evaluate((canvas) => {
+      const context =
+        canvas instanceof HTMLCanvasElement ? canvas.getContext("2d") : null;
+      if (context === null) {
+        throw new Error("no canvas");
+      }
+      const border = getComputedStyle(document.documentElement)
+        .getPropertyValue("--wt-tick-major-border")
+        .trim()
+        .toLowerCase();
+      const { width, height } = context.canvas;
+      const { data } = context.getImageData(0, 0, width, height);
+      const columns = new Set<number>();
+      for (let index = 0; index < data.length; index += 4) {
+        const color = [0, 1, 2]
+          .map((channel) =>
+            (data[index + channel] ?? 0).toString(16).padStart(2, "0"),
+          )
+          .join("");
+        if (`#${color}` === border) {
+          columns.add(((index / 4) % width) / window.devicePixelRatio);
+        }
+      }
+      const cards = [...document.querySelectorAll("[data-cycle-card]")]
+        .map((node) => node.getBoundingClientRect())
+        .filter((box) => box.width > 0);
+      return {
+        pills: columns.size,
+        covered: [...columns].filter((x) =>
+          cards.some((box) => x >= Math.ceil(box.left) && x + 1 < box.right),
+        ),
+      };
+    });
+  expect(pills).toBeGreaterThan(0);
+  expect(covered).toEqual([]);
+});

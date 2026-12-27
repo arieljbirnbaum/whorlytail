@@ -194,8 +194,9 @@ test("reduced motion latches without a spring", async ({ page }) => {
   await page.mouse.move(1_100, 600);
   await page.mouse.wheel(0, 9_000);
   await expect(nowButton(page)).toHaveAttribute("data-dir", "up");
-  const states = await page.evaluate(() => {
+  const states = await page.evaluate(async () => {
     document.querySelector<HTMLElement>(".wt-now-hud")?.click();
+    await Promise.resolve();
     const jaw = document.querySelector(".wt-caliper-jaw");
     return [
       document.querySelector<HTMLElement>(".wt-caliper")?.dataset.latch,
