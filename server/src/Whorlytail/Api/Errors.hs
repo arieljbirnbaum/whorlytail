@@ -71,6 +71,7 @@ import Servant (Handler, ServerError (..), throwError)
 import Servant.Server (ErrorFormatter, ErrorFormatters (..), NotFoundErrorFormatter, defaultErrorFormatters)
 import System.IO (hPutStrLn, stderr)
 import Whorlytail.Accounts.Types
+import Whorlytail.Api.RejectionName
 import Whorlytail.Api.Uri (UriRejection (..))
 import Whorlytail.Wire.Accepted (encodeWireRejected)
 import Whorlytail.Wire.Error
@@ -84,6 +85,7 @@ import Whorlytail.Wire.Error
     encodeWireError,
     encodeWireRejectedAt,
   )
+import Whorlytail.Wire.Rejection (encodeRejectionName)
 
 -- Which rate limit turned the request away. Matches the target of the limiter that fired
 -- (client address, username tried, or signed-in account), so a 429 can be diagnosed.
@@ -218,33 +220,25 @@ responseBody err = case err of
   ServerBusy ->
     wrapped (WireServerBusy (WireRetryAfter busyRetryAfterSeconds))
   SessionExpired -> wrapped (WireSessionExpired WireEmptyObject)
-  ChangePasswordRefused CurrentPasswordWrong -> rejected "currentPasswordWrong"
-  ChangePasswordRefused (NewPasswordRejected rejection) -> rejected (renderPasswordRejection rejection)
-  RequestEmailChangeRefused (EmailAddressRejected rejection) -> rejected (renderEmailRejection rejection)
-  RequestEmailChangeRefused EmailAddressTaken -> rejected "emailAddressTaken"
-  VerifyEmailRefused EmailTokenInvalid -> rejected "emailTokenInvalid"
-  CompletePasswordResetRefused ResetTokenInvalid -> rejected "resetTokenInvalid"
-  CompletePasswordResetRefused (ResetPasswordRejected rejection) -> rejected (renderPasswordRejection rejection)
-  SignUpRefused (SignUpPasswordRejected rejection) -> rejected (renderPasswordRejection rejection)
+  ChangePasswordRefused rejection -> rejected (changePasswordRejectionName rejection)
+  RequestEmailChangeRefused rejection -> rejected (requestEmailChangeRejectionName rejection)
+  VerifyEmailRefused rejection -> rejected (verifyEmailRejectionName rejection)
+  CompletePasswordResetRefused rejection -> rejected (completePasswordResetRejectionName rejection)
+  SignUpRefused rejection -> rejected (signUpRejectionName rejection)
   Internal -> wrapped (WireInternal WireEmptyObject)
-  SignUpRefused InviteInvalid -> rejected "inviteInvalid"
-  SignUpRefused UsernameInvalid -> rejected "usernameInvalid"
-  SignUpRefused TimeZoneInvalid -> rejected "timeZoneInvalid"
-  SetAccountTimeZoneRefused AccountTimeZoneInvalid -> rejected "timeZoneInvalid"
-  SetPlanTimeZoneRefused PlanTimeZoneInvalid -> rejected "timeZoneInvalid"
-  SetPlanTimeZoneRefused PlanTimeZoneUnknownPlan -> rejected "unknownPlan"
-  ClearPlanTimeZoneRefused ClearPlanTimeZoneUnknownPlan -> rejected "unknownPlan"
-  SignUpRefused UsernameTaken -> rejected "usernameTaken"
-  LogInRefused InvalidCredentials -> rejected "invalidCredentials"
-  CreatePlanRefused PlanIdTaken -> rejected "planIdTaken"
-  RenamePlanRefused UnknownPlan -> rejected "unknownPlan"
+  SetAccountTimeZoneRefused rejection -> rejected (setAccountTimeZoneRejectionName rejection)
+  SetPlanTimeZoneRefused rejection -> rejected (setPlanTimeZoneRejectionName rejection)
+  ClearPlanTimeZoneRefused rejection -> rejected (clearPlanTimeZoneRejectionName rejection)
+  LogInRefused rejection -> rejected (logInRejectionName rejection)
+  CreatePlanRefused rejection -> rejected (createPlanRejectionName rejection)
+  RenamePlanRefused rejection -> rejected (renamePlanRejectionName rejection)
   BacklogRefused rejection -> encodeWireRejected rejection
   VersionMismatch version ->
     wrapped (WireVersionMismatchDetail (WireVersionMismatch version))
   RefusedAt version inner -> addVersion version (responseBody inner)
   where
     wrapped = encodeWireError
-    rejected tag = encodeWireRejected (String tag)
+    rejected = encodeWireRejected . encodeRejectionName
     toWireUri = \case
       MalformedUri uri -> WireMalformedUri uri
       ForeignServer uri -> WireForeignServer uri

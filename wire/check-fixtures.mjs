@@ -104,6 +104,31 @@ async function validateCommandVectors() {
   return vectors.length;
 }
 
+/** The rules' patterns and limits, against samples that the server judges too. */
+async function validateAccountRules() {
+  const rules = JSON.parse(
+    await readFile(path.join(here, "account-rules.json"), "utf8"),
+  );
+  const samples = JSON.parse(
+    await readFile(path.join(fixturesDir, "account-rules.json"), "utf8"),
+  );
+  let count = 0;
+  for (const [field, examples] of Object.entries(samples)) {
+    const isValid = ajv.compile({ type: "string", ...rules[field] });
+    for (const [index, { value, rejected }] of examples.entries()) {
+      const label = `account-rules.json:${field}[${index}]`;
+      if (isValid(value) !== (rejected === null)) {
+        throw new Error(`${label} breaks or keeps the rules unexpectedly`);
+      }
+      if (rejected !== null) {
+        validate("RejectionName", rejected, label);
+      }
+      count += 1;
+    }
+  }
+  return count;
+}
+
 async function webProtocolPresent() {
   try {
     await access(path.join(webProtocolDir, "requests.ts"));
@@ -157,6 +182,7 @@ async function main() {
   const responseCount = await validateFixtureFile("responses.json");
   const refusedCount = await validateRefusals();
   const vectorCount = await validateCommandVectors();
+  const ruleCount = await validateAccountRules();
   let protocolCount = 0;
   if (await webProtocolPresent()) {
     protocolCount = await validateProtocolBuilders();
@@ -165,7 +191,7 @@ async function main() {
   }
   const stubCount = await validateStubSamples();
   console.log(
-    `validated fixtures requests=${requestCount} responses=${responseCount} refused=${refusedCount} vectors=${vectorCount} protocol=${protocolCount} stub=${stubCount}`,
+    `validated fixtures requests=${requestCount} responses=${responseCount} refused=${refusedCount} vectors=${vectorCount} rules=${ruleCount} protocol=${protocolCount} stub=${stubCount}`,
   );
 }
 

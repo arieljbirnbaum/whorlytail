@@ -1,10 +1,11 @@
 # Layering of whorlytail-server. Each rule names the only modules allowed to import the module on its left.
 #
 #   Config            imports only Email (and nothing else internal)
-#   Email             leaf shared by Accounts, Config and Mail
-#   Accounts.*        imports only Accounts.* and Email
+#   AccountRules      leaf shared by Email, Accounts and Wire.AccountRules
+#   Email             imports only AccountRules; shared by Accounts, Config and Mail
+#   Accounts.*        imports only Accounts.*, AccountRules and Email
 #   Mail              imports only Email
-#   Wire              imports only core (and other Wire modules)
+#   Wire              imports only core, AccountRules (and other Wire modules)
 #   Json              imports Wire and core
 #   BacklogCommand    imports Wire, Json and core
 #   Tenant.*          imports Accounts.Session and Accounts.Types (Tenant.Db only), BacklogCommand, Json and core
@@ -12,6 +13,9 @@
 #   Server            composes the HTTP server (not the wire-schema CLI)
 #   Main (wire-schema CLI) may import Whorlytail.Wire.Schema only
 - modules:
+    - name: "Whorlytail.AccountRules"
+      within: ["Whorlytail.Email", "Whorlytail.Accounts.*", "Whorlytail.Wire.AccountRules"]
+      message: "AccountRules may be imported only by Email, Accounts and Wire.AccountRules"
     - name: "Whorlytail.Api.*"
       within: ["Whorlytail.Api.*", "Whorlytail.Server"]
       message: "Api is the outermost layer; only Server may import it"

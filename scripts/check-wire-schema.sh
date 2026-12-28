@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerates sealed wire JSON Schemas and fails when the golden tree drifts.
+# Regenerates the sealed wire JSON Schemas and the account rules, and fails when either drifts.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -16,4 +16,10 @@ if ! diff -ru "$golden" "$tmpdir/got"; then
   exit 1
 fi
 
-echo "wire/schema matches exe:whorlytail-wire-schema"
+"$schema_bin" --account-rules "$tmpdir/account-rules.json"
+if ! diff -u "$root/wire/account-rules.json" "$tmpdir/account-rules.json"; then
+  echo "wire/account-rules.json is out of date. Run: cabal run whorlytail-wire-schema -- --account-rules wire/account-rules.json" >&2
+  exit 1
+fi
+
+echo "wire/schema and wire/account-rules.json match exe:whorlytail-wire-schema"

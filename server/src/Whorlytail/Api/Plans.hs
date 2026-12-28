@@ -39,6 +39,12 @@ import Whorlytail.Accounts.Session (Session, sessionAccount, sessionTimeZone)
 import Whorlytail.Accounts.Types
 import Whorlytail.Api.Conditional (workingDataFields)
 import Whorlytail.Api.Errors (ApiError (..))
+import Whorlytail.Api.RejectionName
+  ( clearPlanTimeZoneRejectionName,
+    createPlanRejectionName,
+    renamePlanRejectionName,
+    setPlanTimeZoneRejectionName,
+  )
 import Whorlytail.Api.Uri (UriContext, UriRejection, parsePlanUri, renderPlanUri)
 import Whorlytail.Json (IdParser, encodeAccepted, encodeOutcome)
 import Whorlytail.Time.Zone (ZoneName, effectiveZone, parseZoneName, renderZoneName)
@@ -49,6 +55,7 @@ import Whorlytail.Wire.Plans
     parseWirePlanCommand,
     parseWirePlanQuery,
   )
+import Whorlytail.Wire.Rejection (encodeRejectionName)
 
 data PlanCommand r where
   CreatePlan :: PlanId -> PlanName -> PlanCommand (Either CreatePlanRejection ())
@@ -137,14 +144,10 @@ runPlanQuery db session query = case query of
 
 encodePlanCommandResult :: PlanCommand r -> r -> Value
 encodePlanCommandResult command = case command of
-  CreatePlan {} -> encodeOutcome (\PlanIdTaken -> "planIdTaken") encodeAccepted
-  RenamePlan {} -> encodeOutcome (\UnknownPlan -> "unknownPlan") encodeAccepted
-  SetPlanTimeZone {} -> encodeOutcome encodeSetPlanTimeZoneRejection encodeAccepted
-  ClearPlanTimeZone {} -> encodeOutcome (\ClearPlanTimeZoneUnknownPlan -> "unknownPlan") encodeAccepted
-
-encodeSetPlanTimeZoneRejection :: SetPlanTimeZoneRejection -> Value
-encodeSetPlanTimeZoneRejection PlanTimeZoneInvalid = "timeZoneInvalid"
-encodeSetPlanTimeZoneRejection PlanTimeZoneUnknownPlan = "unknownPlan"
+  CreatePlan {} -> encodeOutcome (encodeRejectionName . createPlanRejectionName) encodeAccepted
+  RenamePlan {} -> encodeOutcome (encodeRejectionName . renamePlanRejectionName) encodeAccepted
+  SetPlanTimeZone {} -> encodeOutcome (encodeRejectionName . setPlanTimeZoneRejectionName) encodeAccepted
+  ClearPlanTimeZone {} -> encodeOutcome (encodeRejectionName . clearPlanTimeZoneRejectionName) encodeAccepted
 
 planListings :: UriContext -> PlanQuery r -> r -> [WirePlanListing]
 planListings context query = case query of

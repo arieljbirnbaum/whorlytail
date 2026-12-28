@@ -1,6 +1,7 @@
 module Main (main) where
 
 import Test.Tasty (defaultMain, testGroup)
+import Whorlytail.AccountRulesSpec qualified as AccountRulesSpec
 import Whorlytail.AccountsMigrationsSpec qualified as AccountsMigrationsSpec
 import Whorlytail.BacklogCommandSpec qualified as BacklogCommandSpec
 import Whorlytail.ClientAddressSpec qualified as ClientAddressSpec
@@ -31,7 +32,8 @@ main =
   defaultMain $
     testGroup
       "whorlytail-server"
-      [ AccountsMigrationsSpec.tests,
+      [ AccountRulesSpec.tests,
+        AccountsMigrationsSpec.tests,
         BacklogCommandSpec.tests,
         ClientAddressSpec.tests,
         CommandVectorsSpec.tests,

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Writes src/protocol/schema.generated.ts from the sealed JSON Schemas in
- * wire/schema. Pass --check to fail on drift instead of writing.
+ * wire/schema, and src/session/accountRules.generated.ts from
+ * wire/account-rules.json. Pass --check to fail on drift instead of writing.
  */
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -13,7 +14,7 @@ const webRoot = path.resolve(
   "..",
 );
 const schemaDir = path.resolve(webRoot, "../wire/schema");
-const outputPath = path.join(webRoot, "src/protocol/schema.generated.ts");
+const accountRulesPath = path.resolve(webRoot, "../wire/account-rules.json");
 
 function withoutComments(value) {
   if (Array.isArray(value)) {
@@ -144,25 +145,43 @@ for (const name of schemas.keys()) {
   declare(name);
 }
 
-const draft = `// Generated from wire/schema by scripts/generate-protocol.mjs. Do not edit.
+const protocolSource = `// Generated from wire/schema by scripts/generate-protocol.mjs. Do not edit.
 import { z } from "zod";
 
 ${declarations.join("\n\n")}
 `;
 
-const formatted = execFileSync(
-  path.join(webRoot, "node_modules/.bin/biome"),
-  ["format", `--stdin-file-path=${outputPath}`],
-  { cwd: webRoot, input: draft, encoding: "utf8" },
-);
-
-if (process.argv.includes("--check")) {
-  if (readFileSync(outputPath, "utf8") !== formatted) {
-    console.error(
-      "src/protocol/schema.generated.ts is stale; run npm run protocol",
-    );
-    process.exit(1);
+function literal(value) {
+  if (typeof value === "number") {
+    return String(value);
   }
-} else {
-  writeFileSync(outputPath, formatted);
+  const fields = Object.entries(value).map(([key, field]) =>
+    key === "pattern"
+      ? `${key}: ${String(new RegExp(field))}`
+      : `${key}: ${literal(field)}`,
+  );
+  return `{ ${fields.join(", ")} }`;
 }
+
+const accountRulesSource = `// Generated from wire/account-rules.json by scripts/generate-protocol.mjs. Do not edit.
+
+export const ACCOUNT_RULES = ${literal(JSON.parse(readFileSync(accountRulesPath, "utf8")))};
+`;
+
+function writeOrCheck(file, source) {
+  const outputPath = path.join(webRoot, file);
+  const formatted = execFileSync(
+    path.join(webRoot, "node_modules/.bin/biome"),
+    ["format", `--stdin-file-path=${outputPath}`],
+    { cwd: webRoot, input: source, encoding: "utf8" },
+  );
+  if (!process.argv.includes("--check")) {
+    writeFileSync(outputPath, formatted);
+  } else if (readFileSync(outputPath, "utf8") !== formatted) {
+    console.error(`${file} is stale; run npm run protocol`);
+    process.exitCode = 1;
+  }
+}
+
+writeOrCheck("src/protocol/schema.generated.ts", protocolSource);
+writeOrCheck("src/session/accountRules.generated.ts", accountRulesSource);

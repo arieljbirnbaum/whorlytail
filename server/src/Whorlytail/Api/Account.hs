@@ -13,7 +13,7 @@ module Whorlytail.Api.Account
   )
 where
 
-import Data.Aeson (FromJSON (..), Value (..))
+import Data.Aeson (FromJSON (..), Value)
 import Data.Aeson.Types (Parser)
 import Data.Text (Text)
 import Data.Time (UTCTime, addUTCTime)
@@ -34,6 +34,12 @@ import Whorlytail.Accounts.Session (startSession)
 import Whorlytail.Accounts.SessionPolicy (SessionPolicy)
 import Whorlytail.Accounts.Token (hashToken, randomToken)
 import Whorlytail.Accounts.Types
+import Whorlytail.Api.RejectionName
+  ( completePasswordResetRejectionName,
+    logInRejectionName,
+    signUpRejectionName,
+    verifyEmailRejectionName,
+  )
 import Whorlytail.Config (MailFileSettings (..))
 import Whorlytail.Json (encodeOutcome)
 import Whorlytail.Mail (MailIdentity, Mailer (..), passwordResetMessage)
@@ -45,6 +51,7 @@ import Whorlytail.Wire.Account
     parseWireAccountCommand,
   )
 import Whorlytail.Wire.Error (encodeWireSession)
+import Whorlytail.Wire.Rejection (encodeRejectionName)
 
 -- How the new session reaches the client. A browser has it set as a cookie that scripts cannot read, and
 -- other clients (the phone app, tools) get the token in the response, to send as a bearer token.
@@ -128,31 +135,14 @@ runAccountCommand db hasher policy mailer identity mailSettings now command = ca
 
 encodeAccountResult :: AccountCommand r -> r -> Value
 encodeAccountResult command = case command of
-  SignUp {} -> encodeOutcome encodeSignUpRejection encodeSessionToken
-  LogIn {} -> encodeOutcome encodeLogInRejection encodeSessionToken
+  SignUp {} -> encodeOutcome (encodeRejectionName . signUpRejectionName) encodeSessionToken
+  LogIn {} -> encodeOutcome (encodeRejectionName . logInRejectionName) encodeSessionToken
   RequestPasswordReset {} -> const encodeWireAccepted
-  CompletePasswordReset {} -> encodeOutcome encodeCompletePasswordResetRejection (const encodeWireAccepted)
-  VerifyEmail {} -> encodeOutcome encodeVerifyEmailRejection (const encodeWireAccepted)
+  CompletePasswordReset {} -> encodeOutcome (encodeRejectionName . completePasswordResetRejectionName) (const encodeWireAccepted)
+  VerifyEmail {} -> encodeOutcome (encodeRejectionName . verifyEmailRejectionName) (const encodeWireAccepted)
 
 encodeSessionToken :: SessionToken -> Value
 encodeSessionToken (SessionToken token) = encodeWireSession token
-
-encodeSignUpRejection :: SignUpRejection -> Value
-encodeSignUpRejection InviteInvalid = "inviteInvalid"
-encodeSignUpRejection UsernameInvalid = "usernameInvalid"
-encodeSignUpRejection UsernameTaken = "usernameTaken"
-encodeSignUpRejection TimeZoneInvalid = "timeZoneInvalid"
-encodeSignUpRejection (SignUpPasswordRejected rejection) = String (renderPasswordRejection rejection)
-
-encodeLogInRejection :: LogInRejection -> Value
-encodeLogInRejection InvalidCredentials = "invalidCredentials"
-
-encodeCompletePasswordResetRejection :: CompletePasswordResetRejection -> Value
-encodeCompletePasswordResetRejection ResetTokenInvalid = "resetTokenInvalid"
-encodeCompletePasswordResetRejection (ResetPasswordRejected rejection) = String (renderPasswordRejection rejection)
-
-encodeVerifyEmailRejection :: VerifyEmailRejection -> Value
-encodeVerifyEmailRejection EmailTokenInvalid = "emailTokenInvalid"
 
 parseSomeAccountCommand :: Value -> Parser SomeAccountCommand
 parseSomeAccountCommand value = fromWire <$> parseWireAccountCommand value
