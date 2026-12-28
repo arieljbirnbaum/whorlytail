@@ -87,16 +87,6 @@ async function check(name) {
   assert.deepEqual(without, { status: 401, body: { error: 'unauthorized' } });
   step('fetch without credentials: include does not send it');
 
-  // Pull request previews share the API host, and a session of one is not sent to another
-  const cookiesAt = async (path) => (await call(page, path, { method: 'POST', credentials: 'include', headers: json, body: '{}' })).body;
-  await cookiesAt('/r/pr-1/loginWithHostPrefix');
-  await cookiesAt('/r/pr-1/login');
-  assert.deepEqual(await cookiesAt('/r/pr-1/cookies'), ['__Host-session', '__Secure-whorlytail-pr-session']);
-  assert.deepEqual(await cookiesAt('/r/pr-2/cookies'), ['__Host-session']);
-  assert.deepEqual(await cookiesAt('/r/pr-12/cookies'), ['__Host-session']);
-  assert.deepEqual(await call(page, '/whoami', { method: 'POST', credentials: 'include', headers: json, body: '{}' }), withCookie);
-  step('a __Secure- cookie with a pull request path goes to that pull request only, and __Host- with a path is refused');
-
   // The browser holds the server to the CORS rules for credentials
   for (const mode of ['wildcard', 'noCredentials']) {
     const refused = await call(page, `/whoami?cors=${mode}`, { method: 'POST', credentials: 'include', headers: json, body: '{}' });

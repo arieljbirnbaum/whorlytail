@@ -1,0 +1,41 @@
+name: Remove pull request preview
+
+# Deletes the Dokploy preview of a closed pull request, and its data with it.
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  remove:
+    name: remove preview
+    if: >
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Remove from Dokploy
+        env:
+          TAG: pr-${{ github.event.pull_request.number }}
+          DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
+          DOKPLOY_PREVIEW_APPLICATION_ID: ${{ vars.DOKPLOY_PREVIEW_APPLICATION_ID }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          configured=$(deploy/preview/dokploy-preview.sh configured)
+          if [ "$configured" = "configured=true" ]; then
+            deploy/preview/dokploy-preview.sh remove "$TAG"
+          fi

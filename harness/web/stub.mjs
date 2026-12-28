@@ -17,8 +17,6 @@ const cert = readFileSync(requiredEnv("CERT"));
 const key = readFileSync(requiredEnv("KEY"));
 const staticDir = process.env.STATIC_DIR;
 const previewStaticDir = process.env.PREVIEW_STATIC_DIR;
-const PREVIEW_API = "/r/pr-0";
-const PREVIEW_BASE = `${PREVIEW_API}/app`;
 const configOverride = readConfigOverride();
 const sessionMaxAge = 30 * 24 * 60 * 60;
 const maxBody = 1_048_576;
@@ -29,7 +27,7 @@ let gate = Promise.resolve();
 const server = createServer({ cert, key }, (req, res) => {
   const arrivedMs = Date.now();
   const path = new URL(req.url ?? "/", "https://127.0.0.1").pathname;
-  const queued = apiPath(path) === "/rpc";
+  const queued = path === "/rpc";
   const run = () =>
     handle(req, res, arrivedMs).catch((error) => {
       console.error(error);
@@ -143,40 +141,19 @@ async function handle(req, res, arrivedMs) {
     sendText(res, 200, "application/json; charset=utf-8", configOverride, {});
     return;
   }
-  if (path === `${PREVIEW_BASE}/config.json`) {
-    sendJson(
-      res,
-      200,
-      { apiOrigin: `${allowedOrigin}${PREVIEW_API}`, serverName },
-      {},
-    );
-    return;
-  }
   if (req.method === "GET" && (path === "/app" || path.startsWith("/app/"))) {
     serveAppStatic(res, path, "/app", staticDir, false);
     return;
   }
-  if (
-    req.method === "GET" &&
-    (path === PREVIEW_BASE || path.startsWith(`${PREVIEW_BASE}/`))
-  ) {
-    serveAppStatic(res, path, PREVIEW_BASE, previewStaticDir, false);
+  if (req.method === "POST" && (path === "/rpc" || path === "/query")) {
+    await api(req, res, path, arrivedMs);
     return;
   }
-  const requested = apiPath(path);
-  if (req.method === "POST" && requested !== null) {
-    await api(req, res, requested, arrivedMs);
+  if (req.method === "GET") {
+    serveAppStatic(res, path, "", previewStaticDir, false);
     return;
   }
   sendJson(res, 404, { error: { notFound: path } }, {});
-}
-
-/** The API answers at the root and, as behind the preview proxy, under a pull request path. */
-function apiPath(path) {
-  const requested = path.startsWith(`${PREVIEW_API}/`)
-    ? path.slice(PREVIEW_API.length)
-    : path;
-  return requested === "/rpc" || requested === "/query" ? requested : null;
 }
 
 async function api(req, res, path, arrivedMs) {

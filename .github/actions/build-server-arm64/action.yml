@@ -1,0 +1,98 @@
+name: Build the arm64 server
+description: Build and check artifact/whorlytail-server and its SHA-256 file. Needs an arm64 runner and a checkout.
+inputs:
+  ghc-version:
+    description: GHC version
+    required: true
+  cabal-version:
+    description: Cabal version
+    required: true
+  server-glibc:
+    description: Highest glibc version that the host of the binary provides
+    required: true
+  save-caches:
+    description: Whether to save the GHCup and Cabal store caches when they were not found, true or false
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Require the host glibc ceiling
+      shell: bash
+      env:
+        SERVER_GLIBC: ${{ inputs.server-glibc }}
+      run: |
+        if [ -z "$SERVER_GLIBC" ]; then
+          echo "SERVER_GLIBC is unset. Set the repository variable to the highest glibc version on the host that runs this binary." >&2
+          exit 1
+        fi
+        if [[ ! $SERVER_GLIBC =~ ^[0-9]+([.][0-9]+)*$ ]]; then
+          echo "SERVER_GLIBC must be digits separated by dots." >&2
+          exit 1
+        fi
+
+    # ~/.ghcup is where setup installs GHC and cabal on ubuntu-26.04-arm
+    # (no preinstalled toolchain). Restored before setup so ghcup can
+    # set the cached versions and skip the install.
+    - name: Restore GHCup
+      id: ghcup
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.ghcup
+        key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-${{ inputs.ghc-version }}-cabal-${{ inputs.cabal-version }}
+
+    - id: setup
+      uses: haskell-actions/setup@9f3ac506801e8cf9661c4418b85eac599d33e426 # v2.13.1
+      with:
+        ghc-version: ${{ inputs.ghc-version }}
+        cabal-version: ${{ inputs.cabal-version }}
+
+    - name: Save GHCup
+      if: inputs.save-caches == 'true' && steps.ghcup.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.ghcup
+        key: ${{ steps.ghcup.outputs.cache-primary-key }}
+
+    - name: Configure
+      shell: bash
+      run: |
+        cabal configure --disable-tests --disable-documentation --enable-optimization=2
+        cabal build exe:whorlytail-server --dry-run
+
+    - name: Restore Cabal store
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.setup.outputs.cabal-store }}
+        key: cabal-${{ runner.os }}-${{ runner.arch }}-release-ghc-${{ steps.setup.outputs.ghc-version }}-cabal-${{ steps.setup.outputs.cabal-version }}-${{ hashFiles('**/plan.json') }}
+        restore-keys: |
+          cabal-${{ runner.os }}-${{ runner.arch }}-release-ghc-${{ steps.setup.outputs.ghc-version }}-cabal-${{ steps.setup.outputs.cabal-version }}-
+
+    - name: Build dependencies
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: cabal build exe:whorlytail-server --only-dependencies
+
+    - name: Save Cabal store
+      if: inputs.save-caches == 'true' && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.setup.outputs.cabal-store }}
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+
+    - name: Build
+      shell: bash
+      run: |
+        cabal build exe:whorlytail-server --ghc-options=-Werror
+        mkdir -p artifact
+        cp "$(cabal list-bin exe:whorlytail-server)" artifact/whorlytail-server
+        strip artifact/whorlytail-server
+
+    - name: Check glibc and shared libraries
+      shell: bash
+      env:
+        SERVER_GLIBC: ${{ inputs.server-glibc }}
+      run: |
+        ldd artifact/whorlytail-server
+        deploy/server/check-glibc.sh objdump artifact/whorlytail-server "$SERVER_GLIBC"
+        (cd artifact && sha256sum whorlytail-server > whorlytail-server.sha256)

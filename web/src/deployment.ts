@@ -5,9 +5,9 @@ export type Deployment = {
 };
 
 /**
- * A pull request preview answers from sample data, or from the API in its
- * `config.json` with `?api=live`. The two keep separate storage, so that a
- * queued sample edit never reaches the API.
+ * A pull request preview answers from sample data, or from the API on its own
+ * origin with `?api=live`. The two keep separate storage, so that a queued
+ * sample edit never reaches the API.
  */
 export function deploymentOf(
   basePath: string,

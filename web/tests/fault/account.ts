@@ -26,14 +26,12 @@ export async function resetServer(
   await post(request, baseURL, "/__test/reset", {});
 }
 
-/** Signs up at the API under `apiPrefix` and gives the account one plan. */
+/** Signs up and gives the account one plan. */
 export async function signUpWithPlan(
   request: APIRequestContext,
   baseURL: string | undefined,
-  apiPrefix: string,
 ): Promise<void> {
-  const rpc = (data: unknown) =>
-    post(request, baseURL, `${apiPrefix}/rpc`, data);
+  const rpc = (data: unknown) => post(request, baseURL, "/rpc", data);
   await rpc({
     account: {
       command: "signUp",

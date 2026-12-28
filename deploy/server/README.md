@@ -22,7 +22,7 @@ Pushing the default branch runs the full [CI](../../.github/workflows/ci.yml) su
 
 A red run of that push is a failed check or an infrastructure failure: GHCup, Hackage, the Lean cache, npm, the runner, or a `lean-fmt` rebuild when its cache misses. If `core`, `spec`, or `npm ci` fails, that job's cache save is lost. If `server-arm64` fails, it leaves no artifact, so deploy installs nothing until that job is rerun.
 
-[Deploy preview server](../../.github/workflows/deploy-preview.yml) installs a second instance with its own paths and databases. [Preview pull request](../../.github/workflows/preview-pr.yml) gives each same-repo pull request an instance of its own. See [preview README](../preview/README.md).
+[Preview pull request](../../.github/workflows/preview-pr.yml) gives each same-repo pull request a server of its own, in a container. See [preview README](../preview/README.md).
 
 [Deploy server](../../.github/workflows/deploy.yml) is `workflow_dispatch` only, and the job runs only when the selected ref is the repository's default branch. It downloads `whorlytail-server-linux-arm64` from the CI run that built that exact commit, checks the binary's glibc symbol versions against the repository variable `SERVER_GLIBC`, and then runs `deploy.sh`. The artifact is kept for 30 days. It installs nothing unless the merged pull request into master that introduced the commit has a successful CI run on its head, and that head's tree is the commit's tree. The run is the newest `pull_request` or `workflow_dispatch` CI run of that head. The deploy gate still reads those two events. A commit with no such pull request installs nothing unless the newest `workflow_dispatch` CI run of that exact commit succeeded; the refusal says to dispatch CI on that commit. A dispatch before the binary exists, or after the artifact has expired, installs nothing. A dispatch of any other branch installs nothing. Pull requests do not deploy.
 
@@ -63,7 +63,7 @@ Nothing in this list is written in the repository. The workflow only names the v
 | `WHORLYTAIL_API_ORIGIN` | variable | environment `server` | Browser origin of the API (`https://` host, optional port, no path). The site publisher and the web client workflow write it into `apiOrigin`. The server deploy does not read it. Not a credential. |
 | `WHORLYTAIL_ALLOWED_ORIGIN` | variable | environment `server` | Browser origins allowed to call the API. Exact, never `*`. One origin, or several separated by commas with no spaces (for example the production site and the preview site). |
 | `WHORLYTAIL_CONFIG` | variable | environment `server` | Installed path of `config.yaml`, mode `0640`, group `SERVICE_GROUP`. |
-| `WHORLYTAIL_CONFIG_SOURCE` | optional env | deploy runner | Path of the committed settings file `deploy.sh` copies to `WHORLYTAIL_CONFIG`. Defaults to `deploy/server/config.yaml`. Preview sets this to `deploy/preview/config.yaml`. |
+| `WHORLYTAIL_CONFIG_SOURCE` | optional env | deploy runner | Path of the committed settings file `deploy.sh` copies to `WHORLYTAIL_CONFIG`. Defaults to `deploy/server/config.yaml`. |
 | `SERVER_GLIBC` | variable | repository | Highest glibc version the host provides, such as a dotted version. Not an environment variable. |
 
 `config.yaml` is the server's settings (session lifetimes, rate limits, password-hashing bounds, mail). It is committed, it holds nothing secret, and it is replaced on every deploy. A setting that differs on the host belongs in that file. See `docs/design/sessions.md`, `docs/design/login-hardening.md`, and `docs/design/password-reset.md`.
@@ -72,7 +72,7 @@ Outbound mail for verified-email password reset uses Cloudflare Email Sending on
 
 `WHORLYTAIL_SMTP_PASSWORD` is **host-only**: set it once in `/etc/whorlytail/server.env` (or whatever `ENV_FILE` names) on bluepine. It is intentionally **not** a GitHub Actions secret and is **not** passed through `deploy.yml`. `deploy.sh` keeps an existing env file and only appends keys that the template gained; it never overwrites a password already on the host. The unit template allows outbound DNS and SMTP (no `IPAddressDeny`); inbound stays loopback-bound behind cloudflared.
 
-Preview installs `deploy/preview/config.yaml` (`delivery.kind: log`, `appOrigin: https://whorlytail-preview.ailurid.app`) so it needs no SMTP password and never emits production links.
+Pull request previews use `deploy/preview/config.yaml` (`delivery.kind: log`, `appOrigin` of the preview itself), so they need no SMTP password and never emit production links.
 
 ## Migrations
 

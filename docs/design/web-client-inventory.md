@@ -31,11 +31,11 @@ already uses. `WHORLYTAIL_API_ORIGIN` is only for this file.
 - Cookie sessions. Requests use `credentials: 'include'`, and the client never reads
   `__Host-session`.
 - A simulated server with sample plans and a fault switcher, in pull request previews only. There,
-  `?api=live` switches to the pull request's own API.
+  `?api=live` switches to the pull request's own API on the same origin.
 
 Local trial, from `web/`, after `npm ci` and `npm run certificate`:
 
-- `WHORLYTAIL_WEB_BASE=/r/pr-0/app/ npm run dev` runs the client against the simulated server.
+- `npm run dev:preview` runs the client against the simulated server.
 - `npm run e2e` runs the browser tests against `harness/web/stub.mjs`, which can arm errors and
   delays. It covers the default build and the preview build in Chromium, Firefox, and WebKit.
 - Against the real server: build `exe:whorlytail-server`, set `WHORLYTAIL_SERVER` to that binary,

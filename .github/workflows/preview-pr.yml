@@ -1,303 +1,153 @@
 name: Preview pull request
 
-# A successful same-repo pull request CI run gives that pull request its own API on
-# the preview host and its own page on the Pages preview. Fork heads never enter this
-# job, so preview secrets stay unavailable to them, and neither do Dependabot's updates.
-# The job holds the preview secrets, so it runs nothing from the pull request: the client
-# and the server come from that CI run, and every script is the default branch's.
-# Production hosts and the production tag are not touched. Close pull request preview
-# removes both again.
-# Manual dispatch of Publish site preview and Deploy preview server remains
-# the operator fallback.
+# Builds one image with the site and the API of a pull request, and has Dokploy run it. Only
+# pull requests from this repository: a fork or Dependabot gets no secrets and no package access.
 on:
-  workflow_run:
-    workflows:
-      - CI
-    types:
-      - completed
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "LICENSE"
+      - ".cursor/**"
+      - ".vscode/**"
 
 permissions:
   contents: read
-  actions: read
-  pull-requests: write
+
+# Shared with the cleanup, so that closing a pull request ends a build that would bring its
+# preview back.
+concurrency:
+  group: preview-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
-  preview:
-    name: publish pull request preview
+  server:
+    name: preview server
     if: >
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.actor.login != 'dependabot[bot]' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    environment: preview
-    # Close pull request preview has the same group, so the two never overlap.
-    concurrency:
-      group: whorlytail-preview-${{ github.event.workflow_run.head_branch }}
-      cancel-in-progress: false
-    env:
-      SSH_HOST: ${{ vars.SSH_HOST }}
-      SSH_USER: ${{ vars.SSH_USER }}
-      SSH_PORT: ${{ vars.SSH_PORT }}
-      SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
-      WHORLYTAIL_SERVER_NAME: ${{ vars.WHORLYTAIL_SERVER_NAME }}
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: ops
           persist-credentials: false
 
-      # Read for its diff, its commit message and its server settings. Nothing in it is run.
+      # CI builds the same commit at the same time and saves the caches.
+      - uses: ./.github/actions/build-server-arm64
+        with:
+          ghc-version: "9.14.1"
+          cabal-version: "3.16.1.0"
+          server-glibc: ${{ vars.SERVER_GLIBC }}
+          save-caches: "false"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-server
+          path: artifact/
+          if-no-files-found: error
+          retention-days: 1
+
+  client:
+    name: preview site
+    if: >
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-          path: pr-src
-          fetch-depth: 0
           persist-credentials: false
 
-      - uses: ./ops/.github/actions/web-present
-        id: web
-        with:
-          package: pr-src/web/package.json
-          absent-message: web/ is absent; nothing was published
-
-      - name: Resolve the same-repo pull request
-        id: pull
-        if: steps.web.outputs.present == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          ops/deploy/preview/resolve-pr.sh \
-            "$GITHUB_REPOSITORY" \
-            "${{ github.event.workflow_run.head_sha }}" \
-            "${{ github.event.workflow_run.head_repository.full_name }}" \
-            >> "$GITHUB_OUTPUT"
-
-      - name: Require green checks for this commit
-        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          ops/deploy/preview-green-checks-run.sh \
-            "$GITHUB_REPOSITORY" \
-            "${{ steps.pull.outputs.head }}" \
-            "nothing was published"
-
-      - name: Classify the pull request diff
-        if: steps.web.outputs.present == 'true' && steps.pull.outputs.skip != 'true'
-        id: paths
-        working-directory: pr-src
-        run: |
-          set -euo pipefail
-          "$GITHUB_WORKSPACE/ops/deploy/preview/classify-preview-paths.sh" \
-            "${{ steps.pull.outputs.base }}" \
-            "${{ steps.pull.outputs.head }}" \
-            | tee -a "$GITHUB_OUTPUT"
-
-      - name: Require the host settings
-        if: steps.paths.outputs.preview == 'true'
-        id: api
-        env:
-          PREVIEW_API_ORIGIN: ${{ vars.WHORLYTAIL_API_ORIGIN }}
-        run: |
-          set -euo pipefail
-          url=$PREVIEW_API_ORIGIN/r/${{ steps.pull.outputs.slug }}
-          WHORLYTAIL_API_ORIGIN=$url ops/web/write-config.sh "$RUNNER_TEMP/config.json"
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-
-      # Also when this pull request has closed or moved on while this run waited, because then this
-      # run may have taken the place of its teardown in the queue.
-      - name: Remove the previews of closed pull requests
-        if: steps.paths.outputs.preview == 'true' || steps.pull.outputs.skip == 'true'
-        id: closed
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          ops/deploy/preview/with-ssh.sh \
-            ops/deploy/preview/pr/remove-closed.sh "$GITHUB_REPOSITORY" | tee -a "$GITHUB_OUTPUT"
-
-      - name: Require the Pages settings
-        if: steps.paths.outputs.preview == 'true' || steps.closed.outputs.removed == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
-          CLOUDFLARE_PAGES_PREVIEW_BRANCH: ${{ vars.CLOUDFLARE_PAGES_PREVIEW_BRANCH }}
-        run: |
-          set -euo pipefail
-          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "CLOUDFLARE_API_TOKEN is unset. Add it as a secret on the preview environment: an API token with Account, Cloudflare Pages, Edit." >&2
-            exit 1
-          fi
-          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "CLOUDFLARE_ACCOUNT_ID is unset. Set it as a variable on the preview environment. It is the account id, not a credential." >&2
-            exit 1
-          fi
-          if [ -z "$CLOUDFLARE_PAGES_PROJECT" ]; then
-            echo "CLOUDFLARE_PAGES_PROJECT is unset. Set it as a variable on the preview environment: the Pages project name." >&2
-            exit 1
-          fi
-          if [ -z "$CLOUDFLARE_PAGES_PREVIEW_BRANCH" ]; then
-            echo "CLOUDFLARE_PAGES_PREVIEW_BRANCH is unset. Set it as a variable on the preview environment: the Pages branch name for the preview custom domain (not the production branch)." >&2
-            exit 1
-          fi
-          case $CLOUDFLARE_PAGES_PREVIEW_BRANCH in
-            ''|-*|*[[:space:]]*|*[![:print:]]*|*'..'*)
-              echo "CLOUDFLARE_PAGES_PREVIEW_BRANCH is not a branch name" >&2
-              exit 1
-              ;;
-          esac
-
-      - name: Download the server built for this commit
-        if: steps.paths.outputs.preview == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          ops/deploy/server/download-built-server.sh \
-            "$GITHUB_REPOSITORY" \
-            "${{ steps.pull.outputs.head }}" \
-            artifact
-
-      - name: Check glibc
-        if: steps.paths.outputs.preview == 'true'
-        env:
-          SERVER_GLIBC: ${{ vars.SERVER_GLIBC }}
-        run: |
-          set -euo pipefail
-          if [ -z "$SERVER_GLIBC" ]; then
-            echo "SERVER_GLIBC is unset. Set the repository variable to the highest glibc version on the host that runs this binary." >&2
-            exit 1
-          fi
-          if [[ ! $SERVER_GLIBC =~ ^[0-9]+([.][0-9]+)*$ ]]; then
-            echo "SERVER_GLIBC must be digits separated by dots." >&2
-            exit 1
-          fi
-          if [ ! -f artifact/whorlytail-server ]; then
-            echo "the CI artifact has no whorlytail-server binary; nothing was installed" >&2
-            find artifact -maxdepth 3 -type f >&2 || true
-            exit 1
-          fi
-          sudo apt-get update
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y binutils-aarch64-linux-gnu
-          ops/deploy/server/check-glibc.sh aarch64-linux-gnu-objdump artifact/whorlytail-server "$SERVER_GLIBC"
-
-      - name: Deploy the API of this pull request
-        if: steps.paths.outputs.preview == 'true'
-        env:
-          PR_NUMBER: ${{ steps.pull.outputs.number }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          # From the commit and not from the checkout, where it could be a link to another file.
-          git -C pr-src show HEAD:deploy/preview/config.yaml > "$RUNNER_TEMP/server-config.yaml"
-          ops/deploy/preview/with-ssh.sh \
-            ops/deploy/preview/pr/run-on-host.sh deploy "$PR_NUMBER" \
-            artifact "$RUNNER_TEMP/server-config.yaml"
-
-      - name: Seed the demo account
-        if: steps.paths.outputs.preview == 'true'
-        id: seed
-        env:
-          DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
-          PR_NUMBER: ${{ steps.pull.outputs.number }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          ops/deploy/preview/with-ssh.sh \
-            ops/deploy/preview/pr/seed-instance.sh \
-            "$PR_NUMBER" \
-            "$WHORLYTAIL_SERVER_NAME" \
-            demo \
-            Europe/Berlin | tee "$RUNNER_TEMP/seed"
-          dataset=$(awk -F= '
-            { count[$1] = $2 }
-            END {
-              printf "%s plans, %s tracks, %s cycles, %s goals, %s backlog items.",
-                count["plans"], count["tracks"], count["cycles"], count["goals"], count["backlog"]
-            }
-          ' "$RUNNER_TEMP/seed")
-          echo "dataset=$dataset" >> "$GITHUB_OUTPUT"
-
-      - name: Download the client built for this commit
-        if: steps.paths.outputs.preview == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_SLUG: ${{ steps.pull.outputs.slug }}
-        run: |
-          set -euo pipefail
-          gh run download "${{ github.event.workflow_run.id }}" \
-            --repo "$GITHUB_REPOSITORY" \
-            --name "preview-client-$PR_SLUG" \
-            --dir "clients/$PR_SLUG"
-
-      - name: Store the client on the preview host
-        if: steps.paths.outputs.preview == 'true'
-        env:
-          PR_NUMBER: ${{ steps.pull.outputs.number }}
-          PR_SLUG: ${{ steps.pull.outputs.slug }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          WHORLYTAIL_API_ORIGIN: ${{ steps.api.outputs.url }}
-        run: |
-          set -euo pipefail
-          ops/web/write-config.sh "clients/$PR_SLUG/config.json"
-          # A client that cannot be published must not reach the uploads of other pull requests.
-          ops/deploy/site/assemble-preview.sh clients "$RUNNER_TEMP/checked-site"
-          tar -C "clients/$PR_SLUG" -czf "$RUNNER_TEMP/client.tar.gz" .
-          ops/deploy/preview/with-ssh.sh \
-            ops/deploy/preview/pr/run-on-host.sh store-site "$PR_NUMBER" < "$RUNNER_TEMP/client.tar.gz"
-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: steps.paths.outputs.preview == 'true' || steps.closed.outputs.removed == 'true'
         with:
           node-version: "22"
           package-manager-cache: false
 
-      - name: Install Wrangler
-        if: steps.paths.outputs.preview == 'true' || steps.closed.outputs.removed == 'true'
-        working-directory: ops/deploy/site
+      - name: Install
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
         run: npm ci
 
-      - name: Publish every open pull request
-        if: steps.paths.outputs.preview == 'true' || steps.closed.outputs.removed == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
-          CLOUDFLARE_PAGES_PREVIEW_BRANCH: ${{ vars.CLOUDFLARE_PAGES_PREVIEW_BRANCH }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          message=$(git -C pr-src log -1 --format=%s)
-          ops/deploy/preview/with-ssh.sh \
-            ops/deploy/preview/pr/publish-sites.sh \
-            ops/deploy/site/node_modules/.bin/wrangler \
-            "$CLOUDFLARE_PAGES_PREVIEW_BRANCH" \
-            "${{ github.event.workflow_run.head_sha }}" \
-            "$message" \
-            "$(mktemp -d)"
+      - name: Build
+        run: npm run build:preview
 
-      - name: Comment the preview URLs
-        if: steps.paths.outputs.preview == 'true'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview-site
+          path: web/dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: publish preview
+    needs:
+      - server
+      - client
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      pull-requests: write
+    env:
+      TAG: pr-${{ github.event.pull_request.number }}
+      IMAGE: ghcr.io/arieljbirnbaum/whorlytail-preview:pr-${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the server and the site
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ steps.pull.outputs.number }}
-          PR_SLUG: ${{ steps.pull.outputs.slug }}
-          PR_HEAD: ${{ steps.pull.outputs.head }}
-          DATASET: ${{ steps.seed.outputs.dataset }}
-          API_URL: ${{ steps.api.outputs.url }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name preview-server --dir artifact
+          gh run download "$GITHUB_RUN_ID" --name preview-site --dir web/dist
+          (cd artifact && sha256sum --check whorlytail-server.sha256)
+
+      - name: Build the image
+        run: docker build --file deploy/preview/Dockerfile --tag "$IMAGE" .
+
+      - name: Check the image
+        run: deploy/preview/check-image.sh "$IMAGE"
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Push the image
+        run: docker push "$IMAGE"
+
+      - name: Deploy with Dokploy
+        id: dokploy
+        env:
+          DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
+          DOKPLOY_PREVIEW_APPLICATION_ID: ${{ vars.DOKPLOY_PREVIEW_APPLICATION_ID }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
           set -euo pipefail
-          ops/deploy/preview/pr-comment.sh \
-            "$GITHUB_REPOSITORY" \
-            "$PR_NUMBER" \
-            "$PR_SLUG" \
-            "$PR_HEAD" \
-            "$DATASET" \
-            "$WHORLYTAIL_SERVER_NAME" \
-            "$API_URL"
+          configured=$(deploy/preview/dokploy-preview.sh configured)
+          if [ "$configured" = "configured=true" ]; then
+            origin=$(deploy/preview/dokploy-preview.sh deploy "$TAG")
+            echo "origin=$origin" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Comment the links
+        if: steps.dokploy.outputs.origin != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT: ${{ github.event.pull_request.head.sha }}
+          ORIGIN: ${{ steps.dokploy.outputs.origin }}
+        run: deploy/preview/pr-comment.sh "$GITHUB_REPOSITORY" "$PR_NUMBER" "$COMMIT" "$ORIGIN"

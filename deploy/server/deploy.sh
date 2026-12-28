@@ -17,8 +17,7 @@ fi
 binary=$1
 expected=$2
 here=$(cd "$(dirname "$0")" && pwd)
-# Optional override so preview can install deploy/preview/config.yaml (log mail, preview
-# appOrigin) instead of this directory's production config.yaml.
+# Optional override to install another settings file than this directory's config.yaml.
 config_source=${WHORLYTAIL_CONFIG_SOURCE:-$here/config.yaml}
 if [ ! -f "$config_source" ]; then
   echo "deploy.sh: config source $config_source is missing" >&2

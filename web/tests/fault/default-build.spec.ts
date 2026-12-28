@@ -21,7 +21,7 @@ test("the client shows the server's plans and keeps them offline", async ({
   context,
   baseURL,
 }) => {
-  await signUpWithPlan(page.request, baseURL, "");
+  await signUpWithPlan(page.request, baseURL);
   await page.goto(DEFAULT_PATH);
   await expect(page.locator("[data-track-header]")).toHaveText(/Real plan/);
   await expect(page.locator(".wt-sync-pill")).toHaveCount(0);
@@ -41,7 +41,7 @@ for (const { fault, text } of [
     page,
     baseURL,
   }) => {
-    await signUpWithPlan(page.request, baseURL, "");
+    await signUpWithPlan(page.request, baseURL);
     await page.goto(DEFAULT_PATH);
     await expect(page.locator("[data-track-header]")).toHaveCount(1);
     await expect(page.locator(".wt-sync-pill")).toHaveCount(0);
