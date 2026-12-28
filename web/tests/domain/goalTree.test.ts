@@ -1,10 +1,22 @@
 import { expect, test } from "vitest";
 import { applyBacklogCommand } from "../../src/domain/applyBacklogCommand.ts";
 import {
+  indentEdit,
+  nextGoal,
+  type OutlineEdit,
+  outdentEdit,
+  outlineCommand,
+  projectOutline,
+  renameSteps,
+  titledSteps,
+  topLevelGoal,
+} from "../../src/domain/goalOutline.ts";
+import {
   buildGoalTree,
-  type GoalCreation,
-  goalCreationCommand,
+  type GoalGraph,
   highlightTitle,
+  planSections,
+  withoutAncestors,
 } from "../../src/domain/goalTree.ts";
 import { goalIdIn } from "../../src/domain/ids.ts";
 import type { PlanTables } from "../../src/domain/planTables.ts";
@@ -119,56 +131,257 @@ test("search counts matches, keeps parent context, and highlights literal text",
   ).toEqual(["a.b"]);
 });
 
-test.each<GoalCreation>([
-  { kind: "topLevel", plan: SEED.plans.studio },
-  { kind: "subgoal", plan: SEED.plans.studio, anchor: SEED.goals.draft },
-  { kind: "sequence", plan: SEED.plans.studio, anchor: SEED.goals.design },
-  { kind: "sequence", plan: SEED.plans.studio, anchor: SEED.goals.publish },
-])("creates a $kind goal in one edit", (creation) => {
-  const { graph, tables } = fixture();
-  const before = tables.get(creation.plan);
-  if (before === undefined) {
-    throw new Error("Missing plan");
+const NEW_ID = "00000000-0000-4000-8000-000000009999";
+
+function present<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new Error("Expected a value");
   }
-  const id = "00000000-0000-4000-8000-000000009999";
-  const goal = `${creation.plan}/goal/${id}`;
-  const result = applyBacklogCommand(
-    before,
-    goalCreationCommand(creation, id, "New goal", graph).command,
-  );
+  return value;
+}
+
+function graphOfPlan(plan: string, tables: PlanTables): GoalGraph {
+  const goals = Object.values(tables.goals);
+  return {
+    plans: fixture().graph.plans.filter((entry) => entry.plan === plan),
+    goals,
+    goalPlans: goals.map(({ goal }) => ({ goal, plan })),
+    blocks: Object.values(tables.blocks),
+    parents: Object.values(tables.parents),
+  };
+}
+
+function applied(tables: PlanTables, edit: OutlineEdit): PlanTables {
+  const result = applyBacklogCommand(tables, outlineCommand(edit.steps));
   if (result.kind !== "applied") {
     throw new Error(JSON.stringify(result.rejection));
   }
-  const after = result.tables;
-  expect(after.goals[goal]?.title).toBe("New goal");
-  if (creation.kind === "topLevel") {
-    expect(after.parents[goal]).toBeUndefined();
-  } else if (creation.kind === "subgoal") {
-    expect(after.parents[goal]).toEqual({
-      child: goal,
-      parent: SEED.goals.draft,
-    });
-  } else if (creation.anchor === SEED.goals.design) {
-    expect(after.parents[goal]?.parent).toBe(SEED.goals.draft);
-    expect(Object.values(after.blocks)).toContainEqual({
-      blocker: SEED.goals.design,
-      blocked: goal,
-    });
-    expect(Object.values(after.blocks)).toContainEqual({
-      blocker: goal,
-      blocked: SEED.goals.build,
-    });
-    expect(Object.values(after.blocks)).not.toContainEqual({
-      blocker: SEED.goals.design,
-      blocked: SEED.goals.build,
-    });
-  } else {
-    expect(after.parents[goal]).toBeUndefined();
-    expect(Object.values(after.blocks)).toContainEqual({
-      blocker: SEED.goals.publish,
-      blocked: goal,
-    });
-  }
+  return result.tables;
+}
+
+function studioTables(): PlanTables {
+  return present(fixture().tables.get(SEED.plans.studio));
+}
+
+function chain(count: number): { tables: PlanTables; ids: string[] } {
+  const plan = SEED.plans.studio;
+  const ids = Array.from({ length: count }, (_, index) =>
+    goalIdIn(
+      plan,
+      `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    ),
+  );
+  const tables = applied(
+    { ...studioTables(), goals: {}, blocks: {}, parents: {}, schedule: {} },
+    {
+      plan,
+      steps: ids.map((goal, index) => ({
+        command: "setGoal",
+        goal,
+        title: `Goal ${String(index)}`,
+        description: "",
+      })),
+    },
+  );
+  return { tables, ids };
+}
+
+test("a new top-level goal belongs to its plan section", () => {
+  const created = topLevelGoal(SEED.plans.studio, NEW_ID, "New goal");
+  const after = applied(studioTables(), created.edit);
+  expect(after.goals[created.goal]?.title).toBe("New goal");
+  expect(after.parents[created.goal]).toBeUndefined();
+});
+
+test("the next goal joins the sequence after its anchor in one bulk", () => {
+  const { graph } = fixture();
+  const created = present(nextGoal(graph, SEED.goals.design, NEW_ID, "Next"));
+  expect(outlineCommand(created.edit.steps).command).toBe("bulk");
+  const after = applied(studioTables(), created.edit);
+  const goal = created.goal;
+  expect(after.goals[goal]?.title).toBe("Next");
+  expect(after.parents[goal]?.parent).toBe(SEED.goals.draft);
+  expect(Object.values(after.blocks)).toContainEqual({
+    blocker: SEED.goals.design,
+    blocked: goal,
+  });
+  expect(Object.values(after.blocks)).toContainEqual({
+    blocker: goal,
+    blocked: SEED.goals.build,
+  });
+  expect(Object.values(after.blocks)).not.toContainEqual({
+    blocker: SEED.goals.design,
+    blocked: SEED.goals.build,
+  });
+
+  const last = present(nextGoal(graph, SEED.goals.publish, NEW_ID, "Last"));
+  const appended = applied(studioTables(), last.edit);
+  expect(appended.parents[last.goal]).toBeUndefined();
+  expect(Object.values(appended.blocks)).toContainEqual({
+    blocker: SEED.goals.publish,
+    blocked: last.goal,
+  });
+});
+
+test("indenting nests under the row above and drops the edge between them", () => {
+  const plan = SEED.plans.studio;
+  const { tables, ids } = chain(3);
+  const [first, second] = [present(ids[0]), present(ids[1])];
+  const linked = applied(tables, {
+    plan,
+    steps: [
+      {
+        command: "addDependencyEdge",
+        edge: { blocker: first, blocked: second },
+      },
+    ],
+  });
+  const graph = graphOfPlan(plan, linked);
+  expect(indentEdit(graph, first)).toBeNull();
+  const edit = present(indentEdit(graph, second));
+  expect(outlineCommand(edit.steps)).toEqual({
+    command: "bulk",
+    commands: [
+      {
+        command: "removeDependencyEdge",
+        edge: { blocker: first, blocked: second },
+      },
+      { command: "setParent", child: second, parent: first },
+    ],
+  });
+  const after = applied(linked, edit);
+  expect(after.parents[second]?.parent).toBe(first);
+  expect(Object.values(after.blocks)).toEqual([
+    { blocker: second, blocked: first },
+  ]);
+});
+
+test("indenting skips deeper rows to nest under the previous sibling", () => {
+  const { graph } = fixture();
+  const edit = present(indentEdit(graph, SEED.goals.publish));
+  expect(edit.steps.at(-1)).toEqual({
+    command: "setParent",
+    child: SEED.goals.publish,
+    parent: SEED.goals.draft,
+  });
+});
+
+test("indenting is unavailable when it would close a cycle", () => {
+  const plan = SEED.plans.studio;
+  const { tables, ids } = chain(3);
+  const [a, b, c] = [present(ids[0]), present(ids[1]), present(ids[2])];
+  const linked = applied(tables, {
+    plan,
+    steps: [
+      { command: "addDependencyEdge", edge: { blocker: a, blocked: c } },
+      { command: "addDependencyEdge", edge: { blocker: c, blocked: b } },
+      { command: "setParent", child: c, parent: b },
+    ],
+  });
+  const graph = graphOfPlan(plan, linked);
+  expect(indentEdit(graph, b)).toBeNull();
+});
+
+test("outdenting promotes one level at a time", () => {
+  const plan = SEED.plans.studio;
+  const { tables, ids } = chain(3);
+  const [a, b, c] = [present(ids[0]), present(ids[1]), present(ids[2])];
+  const nested = applied(tables, {
+    plan,
+    steps: [
+      { command: "setParent", child: b, parent: a },
+      { command: "setParent", child: c, parent: b },
+    ],
+  });
+  const once = present(outdentEdit(graphOfPlan(plan, nested), c));
+  expect(once.steps[0]).toEqual({ command: "setParent", child: c, parent: a });
+  const middle = applied(nested, once);
+  expect(middle.parents[c]?.parent).toBe(a);
+  expect(Object.values(middle.blocks)).not.toContainEqual({
+    blocker: c,
+    blocked: b,
+  });
+
+  const twice = present(outdentEdit(graphOfPlan(plan, middle), c));
+  expect(twice.steps[0]).toEqual({ command: "unsetParent", goal: c });
+  const root = applied(middle, twice);
+  expect(root.parents[c]).toBeUndefined();
+  expect(outdentEdit(graphOfPlan(plan, root), c)).toBeNull();
+});
+
+test("renaming keeps the description and ignores blank or unchanged titles", () => {
+  const goal = present(studioTables().goals[SEED.goals.notes]);
+  expect(renameSteps(goal, ` ${goal.title} `)).toEqual([]);
+  expect(renameSteps(goal, "   ")).toEqual([]);
+  expect(renameSteps(goal, " Ship notes ")).toEqual([
+    {
+      command: "setGoal",
+      goal: goal.goal,
+      title: "Ship notes",
+      description: goal.description,
+    },
+  ]);
+});
+
+test("a drafted goal shows in the outline before it is saved", () => {
+  const { graph } = fixture();
+  const draft = present(nextGoal(graph, SEED.goals.publish, NEW_ID, ""));
+  const projected = projectOutline(graph, [draft.edit]);
+  const row = buildGoalTree(projected, showAll, "").rows.find(
+    (entry) => entry.goal.goal === draft.goal,
+  );
+  expect(row).toMatchObject({ plan: SEED.plans.studio, followsPrevious: true });
+  expect(titledSteps(draft.edit.steps, draft.goal, "Titled")[0]).toMatchObject({
+    title: "Titled",
+  });
+});
+
+test("plan sections list visible plans and fold collapsed subgoals", () => {
+  const { graph } = fixture();
+  const tree = buildGoalTree(graph, showAll, "");
+  const sections = planSections(graph.plans, tree, showAll, "", new Set());
+  expect(sections.map((section) => section.plan.plan)).toEqual(
+    graph.plans.map((plan) => plan.plan),
+  );
+  const folded = planSections(
+    graph.plans,
+    tree,
+    showAll,
+    "",
+    new Set([SEED.goals.draft]),
+  );
+  const studio = present(folded[0]).rows.map((row) => row.goal.goal);
+  expect(studio).toContain(SEED.goals.draft);
+  expect(studio).not.toContain(SEED.goals.design);
+  expect(studio).toContain(SEED.goals.publish);
+
+  const searched = planSections(
+    graph.plans,
+    buildGoalTree(graph, showAll, "backlog"),
+    showAll,
+    "backlog",
+    new Set([SEED.goals.draft]),
+  );
+  expect(searched).toHaveLength(1);
+  expect(present(searched[0]).rows).toHaveLength(4);
+
+  const empty = { ...graph, goals: [], goalPlans: [], blocks: [], parents: [] };
+  expect(
+    planSections(
+      graph.plans,
+      buildGoalTree(empty, showAll, ""),
+      showAll,
+      "",
+      new Set(),
+    ),
+  ).toHaveLength(3);
+  expect(
+    withoutAncestors(
+      new Set([SEED.goals.draft]),
+      graph.parents,
+      SEED.goals.build,
+    ).size,
+  ).toBe(0);
 });
 
 function randomGenerator(seed: number): () => number {
@@ -203,7 +416,7 @@ function hasCycle(edges: readonly DependencyEdge[]): boolean {
 }
 
 test.each(Array.from({ length: 30 }, (_, index) => index + 1))(
-  "creating goals in a generated acyclic graph never adds a cycle (%i)",
+  "outline edits in a generated acyclic graph never add a cycle (%i)",
   (seed) => {
     const random = randomGenerator(seed);
     const plan = SEED.plans.studio;
@@ -257,27 +470,23 @@ test.each(Array.from({ length: 30 }, (_, index) => index + 1))(
       }
     }
 
-    const kinds = ["subgoal", "sequence"] as const;
     for (let step = 0; step < 12; step += 1) {
-      const goals = Object.values(tables.goals);
-      const anchor = goals[Math.floor(random() * goals.length)];
-      const kind = kinds[step % kinds.length];
-      if (anchor === undefined || kind === undefined) {
-        throw new Error("Missing creation anchor");
-      }
-      const created = goalCreationCommand(
-        { kind, plan, anchor: anchor.goal },
-        uuid(100 + step),
-        "Created goal",
-        {
-          goals,
-          goalPlans: goals.map(({ goal }) => ({ goal, plan })),
-          blocks: Object.values(tables.blocks),
-          parents: Object.values(tables.parents),
-        },
+      const graph = graphOfPlan(plan, tables);
+      const anchor = present(
+        graph.goals[Math.floor(random() * graph.goals.length)],
       );
-      apply(created.command);
+      const created = present(
+        nextGoal(graph, anchor.goal, uuid(100 + step), "Created goal"),
+      );
+      apply(outlineCommand(created.edit.steps));
       expect(tables.goals[created.goal]?.title).toBe("Created goal");
+      const move =
+        step % 3 === 2
+          ? outdentEdit(graphOfPlan(plan, tables), anchor.goal)
+          : indentEdit(graphOfPlan(plan, tables), created.goal);
+      if (move !== null) {
+        apply(outlineCommand(move.steps));
+      }
       expect(hasCycle(Object.values(tables.blocks))).toBe(false);
     }
   },

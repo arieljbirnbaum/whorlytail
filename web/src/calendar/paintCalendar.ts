@@ -3,7 +3,6 @@ import { instantMs } from "../domain/time.ts";
 import type { CycleMembership, CycleRow } from "../domain/types.ts";
 import { bandForTrack } from "../projection/layout.ts";
 import {
-  isochronePolyline,
   pixelsPerMs,
   screenXFromContentX,
   screenYFromTime,
@@ -180,26 +179,6 @@ function paintTrack(
   }
 }
 
-function strokeViewedIsochrone(
-  context: CanvasRenderingContext2D,
-  camera: CameraSnapshot,
-  layout: ScaleLayout,
-  color: string,
-): void {
-  context.beginPath();
-  for (const point of isochronePolyline(
-    camera.t0,
-    camera,
-    layout,
-    camera.viewport,
-  )) {
-    context.lineTo(point.x, point.y);
-  }
-  context.strokeStyle = color;
-  context.lineWidth = 1;
-  context.stroke();
-}
-
 export function paintCalendar(
   context: CanvasRenderingContext2D,
   camera: CameraSnapshot,
@@ -223,9 +202,6 @@ export function paintCalendar(
       context.fillRect(left, viewport.top, right - left, viewport.height);
       context.restore();
     }
-  }
-  if (camera.latch !== "latched") {
-    strokeViewedIsochrone(context, camera, layout, colors.viewedIsochrone);
   }
 }
 

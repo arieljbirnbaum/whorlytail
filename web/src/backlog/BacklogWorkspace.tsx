@@ -9,23 +9,23 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { buildGoalTree, normalizeSearch } from "../domain/goalTree.ts";
+import {
+  buildGoalTree,
+  normalizeSearch,
+  planSections,
+  withoutAncestors,
+} from "../domain/goalTree.ts";
 import { Icon } from "../Icon.tsx";
 import {
   useBeaconPreferences,
   usePlanPreferences,
   useTrayPreferences,
 } from "../preferences/ViewPreferences.tsx";
-import { dependencySelectors } from "../store/dependenciesSlice.ts";
-import { goalPlanSelectors } from "../store/goalPlansSlice.ts";
-import { goalSelectors } from "../store/goalsSlice.ts";
 import { useAppSelector } from "../store/hooks.ts";
-import { parentSelectors } from "../store/parentsSlice.ts";
-import { planSelectors } from "../store/plansSlice.ts";
 import type { WorkspaceRepository } from "../sync/workspaceRepository.ts";
-import { AddGoalMenu } from "./AddGoalMenu.tsx";
 import { GoalList } from "./GoalList.tsx";
 import { TrayResizeHandle } from "./TrayResizeHandle.tsx";
+import { useOutlineEditor } from "./useOutlineEditor.ts";
 import "./backlog.css";
 
 const DESKTOP = window.matchMedia("(min-width: 1200px)");
@@ -65,41 +65,32 @@ export function BacklogWorkspace(props: {
   const restoreFocusRef = useRef(false);
   const collapseFocusRef = useRef(false);
 
-  const plans = useAppSelector((state) => planSelectors.selectAll(state.plans));
-  const goals = useAppSelector((state) => goalSelectors.selectAll(state.goals));
-  const goalPlans = useAppSelector((state) =>
-    goalPlanSelectors.selectAll(state.goalPlans),
-  );
-  const dependencies = useAppSelector((state) =>
-    dependencySelectors.selectAll(state.dependencies),
-  );
-  const parents = useAppSelector((state) =>
-    parentSelectors.selectAll(state.parents),
-  );
+  const editor = useOutlineEditor(props.repository);
+  const { graph, finish } = editor;
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const isKnown = useAppSelector((state) => state.sync.isWorkspaceKnown);
 
-  const graph = useMemo(
-    () => ({
-      plans,
-      goals,
-      goalPlans,
-      blocks: dependencies.map((entry) => entry.edge),
-      parents,
-    }),
-    [plans, goals, goalPlans, dependencies, parents],
-  );
   const tree = useMemo(
     () => buildGoalTree(graph, visibilityOf, query),
     [graph, visibilityOf, query],
   );
-  const visiblePlans = useMemo(
-    () => plans.filter((plan) => visibilityOf(plan.plan) !== "hide"),
-    [plans, visibilityOf],
+  const activeGoal = editor.active?.goal ?? null;
+  const folded = useMemo(
+    () => withoutAncestors(collapsed, graph.parents, activeGoal),
+    [collapsed, graph.parents, activeGoal],
+  );
+  if (folded.size !== collapsed.size) {
+    setCollapsed(folded);
+  }
+  const sections = useMemo(
+    () => planSections(graph.plans, tree, visibilityOf, query, folded),
+    [graph.plans, tree, visibilityOf, query, folded],
   );
   const visibleGoalCount = useMemo(
     () =>
-      goalPlans.filter((entry) => visibilityOf(entry.plan) !== "hide").length,
-    [goalPlans, visibilityOf],
+      graph.goalPlans.filter((entry) => visibilityOf(entry.plan) !== "hide")
+        .length,
+    [graph.goalPlans, visibilityOf],
   );
 
   const isOpen = desktop ? !tray.collapsed : drawerOpen;
@@ -156,8 +147,14 @@ export function BacklogWorkspace(props: {
     }
   }, [tray.collapsed]);
 
-  const selectedRow =
-    tree.rows.find((row) => row.goal.goal === selected) ?? null;
+  const activeShown = sections.some((section) =>
+    section.rows.some((row) => row.goal.goal === activeGoal),
+  );
+  useEffect(() => {
+    if (activeGoal !== null && (!isOpen || !activeShown)) {
+      finish();
+    }
+  }, [activeGoal, activeShown, isOpen, finish]);
 
   const toggleCollapsed = (collapsed: boolean) => {
     collapseFocusRef.current = true;
@@ -215,20 +212,6 @@ export function BacklogWorkspace(props: {
             </>
           ) : null}
         </div>
-        <AddGoalMenu
-          repository={props.repository}
-          graph={graph}
-          plans={visiblePlans}
-          anchor={selectedRow}
-          beacon={beacon === "addGoal" && isOpen}
-          onActivate={() => {
-            dismissBeacon("addGoal");
-          }}
-          onCreated={(goal) => {
-            setQuery("");
-            setSelected(goal);
-          }}
-        />
         <button
           ref={collapseRef}
           type="button"
@@ -261,13 +244,33 @@ export function BacklogWorkspace(props: {
         ) : null}
         <GoalList
           tree={tree}
-          plans={plans}
+          sections={sections}
+          editor={editor}
           query={query}
+          collapsed={folded}
           selected={selected}
           focused={focused}
           isOpen={isOpen}
+          beacon={beacon === "addGoal" && isOpen}
           onFocus={setFocused}
           onSelect={setSelected}
+          onToggleCollapsed={(goal) => {
+            setCollapsed((current) => {
+              const next = new Set(current);
+              if (!next.delete(goal)) {
+                next.add(goal);
+              }
+              return next;
+            });
+          }}
+          onRestructure={() => {
+            setQuery("");
+          }}
+          onCreate={(plan) => {
+            dismissBeacon("addGoal");
+            setQuery("");
+            setSelected(editor.createIn(plan));
+          }}
         />
       </div>
     </>

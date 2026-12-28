@@ -1,15 +1,7 @@
-import { match } from "ts-pattern";
 import type { PlanVisibility } from "../preferences/visibility.ts";
-import { type GoalId, type GoalPlan, goalIdIn, type PlanId } from "./ids.ts";
+import type { GoalId, GoalPlan, PlanId } from "./ids.ts";
 import { dependencyId } from "./planTables.ts";
-import type {
-  BacklogCommand,
-  BacklogStep,
-  DependencyEdge,
-  Goal,
-  ParentEdge,
-  PlanListing,
-} from "./types.ts";
+import type { DependencyEdge, Goal, ParentEdge, PlanListing } from "./types.ts";
 
 export type GoalGraph = {
   readonly plans: readonly PlanListing[];
@@ -29,6 +21,13 @@ export type GoalRow = {
   readonly depth: number;
   readonly visibility: PlanVisibility;
   readonly followsPrevious: boolean;
+  readonly hasChildren: boolean;
+};
+
+export type PlanSection = {
+  readonly plan: PlanListing;
+  readonly visibility: PlanVisibility;
+  readonly rows: readonly GoalRow[];
 };
 
 export type GoalTree = {
@@ -192,14 +191,15 @@ export function buildGoalTree(
       return;
     }
     visited.add(id);
+    const ownChildren = children.get(id) ?? [];
     ordered.push({
       goal,
       plan,
       depth,
       visibility: visibilityOf(plan),
       followsPrevious,
+      hasChildren: ownChildren.length > 0,
     });
-    const ownChildren = children.get(id) ?? [];
     for (const child of ownChildren) {
       if (!sequences.previous.has(child)) {
         visit(child, depth + 1, false);
@@ -275,81 +275,50 @@ export function buildGoalTree(
   return { rows, arcs, matchCount: matches.size };
 }
 
-export type GoalCreationKind = "topLevel" | "subgoal" | "sequence";
-
-export type GoalCreation =
-  | { readonly kind: "topLevel"; readonly plan: PlanId }
-  | {
-      readonly kind: "subgoal";
-      readonly plan: PlanId;
-      readonly anchor: GoalId;
+export function planSections(
+  plans: readonly PlanListing[],
+  tree: GoalTree,
+  visibilityOf: (plan: string) => PlanVisibility,
+  query: string,
+  collapsed: ReadonlySet<GoalId>,
+): readonly PlanSection[] {
+  const searching = normalizeSearch(query).length > 0;
+  const shown: GoalRow[] = [];
+  let hiddenBelow: number | null = null;
+  for (const row of tree.rows) {
+    if (hiddenBelow !== null && row.depth > hiddenBelow) {
+      continue;
     }
-  | {
-      readonly kind: "sequence";
-      readonly plan: PlanId;
-      readonly anchor: GoalId;
-    };
+    hiddenBelow =
+      !searching && row.hasChildren && collapsed.has(row.goal.goal)
+        ? row.depth
+        : null;
+    shown.push(row);
+  }
+  return plans.flatMap((plan) => {
+    const visibility = visibilityOf(plan.plan);
+    const rows = shown.filter((row) => row.plan === plan.plan);
+    if (visibility === "hide" || (searching && rows.length === 0)) {
+      return [];
+    }
+    return [{ plan, visibility, rows }];
+  });
+}
 
-export type CreatedGoalCommand = {
-  readonly goal: GoalId;
-  readonly command: BacklogCommand;
-};
-
-export function goalCreationCommand(
-  creation: GoalCreation,
-  id: string,
-  title: string,
-  graph: Pick<GoalGraph, "goals" | "goalPlans" | "blocks" | "parents">,
-): CreatedGoalCommand {
-  const goal = goalIdIn(creation.plan, id);
-  const create: BacklogStep = {
-    command: "setGoal",
-    goal,
-    title,
-    description: "",
-  };
-  const command = match(creation)
-    .returnType<BacklogCommand>()
-    .with({ kind: "topLevel" }, () => create)
-    .with({ kind: "subgoal" }, ({ anchor }) => ({
-      command: "bulk",
-      commands: [create, { command: "setParent", child: goal, parent: anchor }],
-    }))
-    .with({ kind: "sequence" }, ({ anchor }) => {
-      const sequences = sequenceLinks(
-        graph.goals,
-        graph.goalPlans,
-        graph.blocks,
-        graph.parents,
-      );
-      const successor = sequences.next.get(anchor);
-      const parent = graph.parents.find((edge) => edge.child === anchor);
-      const commands: BacklogStep[] = [create];
-      if (parent !== undefined) {
-        commands.push({
-          command: "setParent",
-          child: goal,
-          parent: parent.parent,
-        });
-      }
-      commands.push({
-        command: "addDependencyEdge",
-        edge: { blocker: anchor, blocked: goal },
-      });
-      if (successor !== undefined) {
-        commands.push(
-          {
-            command: "removeDependencyEdge",
-            edge: { blocker: anchor, blocked: successor },
-          },
-          {
-            command: "addDependencyEdge",
-            edge: { blocker: goal, blocked: successor },
-          },
-        );
-      }
-      return { command: "bulk", commands };
-    })
-    .exhaustive();
-  return { goal, command };
+export function withoutAncestors(
+  collapsed: ReadonlySet<GoalId>,
+  parents: readonly ParentEdge[],
+  goal: GoalId | null,
+): ReadonlySet<GoalId> {
+  if (goal === null || collapsed.size === 0) {
+    return collapsed;
+  }
+  const parentOf = new Map(parents.map((edge) => [edge.child, edge.parent]));
+  const remaining = new Set(collapsed);
+  let cursor = parentOf.get(goal);
+  while (cursor !== undefined) {
+    remaining.delete(cursor);
+    cursor = parentOf.get(cursor);
+  }
+  return remaining;
 }

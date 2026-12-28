@@ -1,18 +1,31 @@
-import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type RefObject,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { match } from "ts-pattern";
 import type { IconName } from "../../../design/src/icons.ts";
-import type { GoalTree } from "../domain/goalTree.ts";
-import { highlightTitle } from "../domain/goalTree.ts";
+import {
+  type GoalRow,
+  type GoalTree,
+  highlightTitle,
+  type PlanSection,
+} from "../domain/goalTree.ts";
 import { planAccentSolidVar } from "../domain/planAccent.ts";
 import { dependencyId } from "../domain/planTables.ts";
-import type {
-  DependencyEdge,
-  GoalState,
-  PlanListing,
-} from "../domain/types.ts";
+import type { DependencyEdge, GoalState } from "../domain/types.ts";
 import { Icon } from "../Icon.tsx";
 import { useAppSelector } from "../store/hooks.ts";
 import { planAccentSelectors } from "../store/planAccentsSlice.ts";
+import type {
+  ActiveEdit,
+  OutlineAction,
+  OutlineEditor,
+} from "./useOutlineEditor.ts";
 
 type Arc = {
   readonly id: string;
@@ -90,88 +103,339 @@ function useDependencyArcs(
   return arcs;
 }
 
+function outlineActionFor(event: KeyboardEvent): OutlineAction | null {
+  if (
+    event.nativeEvent.isComposing ||
+    event.altKey ||
+    event.metaKey ||
+    event.ctrlKey
+  ) {
+    return null;
+  }
+  if (event.key === "Enter" && !event.shiftKey) {
+    return "next";
+  }
+  if (event.key === "Tab") {
+    return event.shiftKey ? "outdent" : "indent";
+  }
+  return null;
+}
+
+function GoalMiniBar(props: {
+  readonly editor: OutlineEditor;
+  readonly onAction: (action: OutlineAction) => void;
+}) {
+  const { available, active } = props.editor;
+  const actions: readonly {
+    readonly action: OutlineAction;
+    readonly label: string;
+    readonly enabled: boolean;
+  }[] = [
+    { action: "outdent", label: "Outdent", enabled: available.outdent },
+    { action: "indent", label: "Indent", enabled: available.indent },
+    {
+      action: "next",
+      label: "Next",
+      enabled: (active?.title.trim().length ?? 0) > 0,
+    },
+  ];
+  return (
+    <div className="wt-goal-bar" role="toolbar" aria-label="Goal outline">
+      {actions.map(({ action, label, enabled }) => (
+        <button
+          key={action}
+          type="button"
+          tabIndex={-1}
+          disabled={!enabled}
+          onMouseDown={(event) => {
+            event.preventDefault();
+          }}
+          onClick={() => {
+            props.onAction(action);
+          }}
+        >
+          {action === "next" ? <Icon name="plus" sizePx={12} /> : null}
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function IndentGuides(props: { readonly depth: number }) {
+  if (props.depth === 0) {
+    return null;
+  }
+  return (
+    <span
+      className="wt-goal-guide"
+      aria-hidden="true"
+      style={{ width: `calc(${String(props.depth)} * var(--wt-grid-step))` }}
+    />
+  );
+}
+
 export function GoalList(props: {
   readonly tree: GoalTree;
-  readonly plans: readonly PlanListing[];
+  readonly sections: readonly PlanSection[];
+  readonly editor: OutlineEditor;
   readonly query: string;
+  readonly collapsed: ReadonlySet<string>;
   readonly selected: string | null;
   readonly focused: string | null;
   readonly isOpen: boolean;
+  readonly beacon: boolean;
   readonly onFocus: (goal: string | null) => void;
   readonly onSelect: (goal: string | null) => void;
+  readonly onToggleCollapsed: (goal: string) => void;
+  readonly onRestructure: () => void;
+  readonly onCreate: (plan: string) => void;
 }) {
-  const { tree, plans, query, selected } = props;
+  const { tree, sections, editor, query, selected } = props;
+  const listId = useId();
   const listRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const returnFocusRef = useRef<ActiveEdit | null>(null);
+  const active = editor.active;
   const arcs = useDependencyArcs(
     listRef,
     tree.arcs,
-    props.focused ?? selected,
+    active?.goal ?? props.focused ?? selected,
     props.isOpen,
   );
   const accents = useAppSelector((state) => state.planAccents);
-  const planNames = new Map(plans.map((plan) => [plan.plan, plan.name]));
-  const setFocused = props.onFocus;
-  const setSelected = props.onSelect;
+  const searching = query.trim().length > 0;
+
+  const activeGoal = active?.goal ?? null;
+  const focusedGoalRef = useRef<string | null>(null);
+  const movingRef = useRef(false);
+  const [, setMoveCount] = useState(0);
+
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (input !== null) {
+      if (focusedGoalRef.current !== activeGoal) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      } else if (movingRef.current && document.activeElement !== input) {
+        input.focus();
+      }
+      movingRef.current = false;
+      focusedGoalRef.current = activeGoal;
+      return;
+    }
+    focusedGoalRef.current = null;
+    movingRef.current = false;
+    const target = returnFocusRef.current;
+    if (target !== null) {
+      returnFocusRef.current = null;
+      const list = listRef.current;
+      const row = [
+        ...(list?.querySelectorAll<HTMLElement>("[data-goal]") ?? []),
+      ].find((node) => node.dataset.goal === target.goal);
+      const section = [
+        ...(list?.querySelectorAll<HTMLElement>("[data-plan-section]") ?? []),
+      ].find((node) => node.dataset.planSection === target.plan);
+      const next =
+        row?.querySelector<HTMLButtonElement>(".wt-goal-body") ??
+        section?.querySelector<HTMLButtonElement>(".wt-new-goal");
+      next?.focus();
+    }
+  });
+
+  const perform = (action: OutlineAction) => {
+    const next = editor.perform(action);
+    if (next === null) {
+      returnFocusRef.current = active;
+      return;
+    }
+    movingRef.current = true;
+    setMoveCount((count) => count + 1);
+    props.onRestructure();
+    props.onSelect(next);
+  };
+
+  const keepEditor = (event: MouseEvent) => {
+    if (active !== null) {
+      event.preventDefault();
+    }
+  };
+
+  const renderRow = (row: GoalRow) => {
+    const id = row.goal.goal;
+    const editing = active?.goal === id;
+    const expanded = searching || !props.collapsed.has(id);
+    const glyph = (
+      <span className="wt-goal-state" data-state={row.goal.state}>
+        <Icon name={stateIcon(row.goal.state)} sizePx={14} />
+      </span>
+    );
+    return (
+      <li
+        key={id}
+        className="wt-goal-item"
+        data-sequence={row.followsPrevious}
+        onFocus={() => {
+          props.onFocus(id);
+        }}
+        onBlur={(event) => {
+          const next = event.relatedTarget;
+          if (next instanceof Node && event.currentTarget.contains(next)) {
+            return;
+          }
+          props.onFocus(null);
+          if (!editing) {
+            return;
+          }
+          if (!movingRef.current) {
+            editor.finish();
+          }
+        }}
+      >
+        <div
+          className="wt-goal"
+          data-goal={id}
+          data-plan={row.plan}
+          data-depth={row.depth}
+          data-visibility={row.visibility}
+          data-selected={selected === id || editing}
+        >
+          <IndentGuides depth={row.depth} />
+          {row.hasChildren ? (
+            <button
+              type="button"
+              className="wt-goal-disclosure"
+              aria-label={`${expanded ? "Collapse" : "Expand"} ${row.goal.title}`}
+              aria-expanded={expanded}
+              disabled={searching}
+              onMouseDown={keepEditor}
+              onClick={() => {
+                editor.finish();
+                props.onToggleCollapsed(id);
+              }}
+            >
+              <Icon name="chevron" sizePx={10} />
+            </button>
+          ) : (
+            <span className="wt-goal-disclosure" aria-hidden="true" />
+          )}
+          {editing && active !== null ? (
+            <div className="wt-goal-body">
+              {glyph}
+              <input
+                ref={inputRef}
+                className="wt-goal-input"
+                aria-label="Goal title"
+                placeholder="Goal title"
+                value={active.title}
+                autoComplete="off"
+                enterKeyHint="next"
+                onChange={(event) => {
+                  editor.setTitle(event.target.value);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    returnFocusRef.current = active;
+                    editor.finish();
+                    return;
+                  }
+                  const action = outlineActionFor(event);
+                  if (action !== null) {
+                    event.preventDefault();
+                    perform(action);
+                  }
+                }}
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="wt-goal-body"
+              aria-current={selected === id ? "true" : undefined}
+              onMouseDown={keepEditor}
+              onClick={() => {
+                props.onSelect(id);
+                editor.begin(row);
+              }}
+            >
+              {glyph}
+              <span className="wt-goal-title">
+                {row.goal.title.length === 0
+                  ? "Untitled"
+                  : highlightTitle(row.goal.title, query).map((part) =>
+                      part.highlighted ? (
+                        <mark key={part.start}>{part.text}</mark>
+                      ) : (
+                        <span key={part.start}>{part.text}</span>
+                      ),
+                    )}
+              </span>
+            </button>
+          )}
+        </div>
+        {editing ? (
+          <div className="wt-goal-bar-row">
+            <IndentGuides depth={row.depth} />
+            <GoalMiniBar editor={editor} onAction={perform} />
+          </div>
+        ) : null}
+      </li>
+    );
+  };
 
   return (
     <div className="wt-goal-list" ref={listRef}>
-      <ul>
-        {tree.rows.map((row, index) => {
-          const id = row.goal.goal;
-          const accent =
-            planAccentSelectors.selectById(accents, row.plan)?.accent ??
-            "slate";
-          const previous = tree.rows[index - 1];
-          const startsPlan = plans.length > 1 && previous?.plan !== row.plan;
-          return (
-            <li
-              key={id}
-              className="wt-goal-item"
-              data-sequence={row.followsPrevious}
-              data-plan-start={startsPlan}
-              style={{ paddingLeft: Math.min(row.depth, 6) * 16 }}
+      {sections.map((section, index) => {
+        const plan = section.plan.plan;
+        const accent =
+          planAccentSelectors.selectById(accents, plan)?.accent ?? "slate";
+        const headingId = `${listId}-${String(index)}`;
+        return (
+          <section
+            key={plan}
+            className="wt-plan-section"
+            data-plan-section={plan}
+            aria-labelledby={headingId}
+          >
+            <h3
+              id={headingId}
+              className="wt-plan-section-header"
+              data-visibility={section.visibility}
             >
-              <button
-                type="button"
-                className="wt-goal"
-                data-goal={id}
-                data-plan={row.plan}
-                data-depth={row.depth}
-                data-visibility={row.visibility}
-                aria-pressed={selected === id}
-                aria-description={planNames.get(row.plan)}
-                onFocus={() => {
-                  setFocused(id);
-                }}
-                onBlur={() => {
-                  setFocused(null);
-                }}
-                onClick={() => {
-                  setSelected(selected === id ? null : id);
-                  setFocused(selected === id ? null : id);
-                }}
-              >
+              <span className="wt-plan-section-mark">
                 <span
-                  className="wt-goal-accent"
+                  className="wt-plan-dot"
                   style={{ background: planAccentSolidVar(accent) }}
                 />
-                <span className="wt-goal-state" data-state={row.goal.state}>
-                  <Icon name={stateIcon(row.goal.state)} sizePx={14} />
-                </span>
-                <span className="wt-goal-title">
-                  {highlightTitle(row.goal.title, query).map((part) =>
-                    part.highlighted ? (
-                      <mark key={part.start}>{part.text}</mark>
-                    ) : (
-                      <span key={part.start}>{part.text}</span>
-                    ),
-                  )}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+              </span>
+              <span className="wt-plan-section-name">{section.plan.name}</span>
+            </h3>
+            <ul className="wt-goal-rows">{section.rows.map(renderRow)}</ul>
+            <button
+              type="button"
+              className={
+                props.beacon && index === 0
+                  ? "wt-new-goal wt-beacon"
+                  : "wt-new-goal"
+              }
+              data-visibility={section.visibility}
+              aria-label={`New goal in ${section.plan.name}`}
+              onMouseDown={keepEditor}
+              onClick={() => {
+                props.onCreate(plan);
+              }}
+            >
+              <span className="wt-goal-disclosure" aria-hidden="true" />
+              <span className="wt-goal-state">
+                <Icon name="plus" sizePx={12} />
+              </span>
+              New goal
+            </button>
+          </section>
+        );
+      })}
       <svg className="wt-goal-arcs" aria-hidden="true">
         {arcs.map((arc) => (
           <g key={arc.id} data-block-arc={arc.id}>

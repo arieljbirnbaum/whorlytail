@@ -1,5 +1,12 @@
-import { useId, useState } from "react";
-import { planAccentSolidVar } from "../domain/planAccent.ts";
+import { type CSSProperties, useId, useState } from "react";
+import { match } from "ts-pattern";
+import {
+  type PlanAccentId,
+  planAccentInkVar,
+  planAccentOnFillVar,
+  planAccentSolidVar,
+  planAccentWash,
+} from "../domain/planAccent.ts";
 import { Icon } from "../Icon.tsx";
 import {
   useBeaconPreferences,
@@ -19,6 +26,24 @@ const STATES: readonly {
   { value: "dim", label: "Dim" },
   { value: "hide", label: "Hide" },
 ];
+
+function activeStyle(
+  accent: PlanAccentId,
+  visibility: PlanVisibility,
+): CSSProperties {
+  return match(visibility)
+    .returnType<CSSProperties>()
+    .with("show", () => ({
+      background: planAccentSolidVar(accent),
+      color: planAccentOnFillVar(accent),
+    }))
+    .with("dim", () => ({
+      background: planAccentWash(accent),
+      color: planAccentInkVar(accent),
+    }))
+    .with("hide", () => ({}))
+    .exhaustive();
+}
 
 export function PlansMenu() {
   const menuId = useId();
@@ -99,6 +124,11 @@ export function PlansMenu() {
                       type="button"
                       data-state={state.value}
                       aria-pressed={visibility === state.value}
+                      style={
+                        visibility === state.value
+                          ? activeStyle(accent, state.value)
+                          : undefined
+                      }
                       onClick={() => {
                         setVisibility(plan.plan, state.value);
                       }}

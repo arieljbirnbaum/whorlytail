@@ -2,7 +2,11 @@ import type { Page } from "@playwright/test";
 import { SEED } from "../../src/preview/seed.ts";
 import { expect, test } from "../browser.ts";
 import { PREVIEW_PATH } from "./builds.ts";
-import { DESKTOP_CALENDAR_WIDTH } from "./calendar-geometry.ts";
+import {
+  boxOf,
+  DESKTOP_CALENDAR_WIDTH,
+  referenceY,
+} from "./calendar-geometry.ts";
 
 function cardLods(page: Page): Promise<(string | undefined)[]> {
   return page
@@ -167,18 +171,49 @@ test("the now line paints above cards and below headers", async ({ page }) => {
   await page.goto(PREVIEW_PATH);
   await expect(page.locator(".wt-now-line")).toHaveAttribute("points", /\d/);
   const layers = await page.evaluate(() =>
-    [".wt-cycle-overlay", ".wt-now-overlay", ".wt-track-headers"].map(
-      (selector) => {
-        const node = document.querySelector(selector);
-        return node === null ? "" : getComputedStyle(node).zIndex;
-      },
-    ),
+    [
+      ".wt-cycle-overlay",
+      ".wt-crosshair",
+      ".wt-now-overlay",
+      ".wt-track-headers",
+    ].map((selector) => {
+      const node = document.querySelector(selector);
+      return node === null ? "" : getComputedStyle(node).zIndex;
+    }),
   );
-  expect(layers).toEqual(["3", "4", "5"]);
+  expect(layers).toEqual(["3", "4", "5", "6"]);
   await expect(page.locator(".wt-now-overlay")).toHaveCSS(
     "pointer-events",
     "none",
   );
+  await expect(page.locator(".wt-now-overlay")).toHaveCSS("opacity", "1");
+});
+
+test("a translucent crosshair marks the viewed time over the cards", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_CALENDAR_WIDTH, height: 900 });
+  await page.goto(PREVIEW_PATH);
+  const crosshair = page.locator(".wt-crosshair");
+  const line = page.locator(".wt-crosshair-line");
+  await expect(line).toHaveAttribute("y1", /\d/);
+  await expect(crosshair).toHaveCSS("opacity", "0.22");
+  await expect(crosshair).toHaveCSS("pointer-events", "none");
+  await page.mouse.move(1_000, 600);
+  await page.mouse.wheel(0, 120);
+  await expect(page.locator(".wt-viewed-pill")).toBeVisible();
+  const host = await boxOf(page.locator(".wt-calendar"));
+  const y = host.y + Number(await line.getAttribute("y1"));
+  expect(y).toBeCloseTo(await referenceY(page), 0);
+  const left = await boxOf(page.locator('.wt-crosshair-jaw[data-side="left"]'));
+  const right = await boxOf(
+    page.locator('.wt-crosshair-jaw[data-side="right"]'),
+  );
+  expect(left.centerY).toBeCloseTo(y, 0);
+  expect(right.centerY).toBeCloseTo(y, 0);
+  expect(right.x).toBeGreaterThan(left.right);
+  await page.locator(".wt-now-hud").click();
+  await expect(crosshair).toBeHidden();
 });
 
 test("dragging from a card pans the calendar", async ({ page }) => {

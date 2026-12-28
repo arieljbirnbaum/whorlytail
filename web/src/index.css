@@ -12,6 +12,10 @@ body,
   font-family: var(--wt-font-body);
 }
 
+:root {
+  --wt-grid-step: 16px;
+}
+
 .wt-app {
   position: relative;
   height: 100%;
@@ -108,10 +112,11 @@ body,
 .wt-calendar {
   --wt-layer-canvas: 1;
   --wt-layer-cards: 3;
-  --wt-layer-now-line: 4;
-  --wt-layer-headers: 5;
-  --wt-layer-caliper: 6;
-  --wt-layer-now-pill: 7;
+  --wt-layer-crosshair: 4;
+  --wt-layer-now-line: 5;
+  --wt-layer-headers: 6;
+  --wt-layer-caliper: 7;
+  --wt-layer-now-pill: 8;
   position: relative;
   isolation: isolate;
   flex: 1 1 auto;
@@ -124,6 +129,7 @@ body,
 
 .wt-calendar-canvas,
 .wt-cycle-overlay,
+.wt-crosshair,
 .wt-now-overlay,
 .wt-track-headers {
   position: absolute;
@@ -169,6 +175,29 @@ body,
   position: absolute;
   inset: 0 auto 0 0;
   width: 4px;
+}
+
+.wt-crosshair {
+  z-index: var(--wt-layer-crosshair);
+  width: 100%;
+  height: 100%;
+  color: var(--wt-ink);
+  opacity: 0.22;
+  pointer-events: none;
+}
+
+.wt-crosshair[data-latch="latched"] {
+  visibility: hidden;
+}
+
+.wt-crosshair-line {
+  stroke: currentColor;
+  stroke-width: 1.5px;
+}
+
+.wt-calendar[data-empty="true"]
+  :is(.wt-crosshair, .wt-now-overlay, .wt-caliper, .wt-now-hud) {
+  display: none;
 }
 
 .wt-now-overlay {

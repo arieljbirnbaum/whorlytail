@@ -383,14 +383,6 @@ export function labelShapes(): readonly LabelShape[] {
 
 const CLOCK_PIXELS_PER_DAY = 120;
 
-export function formatNowClock(nowMs: number): string {
-  return `Now · ${clockLabel(new Date(nowMs))}`;
-}
-
-export function formatViewedClock(viewedMs: number, nowMs: number): string {
-  return formatViewed(viewedMs, nowMs, CLOCK_PIXELS_PER_DAY);
-}
-
 /** Says only as much as the track under the pill can resolve. */
 function formatInstant(timeMs: number, pixelsPerDay: number): string {
   const date = new Date(timeMs);

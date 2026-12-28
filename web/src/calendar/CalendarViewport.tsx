@@ -5,6 +5,7 @@ import { planAccentSolidVar } from "../domain/planAccent.ts";
 import { scaleLabel } from "../domain/scale.ts";
 import { instantMs } from "../domain/time.ts";
 import type { Goal, PlanAccentAssignment } from "../domain/types.ts";
+import { iconHref } from "../Icon.tsx";
 import { subscribeToTheme } from "../preferences/theme.ts";
 import { usePlanPreferences } from "../preferences/ViewPreferences.tsx";
 import { buildScaleLayout } from "../projection/layout.ts";
@@ -22,6 +23,8 @@ import { NowArrow } from "./NowArrow.tsx";
 import { TICK_FONTS, widestTickPill } from "./paintCalendar.ts";
 import {
   type CanvasBuffer,
+  CROSSHAIR_JAW_HEIGHT_PX,
+  CROSSHAIR_JAW_WIDTH_PX,
   paintScene,
   requireContext,
   type SceneModel,
@@ -68,6 +71,10 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const nowHaloRef = useRef<SVGPolylineElement | null>(null);
   const nowLineRef = useRef<SVGPolylineElement | null>(null);
+  const crosshairRef = useRef<SVGSVGElement | null>(null);
+  const crosshairLineRef = useRef<SVGLineElement | null>(null);
+  const leftJawRef = useRef<SVGUseElement | null>(null);
+  const rightJawRef = useRef<SVGUseElement | null>(null);
   const nowHudRef = useRef<HTMLButtonElement | null>(null);
   const nowLabelRef = useRef<HTMLSpanElement | null>(null);
   const caliperRef = useRef<HTMLDivElement | null>(null);
@@ -174,6 +181,10 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
     const canvas = canvasRef.current;
     const nowHalo = nowHaloRef.current;
     const nowLine = nowLineRef.current;
+    const crosshair = crosshairRef.current;
+    const crosshairLine = crosshairLineRef.current;
+    const leftJaw = leftJawRef.current;
+    const rightJaw = rightJawRef.current;
     const nowHud = nowHudRef.current;
     const nowLabel = nowLabelRef.current;
     const caliper = caliperRef.current;
@@ -185,6 +196,10 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
       canvas === null ||
       nowHalo === null ||
       nowLine === null ||
+      crosshair === null ||
+      crosshairLine === null ||
+      leftJaw === null ||
+      rightJaw === null ||
       nowHud === null ||
       nowLabel === null ||
       caliper === null ||
@@ -196,6 +211,7 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
     }
 
     let widestPillPx = widestTickPill(requireContext(canvas));
+    let caliperWidth = caliper.offsetWidth;
     const paint = () => {
       const colors = readCalendarColors(host);
       if (colors === null) {
@@ -204,6 +220,13 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
       const sceneNodes: SceneNodes = {
         canvas,
         nowLines: [nowHalo, nowLine],
+        crosshair: {
+          overlay: crosshair,
+          line: crosshairLine,
+          leftJaw,
+          rightJaw,
+          caliperWidth: () => caliperWidth,
+        },
         nowPill: nowHud,
         nowLabel,
         caliper,
@@ -245,6 +268,11 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
     });
     observer.observe(host);
     observer.observe(headerStrip);
+    const caliperObserver = new ResizeObserver(() => {
+      caliperWidth = caliper.offsetWidth;
+      paint();
+    });
+    caliperObserver.observe(caliper);
 
     // Canvas text painted before the web font arrives keeps the fallback face.
     // WebKit can settle `ready` before it requests a face only canvas uses, and
@@ -326,6 +354,7 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
       unsubscribeFromLatch();
       camera.dispose();
       observer.disconnect();
+      caliperObserver.disconnect();
       window.clearInterval(clock);
       document.fonts.removeEventListener("loadingdone", repaintWithFonts);
       host.removeEventListener("pointerdown", onPointerDown);
@@ -384,7 +413,11 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
   }, [goalsById, schedule]);
 
   return (
-    <div className="wt-calendar" ref={hostRef}>
+    <div
+      className="wt-calendar"
+      ref={hostRef}
+      data-empty={layout.bands.length === 0}
+    >
       <canvas className="wt-calendar-canvas" ref={canvasRef} />
       <div className="wt-cycle-overlay" ref={overlayRef}>
         {model.cycles.map((cycle) => {
@@ -437,6 +470,25 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
           );
         })}
       </div>
+      <svg className="wt-crosshair" ref={crosshairRef} aria-hidden="true">
+        <line className="wt-crosshair-line" ref={crosshairLineRef} />
+        <use
+          className="wt-crosshair-jaw"
+          data-side="left"
+          ref={leftJawRef}
+          href={iconHref("caliper-jaw")}
+          width={CROSSHAIR_JAW_WIDTH_PX}
+          height={CROSSHAIR_JAW_HEIGHT_PX}
+        />
+        <use
+          className="wt-crosshair-jaw"
+          data-side="right"
+          ref={rightJawRef}
+          href={iconHref("caliper-jaw")}
+          width={CROSSHAIR_JAW_WIDTH_PX}
+          height={CROSSHAIR_JAW_HEIGHT_PX}
+        />
+      </svg>
       <svg className="wt-now-overlay" aria-hidden="true">
         <polyline className="wt-now-halo" ref={nowHaloRef} />
         <polyline className="wt-now-line" ref={nowLineRef} />

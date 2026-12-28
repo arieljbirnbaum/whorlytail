@@ -18,8 +18,8 @@ The open-plan surface is a **hybrid**:
 
 | Layer | Owns |
 | --- | --- |
-| **Canvas2D** | Spatial calendar ground, track surfaces, per-track tick rails and gridlines, and the viewed-time isochrone |
-| **DOM / SVG** | Virtualized GPU-translated cycle cards, the `Now` polyline above them, opaque sticky track headers, Now pill, `t₀` pill and caliper jaws, shell chrome, Focus band list chrome, **goal depth editor**, Review forms, account / plan list, a11y text entry |
+| **Canvas2D** | Spatial calendar ground, track surfaces, per-track tick rails and gridlines |
+| **DOM / SVG** | Virtualized GPU-translated cycle cards, the `t₀` crosshair and the `Now` polyline above them, opaque sticky track headers, Now pill, `t₀` pill and caliper jaws, shell chrome, Focus band list chrome, **goal depth editor**, Review forms, account / plan list, a11y text entry |
 
 **React + TypeScript + Vite** is the app composition root. **Redux Toolkit** holds
 normalized slices for plans, tracks, cycles, goals, schedule, and dependency edges.
@@ -42,7 +42,7 @@ Gutters interpolate `1 / s` linearly between their two tracks, which keeps the p
 mapping continuous and makes every isochrone an exact polyline: flat across each track,
 straight across each gutter, and flat out to the viewport edges.
 
-**Layers**, bottom to top: canvas, cycle cards, `Now` polyline (non-interactive, with a light
+**Layers**, bottom to top: canvas, cycle cards, `t₀` crosshair (non-interactive), `Now` polyline (non-interactive, with a light
 halo), sticky track headers, `t₀` pill with its caliper jaws (non-interactive), `Now` pill.
 
 **Tick rail.** Every track reserves a rail on its left edge (44px, or 38px below a 640px
@@ -235,6 +235,10 @@ default build never shows sample plans.
 The Backlog tray shares the calendar camera. Tray ↔ cell drag stays one gesture pipeline.
 Focus open hides / occludes that layer; it does not tear down a parallel world.
 Topology labels and add-goal may still use small DOM overlays when text entry needs them.
+
+Outliner edits are built in `domain/goalOutline.ts` and sent through `WorkspaceRepository`.
+`backlog/useOutlineEditor.ts` shows a new goal and any edit still being stored on top of the
+Redux rows, so the next keystroke acts on the outline the user sees.
 
 **Rejected for alpha:**
 

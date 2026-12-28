@@ -176,6 +176,31 @@ function goalRow(page: Page, title: string): Locator {
   return tray(page).locator("[data-goal]").filter({ hasText: title });
 }
 
+function goalById(page: Page, id: string): Locator {
+  return tray(page).locator(`[data-goal="${id}"]`);
+}
+
+function titleInput(page: Page): Locator {
+  return tray(page).getByRole("textbox", { name: "Goal title" });
+}
+
+function newGoal(page: Page, plan: string): Locator {
+  return tray(page).getByRole("button", { name: `New goal in ${plan}` });
+}
+
+async function editGoal(page: Page, title: string): Promise<Locator> {
+  await goalRow(page, title).locator(".wt-goal-body").click();
+  const input = titleInput(page);
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(title);
+  return input;
+}
+
+async function finishEditing(page: Page): Promise<void> {
+  await titleInput(page).press("Escape");
+  await expect(titleInput(page)).toHaveCount(0);
+}
+
 function header(page: Page, trackId: string): Locator {
   return page.locator(`[data-track-header="${trackId}"]`);
 }
@@ -294,6 +319,9 @@ test("hiding every plan lights the Plans beacon", async ({ page }) => {
   );
   await expect(tray(page).getByText("All plans hidden")).toBeVisible();
   await expect(page.locator("[data-track-header]")).toHaveCount(0);
+  await expect(page.locator(".wt-now-hud")).toBeHidden();
+  await expect(page.locator(".wt-caliper")).toBeHidden();
+  await expect(page.locator(".wt-crosshair")).toBeHidden();
   await expect(trigger).toHaveClass(/wt-beacon/);
   await expect(trigger).toHaveCSS("animation-name", "wt-beacon-pulse");
 
@@ -308,6 +336,8 @@ test("hiding every plan lights the Plans beacon", async ({ page }) => {
   await setVisibility(page, "Garden", "Show");
   await expect(header(page, TRACKS.gardenMonth)).toBeVisible();
   await expect(page.locator(".wt-calendar-hidden")).toHaveCount(0);
+  await expect(page.locator(".wt-now-hud")).toBeVisible();
+  await expect(page.locator(".wt-now-pill")).toHaveText(/^Now · /);
 });
 
 test("the account menu switches and persists all three themes", async ({
@@ -387,7 +417,7 @@ test("dependency arcs appear only for a focused or selected goal", async ({
       .filter({ has: page.locator(`[data-goal="${GOALS.second}"]`) }),
   ).toHaveAttribute("data-sequence", "true");
 
-  await goalRow(page, "Publish update").focus();
+  await goalRow(page, "Publish update").getByRole("button").focus();
   await expect(arcs).toHaveCount(1);
   await expect(arcs).toHaveAttribute(
     "data-block-arc",
@@ -400,11 +430,11 @@ test("dependency arcs appear only for a focused or selected goal", async ({
   await expect(arcs).toHaveCount(0);
 
   await goalRow(page, "Draft release").click();
+  await expect(titleInput(page)).toBeFocused();
   await tray(page).getByRole("searchbox").focus();
   await expect(arcs).toHaveCount(1);
 
-  await goalRow(page, "Draft release").click();
-  await tray(page).getByRole("searchbox").focus();
+  await page.keyboard.press("Escape");
   await expect(arcs).toHaveCount(0);
 });
 
@@ -521,49 +551,39 @@ test("tablet and mobile drawers manage focus and dismiss", async ({ page }) => {
   }
 });
 
-async function createGoal(
-  page: Page,
-  action: "Add top-level goal" | "Add subgoal" | "Add next in sequence",
-  title: string,
-): Promise<void> {
-  await tray(page)
-    .getByRole("button", { name: "Add goal", exact: true })
-    .click();
-  const menu = page.getByRole("dialog", { name: "Add goal" });
-  await menu.getByRole("button", { name: action, exact: true }).click();
-  const input = menu.getByRole("textbox", { name: "Goal title" });
-  await expect(input).toBeFocused();
-  await input.fill(title);
-  await input.press("Enter");
-  await expect(menu).toBeHidden();
-  await expect(goalRow(page, title)).toBeVisible();
-}
-
-test("created top-level goals, subgoals, and sequence goals survive reload", async ({
+test("the outliner creates, sequences, nests, and renames goals on the server", async ({
   page,
   baseURL,
 }) => {
   const origin = originOf(baseURL);
   await openApp(page);
+  const input = titleInput(page);
 
-  await tray(page)
-    .getByRole("button", { name: "Add goal", exact: true })
-    .click();
-  const menu = page.getByRole("dialog", { name: "Add goal" });
-  await expect(
-    menu.getByRole("button", { name: "Add subgoal", exact: true }),
-  ).toBeDisabled();
-  await menu.getByRole("button", { name: "Add top-level goal" }).click();
-  await menu.getByRole("combobox", { name: "Plan" }).selectOption(GARDEN);
-  await menu
-    .getByRole("textbox", { name: "Goal title" })
-    .fill("Plant tomatoes");
-  await menu.getByRole("button", { name: "Create goal" }).click();
-  await expect(goalRow(page, "Plant tomatoes")).toBeVisible();
+  await newGoal(page, "Garden").click();
+  await expect(input).toBeFocused();
+  await input.fill("Plant tomatoes");
+  await input.press("Enter");
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
+  await input.fill("Buy tomato seeds");
+  await input.press("Tab");
+  const editing = tray(page)
+    .locator("[data-goal]")
+    .filter({ has: page.getByRole("textbox", { name: "Goal title" }) });
+  await expect(editing).toHaveAttribute("data-depth", "1");
+  await expect(input).toBeFocused();
+  await finishEditing(page);
 
-  await createGoal(page, "Add subgoal", "Buy tomato seeds");
-  await goalRow(page, "Plant tomatoes").click();
-  await createGoal(page, "Add next in sequence", "Pick tomatoes");
+  await editGoal(page, "Plant tomatoes");
+  await input.press("Enter");
+  await expect(input).toHaveValue("");
+  await input.fill("Pick tomatoes");
+  await finishEditing(page);
+
+  await editGoal(page, "Water the garden");
+  await input.fill("Water the beds");
+  await tray(page).getByRole("searchbox").focus();
+  await expect(goalRow(page, "Water the beds")).toBeVisible();
 
   await expect
     .poll(async () => {
@@ -574,19 +594,22 @@ test("created top-level goals, subgoals, and sequence goals survive reload", asy
       "Buy tomato seeds",
       "Pick tomatoes",
       "Plant tomatoes",
-      "Water the garden",
+      "Water the beds",
     ]);
 
   const { result } = await snapshot(page, origin, GARDEN);
   const idOf = (title: string) =>
     result.goals.find((entry) => entry.title === title)?.goal;
-  expect(result.parents).toContainEqual({
-    child: idOf("Buy tomato seeds"),
-    parent: idOf("Plant tomatoes"),
-  });
+  expect(result.parents).toEqual([
+    { child: idOf("Buy tomato seeds"), parent: idOf("Plant tomatoes") },
+  ]);
   expect(result.blocks).toContainEqual({
     blocker: idOf("Plant tomatoes"),
     blocked: idOf("Pick tomatoes"),
+  });
+  expect(result.blocks).not.toContainEqual({
+    blocker: idOf("Plant tomatoes"),
+    blocked: idOf("Buy tomato seeds"),
   });
 
   await page.reload();
@@ -604,6 +627,40 @@ test("created top-level goals, subgoals, and sequence goals survive reload", asy
   );
 });
 
+test("indent and outdent rewrite nesting and edges atomically", async ({
+  page,
+  baseURL,
+}) => {
+  const origin = originOf(baseURL);
+  await openApp(page);
+  const input = await editGoal(page, "Review release");
+  await input.press("Tab");
+  await expect(goalById(page, GOALS.second)).toHaveAttribute("data-depth", "1");
+  await expect(goalById(page, GOALS.child)).toHaveAttribute("data-depth", "2");
+  await expect(input).toBeFocused();
+  await expect
+    .poll(async () => (await snapshot(page, origin, STUDIO)).result.parents)
+    .toContainEqual({ child: GOALS.second, parent: GOALS.first });
+  const nested = (await snapshot(page, origin, STUDIO)).result;
+  expect(nested.blocks).not.toContainEqual({
+    blocker: GOALS.first,
+    blocked: GOALS.second,
+  });
+
+  await editGoal(page, "Check release notes");
+  await input.press("Shift+Tab");
+  await expect(goalById(page, GOALS.child)).toHaveAttribute("data-depth", "1");
+  await expect
+    .poll(async () => (await snapshot(page, origin, STUDIO)).result.parents)
+    .toContainEqual({ child: GOALS.child, parent: GOALS.first });
+  await expect(input).toBeFocused();
+  await input.press("Shift+Tab");
+  await expect(goalById(page, GOALS.child)).toHaveAttribute("data-depth", "0");
+  await expect
+    .poll(async () => (await snapshot(page, origin, STUDIO)).result.parents)
+    .toEqual([{ child: GOALS.second, parent: GOALS.first }]);
+});
+
 test("a goal created offline reaches the server when the connection returns", async ({
   page,
   baseURL,
@@ -612,7 +669,10 @@ test("a goal created offline reaches the server when the connection returns", as
   await openApp(page);
   const api = /\/(query|rpc)$/;
   await page.route(api, (route) => route.abort());
-  await createGoal(page, "Add top-level goal", "Offline goal");
+  await newGoal(page, "Studio").click();
+  await titleInput(page).fill("Offline goal");
+  await finishEditing(page);
+  await expect(goalRow(page, "Offline goal")).toBeVisible();
   await expect(page.locator(".wt-sync-pill")).toContainText("Offline");
 
   await page.reload();
@@ -635,7 +695,7 @@ test("a goal created offline reaches the server when the connection returns", as
     .toContain("Offline goal");
 });
 
-test("an empty backlog lights the add button until it is used", async ({
+test("an empty backlog lights the new goal row until it is used", async ({
   page,
   baseURL,
 }) => {
@@ -658,7 +718,7 @@ test("an empty backlog lights the add button until it is used", async ({
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/app/");
   await expect(tray(page).getByText("No goals yet")).toBeVisible();
-  const add = tray(page).getByRole("button", { name: "Add goal", exact: true });
+  const add = newGoal(page, "Studio");
   await expect(add).toHaveClass(/wt-beacon/);
   await expect(add).toHaveCSS("animation-name", "wt-beacon-pulse");
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -667,7 +727,8 @@ test("an empty backlog lights the add button until it is used", async ({
 
   await add.click();
   await expect(add).not.toHaveClass(/wt-beacon/);
-  await page.keyboard.press("Escape");
+  await expect(titleInput(page)).toBeFocused();
+  await finishEditing(page);
   await page.reload();
   await expect(tray(page).getByText("No goals yet")).toBeVisible();
   await expect(add).not.toHaveClass(/wt-beacon/);
