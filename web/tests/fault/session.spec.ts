@@ -300,6 +300,20 @@ test("choosing a time zone needs Enter or a click", async ({ page }) => {
   await timeZone.fill("tokyo");
   await options.first().click();
   await expect(timeZone).toHaveValue("Asia/Tokyo (UTC+9)");
+
+  await timeZone.click();
+  await expect(timeZone).toHaveValue("");
+  await expect(options.first()).toHaveText("Africa/Abidjan (UTC)");
+  await timeZone.pressSequentially("paris");
+  await expect(options).toHaveCount(1);
+  await timeZone.press("Enter");
+  await expect(timeZone).toHaveValue(/^Europe\/Paris \(UTC\+[12]\)$/);
+
+  await field(page, "Invite code").focus();
+  await timeZone.focus();
+  await timeZone.pressSequentially("berlin");
+  await expect(options).toHaveCount(1);
+  await expect(timeZone).toHaveValue("berlin");
 });
 
 test("signing out with unsent edits asks first", async ({ page }) => {

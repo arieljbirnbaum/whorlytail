@@ -23,8 +23,12 @@ function TimeZoneCombobox(
   const [timeZones] = useState(() => availableTimeZones(props.ownZone));
   const [search, setSearch] = useState("");
   const matches = matchingTimeZones(timeZones, search);
-  const { InputChange, InputKeyDownEnter, ItemClick } =
-    useCombobox.stateChangeTypes;
+  const {
+    ControlledPropUpdatedSelectedItem,
+    InputChange,
+    InputKeyDownEnter,
+    ItemClick,
+  } = useCombobox.stateChangeTypes;
   const combobox = useCombobox<string>({
     items: [...matches],
     itemToString: (timeZone) => timeZone ?? "",
@@ -33,7 +37,10 @@ function TimeZoneCombobox(
     selectedItem: value,
     // Only Enter and a click choose. Anything else that closes the list keeps the zone.
     stateReducer: (state, { type, changes }) => {
-      if (type === InputKeyDownEnter && matches.length === 0) {
+      if (
+        type === ControlledPropUpdatedSelectedItem ||
+        (type === InputKeyDownEnter && matches.length === 0)
+      ) {
         return state;
       }
       return {
