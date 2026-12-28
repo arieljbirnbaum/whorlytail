@@ -38,9 +38,16 @@ const preview =
     : null;
 
 /** A one-time token has no place in the address bar or the history. */
-const { pathname, search } = window.location;
+const { pathname, search, hash } = window.location;
 const accountLink = accountLinkOf(search);
-window.history.replaceState(null, "", pathname + linkSearch(search, null));
+const query = new URLSearchParams(search);
+if (query.has("verify") || query.has("reset")) {
+  window.history.replaceState(
+    window.history.state,
+    "",
+    pathname + linkSearch(search, null) + hash,
+  );
+}
 
 const { transport, serverName } =
   preview?.connection ??

@@ -273,6 +273,39 @@ describe("signing out with edits that nobody agreed to lose", () => {
     expect(await tab.accounts.signOut(1)).toEqual({ kind: "signedOut" });
     expect(await storedRows(world)).toEqual([]);
   });
+
+  test("keeps a new edit that replaced a conflict during log-out", async () => {
+    const world = createWorld("ada");
+    const tab = await open(world);
+    const other = await open(world);
+    world.server.editElsewhere("ada", SEED.plans.studio, retitle("Theirs"));
+    tab.emit("offline");
+    await rename(tab, "Mine");
+    tab.emit("online");
+    await settled(tab);
+    const [conflict] = tab.sync().conflicts;
+    expect(conflict).toBeDefined();
+
+    let release = (): void => {};
+    world.lock = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const signingOut = tab.accounts.signOut(1);
+    await other.repository.resolveConflict(conflict?.id ?? "", "server");
+    world.interfere = (request) => ("plan" in request ? UNREACHABLE : null);
+    await rename(other, "New edit");
+    release();
+
+    expect(await signingOut).toEqual({ kind: "unsentEdits" });
+    expect(world.server.state().session).toBe("ada");
+    await settled(tab);
+    expect(tab.sync()).toMatchObject({
+      account: { kind: "present", username: "ada" },
+      pendingCount: 1,
+      conflicts: [],
+    });
+    expect(tab.title(GOAL)).toBe("New edit");
+  });
 });
 
 /** Another client that shares the session cookie, but not the storage. */
@@ -338,6 +371,38 @@ describe("other tabs", () => {
       pendingCount: 0,
     });
     expect(JSON.stringify(world.exchanges)).not.toContain("Ada's");
+  });
+
+  test("never resolve a conflict of the account that another tab changed to", async () => {
+    const world = createWorld("ada");
+    const stale = await open(world);
+    world.server.editElsewhere("ada", SEED.plans.studio, retitle("Theirs"));
+    stale.emit("offline");
+    await rename(stale, "Mine");
+    stale.emit("online");
+    await settled(stale);
+    const [conflict] = stale.sync().conflicts;
+    expect(conflict).toBeDefined();
+
+    const other = await open(world);
+    await other.accounts.signOut(1);
+    await other.accounts.signUp(NEWCOMER, EMAIL);
+    await settled(other);
+
+    // The same conflict identifier in the new account's storage.
+    const database = await openDB(world.databaseName);
+    await database.put("conflicts", {
+      id: conflict?.id ?? "",
+      parkedAtMs: 0,
+      changes: [],
+      rows: [],
+    });
+    database.close();
+
+    await stale.repository.resolveConflict(conflict?.id ?? "", "server");
+    const reopened = await openDB(world.databaseName);
+    expect(await reopened.count("conflicts")).toBe(1);
+    reopened.close();
   });
 
   test("never sign out the account that another tab changed to", async () => {

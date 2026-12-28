@@ -354,3 +354,28 @@ test("the sign-up form fits a small phone", async ({ page }) => {
   );
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test("loading the page keeps the fragment and history state", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.history.replaceState({ restored: true }, "");
+  });
+  await page.goto(`${PREVIEW_PATH}?debug=sync#calendar`);
+  await expect(tracks(page)).toHaveCount(5);
+  expect(new URL(page.url()).hash).toBe("#calendar");
+  expect(await page.evaluate(() => window.history.state)).toEqual({
+    restored: true,
+  });
+
+  await page.goto(
+    `${PREVIEW_PATH}?debug=sync&verify=unknown&reset=unknown#calendar`,
+  );
+  await expect(tracks(page)).toHaveCount(5);
+  const url = new URL(page.url());
+  expect(url.search).toBe("?debug=sync");
+  expect(url.hash).toBe("#calendar");
+  expect(await page.evaluate(() => window.history.state)).toEqual({
+    restored: true,
+  });
+});

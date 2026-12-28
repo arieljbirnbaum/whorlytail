@@ -807,8 +807,22 @@ export function createWorkspaceRepository(
     discardableEditCount: number,
     logOut: AccountRequest,
   ): Promise<SignOutOutcome> => {
+    const confirmed = replica;
+    const confirmedEdits = new Set(
+      confirmed.outbox.map((entry) => entry.idempotencyKey),
+    );
+    const confirmedConflicts = new Set(
+      confirmed.conflicts.map((conflict) => conflict.id),
+    );
     const isDisposable = (current: Replica): boolean =>
-      unsentEditCount(current) <= discardableEditCount;
+      unsentEditCount(current) <= discardableEditCount &&
+      current.outbox.every((entry) =>
+        confirmedEdits.has(entry.idempotencyKey),
+      ) &&
+      current.conflicts.every((conflict) =>
+        confirmedConflicts.has(conflict.id),
+      ) &&
+      current.unreadableEditCount <= confirmed.unreadableEditCount;
     const username = presentUsername();
     return withAccountLocked<SignOutOutcome>(async () => {
       if (replica.account !== null && replica.account.username !== username) {
@@ -884,10 +898,13 @@ export function createWorkspaceRepository(
           : { kind: "otherAccountPresent" },
       ),
     closeSession,
-    resolveConflict: (id, choice) =>
-      commitEdit((current) => {
+    resolveConflict: (id, choice) => {
+      const author = presentUsername();
+      return commitEdit((current) => {
         const conflict = current.conflicts.find((other) => other.id === id);
-        return conflict === undefined
+        return conflict === undefined ||
+          current.account === null ||
+          current.account.username !== author
           ? []
           : [
               { kind: "unpark", id },
@@ -895,7 +912,8 @@ export function createWorkspaceRepository(
                 ? enqueueAll(conflict.changes, current)
                 : []),
             ];
-      }),
+      });
+    },
     dismissRejection: () => {
       lastRejection = null;
       publishSync();
