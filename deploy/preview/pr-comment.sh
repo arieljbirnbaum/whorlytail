@@ -30,7 +30,7 @@ if [[ ! $pr_number =~ ^[1-9][0-9]*$ ]]; then
 fi
 
 if [ "$state" = "removed" ]; then
-  body="$marker"$'\n'"The preview of this pull request was removed when it closed."
+  body="$marker"$'\n'"This pull request is closed, so its preview is removed."
 else
   commit=$4
   origin=$5

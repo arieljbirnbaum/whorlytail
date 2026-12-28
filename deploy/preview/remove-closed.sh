@@ -12,12 +12,21 @@ fi
 repository=$1
 here=$(dirname "$0")
 
-tags=$("$here/dokploy-preview.sh" tags)
-for tag in $tags; do
-  number=${tag#pr-}
-  state=$(gh api "repos/$repository/pulls/$number" --jq .state)
+# The comment comes first: once the preview is gone, a later run would not find its tag to retry.
+remove_if_closed() {
+  local tag=$1 number=${1#pr-} state
+  state=$(gh api "repos/$repository/pulls/$number" --jq .state) || return
   if [ "$state" = "closed" ]; then
-    "$here/dokploy-preview.sh" remove "$tag"
-    "$here/pr-comment.sh" removed "$repository" "$number"
+    "$here/pr-comment.sh" removed "$repository" "$number" && "$here/dokploy-preview.sh" remove "$tag"
   fi
+}
+
+tags=$("$here/dokploy-preview.sh" tags)
+failed=()
+for tag in $tags; do
+  remove_if_closed "$tag" || failed+=("$tag")
 done
+if [ "${#failed[@]}" -ne 0 ]; then
+  echo "remove-closed.sh: failed for ${failed[*]}" >&2
+  exit 1
+fi

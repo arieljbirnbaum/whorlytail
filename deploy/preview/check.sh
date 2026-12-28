@@ -86,8 +86,11 @@ mkdir "$work/bin"
 cat > "$work/bin/gh" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
-  *POST*|*PATCH*) printf '%s\n' "\$*" > "$work/comment-call"; cat > "$work/comment.json" ;;
+  *POST*|*PATCH*)
+    [ ! -e "$work/refuse-comments" ] || exit 1
+    printf '%s\n' "\$*" > "$work/comment-call"; cat > "$work/comment.json" ;;
   *pulls/2*) echo open ;;
+  *pulls/404*) exit 1 ;;
   *pulls/*) echo closed ;;
   *) cat "$work/comments.json" ;;
 esac
@@ -182,6 +185,14 @@ must_fail "remove-closed without a repository" with_dokploy deploy/preview/remov
 with_dokploy deploy/preview/remove-closed.sh arieljbirnbaum/whorlytail > "$work/removed"
 grep -Fqx 'removed preview one of pr-1' "$work/removed"
 must_fail "removing the preview of an open pull request" grep -q 'preview two' "$work/removed"
+echo '[{"previewDeploymentId":"lost","imageTag":"pr-404"},{"previewDeploymentId":"one","imageTag":"pr-1"}]' > "$work/previewDeployment.all.json"
+must_fail "a failed lookup" with_dokploy deploy/preview/remove-closed.sh arieljbirnbaum/whorlytail > "$work/removed" 2> "$work/refusal"
+grep -Fqx 'removed preview one of pr-1' "$work/removed"
+grep -Fqx 'remove-closed.sh: failed for pr-404' "$work/refusal"
+touch "$work/refuse-comments"
+must_fail "a failed comment" with_dokploy deploy/preview/remove-closed.sh arieljbirnbaum/whorlytail > "$work/removed" 2> "$work/refusal"
+must_fail "removing a preview whose comment still links to it" grep -q '^removed preview' "$work/removed"
+rm "$work/refuse-comments"
 
 # A secret on a command line would be visible to every process of the machine.
 must_fail "a secret in a curl argument" grep -E 'key-value|id-value|secret-value' "$work/requests"

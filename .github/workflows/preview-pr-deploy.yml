@@ -11,11 +11,6 @@ on:
 permissions:
   contents: read
 
-# Shared with Remove pull request preview, so the two never overlap for one branch.
-concurrency:
-  group: preview-deploy-${{ github.event.workflow_run.head_branch }}
-  cancel-in-progress: false
-
 jobs:
   deploy:
     name: deploy preview
@@ -26,6 +21,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: preview
+    # Shared with Remove pull request preview. Cleanup covers every pull request, so no deploy may
+    # overlap with it.
+    concurrency:
+      group: dokploy-previews
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       actions: read
@@ -47,10 +48,10 @@ jobs:
         run: |
           set -euo pipefail
           number=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open \
-            --json number,headRefOid,isCrossRepository \
-            --jq '[.[] | select(.headRefOid == env.COMMIT and (.isCrossRepository | not)) | .number][0] // ""')
+            --json number,headRefOid,isCrossRepository,author \
+            --jq '[.[] | select(.headRefOid == env.COMMIT and (.isCrossRepository | not) and .author.login != "app/dependabot") | .number][0] // ""')
           if [ -z "$number" ]; then
-            echo "No open pull request is at $COMMIT any more."
+            echo "No open pull request that gets a preview is at $COMMIT."
           fi
           echo "number=$number" >> "$GITHUB_OUTPUT"
 

@@ -12,11 +12,6 @@ on:
 permissions:
   contents: read
 
-# Shared with Deploy pull request preview, so the two never overlap for one branch.
-concurrency:
-  group: preview-deploy-${{ github.event.workflow_run.head_branch }}
-  cancel-in-progress: false
-
 jobs:
   remove:
     name: remove preview
@@ -24,6 +19,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: preview
+    # Shared with Deploy pull request preview. Cleanup covers every pull request, so no deploy may
+    # overlap with it.
+    concurrency:
+      group: dokploy-previews
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       pull-requests: write
