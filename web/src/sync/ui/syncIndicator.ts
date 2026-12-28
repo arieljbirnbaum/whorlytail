@@ -78,7 +78,7 @@ export function syncIndicator(
       tone: "primary",
       icon: null,
       label: sync.pendingCount === 0 ? "" : `${sync.pendingCount} queued`,
-      action: { label: "Sign in to sync", icon: "lock" },
+      action: { label: "Log in to sync", icon: "lock" },
     }))
     .with({ status: "error" }, ({ cause }) => ({
       tone: "spark",

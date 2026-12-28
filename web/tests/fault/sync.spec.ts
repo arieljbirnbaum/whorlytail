@@ -194,7 +194,7 @@ test("a signed-out session keeps the plans and asks to sign in", async ({
 }) => {
   await openPreview(page);
   await button(page, "Expire session").click();
-  const signIn = button(page, "Sign in to sync");
+  const signIn = button(page, "Log in to sync");
   await expect(signIn).toBeVisible();
   await expect(icon(signIn, "lock")).toHaveCount(1);
   await expect(signIn).toHaveCSS(

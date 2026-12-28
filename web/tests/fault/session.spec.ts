@@ -257,7 +257,7 @@ test("an expired session keeps queued edits until the next log-in", async ({
 
   await card.getByRole("button", { name: "Dismiss" }).click();
   await expect(card).toHaveCount(0);
-  await button(page, "Sign in to sync").click();
+  await button(page, "Log in to sync").click();
   await card.getByLabel(`Password for ${SEED_USERNAME}`).fill(SEED_PASSWORD);
   await card.getByRole("button", { name: "Log in" }).click();
   await expect(card).toHaveCount(0);

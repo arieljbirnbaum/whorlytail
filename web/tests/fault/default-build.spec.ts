@@ -31,7 +31,7 @@ test("the client shows the server's plans and keeps them offline", async ({
 for (const { fault, text } of [
   { fault: "rateLimited", text: "Too many requests" },
   { fault: "serverBusy", text: "Server error" },
-  { fault: "sessionExpired", text: "Sign in to sync" },
+  { fault: "sessionExpired", text: "Log in to sync" },
   { fault: "originNotAllowed", text: "Sync failed" },
 ]) {
   test(`stored plans stay while the server answers ${fault}`, async ({

@@ -149,6 +149,11 @@
   padding-right: var(--wt-touch-min);
 }
 
+.wt-input[role="combobox"]::placeholder {
+  color: var(--wt-ink);
+  opacity: 1;
+}
+
 .wt-input:focus {
   border-color: var(--wt-primary);
   outline: 3px solid var(--wt-primary-soft);
@@ -366,6 +371,26 @@
   background: var(--wt-surface);
   box-shadow: var(--wt-shadow-lg);
   overflow-wrap: anywhere;
+}
+
+.wt-session-expired {
+  position: fixed;
+  top: calc(var(--wt-topbar-height) + var(--wt-space-1));
+  right: var(--wt-space-4);
+  max-height: calc(
+    100dvh -
+    var(--wt-topbar-height) -
+    var(--wt-space-1) -
+    var(--wt-space-3)
+  );
+}
+
+@media (max-width: 639px) {
+  .wt-session-expired {
+    right: var(--wt-space-3);
+    left: var(--wt-space-3);
+    width: auto;
+  }
 }
 
 .wt-session-notice header {

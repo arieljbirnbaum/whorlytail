@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Icon } from "../../Icon.tsx";
 import { NEW_PASSWORD_FORM } from "../accountForms.ts";
 import type { AccountService } from "../accountService.ts";
 import { AccountForm, FormProblem } from "./AccountForm.tsx";
@@ -64,6 +65,7 @@ export function NewPasswordCard(props: {
         </div>
       </AccountForm>
       <button type="button" className="wt-link" onClick={props.onDone}>
+        <Icon name="back" sizePx={12} />
         Back to log in
       </button>
     </div>

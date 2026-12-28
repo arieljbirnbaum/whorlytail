@@ -8,11 +8,12 @@ import { useSubmission } from "./useSubmission.ts";
 
 function NoticeCard(props: {
   readonly title: string;
+  readonly className: string;
   readonly onDismiss: () => void;
   readonly children: ReactNode;
 }) {
   return (
-    <section className="wt-session-notice" aria-label={props.title}>
+    <section className={props.className} aria-label={props.title}>
       <header>
         <h2>{props.title}</h2>
         <button
@@ -40,7 +41,11 @@ export function SignInAgainCard(props: {
   const submission = useSubmission([]);
   const [password, setPassword] = useState("");
   return (
-    <NoticeCard title="Session expired" onDismiss={props.onDismiss}>
+    <NoticeCard
+      title="Session expired"
+      className="wt-session-notice wt-session-expired"
+      onDismiss={props.onDismiss}
+    >
       <AccountForm
         submission={submission}
         submitLabel="Log in"
@@ -91,7 +96,11 @@ export function EmailVerificationCard(props: {
   const [email, setEmail] = useState(verification.email);
   const [isSent, setIsSent] = useState(verification.isSent);
   return (
-    <NoticeCard title="Verify your email" onDismiss={props.onDismiss}>
+    <NoticeCard
+      title="Verify your email"
+      className="wt-session-notice"
+      onDismiss={props.onDismiss}
+    >
       {isSent ? (
         <p role="status">
           Verification link sent to <strong>{email.trim()}</strong>
