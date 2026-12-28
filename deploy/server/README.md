@@ -122,7 +122,7 @@ The variables are the ones in the table, set in the shell that runs this. It rem
 
 ## Publishing the port
 
-The server listens on loopback. Putting it on the network is a reverse proxy on the host, and this deploy does not install one.
+The server listens on loopback. `GET /health` answers 204 without a session while it runs. Putting it on the network is a reverse proxy on the host, and this deploy does not install one.
 
 `cloudflared.service.template` is one way to run a remotely managed Cloudflare tunnel: the token stays in a root-only file named by `@TUNNEL_TOKEN_PATH@`, systemd passes it as a credential, and it is never in the unit, the environment, or `ps`. The server deploy does not fill or install that template, and CI has no tunnel-token secret. Substitute `@TUNNEL_DESCRIPTION@`, `@TUNNEL_TOKEN_PATH@`, `@TUNNEL_METRICS_ADDRESS@`, and `@SERVICE_NAME@` from your own configuration before installing it. The token is not a value for this repository or for the `server` environment.
 

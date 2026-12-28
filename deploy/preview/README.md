@@ -25,7 +25,7 @@ or gets a push.
    in the workflow.
 
 [Remove pull request preview](../../.github/workflows/preview-pr-cleanup.yml) deletes the preview when
-the pull request closes. The image stays in the registry.
+the pull request closes, and says so in the comment. The image stays in the registry.
 
 Pull requests from forks and from Dependabot get no preview: they have no access to the secrets or the
 registry. A pull request that changes only documentation gets none either. The previews are not part of
@@ -44,7 +44,8 @@ nginx listens on port 8080. It serves the site, with `index.html` for any unknow
 | `DOKPLOY_DEPLOY_URL` | Host name of the preview, which Dokploy sets. It becomes the server name and the only allowed origin. The container refuses to start without it. |
 
 [config.yaml](config.yaml) has the server's settings. Mail is only logged, so a preview needs no SMTP
-password and sends nothing.
+password and sends nothing. Everything else has to equal production's settings, which `check.sh` tests.
+Request limits count each visitor by the `CF-Connecting-IP` header that Cloudflare sets.
 
 A preview starts with no accounts. To make one, open a terminal in its container in Dokploy and run:
 
@@ -68,7 +69,7 @@ workflows skip Dokploy with a notice and still build, check and push the image.
 | --- | --- | --- |
 | `DOKPLOY_URL` | variable | `https://` origin of Dokploy, without a path |
 | `DOKPLOY_PREVIEW_APPLICATION_ID` | variable | The Dokploy application that owns the previews |
-| `DOKPLOY_API_KEY` | secret | Dokploy API key that may deploy and delete previews of that application |
+| `DOKPLOY_API_KEY` | secret | API key of a Dokploy member with access to that application only. Code on any branch of this repository can use it. |
 | `CF_ACCESS_CLIENT_ID` | secret | Service token for the Cloudflare Access policy in front of Dokploy |
 | `CF_ACCESS_CLIENT_SECRET` | secret | Secret of that service token |
 

@@ -37,8 +37,6 @@ jobs:
       # CI builds the same commit at the same time and saves the caches.
       - uses: ./.github/actions/build-server-arm64
         with:
-          ghc-version: "9.14.1"
-          cabal-version: "3.16.1.0"
           server-glibc: ${{ vars.SERVER_GLIBC }}
           save-caches: "false"
 
@@ -150,4 +148,4 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           COMMIT: ${{ github.event.pull_request.head.sha }}
           ORIGIN: ${{ steps.dokploy.outputs.origin }}
-        run: deploy/preview/pr-comment.sh "$GITHUB_REPOSITORY" "$PR_NUMBER" "$COMMIT" "$ORIGIN"
+        run: deploy/preview/pr-comment.sh deployed "$GITHUB_REPOSITORY" "$PR_NUMBER" "$COMMIT" "$ORIGIN"

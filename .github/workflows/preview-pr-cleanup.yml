@@ -20,12 +20,16 @@ jobs:
       github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Remove from Dokploy
+        id: dokploy
         env:
           TAG: pr-${{ github.event.pull_request.number }}
           DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
@@ -38,4 +42,12 @@ jobs:
           configured=$(deploy/preview/dokploy-preview.sh configured)
           if [ "$configured" = "configured=true" ]; then
             deploy/preview/dokploy-preview.sh remove "$TAG"
+            echo "removed=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Say so in the comment
+        if: steps.dokploy.outputs.removed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: deploy/preview/pr-comment.sh removed "$GITHUB_REPOSITORY" "$PR_NUMBER"

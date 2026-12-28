@@ -26,7 +26,7 @@ import Data.Text.Encoding.Error (lenientDecode)
 import Data.Time (UTCTime)
 import Network.HTTP.Types (hCacheControl)
 import Network.Wai (Application, Middleware, mapResponseHeaders)
-import Servant (Context (..), Handler, Server, addHeader, noHeader, serveWithContext, (:<|>) (..))
+import Servant (Context (..), Handler, NoContent (..), Server, addHeader, noHeader, serveWithContext, (:<|>) (..))
 import Whorlytail.Accounts.Db (AccountsDb, WorkingResult (..), commitWorkingCommand, readAccount)
 import Whorlytail.Accounts.Password (PasswordHashingError (..))
 import Whorlytail.Accounts.PasswordHasher (PasswordHasher)
@@ -92,7 +92,9 @@ noStore app request respond =
   app request (respond . mapResponseHeaders ((hCacheControl, "no-store") :))
 
 server :: Env -> Server Api
-server env authorization cookie = rpc env authorization cookie :<|> query env authorization cookie
+server env = protocol :<|> pure NoContent
+  where
+    protocol authorization cookie = rpc env authorization cookie :<|> query env authorization cookie
 
 -- /rpc carries both session-less account commands and authenticated ones.
 -- We only treat a request as an account command when the body is already a

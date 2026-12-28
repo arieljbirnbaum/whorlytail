@@ -5,7 +5,6 @@ import { defineConfig, type Plugin } from "vite";
 
 const webRoot = path.dirname(fileURLToPath(import.meta.url));
 const previewSources = path.resolve(webRoot, "src/preview");
-/** The Vite mode of a pull request preview, which `npm run build:preview` selects. */
 const PREVIEW_MODE = "pull-request-preview";
 
 function webBase(command: "serve" | "build"): string {

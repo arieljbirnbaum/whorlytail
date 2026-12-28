@@ -25,6 +25,11 @@ if grep -q 'smtp.mx.cloudflare.net' deploy/preview/config.yaml; then
   echo "check.sh: preview config must not name the production SMTP host" >&2
   exit 1
 fi
+# A preview runs with the settings of production, except for mail.
+without_mail() {
+  awk '/^[^[:space:]#]/ { mail = /^mail:/ } !mail && !/^[[:space:]]*(#|$)/' "$1"
+}
+diff <(without_mail deploy/server/config.yaml) <(without_mail deploy/preview/config.yaml)
 # Production unit must allow egress for SMTP/DNS (no IPAddressDeny).
 if grep -q '^IPAddressDeny=' deploy/server/whorlytail-server.service.template; then
   echo "check.sh: service template must not set IPAddressDeny (blocks SMTP/DNS)" >&2
@@ -97,12 +102,18 @@ chmod +x "$work/bin/gh" "$work/bin/curl"
 
 commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 comment() {
-  PATH=$work/bin:$PATH deploy/preview/pr-comment.sh arieljbirnbaum/whorlytail 1 "$commit" "$1"
+  PATH=$work/bin:$PATH deploy/preview/pr-comment.sh deployed arieljbirnbaum/whorlytail 1 "$commit" "$1"
+}
+comment_removed() {
+  PATH=$work/bin:$PATH deploy/preview/pr-comment.sh removed arieljbirnbaum/whorlytail 1
 }
 must_fail "pr-comment without args" deploy/preview/pr-comment.sh
+must_fail "pr-comment removed with an origin" deploy/preview/pr-comment.sh removed arieljbirnbaum/whorlytail 1 "$commit" https://preview.example
 must_fail "pr-comment with an http origin" comment http://preview.example
 must_fail "pr-comment with a path" comment https://preview.example/app/
 echo '[{"id":5,"user":{"login":"someone"},"body":"<!-- whorlytail-preview -->"}]' > "$work/comments.json"
+comment_removed
+test ! -e "$work/comment-call"
 comment https://preview.example
 grep -q 'POST' "$work/comment-call"
 jq -r .body "$work/comment.json" > "$work/comment"
@@ -112,6 +123,8 @@ grep -Fq "$commit" "$work/comment"
 echo '[{"id":7,"user":{"login":"github-actions[bot]"},"body":"<!-- whorlytail-preview --> old"}]' > "$work/comments.json"
 comment https://preview.example
 grep -q 'PATCH .*/issues/comments/7 ' "$work/comment-call"
+comment_removed
+must_fail "links to a removed preview" grep -q 'https://' "$work/comment.json"
 
 dokploy() {
   PATH=$work/bin:$PATH \

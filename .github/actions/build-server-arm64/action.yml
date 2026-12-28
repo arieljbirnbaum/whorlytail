@@ -1,12 +1,6 @@
 name: Build the arm64 server
 description: Build and check artifact/whorlytail-server and its SHA-256 file. Needs an arm64 runner and a checkout.
 inputs:
-  ghc-version:
-    description: GHC version
-    required: true
-  cabal-version:
-    description: Cabal version
-    required: true
   server-glibc:
     description: Highest glibc version that the host of the binary provides
     required: true
@@ -30,6 +24,10 @@ runs:
           exit 1
         fi
 
+    - name: Load the Haskell versions
+      shell: bash
+      run: cat .github/haskell-versions.env >> "$GITHUB_ENV"
+
     # ~/.ghcup is where setup installs GHC and cabal on ubuntu-26.04-arm
     # (no preinstalled toolchain). Restored before setup so ghcup can
     # set the cached versions and skip the install.
@@ -38,13 +36,13 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.ghcup
-        key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-${{ inputs.ghc-version }}-cabal-${{ inputs.cabal-version }}
+        key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-${{ env.GHC_VERSION }}-cabal-${{ env.CABAL_VERSION }}
 
     - id: setup
       uses: haskell-actions/setup@9f3ac506801e8cf9661c4418b85eac599d33e426 # v2.13.1
       with:
-        ghc-version: ${{ inputs.ghc-version }}
-        cabal-version: ${{ inputs.cabal-version }}
+        ghc-version: ${{ env.GHC_VERSION }}
+        cabal-version: ${{ env.CABAL_VERSION }}
 
     - name: Save GHCup
       if: inputs.save-caches == 'true' && steps.ghcup.outputs.cache-hit != 'true'

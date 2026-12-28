@@ -84,6 +84,8 @@ post() {
 }
 
 if [ "$action" = "deploy" ]; then
+  # Dokploy keeps one preview per application and tag. For a tag that has one, create deploys
+  # that preview again, with the same address and volume.
   post previewDeployment.create \
     "$(jq -n --arg application "$DOKPLOY_PREVIEW_APPLICATION_ID" --arg tag "$tag" '{applicationId: $application, tag: $tag}')"
   # Dokploy names http:// here, because the tunnel in front of it is what ends TLS.
@@ -96,12 +98,10 @@ if [ "$action" = "deploy" ]; then
 fi
 
 call previewDeployment.all --get --data-urlencode "applicationId=$DOKPLOY_PREVIEW_APPLICATION_ID"
-ids=$(jq -r --arg tag "$tag" '.[] | select(.imageTag == $tag) | .previewDeploymentId' "$work/answer")
-if [ -z "$ids" ]; then
+id=$(jq -r --arg tag "$tag" 'map(select(.imageTag == $tag))[0].previewDeploymentId // ""' "$work/answer")
+if [ -z "$id" ]; then
   echo "no preview of $tag"
   exit
 fi
-while IFS= read -r id; do
-  post previewDeployment.delete "$(jq -n --arg id "$id" '{previewDeploymentId: $id}')"
-  echo "removed preview $id of $tag"
-done <<< "$ids"
+post previewDeployment.delete "$(jq -n --arg id "$id" '{previewDeploymentId: $id}')"
+echo "removed preview $id of $tag"

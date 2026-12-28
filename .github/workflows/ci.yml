@@ -14,10 +14,6 @@ on:
 permissions:
   contents: read
 
-env:
-  GHC_VERSION: "9.14.1"
-  CABAL_VERSION: "3.16.1.0"
-
 # One run per ref. Cancel a superseded run so the latest commit is the one
 # that finishes, including master.
 concurrency:
@@ -84,6 +80,9 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Load the Haskell versions
+        run: cat .github/haskell-versions.env >> "$GITHUB_ENV"
 
       # ubuntu-latest sets GHCUP_INSTALL_BASE_PREFIX=/usr/local, so setup
       # would install GHC 9.14.1 into root-owned /usr/local/.ghcup beside
@@ -325,6 +324,9 @@ jobs:
       # Artifacts drop the executable bit.
       - run: chmod +x reference/whorlytail-ref
 
+      - name: Load the Haskell versions
+        run: cat .github/haskell-versions.env >> "$GITHUB_ENV"
+
       # Same user-writable prefix as core. Restore only: core owns this
       # cache entry and finishes, including the save, before this job
       # starts. Same key as core so a warm x64 GHCup tree skips the GHC
@@ -394,8 +396,6 @@ jobs:
 
       - uses: ./.github/actions/build-server-arm64
         with:
-          ghc-version: ${{ env.GHC_VERSION }}
-          cabal-version: ${{ env.CABAL_VERSION }}
           server-glibc: ${{ vars.SERVER_GLIBC }}
           save-caches: "true"
 

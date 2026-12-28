@@ -24,7 +24,7 @@ import Data.Text (Text)
 import Network.HTTP.Types (hContentType)
 import Network.Socket (SockAddr)
 import Network.Wai (remoteHost, requestHeaders)
-import Servant.API (Header, Header', Headers, JSON, Optional, Post, Strict, (:<|>), (:>))
+import Servant.API (GetNoContent, Header, Header', Headers, JSON, Optional, Post, Strict, (:<|>), (:>))
 import Servant.Server (HasServer (..), ServerT)
 import Servant.Server.Internal (addBodyCheck, delayedFailFatal, withRequest)
 import Whorlytail.Api.Errors
@@ -53,12 +53,14 @@ data PostedBody = PostedBody
 -- A response that may set the session cookie
 type Replied = Headers '[Header "Set-Cookie" Text] Value
 
+-- /health answers 204 without a session, for whatever supervises the process. It reads no data.
 type Api =
   Header' '[Optional, Strict] "Authorization" Text
     :> Header' '[Optional, Strict] "Cookie" Text
     :> ( "rpc" :> RawBody :> Post '[JSON] Replied
            :<|> "query" :> RawBody :> Post '[JSON] Value
        )
+    :<|> "health" :> GetNoContent
 
 api :: Proxy Api
 api = Proxy
