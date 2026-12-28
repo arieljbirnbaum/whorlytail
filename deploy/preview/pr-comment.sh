@@ -50,7 +50,7 @@ The page answers from sample data in the browser.
 Live API: ${origin}/?api=live
 The page uses this pull request's own server instead. It has no sign-in screen yet, so it shows as signed out there.
 
-Commit: \`${commit}\`, merged into the base branch. Dokploy starts it in the background, so it can take a minute to appear.
+Built from the test merge of \`${commit}\` into the base branch. Dokploy starts it in the background, so it can take a minute to appear.
 EOF
 )
 fi

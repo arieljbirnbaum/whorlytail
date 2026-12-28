@@ -53,7 +53,6 @@ data PostedBody = PostedBody
 -- A response that may set the session cookie
 type Replied = Headers '[Header "Set-Cookie" Text] Value
 
--- /health answers 204 without a session, for whatever supervises the process. It reads no data.
 type Api =
   Header' '[Optional, Strict] "Authorization" Text
     :> Header' '[Optional, Strict] "Cookie" Text
