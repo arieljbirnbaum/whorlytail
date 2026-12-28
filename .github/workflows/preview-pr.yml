@@ -1,7 +1,8 @@
 name: Preview pull request
 
-# Builds one image with the site and the API of a pull request, and has Dokploy run it. Only
-# pull requests from this repository: a fork or Dependabot gets no secrets and no package access.
+# Builds and checks one image with the site and the API of a pull request. This file and all it
+# runs come from the pull request, so it gets no secrets and no write access. Deploy pull request
+# preview takes the image from here.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -15,8 +16,7 @@ on:
 permissions:
   contents: read
 
-# Shared with the cleanup, so that closing a pull request ends a build that would bring its
-# preview back.
+# Shared with Close pull request preview, so that closing a pull request ends its build.
 concurrency:
   group: preview-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -82,8 +82,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  publish:
-    name: publish preview
+  image:
+    name: preview image
     needs:
       - server
       - client
@@ -92,11 +92,8 @@ jobs:
     permissions:
       contents: read
       actions: read
-      packages: write
-      pull-requests: write
     env:
-      TAG: pr-${{ github.event.pull_request.number }}
-      IMAGE: ghcr.io/arieljbirnbaum/whorlytail-preview:pr-${{ github.event.pull_request.number }}
+      IMAGE: whorlytail-preview
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,36 +113,12 @@ jobs:
       - name: Check the image
         run: deploy/preview/check-image.sh "$IMAGE"
 
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      - name: Save the image
+        run: docker save --output "$RUNNER_TEMP/preview-image.tar" "$IMAGE"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-
-      - name: Push the image
-        run: docker push "$IMAGE"
-
-      - name: Deploy with Dokploy
-        id: dokploy
-        env:
-          DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
-          DOKPLOY_PREVIEW_APPLICATION_ID: ${{ vars.DOKPLOY_PREVIEW_APPLICATION_ID }}
-          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-        run: |
-          set -euo pipefail
-          configured=$(deploy/preview/dokploy-preview.sh configured)
-          if [ "$configured" = "configured=true" ]; then
-            origin=$(deploy/preview/dokploy-preview.sh deploy "$TAG")
-            echo "origin=$origin" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Comment the links
-        if: steps.dokploy.outputs.origin != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          COMMIT: ${{ github.event.pull_request.head.sha }}
-          ORIGIN: ${{ steps.dokploy.outputs.origin }}
-        run: deploy/preview/pr-comment.sh deployed "$GITHUB_REPOSITORY" "$PR_NUMBER" "$COMMIT" "$ORIGIN"
+          name: preview-image
+          path: ${{ runner.temp }}/preview-image.tar
+          if-no-files-found: error
+          retention-days: 1

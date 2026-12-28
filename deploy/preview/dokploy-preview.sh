@@ -3,6 +3,7 @@
 #   deploy/preview/dokploy-preview.sh configured   print configured=true or configured=false
 #   deploy/preview/dokploy-preview.sh deploy TAG   create or update it, and print its https:// origin
 #   deploy/preview/dokploy-preview.sh remove TAG   delete it, if there is one
+#   deploy/preview/dokploy-preview.sh tags   print the tag of every pull request that has one
 # The settings below come from the environment. The secret ones never reach argv or the log.
 set -euo pipefail
 
@@ -14,7 +15,7 @@ die() {
 }
 
 usage() {
-  echo "usage: dokploy-preview.sh configured | deploy TAG | remove TAG" >&2
+  echo "usage: dokploy-preview.sh configured | deploy TAG | remove TAG | tags" >&2
   exit 2
 }
 
@@ -32,21 +33,21 @@ case ${1-} in
       echo "configured=true"
     else
       echo "configured=false"
-      echo "::notice title=Dokploy step skipped::Not set in this repository: ${missing[*]}. See deploy/preview/README.md." >&2
+      echo "::notice title=Dokploy step skipped::Not set in GitHub: ${missing[*]}. See deploy/preview/README.md." >&2
     fi
     exit
     ;;
   deploy|remove)
     [ "$#" -eq 2 ] || usage
+    if [[ ! $2 =~ ^pr-[1-9][0-9]*$ ]]; then
+      die "TAG must be pr-<number>"
+    fi
     ;;
+  tags) [ "$#" -eq 1 ] || usage ;;
   *) usage ;;
 esac
 
 action=$1
-tag=$2
-if [[ ! $tag =~ ^pr-[1-9][0-9]*$ ]]; then
-  die "TAG must be pr-<number>"
-fi
 if [ "${#missing[@]}" -ne 0 ]; then
   die "not set: ${missing[*]}"
 fi
@@ -84,6 +85,7 @@ post() {
 }
 
 if [ "$action" = "deploy" ]; then
+  tag=$2
   # Dokploy keeps one preview per application and tag. For a tag that has one, create deploys
   # that preview again, with the same address and volume.
   post previewDeployment.create \
@@ -98,6 +100,12 @@ if [ "$action" = "deploy" ]; then
 fi
 
 call previewDeployment.all --get --data-urlencode "applicationId=$DOKPLOY_PREVIEW_APPLICATION_ID"
+if [ "$action" = "tags" ]; then
+  jq -r '.[].imageTag | strings | select(test("^pr-[1-9][0-9]*$"))' "$work/answer"
+  exit
+fi
+
+tag=$2
 id=$(jq -r --arg tag "$tag" 'map(select(.imageTag == $tag))[0].previewDeploymentId // ""' "$work/answer")
 if [ -z "$id" ]; then
   echo "no preview of $tag"

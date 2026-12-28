@@ -1,25 +1,29 @@
 name: Remove pull request preview
 
-# Deletes the Dokploy preview of a closed pull request, and its data with it.
+# Deletes the Dokploy preview of every closed pull request, and its data with it. GitHub starts
+# no workflow when a pull request with a merge conflict closes, so the schedule finds those.
 on:
-  pull_request:
-    types: [closed]
+  workflow_run:
+    workflows: [Close pull request preview]
+    types: [completed]
+  schedule:
+    - cron: "17 3 * * *"
 
 permissions:
   contents: read
 
+# Shared with Deploy pull request preview, so the two never overlap for one branch.
 concurrency:
-  group: preview-pr-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: preview-deploy-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
 
 jobs:
   remove:
     name: remove preview
-    if: >
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]'
+    if: github.event_name == 'schedule' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment: preview
     permissions:
       contents: read
       pull-requests: write
@@ -29,9 +33,8 @@ jobs:
           persist-credentials: false
 
       - name: Remove from Dokploy
-        id: dokploy
         env:
-          TAG: pr-${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
           DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
           DOKPLOY_PREVIEW_APPLICATION_ID: ${{ vars.DOKPLOY_PREVIEW_APPLICATION_ID }}
           DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
@@ -41,13 +44,5 @@ jobs:
           set -euo pipefail
           configured=$(deploy/preview/dokploy-preview.sh configured)
           if [ "$configured" = "configured=true" ]; then
-            deploy/preview/dokploy-preview.sh remove "$TAG"
-            echo "removed=true" >> "$GITHUB_OUTPUT"
+            deploy/preview/remove-closed.sh "$GITHUB_REPOSITORY"
           fi
-
-      - name: Say so in the comment
-        if: steps.dokploy.outputs.removed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: deploy/preview/pr-comment.sh removed "$GITHUB_REPOSITORY" "$PR_NUMBER"

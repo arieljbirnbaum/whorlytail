@@ -1,0 +1,98 @@
+name: Deploy pull request preview
+
+# Pushes the image that Preview pull request built, and has Dokploy run it. This file and its
+# scripts come from the default branch. The image comes from the pull request, so nothing here
+# may run it.
+on:
+  workflow_run:
+    workflows: [Preview pull request]
+    types: [completed]
+
+permissions:
+  contents: read
+
+# Shared with Remove pull request preview, so the two never overlap for one branch.
+concurrency:
+  group: preview-deploy-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy preview
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: preview
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+      pull-requests: write
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The number has to come from GitHub, because the build could claim any.
+      - name: Find the open pull request at this commit
+        id: pull
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          number=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open \
+            --json number,headRefOid,isCrossRepository \
+            --jq '[.[] | select(.headRefOid == env.COMMIT and (.isCrossRepository | not)) | .number][0] // ""')
+          if [ -z "$number" ]; then
+            echo "No open pull request is at $COMMIT any more."
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+      - name: Download the image
+        if: steps.pull.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name preview-image --dir "$RUNNER_TEMP/image"
+
+      - name: Push the image
+        if: steps.pull.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/arieljbirnbaum/whorlytail-preview:pr-${{ steps.pull.outputs.number }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          skopeo copy "docker-archive:$RUNNER_TEMP/image/preview-image.tar" "docker://$IMAGE"
+
+      - name: Deploy with Dokploy
+        id: dokploy
+        if: steps.pull.outputs.number != ''
+        env:
+          TAG: pr-${{ steps.pull.outputs.number }}
+          DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
+          DOKPLOY_PREVIEW_APPLICATION_ID: ${{ vars.DOKPLOY_PREVIEW_APPLICATION_ID }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          configured=$(deploy/preview/dokploy-preview.sh configured)
+          if [ "$configured" = "configured=true" ]; then
+            origin=$(deploy/preview/dokploy-preview.sh deploy "$TAG")
+            echo "origin=$origin" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Comment the links
+        if: steps.dokploy.outputs.origin != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.pull.outputs.number }}
+          ORIGIN: ${{ steps.dokploy.outputs.origin }}
+        run: deploy/preview/pr-comment.sh deployed "$GITHUB_REPOSITORY" "$PR_NUMBER" "$COMMIT" "$ORIGIN"

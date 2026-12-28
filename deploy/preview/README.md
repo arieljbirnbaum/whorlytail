@@ -13,23 +13,35 @@ The pull request carries one comment with both links. Production and Storybook d
 ## From a push to a preview
 
 [Preview pull request](../../.github/workflows/preview-pr.yml) runs when a pull request opens, reopens
-or gets a push.
+or gets a push. It runs the pull request's own code, so it gets no secrets and cannot write anything.
 
 1. On an arm64 runner it builds the server, with the same steps as [CI](../../.github/workflows/ci.yml).
    Next to that it builds the site with `npm run build:preview`. Nothing is compiled on the host.
 2. It puts both in the image of [Dockerfile](Dockerfile), and `check-image.sh` runs that image and checks
    the site, the API, a session, and that the data outlives the container.
-3. It pushes `ghcr.io/arieljbirnbaum/whorlytail-preview:pr-<number>`.
-4. `dokploy-preview.sh deploy` tells Dokploy to run that tag, and `pr-comment.sh` writes the comment.
+3. It uploads the image as an artifact.
+
+[Deploy pull request preview](../../.github/workflows/preview-pr-deploy.yml) starts when that succeeds. Its
+file and scripts come from `master`, and it copies the image without running it.
+
+1. It asks GitHub which open pull request is at the commit that was built. If there is none, it stops.
+2. It pushes the image as `ghcr.io/arieljbirnbaum/whorlytail-preview:pr-<number>`.
+3. `dokploy-preview.sh deploy` tells Dokploy to run that tag, and `pr-comment.sh` writes the comment.
    Dokploy starts the container in the background. A container that fails to start shows in Dokploy, not
    in the workflow.
 
-[Remove pull request preview](../../.github/workflows/preview-pr-cleanup.yml) deletes the preview when
-the pull request closes, and says so in the comment. The image stays in the registry.
+[Close pull request preview](../../.github/workflows/preview-pr-close.yml) runs when a pull request
+closes. It ends a build that is still running and starts
+[Remove pull request preview](../../.github/workflows/preview-pr-cleanup.yml), which also comes from
+`master`. `remove-closed.sh` deletes the preview of every closed pull request and says so in its comment.
+It also runs once a day, because GitHub starts no workflow for a pull request that closes with a merge
+conflict. The images stay in the registry.
 
-Pull requests from forks and from Dependabot get no preview: they have no access to the secrets or the
-registry. A pull request that changes only documentation gets none either. The previews are not part of
-CI, so a failed one does not hold up a production deploy.
+A change to the deploy or cleanup workflow, or to a script they run, takes effect once it is on `master`.
+
+Pull requests from forks and from Dependabot get no preview. A pull request that changes only
+documentation gets none either. The previews are not part of CI, so a failed one does not hold up a
+production deploy.
 
 ## The container
 
@@ -62,16 +74,17 @@ deploy/preview/seed-fixtures.py https://PREVIEW_HOST PREVIEW_HOST demo Europe/Be
 
 ## Settings in GitHub
 
-These are repository settings, not settings of an environment. While one of them is missing, the
+The secrets belong to the `preview` environment, and only there: any branch can read a secret of the
+repository. The environment has to allow deployments from `master` only. While a setting is missing, the
 workflows skip Dokploy with a notice and still build, check and push the image.
 
 | Name | Kind | What |
 | --- | --- | --- |
-| `DOKPLOY_URL` | variable | `https://` origin of Dokploy, without a path |
-| `DOKPLOY_PREVIEW_APPLICATION_ID` | variable | The Dokploy application that owns the previews |
-| `DOKPLOY_API_KEY` | secret | API key of a Dokploy member with access to that application only. Code on any branch of this repository can use it. |
-| `CF_ACCESS_CLIENT_ID` | secret | Service token for the Cloudflare Access policy in front of Dokploy |
-| `CF_ACCESS_CLIENT_SECRET` | secret | Secret of that service token |
+| `DOKPLOY_URL` | repository variable | `https://` origin of Dokploy, without a path |
+| `DOKPLOY_PREVIEW_APPLICATION_ID` | repository variable | The Dokploy application that owns the previews |
+| `DOKPLOY_API_KEY` | `preview` secret | Dokploy API key. That of a member with access to that application only is enough. |
+| `CF_ACCESS_CLIENT_ID` | `preview` secret | Service token for the Cloudflare Access policy in front of Dokploy |
+| `CF_ACCESS_CLIENT_SECRET` | `preview` secret | Secret of that service token |
 
 `SERVER_GLIBC` is the repository variable that the [server build](../server/README.md) already uses.
 

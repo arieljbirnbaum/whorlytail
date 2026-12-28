@@ -36,6 +36,13 @@ if grep -q '^IPAddressDeny=' deploy/server/whorlytail-server.service.template; t
   exit 1
 fi
 
+# These two run what a pull request contains.
+must_fail "a secret or write access in a pull request workflow" \
+  grep -nE 'secrets\.|environment:|: write' .github/workflows/preview-pr.yml .github/workflows/preview-pr-close.yml
+# These two hold the secrets, so they may not check out or run what a pull request contains.
+must_fail "pull request code in a deploy workflow" \
+  grep -nE 'ref:|docker (run|load|build)|check-image' .github/workflows/preview-pr-deploy.yml .github/workflows/preview-pr-cleanup.yml
+
 must_fail "seed-fixtures without args" python3 deploy/preview/seed-fixtures.py
 
 printf '' | must_fail "seed-fixtures with empty stdin" \
@@ -80,6 +87,8 @@ cat > "$work/bin/gh" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
   *POST*|*PATCH*) printf '%s\n' "\$*" > "$work/comment-call"; cat > "$work/comment.json" ;;
+  *pulls/2*) echo open ;;
+  *pulls/*) echo closed ;;
   *) cat "$work/comments.json" ;;
 esac
 EOF
@@ -126,14 +135,17 @@ grep -q 'PATCH .*/issues/comments/7 ' "$work/comment-call"
 comment_removed
 must_fail "links to a removed preview" grep -q 'https://' "$work/comment.json"
 
-dokploy() {
+with_dokploy() {
   PATH=$work/bin:$PATH \
     DOKPLOY_URL=https://dokploy.example \
     DOKPLOY_PREVIEW_APPLICATION_ID=application \
     DOKPLOY_API_KEY=key-value \
     CF_ACCESS_CLIENT_ID=id-value \
     CF_ACCESS_CLIENT_SECRET=secret-value \
-    deploy/preview/dokploy-preview.sh "$@"
+    "$@"
+}
+dokploy() {
+  with_dokploy deploy/preview/dokploy-preview.sh "$@"
 }
 test "$(dokploy configured)" = "configured=true"
 test "$(DOKPLOY_URL=https://dokploy.example deploy/preview/dokploy-preview.sh configured 2>"$work/notice")" = "configured=false"
@@ -163,6 +175,14 @@ echo true > "$work/previewDeployment.delete.json"
 echo '[{"previewDeploymentId":"one","imageTag":"pr-1"},{"previewDeploymentId":"ten","imageTag":"pr-10"}]' > "$work/previewDeployment.all.json"
 test "$(dokploy remove pr-1)" = "removed preview one of pr-1"
 test "$(dokploy remove pr-2)" = "no preview of pr-2"
+
+echo '[{"previewDeploymentId":"one","imageTag":"pr-1"},{"previewDeploymentId":"two","imageTag":"pr-2"},{"previewDeploymentId":"none","imageTag":null},{"previewDeploymentId":"other","imageTag":"latest"}]' > "$work/previewDeployment.all.json"
+test "$(dokploy tags)" = $'pr-1\npr-2'
+must_fail "remove-closed without a repository" with_dokploy deploy/preview/remove-closed.sh
+with_dokploy deploy/preview/remove-closed.sh arieljbirnbaum/whorlytail > "$work/removed"
+grep -Fqx 'removed preview one of pr-1' "$work/removed"
+must_fail "removing the preview of an open pull request" grep -q 'preview two' "$work/removed"
+
 # A secret on a command line would be visible to every process of the machine.
 must_fail "a secret in a curl argument" grep -E 'key-value|id-value|secret-value' "$work/requests"
 
