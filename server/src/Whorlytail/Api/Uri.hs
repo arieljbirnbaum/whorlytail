@@ -20,9 +20,14 @@ where
 
 import Control.Monad (guard)
 import Data.Aeson (Value, object, (.=))
+import Data.ByteString qualified as ByteString
+import Data.Char (chr, digitToInt, isAscii, isAsciiLower, isAsciiUpper, isDigit, isHexDigit, ord, toUpper)
 import Data.Text (Text)
+import Data.Text.Encoding qualified as TextEncoding
 import Data.Text qualified as Text
 import Data.UUID.Types qualified as UUID
+import Data.Word (Word8)
+import Numeric (showHex)
 import Whorlytail.Accounts.Types (PlanId (..), Username (..), usernameIsValid)
 import Whorlytail.Backlog (GoalId, Uid (..))
 import Whorlytail.Config (ServerName (..), serverNameIsValid)
@@ -56,9 +61,36 @@ data ParsedUri = ParsedUri
     parsedEntity :: Maybe EntityKind
   }
 
+-- RFC 3986 unreserved characters stay as they are; every other UTF-8 byte is percent-encoded
+encodeUser :: Text -> Text
+encodeUser = Text.concat . map encodeByte . ByteString.unpack . TextEncoding.encodeUtf8
+  where
+    encodeByte byte
+      | isAsciiLower c || isAsciiUpper c || isDigit c || c `elem` ("-._~" :: String) = Text.singleton c
+      | otherwise = Text.pack ('%' : (if byte < 16 then "0" else "") <> map toUpper (showHex byte ""))
+      where
+        c = chr (fromIntegral byte)
+
+decodeUser :: Text -> Maybe Text
+decodeUser encoded = do
+  bytes <- decode (Text.unpack encoded)
+  user <- either (const Nothing) Just (TextEncoding.decodeUtf8' (ByteString.pack bytes))
+  guard (encodeUser user == encoded)
+  pure user
+  where
+    decode :: String -> Maybe [Word8]
+    decode [] = Just []
+    decode ('%' : high : low : rest)
+      | isHexDigit high && isHexDigit low =
+          (fromIntegral (digitToInt high * 16 + digitToInt low) :) <$> decode rest
+    decode ('%' : _) = Nothing
+    decode (c : rest)
+      | isAscii c = (fromIntegral (ord c) :) <$> decode rest
+      | otherwise = Nothing
+
 renderPlanUri :: UriContext -> PlanId -> Text
 renderPlanUri (UriContext (Username user) (ServerName server)) (PlanId plan) =
-  scheme <> user <> "@" <> server <> "/plan/" <> UUID.toText plan
+  scheme <> encodeUser user <> "@" <> server <> "/plan/" <> UUID.toText plan
 
 renderGoalUri :: UriContext -> PlanId -> GoalId -> Text
 renderGoalUri context plan (Uid goal) = renderPlanUri context plan <> "/goal/" <> UUID.toText goal
@@ -133,7 +165,8 @@ checkAuthority (UriContext (Username user) (ServerName server)) uri parsed
 parseUri :: Text -> Either UriRejection ParsedUri
 parseUri uri = maybe (Left (MalformedUri uri)) Right $ do
   rest <- Text.stripPrefix scheme uri
-  let (user, afterUser) = Text.breakOn "@" rest
+  let (encodedUser, afterUser) = Text.breakOn "@" rest
+  user <- decodeUser encodedUser
   authorityAndPath <- Text.stripPrefix "@" afterUser
   let (server, path) = Text.breakOn "/" authorityAndPath
   guard (usernameIsValid user && serverNameIsValid server)

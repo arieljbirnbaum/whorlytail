@@ -224,7 +224,7 @@ headerTrust = withTestServer $ \testServer -> do
 invalidNamesAreNotTracked :: IO ()
 invalidNamesAreNotTracked = withTestServer $ \testServer -> do
   (app, limits) <- limitedApp testServer tightLimits
-  responses <- mapM (\name -> logIn app "203.0.113.1" name "wrong") ["Not A Name!", Text.replicate 100000 "x"]
+  responses <- mapM (\name -> logIn app "203.0.113.1" name "wrong") [" Not A Name!", Text.replicate 100000 "x"]
   map statusOf responses @?= [401, 401]
   trackedKeys (logInPerUsername limits) >>= (@?= 0)
   trackedKeys (logInPerClient limits) >>= (@?= 1)

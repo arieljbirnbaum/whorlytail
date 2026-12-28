@@ -58,6 +58,18 @@ export default defineConfig(({ command, mode }) => {
           codeSplitting: {
             groups: [
               {
+                name: "english-common-words",
+                test: /@zxcvbn-ts[\\/]language-en[\\/].*commonWords\.json/,
+              },
+              {
+                name: "english-last-names",
+                test: /@zxcvbn-ts[\\/]language-en[\\/].*lastnames\.json/,
+              },
+              {
+                name: "english-words",
+                test: /@zxcvbn-ts[\\/]language-en[\\/]/,
+              },
+              {
                 name: "vendor",
                 test: /node_modules[\\/](?!@zxcvbn-ts|fastest-levenshtein)/,
               },

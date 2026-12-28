@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../browser.ts";
 import { resetServer, signUpWithPlan } from "./account.ts";
 import { PREVIEW_PATH } from "./builds.ts";
 

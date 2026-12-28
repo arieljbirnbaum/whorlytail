@@ -1,5 +1,6 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { z } from "zod";
+import { expect, mockPwnedPasswords, test } from "../browser.ts";
 
 const APP_PATH = "/app/";
 const DATABASE = "whorlytail:/app/";
@@ -109,6 +110,7 @@ test("a new account starts with My Plan, once, on every device", async ({
     baseURL,
     ignoreHTTPSErrors: true,
   });
+  await mockPwnedPasswords(context);
   const other = await context.newPage();
   await other.goto(APP_PATH);
   await logIn(other, PASSWORD);
@@ -128,7 +130,14 @@ test("the mailed links verify the email and reset the password", async ({
   await expect(page.getByText("Verification link sent to")).toContainText(
     EMAIL,
   );
-  const verifyPath = `${APP_PATH}?verify=${await mailedToken(page, "verifyEmail")}`;
+  const firstToken = await mailedToken(page, "verifyEmail");
+  await button(page, "Send a new link").click();
+  await expect(page.getByText("New verification link sent to")).toContainText(
+    EMAIL,
+  );
+  const resentToken = await mailedToken(page, "verifyEmail");
+  expect(resentToken).not.toBe(firstToken);
+  const verifyPath = `${APP_PATH}?verify=${resentToken}`;
   await page.goto(verifyPath);
   await expect(
     page.getByRole("heading", { name: "Email verified" }),
@@ -172,4 +181,38 @@ test("signing out ends the session and deletes the stored account", async ({
   expect(await page.context().cookies()).toEqual([]);
   await page.reload();
   await expect(loginTab(page)).toBeVisible();
+});
+
+test("a username with spaces and reserved characters gets its own plans", async ({
+  page,
+  baseURL,
+}) => {
+  const username = "Zoë @/%";
+  const reset = await page.request.post("/__test/reset", { data: {} });
+  const { invite } = inviteSchema.parse(await reset.json());
+  await page.goto(APP_PATH);
+  await page.getByRole("tab", { name: "Sign up" }).click();
+  await field(page, "Username").fill(username);
+  await field(page, "Email").fill(EMAIL);
+  await field(page, "Password").fill(PASSWORD);
+  await field(page, "Invite code").fill(invite);
+  await button(page, "Create account").click();
+  await expect(tracks(page)).toHaveCount(4);
+  await expect(page.locator(".wt-sync-pill")).toHaveCount(0);
+
+  const response = await page.request.post("/query", {
+    data: { plans: { query: "listPlans" } },
+    headers: { origin: baseURL ?? "" },
+  });
+  const plans = planListSchema.parse(await response.json()).result;
+  expect(plans).toHaveLength(1);
+  expect(JSON.stringify(plans)).toContain(
+    "whorlytail://Zo%C3%AB%20%40%2F%25@whorlytail.test/plan/",
+  );
+
+  await signOut(page);
+  await field(page, "Username").fill(username);
+  await field(page, "Password").fill(PASSWORD);
+  await button(page, "Log in").click();
+  await expect(tracks(page)).toHaveCount(4);
 });

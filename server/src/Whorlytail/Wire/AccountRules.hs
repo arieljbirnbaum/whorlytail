@@ -13,12 +13,13 @@ import Whorlytail.AccountRules
     passwordMaxLength,
     passwordMinLength,
     usernameExpression,
+    usernameMaxLength,
   )
 
 accountRulesValue :: Value
 accountRulesValue =
   object
-    [ "username" .= object ["pattern" .= usernameExpression],
+    [ "username" .= object ["pattern" .= usernameExpression, "maxLength" .= usernameMaxLength],
       "password" .= object ["minLength" .= passwordMinLength, "maxLength" .= passwordMaxLength],
       "email" .= object ["pattern" .= emailExpression, "maxLength" .= emailMaxLength]
     ]

@@ -3,7 +3,8 @@ import { Icon } from "../../Icon.tsx";
 import type { AccountField } from "../accountProblem.ts";
 import { passwordRejection } from "../accountRules.ts";
 import {
-  loadStrengthEstimator,
+  loadPasswordChecks,
+  type PasswordChecks,
   type PasswordStrength,
   type StrengthEstimator,
 } from "../passwordStrength.ts";
@@ -25,7 +26,7 @@ export type InputLinks = {
 export function Field(props: {
   readonly field: AccountField;
   readonly label: string;
-  readonly hint: string | null;
+  readonly hint: ReactNode;
   readonly submission: Submission;
   readonly children: (links: InputLinks) => ReactNode;
 }) {
@@ -98,10 +99,11 @@ export function TextField(
   );
 }
 
-export function PasswordField(
+function PasswordInput(
   props: FieldProps & {
     readonly label: string;
     readonly autoComplete: "current-password" | "new-password";
+    readonly strength: ReactNode;
   },
 ) {
   const { submission } = props;
@@ -110,7 +112,7 @@ export function PasswordField(
     <Field
       field="password"
       label={props.label}
-      hint={null}
+      hint={props.strength}
       submission={submission}
     >
       {(links) => (
@@ -146,6 +148,15 @@ export function PasswordField(
   );
 }
 
+export function PasswordField(
+  props: FieldProps & {
+    readonly label: string;
+    readonly autoComplete: "current-password";
+  },
+) {
+  return <PasswordInput {...props} strength={null} />;
+}
+
 const STRENGTH_LEVELS: readonly PasswordStrength["level"][] = [1, 2, 3, 4];
 
 const TOO_SHORT: PasswordStrength = { level: 1, label: "Too short" };
@@ -164,32 +175,89 @@ function strengthOf(
     : (estimate?.(password, personal) ?? null);
 }
 
-export function PasswordStrengthMeter(props: {
-  readonly password: string;
-  readonly personal: readonly string[];
-}) {
-  const [estimate, setEstimate] = useState<StrengthEstimator | null>(null);
+export function NewPasswordField(
+  props: FieldProps & {
+    readonly label: string;
+    readonly personal: readonly string[];
+  },
+) {
+  const [checks, setChecks] = useState<PasswordChecks | null>(null);
+  const [exposedPassword, setExposedPassword] = useState<string | null>(null);
+  const password = props.value;
   useEffect(() => {
-    loadStrengthEstimator().then(
+    let isActive = true;
+    loadPasswordChecks().then(
       (loaded) => {
-        setEstimate(() => loaded);
+        if (isActive) {
+          setChecks(loaded);
+        }
       },
       (error: unknown) => {
         console.error("The password strength is unavailable", error);
       },
     );
+    return () => {
+      isActive = false;
+    };
   }, []);
-  const strength = strengthOf(props.password, props.personal, estimate);
+  useEffect(() => {
+    if (checks === null || passwordRejection(password) !== null) {
+      return;
+    }
+    let isActive = true;
+    const timer = window.setTimeout(() => {
+      void checks.isExposed(password).then((isExposed) => {
+        if (isActive) {
+          setExposedPassword(isExposed ? password : null);
+        }
+      });
+    }, 500);
+    return () => {
+      isActive = false;
+      window.clearTimeout(timer);
+    };
+  }, [checks, password]);
+  const isExposed = password !== "" && exposedPassword === password;
+  const estimated = strengthOf(
+    password,
+    props.personal,
+    checks === null ? null : checks.estimate,
+  );
+  const strength: PasswordStrength | null = isExposed
+    ? { level: 1, label: "Exposed in a breach" }
+    : estimated;
   return (
-    <div className="wt-strength" data-level={strength?.level ?? 0}>
-      {STRENGTH_LEVELS.map((level) => (
-        <span
-          key={level}
-          className="wt-strength-segment"
-          data-filled={level <= (strength?.level ?? 0)}
-        />
-      ))}
-      <output aria-label="Password strength">{strength?.label ?? ""}</output>
+    <div>
+      <PasswordInput
+        label={props.label}
+        autoComplete="new-password"
+        submission={props.submission}
+        value={props.value}
+        onChange={props.onChange}
+        strength={
+          <output
+            className="wt-strength-label"
+            aria-label="Password strength"
+            data-level={strength?.level ?? 0}
+            data-exposed={isExposed}
+          >
+            {strength?.label ?? ""}
+          </output>
+        }
+      />
+      <div
+        className="wt-strength"
+        data-level={strength?.level ?? 0}
+        data-exposed={isExposed}
+      >
+        {STRENGTH_LEVELS.map((level) => (
+          <span
+            key={level}
+            className="wt-strength-segment"
+            data-filled={level <= (strength?.level ?? 0)}
+          />
+        ))}
+      </div>
     </div>
   );
 }

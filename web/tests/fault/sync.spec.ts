@@ -1,5 +1,6 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { SEED } from "../../src/preview/seed.ts";
+import { expect, test } from "../browser.ts";
 import { PREVIEW_PATH } from "./builds.ts";
 
 const DEBUG_PATH = `${PREVIEW_PATH}?debug=sync`;

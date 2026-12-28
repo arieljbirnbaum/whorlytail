@@ -5,6 +5,7 @@
 module Whorlytail.AccountRules
   ( usernameIsValid,
     usernameExpression,
+    usernameMaxLength,
     passwordMinLength,
     passwordMaxLength,
     emailMaxLength,
@@ -13,26 +14,30 @@ module Whorlytail.AccountRules
   )
 where
 
-import Data.Char (isAscii, isControl, isSpace)
+import Data.Char (GeneralCategory (..), generalCategory, isAscii, isControl, isSpace)
 import Data.Text (Text)
 import Data.Text qualified as Text
 
 usernameMaxLength :: Int
 usernameMaxLength = 64
 
-usernamePunctuation :: Text
-usernamePunctuation = "._-"
+usernameEdgeSpace :: Char -> Bool
+usernameEdgeSpace c = isSpace c || generalCategory c `elem` [LineSeparator, ParagraphSeparator]
 
--- Usernames appear verbatim in entity URIs, so they are limited to characters that need no escaping there
 usernameIsValid :: Text -> Bool
 usernameIsValid name =
   not (Text.null name)
     && Text.length name <= usernameMaxLength
-    && Text.all (\c -> (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || Text.elem c usernamePunctuation) name
+    && not (Text.any isControl name)
+    && not (maybe False (usernameEdgeSpace . fst) (Text.uncons name))
+    && not (maybe False (usernameEdgeSpace . snd) (Text.unsnoc name))
 
--- The ECMA-262 form of 'usernameIsValid'
+-- The ECMA-262 form of 'usernameIsValid', with the Unicode flag so that lengths count code points
 usernameExpression :: Text
-usernameExpression = "^[a-z0-9" <> usernamePunctuation <> "]{1," <> Text.pack (show usernameMaxLength) <> "}$"
+usernameExpression =
+  "^(?!\\p{White_Space})(?![\\s\\S]*\\p{White_Space}$)[^\\p{Cc}\\p{Cs}]{1,"
+    <> Text.pack (show usernameMaxLength)
+    <> "}$"
 
 -- Lengths count Unicode code points. The most bounds what hashing a password may cost. There are no
 -- rules on what the characters are (OWASP, NIST 800-63B).

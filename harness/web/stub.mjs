@@ -1577,11 +1577,27 @@ function requestedVersion(fields) {
 
 function parsePlanUri(uri) {
   const match =
-    /^whorlytail:\/\/([a-z0-9._-]{1,64})@([a-z0-9.-]+)\/plan\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(
+    /^whorlytail:\/\/((?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+)@([a-z0-9.-]+)\/plan\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(
       uri,
     );
   if (match === null) return null;
-  return { user: match[1], server: match[2], plan: match[3] };
+  let user;
+  try {
+    user = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+  const encoded = encodeURIComponent(user).replace(
+    /[!'()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  if (
+    encoded !== match[1] ||
+    !new RegExp(accountRules.username.pattern, "u").test(user)
+  ) {
+    return null;
+  }
+  return { user, server: match[2], plan: match[3] };
 }
 
 function isState(value) {

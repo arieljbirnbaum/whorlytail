@@ -157,7 +157,7 @@ function literal(value) {
   }
   const fields = Object.entries(value).map(([key, field]) =>
     key === "pattern"
-      ? `${key}: ${String(new RegExp(field))}`
+      ? `${key}: ${String(new RegExp(field, "u"))}`
       : `${key}: ${literal(field)}`,
   );
   return `{ ${fields.join(", ")} }`;

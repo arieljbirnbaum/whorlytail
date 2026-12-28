@@ -49,8 +49,23 @@ tests =
             "whorlytail://ada@whorlytail.example/plan/00000000-0000-0001-0000-00000000000A",
             "whorlytail://ada@whorlytail.example/plan/00000000-0000-0001-0000-000000000001/",
             "whorlytail://ada@whorlytail.example/plans/00000000-0000-0001-0000-000000000001",
-            "whorlytail://Ada@whorlytail.example/plan/00000000-0000-0001-0000-000000000001"
+            "whorlytail://%61da@whorlytail.example/plan/00000000-0000-0001-0000-000000000001",
+            "whorlytail://a/b@whorlytail.example/plan/00000000-0000-0001-0000-000000000001",
+            "whorlytail://a@b@whorlytail.example/plan/00000000-0000-0001-0000-000000000001",
+            "whorlytail://a%2@whorlytail.example/plan/00000000-0000-0001-0000-000000000001",
+            "whorlytail://a%ZZ@whorlytail.example/plan/00000000-0000-0001-0000-000000000001",
+            "whorlytail://a%FF@whorlytail.example/plan/00000000-0000-0001-0000-000000000001",
+            "whorlytail://a%0A@whorlytail.example/plan/00000000-0000-0001-0000-000000000001"
           ],
+      testCase "usernames are percent-encoded in uris" $ do
+        let user = UriContext (Username "Zoë @/%") (ServerName "whorlytail.example")
+            encoded = "whorlytail://Zo%C3%AB%20%40%2F%25@whorlytail.example/plan/00000000-0000-0001-0000-000000000001"
+        renderPlanUri user plan @?= encoded
+        parsePlanUri user encoded @?= Right plan
+        parseGoalUri user plan (renderGoalUri user plan goal) @?= Right goal
+        parseTrackUri user plan (renderTrackUri user plan track) @?= Right track
+        parseCycleUri user plan (renderCycleUri user plan cycleId) @?= Right cycleId
+        parsePlanUri context encoded @?= Left (ForeignUser encoded),
       testCase "another server's uri is foreign" $
         let uri = renderPlanUri (UriContext (Username "ada") (ServerName "elsewhere.example")) plan in parsePlanUri context uri @?= Left (ForeignServer uri),
       testCase "another user's uri is foreign" $

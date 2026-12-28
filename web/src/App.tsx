@@ -194,7 +194,7 @@ export function App(props: {
             key={account.username}
             username={account.username}
             logIn={accounts.logIn}
-            onUseAnotherAccount={signOut.request}
+            onUseAnotherAccount={signOut.switchAccounts}
             onDismiss={() => {
               setIsSignInCardClosed(true);
             }}

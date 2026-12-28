@@ -9,7 +9,7 @@ import {
 import type { AccountProblem } from "../accountProblem.ts";
 import type { AccountService } from "../accountService.ts";
 import { AccountForm } from "./AccountForm.tsx";
-import { PasswordField, PasswordStrengthMeter, TextField } from "./fields.tsx";
+import { NewPasswordField, PasswordField, TextField } from "./fields.tsx";
 import { TimeZoneField } from "./TimeZoneField.tsx";
 import { useSubmission } from "./useSubmission.ts";
 
@@ -101,31 +101,25 @@ function SignUpForm(
     >
       <TextField
         field="username"
-        hint="a–z, 0–9, . _ -"
+        hint={null}
         submission={submission}
         value={username}
         onChange={props.onUsernameChange}
       />
       <TextField
         field="email"
-        hint="For verification & recovery"
+        hint={null}
         submission={submission}
         value={email}
         onChange={setEmail}
       />
-      <div>
-        <PasswordField
-          label="Password"
-          autoComplete="new-password"
-          submission={submission}
-          value={password}
-          onChange={setPassword}
-        />
-        <PasswordStrengthMeter
-          password={password}
-          personal={[username, email]}
-        />
-      </div>
+      <NewPasswordField
+        label="Password"
+        submission={submission}
+        value={password}
+        onChange={setPassword}
+        personal={[username, email]}
+      />
       <TimeZoneField
         submission={submission}
         ownZone={ownZone}

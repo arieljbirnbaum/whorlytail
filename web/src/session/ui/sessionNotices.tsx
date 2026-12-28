@@ -1,9 +1,11 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Icon } from "../../Icon.tsx";
+import { useAppSelector } from "../../store/hooks.ts";
 import { EMAIL_FORM, LOG_IN_FORM } from "../accountForms.ts";
 import type { AccountService, EmailVerification } from "../accountService.ts";
-import { AccountForm } from "./AccountForm.tsx";
+import { AccountForm, FormProblem } from "./AccountForm.tsx";
 import { PasswordField, TextField } from "./fields.tsx";
+import { focusFirstVisible } from "./focus.ts";
 import { useSubmission } from "./useSubmission.ts";
 
 function NoticeCard(props: {
@@ -37,15 +39,45 @@ export function SignInAgainCard(props: {
   readonly onUseAnotherAccount: () => void;
   readonly onDismiss: () => void;
 }) {
-  const { username } = props;
+  const { username, onDismiss } = props;
   const submission = useSubmission([]);
   const [password, setPassword] = useState("");
+  const unsentCount = useAppSelector(
+    ({ sync }) =>
+      sync.pendingCount + sync.unreadableEditCount + sync.conflicts.length,
+  );
+  useEffect(() => {
+    const dismiss = (event: KeyboardEvent): void => {
+      if (
+        event.key !== "Escape" ||
+        event.isComposing ||
+        event.defaultPrevented ||
+        document.querySelector("dialog[open], :popover-open") !== null
+      ) {
+        return;
+      }
+      event.preventDefault();
+      onDismiss();
+      focusFirstVisible([".wt-sync-pill .wt-sync-action", ".wt-chrome-toggle"]);
+    };
+    document.addEventListener("keydown", dismiss);
+    return () => {
+      document.removeEventListener("keydown", dismiss);
+    };
+  }, [onDismiss]);
   return (
     <NoticeCard
       title="Session expired"
       className="wt-session-notice wt-session-expired"
       onDismiss={props.onDismiss}
     >
+      {unsentCount > 0 ? (
+        <p>
+          {unsentCount === 1
+            ? "Your unsent edit is saved on this device."
+            : "Your unsent edits are saved on this device."}
+        </p>
+      ) : null}
       <AccountForm
         submission={submission}
         submitLabel="Log in"
@@ -76,6 +108,7 @@ export function SignInAgainCard(props: {
       <button
         type="button"
         className="wt-link"
+        data-switch-account
         onClick={props.onUseAnotherAccount}
       >
         Use another account
@@ -95,6 +128,13 @@ export function EmailVerificationCard(props: {
   );
   const [email, setEmail] = useState(verification.email);
   const [isSent, setIsSent] = useState(verification.isSent);
+  const [isResent, setIsResent] = useState(false);
+  const isResendBlocked =
+    submission.isRunning ||
+    submission.problems.some(({ kind }) => kind === "rateLimited");
+  const resendProblem = submission.problems.find(
+    ({ kind }) => kind === "field",
+  );
   return (
     <NoticeCard
       title="Verify your email"
@@ -102,9 +142,43 @@ export function EmailVerificationCard(props: {
       onDismiss={props.onDismiss}
     >
       {isSent ? (
-        <p role="status">
-          Verification link sent to <strong>{email.trim()}</strong>
-        </p>
+        <>
+          <p role="status">
+            {isResent
+              ? "New verification link sent to "
+              : "Verification link sent to "}
+            <strong>{email.trim()}</strong>
+          </p>
+          <FormProblem submission={submission} />
+          {resendProblem?.kind === "field" ? (
+            <p className="wt-field-problem" role="alert">
+              {resendProblem.message}
+            </p>
+          ) : null}
+          <button
+            type="button"
+            className="wt-link"
+            aria-disabled={isResendBlocked}
+            aria-busy={submission.isRunning}
+            onClick={() => {
+              if (!isResendBlocked) {
+                setIsResent(false);
+                submission.run(
+                  () =>
+                    props.requestEmailChange(
+                      verification.username,
+                      email.trim(),
+                    ),
+                  () => {
+                    setIsResent(true);
+                  },
+                );
+              }
+            }}
+          >
+            Send a new link
+          </button>
+        </>
       ) : (
         <AccountForm
           submission={submission}

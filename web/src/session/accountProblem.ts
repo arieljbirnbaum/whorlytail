@@ -60,7 +60,10 @@ function problemOfRejection(rejection: RejectionName): AccountProblem {
   return match(rejection)
     .returnType<AccountProblem>()
     .with("usernameInvalid", () =>
-      inField("username", "Use a–z, 0–9, dots, dashes and underscores."),
+      inField(
+        "username",
+        `Enter a username of up to ${ACCOUNT_RULES.username.maxLength} characters, without spaces at the beginning or end.`,
+      ),
     )
     .with("usernameTaken", () => inField("username", "This username is taken."))
     .with("passwordTooShort", () =>

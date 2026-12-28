@@ -212,24 +212,35 @@
 
 .wt-strength {
   display: grid;
-  grid-template-columns: repeat(4, 1fr) minmax(76px, auto);
+  width: 100%;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: center;
   gap: var(--wt-space-1);
-  min-height: 16px;
   margin-top: var(--wt-space-2);
+}
+
+.wt-strength,
+.wt-strength-label {
   --wt-strength-color: var(--wt-danger);
   --wt-strength-ink: var(--wt-danger-on-soft);
 }
 
-.wt-strength[data-level="2"] {
+.wt-strength[data-level="2"],
+.wt-strength-label[data-level="2"] {
   --wt-strength-color: var(--wt-spark);
   --wt-strength-ink: var(--wt-spark-on-soft);
 }
 
 .wt-strength[data-level="3"],
-.wt-strength[data-level="4"] {
+.wt-strength[data-level="4"],
+.wt-strength-label[data-level="3"],
+.wt-strength-label[data-level="4"] {
   --wt-strength-color: var(--wt-success);
   --wt-strength-ink: var(--wt-success-on-soft);
+}
+
+.wt-strength-label[data-exposed="true"] {
+  color: var(--wt-danger);
 }
 
 .wt-strength-segment {
@@ -242,12 +253,16 @@
   background: var(--wt-strength-color);
 }
 
-.wt-strength output {
+.wt-strength-label {
+  flex: 0 0 auto;
+  margin-left: auto;
   color: var(--wt-strength-ink);
   font-family: var(--wt-font-ui);
   font-size: var(--wt-text-xs);
+  line-height: 1;
   font-weight: 800;
   text-align: right;
+  white-space: nowrap;
 }
 
 .wt-options {

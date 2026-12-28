@@ -3,7 +3,7 @@ import { Icon } from "../../Icon.tsx";
 import { NEW_PASSWORD_FORM } from "../accountForms.ts";
 import type { AccountService } from "../accountService.ts";
 import { AccountForm, FormProblem } from "./AccountForm.tsx";
-import { PasswordField, PasswordStrengthMeter } from "./fields.tsx";
+import { NewPasswordField } from "./fields.tsx";
 import { useSubmission } from "./useSubmission.ts";
 
 /** What a mailed link opens. A used or expired one can't be tried again. */
@@ -53,16 +53,13 @@ export function NewPasswordCard(props: {
           );
         }}
       >
-        <div>
-          <PasswordField
-            label="New password"
-            autoComplete="new-password"
-            submission={submission}
-            value={password}
-            onChange={setPassword}
-          />
-          <PasswordStrengthMeter password={password} personal={[]} />
-        </div>
+        <NewPasswordField
+          label="New password"
+          submission={submission}
+          value={password}
+          onChange={setPassword}
+          personal={[]}
+        />
       </AccountForm>
       <button type="button" className="wt-link" onClick={props.onDone}>
         <Icon name="back" sizePx={12} />

@@ -1,10 +1,4 @@
-import {
-  type Browser,
-  expect,
-  type Locator,
-  type Page,
-  test,
-} from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 import { z } from "zod";
 import { fixedDateTime } from "../../src/domain/time.ts";
 import type {
@@ -12,6 +6,7 @@ import type {
   CycleInterval,
 } from "../../src/protocol/schema.generated.ts";
 import type { OutboxEntry } from "../../src/replica/replica.ts";
+import { expect, mockPwnedPasswords, test } from "../browser.ts";
 
 const APP_PATH = "/app/";
 const DEPLOYMENT = "whorlytail:/app/";
@@ -222,6 +217,7 @@ async function openSecondClient(
     baseURL: origin,
     ignoreHTTPSErrors: true,
   });
+  await mockPwnedPasswords(context);
   const page = await context.newPage();
   await post(page, origin, "/rpc", {
     account: {
@@ -269,6 +265,7 @@ test("an edit reaches the server and comes back to a new client", async ({
     ignoreHTTPSErrors: true,
     storageState: await page.context().storageState(),
   });
+  await mockPwnedPasswords(context);
   const fresh = await context.newPage();
   await fresh.goto(APP_PATH);
   await expect(card(fresh)).toContainText("Edited goal");

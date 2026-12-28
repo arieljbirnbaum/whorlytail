@@ -48,7 +48,11 @@ export function planUri(
   serverName: string,
   id: string,
 ): string {
-  return `whorlytail://${username}@${serverName}/plan/${id}`;
+  const encoded = encodeURIComponent(username).replace(
+    /[!'()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `whorlytail://${encoded}@${serverName}/plan/${id}`;
 }
 
 /** A track per period, each with its current cycle, in one all-or-nothing edit. */

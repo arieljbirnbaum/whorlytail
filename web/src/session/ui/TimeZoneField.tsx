@@ -122,7 +122,7 @@ export function TimeZoneField(
     <Field
       field="timeZone"
       label="Time zone"
-      hint="Auto-detected · searchable"
+      hint={null}
       submission={submission}
     >
       {(links) => (

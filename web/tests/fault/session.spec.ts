@@ -1,10 +1,12 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { createHash } from "node:crypto";
+import type { Locator, Page } from "@playwright/test";
 import {
   SEED,
   SEED_INVITE,
   SEED_PASSWORD,
   SEED_USERNAME,
 } from "../../src/preview/seed.ts";
+import { expect, PWNED_RANGE, test } from "../browser.ts";
 import { post, resetServer, signUpWithPlan } from "./account.ts";
 import { DEFAULT_PATH, PREVIEW_PATH } from "./builds.ts";
 
@@ -163,7 +165,7 @@ test("signing up opens My Plan, and its mailed link verifies the email", async (
   await expect(field(page, "Username")).toBeFocused();
   await expect(page.getByText("Enter your invite code.")).toBeVisible();
 
-  await field(page, "Username").fill("Ada");
+  await field(page, "Username").fill("a".repeat(65));
   await field(page, "Email").fill("ada@example.com");
   await field(page, "Password").fill("correct horse 9");
   await expect(page.getByLabel("Password strength")).toHaveText("Very strong");
@@ -378,4 +380,118 @@ test("loading the page keeps the fragment and history state", async ({
   expect(await page.evaluate(() => window.history.state)).toEqual({
     restored: true,
   });
+});
+
+test("Escape cancels sign-out and dismisses the expired-session card", async ({
+  page,
+}) => {
+  await openPreview(page);
+  await button(page, "Expire session").click();
+  const card = page.getByRole("region", { name: "Session expired" });
+  await expect(card).toBeVisible();
+  await expect(card).not.toContainText("saved on this device");
+  await button(page, "Queue sample edit").click();
+  await expect(card).toContainText("Your unsent edit is saved on this device.");
+
+  await chooseSignOut(page);
+  const signOutDialog = page.getByRole("dialog", { name: "Sign out" });
+  await expect(
+    signOutDialog.getByRole("button", { name: "Cancel" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(signOutDialog).toHaveCount(0);
+  await expect(button(page, "Whorlytail")).toBeFocused();
+  await expect(card).toBeVisible();
+
+  await card.getByRole("button", { name: "Use another account" }).click();
+  const switchDialog = page.getByRole("dialog", { name: "Switch accounts" });
+  await expect(
+    switchDialog.getByRole("heading", { name: "Switch accounts?" }),
+  ).toBeVisible();
+  await expect(
+    switchDialog.getByRole("button", { name: "Cancel" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(switchDialog).toHaveCount(0);
+  await expect(
+    card.getByRole("button", { name: "Use another account" }),
+  ).toBeFocused();
+
+  await card.getByLabel(`Password for ${SEED_USERNAME}`).focus();
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
+  await expect(button(page, "Log in to sync")).toBeFocused();
+  await expect(page.locator(".wt-sync-pill")).toContainText("1 queued");
+});
+
+test("a new account with a Unicode username can resend its verification link", async ({
+  page,
+}) => {
+  await openPreview(page);
+  await signOut(page);
+  await page.getByRole("tab", { name: "Sign up" }).click();
+  const username = "Zoë @/%";
+  await field(page, "Username").fill(username);
+  await field(page, "Email").fill("zoe@example.com");
+  const password = field(page, "Password");
+  await password.fill("gatoconbotas");
+  const strength = page.getByLabel("Password strength");
+  await expect(strength).toHaveText("Exposed in a breach");
+  await expect(
+    page.locator(".wt-field-heading").filter({ has: strength }),
+  ).toHaveCount(1);
+  await expect(
+    page.locator('.wt-strength-segment[data-filled="true"]'),
+  ).toHaveCount(1);
+  await field(page, "Invite code").fill(SEED_INVITE);
+  await button(page, "Create account").click();
+  await expect(tracks(page)).toHaveCount(4);
+
+  const card = page.getByRole("region", { name: "Verify your email" });
+  await expect(card).toContainText("Verification link sent to zoe@example.com");
+  await card.getByRole("button", { name: "Send a new link" }).click();
+  await expect(card).toContainText(
+    "New verification link sent to zoe@example.com",
+  );
+  await button(page, "Open verification link").click();
+  await expect(
+    page.getByRole("heading", { name: "Email verified" }),
+  ).toBeVisible();
+});
+
+test("a password reset still works when the breach check is blocked", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  await page.route(PWNED_RANGE, async (route) => {
+    requests.push(route.request().url());
+    await route.abort();
+  });
+  await page.goto(`${PREVIEW_PATH}?reset=unknown`);
+  const password = field(page, "New password");
+  await password.pressSequentially("correct horse 9", { delay: 10 });
+  await expect(page.getByLabel("Password strength")).toHaveText("Very strong");
+  await expect.poll(() => requests.length).toBe(1);
+  await expect(page.getByLabel("Password strength")).toHaveText("Very strong");
+
+  await page.route(PWNED_RANGE, async (route) => {
+    const digest = createHash("sha1")
+      .update("gatoconbotas")
+      .digest("hex")
+      .toUpperCase();
+    await route.fulfill({
+      status: 200,
+      headers: {
+        "access-control-allow-origin": "*",
+        "access-control-allow-headers": "Add-Padding",
+      },
+      body: `${digest.slice(5)}:42`,
+    });
+  });
+  await password.fill("gatoconbotas");
+  await expect(page.getByLabel("Password strength")).toHaveText(
+    "Exposed in a breach",
+  );
+  await password.fill("");
+  await expect(page.getByLabel("Password strength")).toHaveText("");
 });

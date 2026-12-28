@@ -26,11 +26,11 @@
     },
     {
       "value": "Ada",
-      "rejected": "usernameInvalid"
+      "rejected": null
     },
     {
       "value": "ada lovelace",
-      "rejected": "usernameInvalid"
+      "rejected": null
     },
     {
       "value": "ada\n",
@@ -38,10 +38,63 @@
     },
     {
       "value": "zoë",
-      "rejected": "usernameInvalid"
+      "rejected": null
     },
     {
       "value": "a/b",
+      "rejected": null
+    }
+,
+    {
+      "value": "a@b%?#:!'()*~",
+      "rejected": null
+    },
+    {
+      "value": "🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼",
+      "rejected": null
+    },
+    {
+      "value": "🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": " ada",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "ada ",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": " ada",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "ada　",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "ada ",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": " ",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "a\tb",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "a\u0000b",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "ab",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "ab",
       "rejected": "usernameInvalid"
     }
   ],
