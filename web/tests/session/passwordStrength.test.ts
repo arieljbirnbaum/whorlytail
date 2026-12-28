@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { planUri } from "../../src/domain/starterPlan.ts";
 import {
   loadPasswordChecks,
   type PasswordChecks,
@@ -60,14 +59,5 @@ describe("breached passwords", () => {
         "Very strong",
       );
     },
-  );
-});
-
-test("plan addresses encode the username", () => {
-  expect(planUri("ada.l-1_x", "whorlytail.test", "1")).toBe(
-    "whorlytail://ada.l-1_x@whorlytail.test/plan/1",
-  );
-  expect(planUri("Zoë @/%!'()*~", "whorlytail.test", "1")).toBe(
-    "whorlytail://Zo%C3%AB%20%40%2F%25%21%27%28%29%2A~@whorlytail.test/plan/1",
   );
 });

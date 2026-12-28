@@ -8,7 +8,11 @@ import { createProtocolClient } from "./protocol/client.ts";
 import { createHttpConnection } from "./protocol/transport.ts";
 import { Root } from "./Root.tsx";
 import { createIndexedDbReplicaStore } from "./replica/indexedDbReplicaStore.ts";
-import { accountLinkOf, linkSearch } from "./session/accountLink.ts";
+import {
+  accountLinkOf,
+  hasAccountLinkParameters,
+  linkSearch,
+} from "./session/accountLink.ts";
 import { createAccountService } from "./session/accountService.ts";
 import "./session/ui/session.css";
 import { workspaceHydrated } from "./store/hydration.ts";
@@ -40,8 +44,7 @@ const preview =
 /** A one-time token has no place in the address bar or the history. */
 const { pathname, search, hash } = window.location;
 const accountLink = accountLinkOf(search);
-const query = new URLSearchParams(search);
-if (query.has("verify") || query.has("reset")) {
+if (hasAccountLinkParameters(search)) {
   window.history.replaceState(
     window.history.state,
     "",

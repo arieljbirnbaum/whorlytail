@@ -140,6 +140,14 @@ exports the rules to `wire/account-rules.json`, and `npm run protocol` generates
 `web/src/session/accountRules.generated.ts` from them. The forms check against that file before they
 send. Server and client both judge the samples in `wire/fixtures/account-rules.json`.
 
+**Password strength.** The sign-up and password-reset forms load zxcvbn with its common and English
+word lists on demand. After the user pauses typing, the browser also sends the first five characters
+of the password's SHA-1 hash to Have I Been Pwned, with padding requested and without cookies or a
+referrer, and compares the rest of the hash locally. A password found in a breach is shown as
+`Exposed in a breach` at the lowest strength. The check is advisory: it does not prevent submitting
+the form, and if the request fails or takes longer than five seconds, the form shows the local
+estimate.
+
 **Command rules.** An edit shows before the server answers, so `domain/applyBacklogCommand.ts`
 repeats the server's rules, refusals included. Both sides run the vectors in
 `wire/fixtures/backlog-commands.json`, and a test fails on the side that differs. A time zone that

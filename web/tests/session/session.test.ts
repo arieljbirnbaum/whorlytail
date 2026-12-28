@@ -1,6 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { accountLinkOf, linkSearch } from "../../src/session/accountLink.ts";
-import { loadStrengthEstimator } from "../../src/session/passwordStrength.ts";
+import {
+  accountLinkOf,
+  hasAccountLinkParameters,
+  linkSearch,
+} from "../../src/session/accountLink.ts";
+import { loadPasswordChecks } from "../../src/session/passwordStrength.ts";
 import {
   availableTimeZones,
   matchingTimeZones,
@@ -20,6 +24,17 @@ describe("mailed links", () => {
     expect(accountLinkOf(search)).toEqual(link);
   });
 
+  test.each([
+    ["?verify=abc", true],
+    ["?api=live&reset=abc", true],
+    ["?verify=", true],
+    ["?verify=abc&reset=abc", true],
+    ["?api=live", false],
+    ["", false],
+  ])("detects link parameters in %o", (search, expected) => {
+    expect(hasAccountLinkParameters(search)).toBe(expected);
+  });
+
   test("leave the rest of the query alone", () => {
     expect(linkSearch("?api=live&verify=abc", null)).toBe("?api=live");
     expect(linkSearch("?verify=abc", null)).toBe("");
@@ -37,7 +52,7 @@ test.each([
   ["blue sunflower", "Strong"],
   ["Correct-Horse-Battery-9", "Very strong"],
 ])("the strength of %o is %o", async (password, label) => {
-  const estimate = await loadStrengthEstimator();
+  const { estimate } = await loadPasswordChecks();
   expect(estimate(password, ["ada", "ada@example.com"]).label).toBe(label);
 });
 

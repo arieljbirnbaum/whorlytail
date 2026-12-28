@@ -76,7 +76,3 @@ export async function loadPasswordChecks(): Promise<PasswordChecks> {
     },
   };
 }
-
-export async function loadStrengthEstimator(): Promise<StrengthEstimator> {
-  return (await loadPasswordChecks()).estimate;
-}

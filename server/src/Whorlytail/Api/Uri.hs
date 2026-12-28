@@ -20,14 +20,11 @@ where
 
 import Control.Monad (guard)
 import Data.Aeson (Value, object, (.=))
-import Data.ByteString qualified as ByteString
-import Data.Char (chr, digitToInt, isAscii, isAsciiLower, isAsciiUpper, isDigit, isHexDigit, ord, toUpper)
 import Data.Text (Text)
 import Data.Text.Encoding qualified as TextEncoding
 import Data.Text qualified as Text
 import Data.UUID.Types qualified as UUID
-import Data.Word (Word8)
-import Numeric (showHex)
+import Network.HTTP.Types.URI (urlDecode, urlEncode)
 import Whorlytail.Accounts.Types (PlanId (..), Username (..), usernameIsValid)
 import Whorlytail.Backlog (GoalId, Uid (..))
 import Whorlytail.Config (ServerName (..), serverNameIsValid)
@@ -63,30 +60,14 @@ data ParsedUri = ParsedUri
 
 -- RFC 3986 unreserved characters stay as they are; every other UTF-8 byte is percent-encoded
 encodeUser :: Text -> Text
-encodeUser = Text.concat . map encodeByte . ByteString.unpack . TextEncoding.encodeUtf8
-  where
-    encodeByte byte
-      | isAsciiLower c || isAsciiUpper c || isDigit c || c `elem` ("-._~" :: String) = Text.singleton c
-      | otherwise = Text.pack ('%' : (if byte < 16 then "0" else "") <> map toUpper (showHex byte ""))
-      where
-        c = chr (fromIntegral byte)
+encodeUser = TextEncoding.decodeASCII . urlEncode True . TextEncoding.encodeUtf8
 
 decodeUser :: Text -> Maybe Text
 decodeUser encoded = do
-  bytes <- decode (Text.unpack encoded)
-  user <- either (const Nothing) Just (TextEncoding.decodeUtf8' (ByteString.pack bytes))
+  let bytes = urlDecode False (TextEncoding.encodeUtf8 encoded)
+  user <- either (const Nothing) Just (TextEncoding.decodeUtf8' bytes)
   guard (encodeUser user == encoded)
   pure user
-  where
-    decode :: String -> Maybe [Word8]
-    decode [] = Just []
-    decode ('%' : high : low : rest)
-      | isHexDigit high && isHexDigit low =
-          (fromIntegral (digitToInt high * 16 + digitToInt low) :) <$> decode rest
-    decode ('%' : _) = Nothing
-    decode (c : rest)
-      | isAscii c = (fromIntegral (ord c) :) <$> decode rest
-      | otherwise = Nothing
 
 renderPlanUri :: UriContext -> PlanId -> Text
 renderPlanUri (UriContext (Username user) (ServerName server)) (PlanId plan) =

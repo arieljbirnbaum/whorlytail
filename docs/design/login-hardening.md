@@ -64,8 +64,8 @@ several clients. That is the usual trade-off of per-name limits (they can be abu
 account holder) and the reason the name's limit is generous: it caps a distributed guesser at
 `attempts` per `per` against one name, which is the point, and costs the owner only a short wait.
 
-Only names that can exist (`usernameIsValid`: at most 64 characters, the allowed alphabet) are
-counted. An attacker cannot fill the limiter with arbitrary text, and an unlimited-length name
+Only names that can exist (`usernameIsValid`: 1 to 64 characters, no control characters, no leading
+or trailing whitespace) are counted. An attacker cannot fill the limiter with arbitrary text, and an unlimited-length name
 is never stored.
 
 ### Memory is bounded

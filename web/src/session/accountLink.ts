@@ -9,6 +9,11 @@ const PARAMETERS: Readonly<Record<AccountLink["kind"], string>> = {
   passwordReset: "reset",
 };
 
+export function hasAccountLinkParameters(search: string): boolean {
+  const query = new URLSearchParams(search);
+  return Object.values(PARAMETERS).some((parameter) => query.has(parameter));
+}
+
 /** The server never mails a link with both, so such a query is no link. */
 export function accountLinkOf(search: string): AccountLink | null {
   const query = new URLSearchParams(search);

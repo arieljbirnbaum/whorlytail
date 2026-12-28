@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { applyBacklogCommand } from "../../src/domain/applyBacklogCommand.ts";
 import { EMPTY_PLAN_TABLES } from "../../src/domain/planTables.ts";
-import { starterTracks } from "../../src/domain/starterPlan.ts";
+import { planUri, starterTracks } from "../../src/domain/starterPlan.ts";
 
 function starterIntervals(timeZone: string, nowMs: number) {
   let ids = 0;
@@ -60,5 +60,14 @@ test.each([
 ])("the starter cycles hold %s", (_name, timeZone, nowMs, intervals) => {
   expect(starterIntervals(timeZone, nowMs)).toEqual(
     intervals.map((interval) => [interval]),
+  );
+});
+
+test("plan addresses encode the username", () => {
+  expect(planUri("ada.l-1_x", "whorlytail.test", "1")).toBe(
+    "whorlytail://ada.l-1_x@whorlytail.test/plan/1",
+  );
+  expect(planUri("Zoë @/%!'()*~", "whorlytail.test", "1")).toBe(
+    "whorlytail://Zo%C3%AB%20%40%2F%25%21%27%28%29%2A~@whorlytail.test/plan/1",
   );
 });
