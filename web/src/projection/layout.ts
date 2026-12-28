@@ -1,4 +1,4 @@
-import { scaleDurationMs, type TrackScale, WEEK_MS } from "../domain/scale.ts";
+import { scaleDurationMs, type TrackScale } from "../domain/scale.ts";
 import type { ScaleLayout, TrackBand } from "./types.ts";
 
 export const BAND_WIDTH = 252;
@@ -50,7 +50,7 @@ export function buildScaleLayout(tracks: readonly LayoutTrack[]): ScaleLayout {
  */
 export function contentXToScale(layout: ScaleLayout, contentX: number): number {
   if (layout.bands.length === 0) {
-    return WEEK_MS;
+    throw new Error("Scale layout has no track bands");
   }
   const first = requireBand(layout, 0);
   if (contentX <= first.contentLeft) {

@@ -18,6 +18,7 @@
 }
 
 .wt-plans-trigger {
+  anchor-name: --wt-plans-trigger;
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -101,8 +102,14 @@
 
 .wt-plans-menu {
   position: fixed;
-  inset: calc(var(--wt-topbar-height) + var(--wt-space-1)) auto auto
-    var(--wt-space-3);
+  position-anchor: --wt-plans-trigger;
+  inset: auto;
+  top: calc(anchor(bottom) + var(--wt-space-1));
+  left: clamp(
+    var(--wt-space-2),
+    anchor(left),
+    calc(100vw - min(380px, 100vw - 2 * var(--wt-space-2)) - var(--wt-space-2))
+  );
   z-index: var(--wt-z-popover);
   width: min(380px, calc(100vw - 16px));
   max-height: calc(100dvh - var(--wt-topbar-height) - 16px);
@@ -236,6 +243,13 @@
 
 .wt-tray-divider {
   position: relative;
+  align-self: stretch;
+  width: 7px;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-sizing: border-box;
   flex: 0 0 7px;
   z-index: var(--wt-z-hud);
   border-right: 1px solid var(--wt-border);
@@ -350,6 +364,7 @@
 }
 
 .wt-add-trigger {
+  anchor-name: --wt-add-trigger;
   background: var(--wt-primary-soft);
   color: var(--wt-primary-on-soft);
 }
@@ -561,7 +576,16 @@
 
 .wt-add-menu {
   position: fixed;
+  position-anchor: --wt-add-trigger;
   inset: auto;
+  top: calc(anchor(bottom) + 6px);
+  left: clamp(
+    var(--wt-space-2),
+    calc(anchor(right) - min(288px, 100vw - 2 * var(--wt-space-2))),
+    calc(100vw - min(288px, 100vw - 2 * var(--wt-space-2)) - var(--wt-space-2))
+  );
+  width: min(288px, calc(100vw - 2 * var(--wt-space-2)));
+  box-sizing: border-box;
   z-index: var(--wt-z-popover);
   max-height: calc(100dvh - 140px);
   overflow-y: auto;
@@ -620,6 +644,13 @@
   padding: var(--wt-space-2);
 }
 
+.wt-add-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--wt-danger);
+  font-size: var(--wt-text-sm);
+}
+
 .wt-add-form label,
 .wt-add-form select,
 .wt-add-form .wt-add-anchor {
@@ -667,10 +698,7 @@
   cursor: default;
 }
 
-.wt-tray-backdrop {
-  position: absolute;
-  inset: 0;
-  z-index: var(--wt-z-drawer);
+.wt-tray-drawer::backdrop {
   background: var(--wt-ink-subtle);
   animation: wt-tray-fade var(--wt-dur-base) var(--wt-ease-out);
 }
@@ -713,11 +741,13 @@
 }
 
 @media (max-width: 1199px) {
-  .wt-tray {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
+  .wt-tray-drawer {
+    position: fixed;
+    inset: var(--wt-topbar-height) 0 0 auto;
+    height: auto;
+    max-height: none;
+    overflow: hidden;
+    box-sizing: border-box;
     z-index: calc(var(--wt-z-drawer) + 1);
     width: min(420px, calc(100% - 40px));
     max-width: none;
@@ -758,7 +788,7 @@
     gap: var(--wt-space-1);
   }
 
-  .wt-tray {
+  .wt-tray-drawer {
     width: calc(100% - 24px);
   }
 
@@ -795,6 +825,10 @@
 }
 
 @media (max-height: 500px) {
+  .wt-app[data-chrome="collapsed"] .wt-tray-drawer {
+    top: 0;
+  }
+
   .wt-tray-handle {
     bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   }
@@ -824,7 +858,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .wt-tray,
-  .wt-tray-backdrop {
+  .wt-tray-drawer::backdrop {
     animation: none;
   }
 }

@@ -96,6 +96,7 @@ function Notices(props: {
 
 type AppProps = {
   readonly deployment: string;
+  readonly username: string;
   readonly initialNowMs: number;
   readonly repository: WorkspaceRepository;
   /** Rendered with the other notices; null outside pull request previews. */
@@ -108,7 +109,10 @@ type AppProps = {
 
 export function App(props: AppProps) {
   return (
-    <ViewPreferencesProvider deployment={props.deployment}>
+    <ViewPreferencesProvider
+      deployment={props.deployment}
+      username={props.username}
+    >
       <AppContent {...props} />
     </ViewPreferencesProvider>
   );

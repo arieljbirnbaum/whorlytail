@@ -495,25 +495,27 @@ test("tablet and mobile drawers manage focus and dismiss", async ({ page }) => {
     await handle.click();
     const drawer = page.getByRole("dialog", { name: "Backlog" });
     await expect(drawer).toBeVisible();
-    await expect(drawer).toHaveAttribute("aria-modal", "true");
+    await expect(drawer).toHaveJSProperty("open", true);
+    expect(await drawer.evaluate((node) => node.matches(":modal"))).toBe(true);
     await expect(drawer).toBeFocused();
 
-    await page.keyboard.press("Shift+Tab");
-    await expect(goalRow(page, "Water the garden")).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(
-      drawer.getByRole("button", { name: "Search goals" }),
-    ).toBeFocused();
-
+    for (const key of ["Shift+Tab", "Shift+Tab", "Tab", "Tab", "Tab"]) {
+      await page.keyboard.press(key);
+      expect(
+        await drawer.evaluate(
+          (node) =>
+            document.activeElement === document.body ||
+            node.contains(document.activeElement),
+        ),
+      ).toBe(true);
+    }
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
     await expect(handle).toBeFocused();
 
     await handle.click();
     await expect(drawer).toBeVisible();
-    await page
-      .locator(".wt-tray-backdrop")
-      .click({ position: { x: 8, y: 200 } });
+    await page.mouse.click(8, 200);
     await expect(drawer).toBeHidden();
     await expect(handle).toBeFocused();
   }

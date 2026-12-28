@@ -1,10 +1,11 @@
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { planAccentSolidVar } from "../domain/planAccent.ts";
 import { Icon } from "../Icon.tsx";
 import {
-  type PlanVisibility,
-  useViewPreferences,
+  useBeaconPreferences,
+  usePlanPreferences,
 } from "../preferences/ViewPreferences.tsx";
+import type { PlanVisibility } from "../preferences/visibility.ts";
 import { useAppSelector } from "../store/hooks.ts";
 import { planAccentSelectors } from "../store/planAccentsSlice.ts";
 import { planSelectors } from "../store/plansSlice.ts";
@@ -22,19 +23,17 @@ const STATES: readonly {
 export function PlansMenu() {
   const menuId = useId();
   const [isOpen, setIsOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const plans = useAppSelector((state) => planSelectors.selectAll(state.plans));
   const tracks = useAppSelector((state) =>
     trackSelectors.selectAll(state.tracks),
   );
   const accents = useAppSelector((state) => state.planAccents);
-  const { visibilityOf, setVisibility, beacon, dismissBeacon } =
-    useViewPreferences();
+  const { visibilityOf, setVisibility } = usePlanPreferences();
+  const { beacon, dismissBeacon } = useBeaconPreferences();
 
   return (
     <>
       <button
-        ref={triggerRef}
         type="button"
         className={
           beacon === "plans" ? "wt-plans-trigger wt-beacon" : "wt-plans-trigger"
@@ -59,17 +58,6 @@ export function PlansMenu() {
         role="dialog"
         aria-label="Plans"
         className="wt-plans-menu"
-        onBeforeToggle={(event) => {
-          const menu = event.currentTarget;
-          const trigger = triggerRef.current;
-          if (event.newState === "open" && trigger !== null) {
-            const left = trigger.getBoundingClientRect().left;
-            const width = Math.min(380, window.innerWidth - 16);
-            menu.style.left = `${String(
-              Math.max(8, Math.min(left, window.innerWidth - width - 8)),
-            )}px`;
-          }
-        }}
         onToggle={(event) => {
           setIsOpen(event.newState === "open");
         }}

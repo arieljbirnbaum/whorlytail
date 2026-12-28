@@ -2,6 +2,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import { cycleMembershipsReducer } from "./cycleMembershipsSlice.ts";
 import { cyclesReducer } from "./cyclesSlice.ts";
 import { dependenciesReducer } from "./dependenciesSlice.ts";
+import { goalPlansReducer } from "./goalPlansSlice.ts";
 import { goalsReducer } from "./goalsSlice.ts";
 import { parentsReducer } from "./parentsSlice.ts";
 import { planAccentsReducer } from "./planAccentsSlice.ts";
@@ -19,6 +20,7 @@ export function createWorkspaceStore() {
       cycles: cyclesReducer,
       cycleMemberships: cycleMembershipsReducer,
       goals: goalsReducer,
+      goalPlans: goalPlansReducer,
       schedule: scheduleReducer,
       dependencies: dependenciesReducer,
       parents: parentsReducer,

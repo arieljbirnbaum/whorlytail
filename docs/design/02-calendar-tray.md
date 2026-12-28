@@ -25,6 +25,9 @@
 - **Contents:** Dotted-paper background, gap-free search input, compact goal tree:
   - Linear goal sequences render flat (**no nested wrapper box**).
   - Non-tree `blocks` dependencies render as soft curved dashed Bezier arcs.
+
+Sequences are a display heuristic of the Backlog tray and have no separate stored or server representation. The tray considers `blocks` edges between sibling goals of the same plan, excluding child-to-parent edges, in goal order. Each goal joins at most one predecessor and one successor; remaining edges are drawn as arcs. Adding the next goal in a sequence creates a sibling and inserts it directly after the selected goal: the new goal is blocked by the selected goal and, when the selected goal had a successor, blocks that successor in place of the selected goal.
+
   - Creation uses a **single touch-safe anchored `+` popover** (no hover-only controls) with clear actions (`Add next in sequence`, `Add subgoal`, `Add standalone goal`).
 
 ## Forbidden / Do Not Invent

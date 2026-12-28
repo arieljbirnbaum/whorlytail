@@ -1,8 +1,12 @@
 import { useSyncExternalStore } from "react";
 import { z } from "zod";
-import { readStored, writeStored } from "./storage.ts";
+import {
+  createPreferenceStore,
+  type PreferenceStore,
+} from "./preferenceStore.ts";
 
 export const THEME_KEY = "whorlytail:theme";
+const DEFAULT_THEME = "peacock";
 
 const themeSchema = z.enum(["peacock", "bamboo", "cobalt"]);
 export type Theme = z.infer<typeof themeSchema>;
@@ -16,39 +20,38 @@ export const THEMES: readonly {
   { id: "cobalt", label: "Cobalt" },
 ];
 
-const listeners = new Set<() => void>();
+let themeStore: PreferenceStore<Theme> | null = null;
 
-function applyTheme(theme: Theme): void {
-  document.documentElement.dataset.theme = theme;
-  for (const listener of listeners) {
-    listener();
+function requireThemeStore(): PreferenceStore<Theme> {
+  if (themeStore === null) {
+    throw new Error("Theme is not initialized");
   }
+  return themeStore;
 }
 
 export function initializeTheme(): void {
-  applyTheme(readStored(THEME_KEY, themeSchema, "peacock"));
-  window.addEventListener("storage", (event) => {
-    if (event.key === THEME_KEY || event.key === null) {
-      applyTheme(readStored(THEME_KEY, themeSchema, "peacock"));
-    }
-  });
+  if (themeStore !== null) {
+    return;
+  }
+  const store = createPreferenceStore(THEME_KEY, themeSchema, DEFAULT_THEME);
+  const apply = () => {
+    document.documentElement.dataset.theme = store.get();
+  };
+  apply();
+  store.subscribe(apply);
+  themeStore = store;
 }
 
 export function setTheme(theme: Theme): void {
-  writeStored(THEME_KEY, theme);
-  applyTheme(theme);
+  requireThemeStore().set(() => theme);
 }
 
 export function subscribeToTheme(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return requireThemeStore().subscribe(listener);
 }
 
 function currentTheme(): Theme {
-  const parsed = themeSchema.safeParse(document.documentElement.dataset.theme);
-  return parsed.success ? parsed.data : "peacock";
+  return requireThemeStore().get();
 }
 
 export function useTheme(): Theme {

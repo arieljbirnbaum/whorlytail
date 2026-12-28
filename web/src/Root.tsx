@@ -102,6 +102,7 @@ export function Root(props: {
       <App
         key={username}
         deployment={props.deployment}
+        username={username}
         initialNowMs={props.initialNowMs}
         repository={repository}
         previewControls={previewControls}

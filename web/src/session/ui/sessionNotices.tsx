@@ -52,9 +52,7 @@ export function SignInAgainCard(props: {
         event.key !== "Escape" ||
         event.isComposing ||
         event.defaultPrevented ||
-        document.querySelector(
-          'dialog[open]:not(.wt-tray), dialog.wt-tray[aria-modal="true"], :popover-open',
-        ) !== null
+        document.querySelector("dialog[open], :popover-open") !== null
       ) {
         return;
       }

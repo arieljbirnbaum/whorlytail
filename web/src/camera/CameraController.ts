@@ -15,7 +15,6 @@ import {
   type WheelPan,
   wheelIntent,
 } from "../projection/gestures.ts";
-import { contentXToScale } from "../projection/layout.ts";
 import { pixelsPerMs, viewportFromSize } from "../projection/screen.ts";
 import type {
   Camera,
@@ -108,22 +107,30 @@ export class CameraController {
     };
   }
 
+  /** Keeps a surviving track in place when the visible tracks change. */
   setLayout(layout: ScaleLayout): void {
-    if (this.layout === layout) {
-      return;
-    }
-    this.layout = layout;
-    this.emit();
-  }
-
-  /** Changes which tracks show, keeping a track that stays in place on screen. */
-  setVisibleLayout(layout: ScaleLayout): void {
     if (this.layout === layout) {
       return;
     }
     const previous = this.layout;
     this.layout = layout;
-    if (layout.bands.length === 0) {
+    const sameTracks =
+      previous.bands.length === layout.bands.length &&
+      previous.bands.every(
+        (band, index) => band.trackId === layout.bands[index]?.trackId,
+      );
+    if (sameTracks || layout.bands.length === 0) {
+      this.emit();
+      return;
+    }
+    if (previous.bands.length === 0) {
+      const centered = cameraCenteredOnNow(
+        this.camera,
+        this.nowMs,
+        layout,
+        this.viewport,
+      );
+      this.camera = { ...this.camera, x0: centered.x0 };
       this.emit();
       return;
     }
@@ -220,6 +227,9 @@ export class CameraController {
   }
 
   pointerDown(pointerId: number, x: number, y: number): void {
+    if (this.layout.bands.length === 0) {
+      return;
+    }
     this.pointers.set(pointerId, { x, y });
     this.syncGestureFromPointers();
   }
@@ -246,6 +256,9 @@ export class CameraController {
     cursorY: number,
     timeMs: number,
   ): void {
+    if (this.layout.bands.length === 0) {
+      return;
+    }
     const cursor = { x: cursorX, y: cursorY };
     const intent = wheelIntent(deltaX, deltaY, modifiers, cursor);
     if (intent.kind === "zoom") {
@@ -348,6 +361,9 @@ export class CameraController {
   }
 
   private syncGestureFromPointers(): void {
+    if (this.layout.bands.length === 0) {
+      this.pointers.clear();
+    }
     const points = [...this.pointers.values()];
     const first = points[0];
     const second = points[1];
@@ -440,12 +456,11 @@ export class CameraController {
   }
 
   private restOffsetMs(): number {
-    const scales =
-      this.layout.bands.length === 0
-        ? [contentXToScale(this.layout, 0)]
-        : this.layout.bands.map((band) => band.scale);
+    if (this.layout.bands.length === 0) {
+      return Number.POSITIVE_INFINITY;
+    }
     const fastest = Math.max(
-      ...scales.map((scale) => pixelsPerMs(scale, this.camera)),
+      ...this.layout.bands.map((band) => pixelsPerMs(band.scale, this.camera)),
     );
     return SPRING_REST_PX / fastest;
   }

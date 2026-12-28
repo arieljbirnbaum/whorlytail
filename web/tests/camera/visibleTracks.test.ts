@@ -22,7 +22,7 @@ test("hiding tracks keeps remaining widths, time, zoom, and latch", () => {
   const before = camera.getSnapshot();
 
   const remaining = buildScaleLayout(tracks.slice(1));
-  camera.setVisibleLayout(remaining);
+  camera.setLayout(remaining);
   const after = camera.getSnapshot();
   expect(
     remaining.bands.map((band) => band.contentRight - band.contentLeft),
@@ -33,13 +33,20 @@ test("hiding tracks keeps remaining widths, time, zoom, and latch", () => {
   expect(after.latch).toBe("latched");
 
   const empty = buildScaleLayout([]);
-  camera.setVisibleLayout(empty);
-  expect(contentXToScale(empty, 0)).toBeGreaterThan(0);
+  camera.setLayout(empty);
+  expect(() => contentXToScale(empty, 0)).toThrow(
+    "Scale layout has no track bands",
+  );
   expect(
     isochronePolyline(now, camera.getSnapshot(), empty, after.viewport),
-  ).toHaveLength(2);
+  ).toEqual([]);
+  camera.pointerDown(1, 100, 100);
+  camera.pointerUp(1);
+  camera.releaseNow();
+  camera.latchToNow("spring");
+  expect(camera.getSnapshot().latch).toBe("latched");
 
-  camera.setVisibleLayout(full);
+  camera.setLayout(full);
   expect(Number.isFinite(camera.getSnapshot().x0)).toBe(true);
   camera.dispose();
 });

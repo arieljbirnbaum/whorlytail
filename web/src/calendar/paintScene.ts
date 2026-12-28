@@ -15,10 +15,16 @@ import { cardLod } from "./lod.ts";
 import {
   NOW_PILL_ANCHOR_PX,
   NOW_PILL_HEIGHT_PX,
+  type NowPillPlacement,
   placeNowPill,
 } from "./nowPill.ts";
 import { cycleScreenRect, paintCalendar } from "./paintCalendar.ts";
-import { formatNow, formatViewed } from "./ticks.ts";
+import {
+  formatNow,
+  formatNowClock,
+  formatViewed,
+  formatViewedClock,
+} from "./ticks.ts";
 
 export type SceneModel = {
   readonly cycles: readonly CycleRow[];
@@ -127,27 +133,38 @@ export function paintScene(
     line.setAttribute("points", nowPoints);
   }
 
-  const pillScale = contentXToScale(
-    layout,
-    contentXFromScreenX(
-      width - NOW_PILL_ANCHOR_PX,
-      snapshot,
+  let pill: NowPillPlacement;
+  let nowText: string;
+  let viewedText: string;
+  if (layout.bands.length === 0) {
+    pill = placeNowPill(
+      snapshot.viewport.centerY,
+      NOW_PILL_HEIGHT_PX,
       snapshot.viewport,
-    ),
-  );
-  const pill = placeNowPill(
-    screenYFromTime(snapshot.nowMs, pillScale, snapshot, snapshot.viewport),
-    NOW_PILL_HEIGHT_PX,
-    snapshot.viewport,
-  );
-  const pixelsPerDay = pixelsPerMs(pillScale, snapshot) * DAY_MS;
-  const nowText = formatNow(snapshot.nowMs, pixelsPerDay);
+    );
+    nowText = formatNowClock(snapshot.nowMs);
+    viewedText = formatViewedClock(snapshot.t0, snapshot.nowMs);
+  } else {
+    const pillScale = contentXToScale(
+      layout,
+      contentXFromScreenX(
+        width - NOW_PILL_ANCHOR_PX,
+        snapshot,
+        snapshot.viewport,
+      ),
+    );
+    pill = placeNowPill(
+      screenYFromTime(snapshot.nowMs, pillScale, snapshot, snapshot.viewport),
+      NOW_PILL_HEIGHT_PX,
+      snapshot.viewport,
+    );
+    const pixelsPerDay = pixelsPerMs(pillScale, snapshot) * DAY_MS;
+    nowText = formatNow(snapshot.nowMs, pixelsPerDay);
+    viewedText = formatViewed(snapshot.t0, snapshot.nowMs, pixelsPerDay);
+  }
   setText(nodes.nowLabel, nowText);
   setText(nodes.caliperSizer, nowText);
-  setText(
-    nodes.viewedLabel,
-    formatViewed(snapshot.t0, snapshot.nowMs, pixelsPerDay),
-  );
+  setText(nodes.viewedLabel, viewedText);
   const caliperTop = snapshot.viewport.centerY - NOW_PILL_HEIGHT_PX / 2;
   nodes.caliper.style.transform = `translate3d(0, ${String(caliperTop)}px, 0)`;
   nodes.nowPill.dataset.dir = pill.direction;

@@ -1,4 +1,4 @@
-import type { TrackId } from "./ids.ts";
+import type { GoalPlan, TrackId } from "./ids.ts";
 import { PLAN_ACCENTS } from "./planAccent.ts";
 import type { PlacedCycle, PlanTables } from "./planTables.ts";
 import type { Rows } from "./rows.ts";
@@ -26,6 +26,7 @@ export type WorkspaceSnapshot = {
   readonly schedule: readonly SchedulePlacement[];
   readonly blocks: readonly DependencyEdge[];
   readonly parents: readonly ParentEdge[];
+  readonly goalPlans: readonly GoalPlan[];
 };
 
 const EMPTY_TRACK_SCALE: TrackScale = "week";
@@ -100,5 +101,8 @@ export function workspaceFromPlans(
     schedule: contents.flatMap(({ tables }) => Object.values(tables.schedule)),
     blocks: contents.flatMap(({ tables }) => Object.values(tables.blocks)),
     parents: contents.flatMap(({ tables }) => Object.values(tables.parents)),
+    goalPlans: contents.flatMap(({ plan, tables }) =>
+      Object.values(tables.goals).map(({ goal }) => ({ goal, plan })),
+    ),
   };
 }

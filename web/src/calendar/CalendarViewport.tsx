@@ -6,7 +6,7 @@ import { scaleLabel } from "../domain/scale.ts";
 import { instantMs } from "../domain/time.ts";
 import type { Goal, PlanAccentAssignment } from "../domain/types.ts";
 import { subscribeToTheme } from "../preferences/theme.ts";
-import { useViewPreferences } from "../preferences/ViewPreferences.tsx";
+import { usePlanPreferences } from "../preferences/ViewPreferences.tsx";
 import { buildScaleLayout } from "../projection/layout.ts";
 import { cycleMembershipSelectors } from "../store/cycleMembershipsSlice.ts";
 import { cycleSelectors } from "../store/cyclesSlice.ts";
@@ -89,20 +89,11 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
   const allTracks = useAppSelector((state) =>
     trackSelectors.selectAll(state.tracks),
   );
-  const { visibility, visibilityOf, allPlansHidden } = useViewPreferences();
+  const { visibilityOf, allPlansHidden } = usePlanPreferences();
   const tracks = useMemo(
     () => allTracks.filter((track) => visibilityOf(track.plan) !== "hide"),
     [allTracks, visibilityOf],
   );
-  const hiddenPlans = useMemo(
-    () =>
-      Object.keys(visibility)
-        .filter((plan) => visibility[plan] === "hide")
-        .sort()
-        .join("\n"),
-    [visibility],
-  );
-  const hiddenPlansRef = useRef(hiddenPlans);
   const dimmedTracks = useMemo(
     () =>
       new Set(
@@ -348,16 +339,8 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
   }, []);
 
   useLayoutEffect(() => {
-    const camera = cameraRef.current;
-    if (camera !== null) {
-      if (hiddenPlansRef.current !== hiddenPlans) {
-        camera.setVisibleLayout(layout);
-      } else {
-        camera.setLayout(layout);
-      }
-    }
-    hiddenPlansRef.current = hiddenPlans;
-  }, [layout, hiddenPlans]);
+    cameraRef.current?.setLayout(layout);
+  }, [layout]);
 
   useLayoutEffect(() => {
     modelRef.current = model;

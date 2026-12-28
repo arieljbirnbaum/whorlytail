@@ -4,14 +4,19 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useState,
 } from "react";
 import { z } from "zod";
 import { useAppSelector } from "../store/hooks.ts";
 import { planSelectors } from "../store/plansSlice.ts";
-import { useStoredPreference } from "./useStoredPreference.ts";
+import {
+  createPreferenceStore,
+  type PreferenceUpdate,
+  usePreference,
+} from "./preferenceStore.ts";
+import { type PlanVisibility, visibilitySchema } from "./visibility.ts";
 
-export const visibilitySchema = z.enum(["show", "dim", "hide"]);
-export type PlanVisibility = z.infer<typeof visibilitySchema>;
+export type { PlanVisibility } from "./visibility.ts";
 
 const planVisibilitySchema = z.record(z.string(), visibilitySchema);
 const NO_VISIBILITY: Readonly<Record<string, PlanVisibility>> = {};
@@ -43,52 +48,76 @@ export function clampTrayWidth(width: number): number {
   return Math.round(Math.min(TRAY_MAX_WIDTH, Math.max(TRAY_MIN_WIDTH, width)));
 }
 
-export type ViewPreferences = {
+type PlanPreferences = {
   readonly visibilityOf: (plan: string) => PlanVisibility;
   readonly setVisibility: (plan: string, visibility: PlanVisibility) => void;
-  readonly visibility: Readonly<Record<string, PlanVisibility>>;
   readonly allPlansHidden: boolean;
+};
+
+type TrayPreferences = {
   readonly tray: TrayLayout;
-  readonly setTray: (update: (current: TrayLayout) => TrayLayout) => void;
-  readonly previewTray: (update: (current: TrayLayout) => TrayLayout) => void;
+  readonly setTray: PreferenceUpdate<TrayLayout>;
+  readonly previewTray: PreferenceUpdate<TrayLayout>;
+};
+
+type BeaconPreferences = {
   readonly beacon: BeaconTarget | null;
   readonly dismissBeacon: (target: BeaconTarget) => void;
 };
 
-const Context = createContext<ViewPreferences | null>(null);
+const PlansContext = createContext<PlanPreferences | null>(null);
+const TrayContext = createContext<TrayPreferences | null>(null);
+const BeaconContext = createContext<BeaconPreferences | null>(null);
 
-export function useViewPreferences(): ViewPreferences {
-  const value = useContext(Context);
+function required<Value>(value: Value | null): Value {
   if (value === null) {
     throw new Error("View preferences are missing");
   }
   return value;
 }
 
+export function usePlanPreferences(): PlanPreferences {
+  return required(useContext(PlansContext));
+}
+
+export function useTrayPreferences(): TrayPreferences {
+  return required(useContext(TrayContext));
+}
+
+export function useBeaconPreferences(): BeaconPreferences {
+  return required(useContext(BeaconContext));
+}
+
 export function ViewPreferencesProvider(props: {
   readonly deployment: string;
+  readonly username: string;
   readonly children: ReactNode;
 }) {
-  const username = useAppSelector(({ sync }) =>
-    sync.account.kind === "present" ? sync.account.username : "",
-  );
-  const scope = `${props.deployment}:account:${encodeURIComponent(username)}`;
+  const [stores] = useState(() => {
+    const account = `${props.deployment}:account:${encodeURIComponent(props.username)}`;
+    return {
+      visibility: createPreferenceStore<
+        Readonly<Record<string, PlanVisibility>>
+      >(`${account}:plan-visibility`, planVisibilitySchema, NO_VISIBILITY),
+      tray: createPreferenceStore<TrayLayout>(
+        `${account}:backlog-tray`,
+        trayLayoutSchema,
+        DEFAULT_TRAY,
+      ),
+      beacons: createPreferenceStore<Beacons>(
+        `${account}:beacons`,
+        beaconSchema,
+        NO_BEACONS_SEEN,
+      ),
+    };
+  });
+
   const plans = useAppSelector((state) => planSelectors.selectAll(state.plans));
   const goalCount = useAppSelector((state) => state.goals.ids.length);
   const isKnown = useAppSelector((state) => state.sync.isWorkspaceKnown);
-  const [visibility, setStoredVisibility] = useStoredPreference<
-    Readonly<Record<string, PlanVisibility>>
-  >(`${scope}:plan-visibility`, planVisibilitySchema, NO_VISIBILITY);
-  const [tray, setTray, previewTray] = useStoredPreference<TrayLayout>(
-    `${props.deployment}:backlog-tray`,
-    trayLayoutSchema,
-    DEFAULT_TRAY,
-  );
-  const [seen, setSeen] = useStoredPreference<Beacons>(
-    `${scope}:beacons`,
-    beaconSchema,
-    NO_BEACONS_SEEN,
-  );
+  const visibility = usePreference(stores.visibility);
+  const tray = usePreference(stores.tray);
+  const seen = usePreference(stores.beacons);
 
   const visibilityOf = useCallback(
     (plan: string): PlanVisibility => visibility[plan] ?? "show",
@@ -96,17 +125,17 @@ export function ViewPreferencesProvider(props: {
   );
   const setVisibility = useCallback(
     (plan: string, next: PlanVisibility) => {
-      setStoredVisibility((current) => ({ ...current, [plan]: next }));
+      stores.visibility.set((current) => ({ ...current, [plan]: next }));
     },
-    [setStoredVisibility],
+    [stores],
   );
   const dismissBeacon = useCallback(
     (target: BeaconTarget) => {
-      setSeen((current) =>
+      stores.beacons.set((current) =>
         current[target] ? current : { ...current, [target]: true },
       );
     },
-    [setSeen],
+    [stores],
   );
 
   const allPlansHidden =
@@ -120,29 +149,30 @@ export function ViewPreferencesProvider(props: {
     beacon = "addGoal";
   }
 
-  const value = useMemo<ViewPreferences>(
-    () => ({
-      visibilityOf,
-      setVisibility,
-      visibility,
-      allPlansHidden,
-      tray,
-      setTray,
-      previewTray,
-      beacon,
-      dismissBeacon,
-    }),
-    [
-      visibilityOf,
-      setVisibility,
-      visibility,
-      allPlansHidden,
-      tray,
-      setTray,
-      previewTray,
-      beacon,
-      dismissBeacon,
-    ],
+  const planValue = useMemo(
+    () => ({ visibilityOf, setVisibility, allPlansHidden }),
+    [visibilityOf, setVisibility, allPlansHidden],
   );
-  return <Context.Provider value={value}>{props.children}</Context.Provider>;
+  const trayValue = useMemo(
+    () => ({
+      tray,
+      setTray: stores.tray.set,
+      previewTray: stores.tray.preview,
+    }),
+    [tray, stores],
+  );
+  const beaconValue = useMemo(
+    () => ({ beacon, dismissBeacon }),
+    [beacon, dismissBeacon],
+  );
+
+  return (
+    <PlansContext.Provider value={planValue}>
+      <TrayContext.Provider value={trayValue}>
+        <BeaconContext.Provider value={beaconValue}>
+          {props.children}
+        </BeaconContext.Provider>
+      </TrayContext.Provider>
+    </PlansContext.Provider>
+  );
 }

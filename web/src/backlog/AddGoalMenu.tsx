@@ -1,15 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { match } from "ts-pattern";
-import type { PlanListing } from "../domain/types.ts";
-import { Icon } from "../Icon.tsx";
-import type { WorkspaceRepository } from "../sync/workspaceRepository.ts";
 import {
   type GoalCreation,
   type GoalCreationKind,
   type GoalGraph,
   type GoalRow,
   goalCreationCommand,
-} from "./goalTree.ts";
+} from "../domain/goalTree.ts";
+import type { PlanListing } from "../domain/types.ts";
+import { Icon } from "../Icon.tsx";
+import type { WorkspaceRepository } from "../sync/workspaceRepository.ts";
 
 const ACTIONS: readonly {
   readonly kind: GoalCreationKind;
@@ -39,6 +39,7 @@ export function AddGoalMenu(props: {
   const [plan, setPlan] = useState("");
   const [anchor, setAnchor] = useState<GoalRow | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   useEffect(() => {
     if (!isOpen) {
@@ -56,21 +57,6 @@ export function AddGoalMenu(props: {
   const close = () => {
     menuRef.current?.hidePopover();
     triggerRef.current?.focus();
-  };
-
-  const position = () => {
-    const menu = menuRef.current;
-    const trigger = triggerRef.current;
-    if (menu === null || trigger === null) {
-      return;
-    }
-    const box = trigger.getBoundingClientRect();
-    const width = Math.min(288, window.innerWidth - 16);
-    menu.style.width = `${String(width)}px`;
-    menu.style.top = `${String(box.bottom + 6)}px`;
-    menu.style.left = `${String(
-      Math.max(8, Math.min(box.right - width, window.innerWidth - width - 8)),
-    )}px`;
   };
 
   const chosenPlan = props.plans.some((entry) => entry.plan === plan)
@@ -140,11 +126,11 @@ export function AddGoalMenu(props: {
         className="wt-add-menu"
         onBeforeToggle={(event) => {
           if (event.newState === "open") {
-            position();
             setAnchor(props.anchor);
             setPlan(props.anchor?.plan ?? props.plans[0]?.plan ?? "");
             setKind(null);
             setTitle("");
+            setSaveFailed(false);
             setIsOpen(true);
           } else {
             setIsOpen(false);
@@ -186,23 +172,29 @@ export function AddGoalMenu(props: {
               if (creation === null || trimmed.length === 0 || isSubmitting) {
                 return;
               }
-              const newId = crypto.randomUUID();
+              const created = goalCreationCommand(
+                creation,
+                crypto.randomUUID(),
+                trimmed,
+                props.graph,
+              );
               setIsSubmitting(true);
+              setSaveFailed(false);
               void props.repository
                 .enqueue({
                   scope: "plan",
                   plan: creation.plan,
-                  command: goalCreationCommand(
-                    creation,
-                    newId,
-                    trimmed,
-                    props.graph,
-                  ),
+                  command: created.command,
                 })
-                .then(() => {
-                  props.onCreated(`${creation.plan}/goal/${newId}`);
-                  close();
-                })
+                .then(
+                  () => {
+                    props.onCreated(created.goal);
+                    close();
+                  },
+                  () => {
+                    setSaveFailed(true);
+                  },
+                )
                 .finally(() => {
                   setIsSubmitting(false);
                 });
@@ -241,6 +233,11 @@ export function AddGoalMenu(props: {
                 setTitle(event.target.value);
               }}
             />
+            {saveFailed ? (
+              <p className="wt-add-error" role="alert">
+                Couldn't save the goal. Try again.
+              </p>
+            ) : null}
             <button
               type="submit"
               className="wt-add-submit"
