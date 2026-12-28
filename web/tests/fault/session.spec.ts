@@ -344,6 +344,23 @@ test("Start over brings back the sample account", async ({ page }) => {
   await expect(tracks(page)).toHaveCount(5);
 });
 
+test("Start over restores the sample goals after emptying the Backlog", async ({
+  page,
+}) => {
+  await openPreview(page);
+  const goals = page.locator("[data-goal]");
+  await expect(goals).toHaveCount(17);
+  await button(page, "Empty backlog").click();
+  await expect(page.getByText("No goals yet")).toBeVisible();
+  await Promise.all([
+    page.waitForEvent("load"),
+    button(page, "Start over").click(),
+  ]);
+  await expect(goals).toHaveCount(17);
+  await page.reload();
+  await expect(goals).toHaveCount(17);
+});
+
 test("the sign-up form fits a small phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto(PREVIEW_PATH);

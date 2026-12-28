@@ -86,13 +86,16 @@ export function createPreview(name: string): Preview {
   const faultKey = `${name}:fault`;
   const coldBootKey = `${name}:cold-boot`;
 
+  let serverDiscarded = false;
   const server = createSimulatedServer({
     initial: initialServerState(serverKey),
     invite: SEED_INVITE,
     now: () => Date.now(),
     newToken: () => crypto.randomUUID(),
     persist: (state) => {
-      localStorage.setItem(serverKey, JSON.stringify(state));
+      if (!serverDiscarded) {
+        localStorage.setItem(serverKey, JSON.stringify(state));
+      }
     },
   });
   localStorage.setItem(serverKey, JSON.stringify(server.state()));
@@ -227,6 +230,7 @@ export function createPreview(name: string): Preview {
       },
       startOver: () => {
         clearDevice(repository, () => {
+          serverDiscarded = true;
           sessionStorage.removeItem(faultKey);
           localStorage.removeItem(serverKey);
           window.location.search = linkSearch(window.location.search, null);
