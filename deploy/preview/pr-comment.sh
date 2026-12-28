@@ -48,7 +48,7 @@ Preview: ${origin}/
 The page answers from sample data in the browser.
 
 Live API: ${origin}/?api=live
-The page uses this pull request's own server instead. It has no sign-in screen yet, so it shows as signed out there.
+The page uses this pull request's own server instead. It starts without accounts, and deploy/preview/README.md says how to get an invite.
 
 Built from the test merge of \`${commit}\` into the base branch. Dokploy starts it in the background, so it can take a minute to appear.
 EOF

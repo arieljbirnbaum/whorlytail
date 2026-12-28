@@ -14,6 +14,22 @@ cabal run whorlytail-wire-schema -- wire/schema
 
 CI regenerates the tree and fails when it drifts (`scripts/check-wire-schema.sh`).
 
+## Account rules
+
+`wire/account-rules.json` holds what a username, a new password and an email address may
+be, as JSON Schema keywords, so that a client can check a form before it sends it. The
+request schemas leave these fields as plain strings, because the server answers a broken
+rule with its own rejection, not as a malformed request. The file comes from
+`Whorlytail.AccountRules`, which the server applies, and the same CI check covers it:
+
+```sh
+cabal run whorlytail-wire-schema -- --account-rules wire/account-rules.json
+```
+
+`wire/fixtures/account-rules.json` holds samples with the rejection that each one gets
+(`null` when it is accepted). The server's test suite, the fixture check and the web unit
+tests all judge them.
+
 ## Checks against the real server
 
 The server's test suite sends every `CommandRequest` and `QueryRequest` sample in
@@ -50,13 +66,14 @@ fixtures job runs the same command.
 ## Web client types
 
 `web/src/protocol/schema.generated.ts` holds one closed zod codec and one type
-for each golden schema. After a schema change, regenerate it:
+for each golden schema, and `web/src/session/accountRules.generated.ts` the account rules.
+After a change to either, regenerate them:
 
 ```sh
 cd web && npm run protocol
 ```
 
-The web unit tests fail when that file does not match `wire/schema`. They decode
+The web unit tests fail when those files do not match `wire/`. They decode
 and encode every fixture through it, and run every command vector through the
 client's own `applyBacklogCommand`.
 

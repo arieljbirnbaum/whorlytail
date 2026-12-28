@@ -1,0 +1,193 @@
+{
+  "username": [
+    {
+      "value": "a",
+      "rejected": null
+    },
+    {
+      "value": "ada.l-1_x",
+      "rejected": null
+    },
+    {
+      "value": "0",
+      "rejected": null
+    },
+    {
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "rejected": null
+    },
+    {
+      "value": "",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "Ada",
+      "rejected": null
+    },
+    {
+      "value": "ada lovelace",
+      "rejected": null
+    },
+    {
+      "value": "ada\n",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "zoë",
+      "rejected": null
+    },
+    {
+      "value": "a/b",
+      "rejected": null
+    }
+,
+    {
+      "value": "a@b%?#:!'()*~",
+      "rejected": null
+    },
+    {
+      "value": "🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼",
+      "rejected": null
+    },
+    {
+      "value": "🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": " ada",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "ada ",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": " ada",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "ada　",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "ada ",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": " ",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "a\tb",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "a\u0000b",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "ab",
+      "rejected": "usernameInvalid"
+    },
+    {
+      "value": "ab",
+      "rejected": "usernameInvalid"
+    }
+  ],
+  "password": [
+    {
+      "value": "12345678",
+      "rejected": null
+    },
+    {
+      "value": "        ",
+      "rejected": null
+    },
+    {
+      "value": "🐼🐼🐼🐼🐼🐼🐼🐼",
+      "rejected": null
+    },
+    {
+      "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rejected": null
+    },
+    {
+      "value": "🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼🐼",
+      "rejected": null
+    },
+    {
+      "value": "",
+      "rejected": "passwordTooShort"
+    },
+    {
+      "value": "1234567",
+      "rejected": "passwordTooShort"
+    },
+    {
+      "value": "🐼🐼🐼🐼",
+      "rejected": "passwordTooShort"
+    },
+    {
+      "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "rejected": "passwordTooLong"
+    }
+  ],
+  "email": [
+    {
+      "value": "a@b.c",
+      "rejected": null
+    },
+    {
+      "value": "ada+plan@example.com",
+      "rejected": null
+    },
+    {
+      "value": "ada@.",
+      "rejected": null
+    },
+    {
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@b.c",
+      "rejected": null
+    },
+    {
+      "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@b.c",
+      "rejected": "emailTooLong"
+    },
+    {
+      "value": "",
+      "rejected": "emailMalformed"
+    },
+    {
+      "value": "ada",
+      "rejected": "emailMalformed"
+    },
+    {
+      "value": "@example.com",
+      "rejected": "emailMalformed"
+    },
+    {
+      "value": "ada@localhost",
+      "rejected": "emailMalformed"
+    },
+    {
+      "value": "ada@@example.com",
+      "rejected": "emailMalformed"
+    },
+    {
+      "value": "ada@exam ple.com",
+      "rejected": "emailMalformed"
+    },
+    {
+      "value": "ada@exämple.com",
+      "rejected": "emailMalformed"
+    },
+    {
+      "value": "ada@example.com",
+      "rejected": "emailMalformed"
+    }
+  ]
+}

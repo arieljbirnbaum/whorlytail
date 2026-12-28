@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { SEED } from "../../src/preview/seed.ts";
+import { expect, test } from "../browser.ts";
 import { PREVIEW_PATH } from "./builds.ts";
 
 const MORNING = new Date("2026-12-27T10:00:00");

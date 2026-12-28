@@ -14,6 +14,7 @@ import json
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -713,7 +714,7 @@ def main(argv: list[str]) -> None:
     last_plan_version = 0
     for plan in dataset.plans:
         plan_id = new_id()
-        plan_uri = f"whorlytail://{username}@{server_name}/plan/{plan_id}"
+        plan_uri = f"whorlytail://{urllib.parse.quote(username, safe='')}@{server_name}/plan/{plan_id}"
         status, body = post_json(
             api_origin,
             "/rpc",

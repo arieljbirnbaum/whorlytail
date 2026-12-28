@@ -1,9 +1,10 @@
-export type TrackScale = "day" | "week" | "month" | "quarter";
+export type TrackScale = "day" | "week" | "month" | "quarter" | "year";
 
 export const DAY_MS = 86_400_000;
 export const WEEK_MS = 7 * DAY_MS;
 export const MONTH_MS = 30 * DAY_MS;
 export const QUARTER_MS = 90 * DAY_MS;
+export const YEAR_MS = 365 * DAY_MS;
 
 export function scaleDurationMs(scale: TrackScale): number {
   switch (scale) {
@@ -15,6 +16,8 @@ export function scaleDurationMs(scale: TrackScale): number {
       return MONTH_MS;
     case "quarter":
       return QUARTER_MS;
+    case "year":
+      return YEAR_MS;
   }
 }
 
@@ -28,10 +31,18 @@ export function scaleLabel(scale: TrackScale): string {
       return "Months";
     case "quarter":
       return "Quarters";
+    case "year":
+      return "Years";
   }
 }
 
-const SCALES: readonly TrackScale[] = ["day", "week", "month", "quarter"];
+const SCALES: readonly TrackScale[] = [
+  "day",
+  "week",
+  "month",
+  "quarter",
+  "year",
+];
 
 /** Nearest by ratio, so a 10-day cycle is a week and not a month. */
 export function scaleOfDuration(durationMs: number): TrackScale {

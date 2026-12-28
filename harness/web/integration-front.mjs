@@ -433,7 +433,9 @@ function proxyToBackend(req, res, path) {
           });
         },
       );
+      let isAbandoned = false;
       const abortUpstream = () => {
+        isAbandoned = true;
         upstream.destroy();
       };
       req.on("aborted", abortUpstream);
@@ -441,7 +443,8 @@ function proxyToBackend(req, res, path) {
         if (!res.writableFinished) abortUpstream();
       });
       upstream.on("error", (error) => {
-        console.error(error);
+        // A page that closes and a reset both cut requests short on purpose.
+        if (!isAbandoned && backend !== null) console.error(error);
         finishLogEntry(entry, 502, Buffer.alloc(0));
         if (!res.headersSent) {
           sendJson(res, 502, { error: { internal: {} } }, {});

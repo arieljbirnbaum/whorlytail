@@ -18,6 +18,9 @@ const key = readFileSync(requiredEnv("KEY"));
 const staticDir = process.env.STATIC_DIR;
 const previewStaticDir = process.env.PREVIEW_STATIC_DIR;
 const configOverride = readConfigOverride();
+const accountRules = JSON.parse(
+  readFileSync(new URL("../../wire/account-rules.json", import.meta.url), "utf8"),
+);
 const sessionMaxAge = 30 * 24 * 60 * 60;
 const maxBody = 1_048_576;
 
@@ -298,16 +301,16 @@ function signUp(fields, finish) {
     finish(400, { error: { malformedRequest: "signUp" } });
     return;
   }
-  if (!/^[a-z0-9._-]{1,64}$/.test(username)) {
+  if (!new RegExp(accountRules.username.pattern, "u").test(username)) {
     finish(400, { rejected: "usernameInvalid" });
     return;
   }
   const length = [...password].length;
-  if (length < 8) {
+  if (length < accountRules.password.minLength) {
     finish(422, { rejected: "passwordTooShort" });
     return;
   }
-  if (length > 255) {
+  if (length > accountRules.password.maxLength) {
     finish(422, { rejected: "passwordTooLong" });
     return;
   }
@@ -1574,11 +1577,27 @@ function requestedVersion(fields) {
 
 function parsePlanUri(uri) {
   const match =
-    /^whorlytail:\/\/([a-z0-9._-]{1,64})@([a-z0-9.-]+)\/plan\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(
+    /^whorlytail:\/\/((?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+)@([a-z0-9.-]+)\/plan\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(
       uri,
     );
   if (match === null) return null;
-  return { user: match[1], server: match[2], plan: match[3] };
+  let user;
+  try {
+    user = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+  const encoded = encodeURIComponent(user).replace(
+    /[!'()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  if (
+    encoded !== match[1] ||
+    !new RegExp(accountRules.username.pattern, "u").test(user)
+  ) {
+    return null;
+  }
+  return { user, server: match[2], plan: match[3] };
 }
 
 function isState(value) {

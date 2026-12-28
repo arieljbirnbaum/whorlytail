@@ -32,7 +32,8 @@ Outbound mail is sent from a `*.ailurid.app` address configured in `config.yaml`
 - `kind: log` — write a header line (recipient and subject only) to stderr, with no
   in-process retention of message bodies. Unit tests that need the body build their own
   recording `Mailer`. The Playwright integration harness may set `WHORLYTAIL_MAIL_CAPTURE`
-  to a file path so the server also appends full messages there for `/__test/mail`.
+  to a file path so the server also appends full messages there for `/__test/mail`. A pull
+  request preview sets it too, so that its links can be opened.
 - `kind: smtp` — authenticated SMTPS. Non-secret host, port, and username live in the
   file; the password is only `WHORLYTAIL_SMTP_PASSWORD` in the process environment.
 
@@ -94,6 +95,7 @@ A pending change does not appear on the wire; only the verified address does.
 ## Web client
 
 On the auth screen: request reset by username; complete reset when the page opens with
-`?reset=<token>` (or the user pastes the token). In the workspace settings/password HUD:
-request an email change and show the verified address when present. The stub and the
-real-server integration front expose outbound mail under `/__test/mail` for Playwright.
+`?reset=<token>`, and verify an email with `?verify=<token>`. The token leaves the address bar
+at once. Sign-up asks for an email and requests its verification as soon as the account exists.
+Settings, once they exist, request an email change and show the verified address. The
+real-server integration front exposes outbound mail under `/__test/mail` for Playwright.

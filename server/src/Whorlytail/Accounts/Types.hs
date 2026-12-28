@@ -30,7 +30,6 @@ module Whorlytail.Accounts.Types
     emailText,
     EmailRejection (..),
     checkEmail,
-    renderEmailRejection,
     RequestEmailChangeRejection (..),
     VerifyEmailRejection (..),
     CompletePasswordResetRejection (..),
@@ -45,12 +44,12 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.UUID.Types (UUID)
 import Data.Word (Word32)
+import Whorlytail.AccountRules (passwordMaxLength, passwordMinLength, usernameIsValid)
 import Whorlytail.Email
   ( Email (..),
     EmailRejection (..),
     checkEmail,
     emailText,
-    renderEmailRejection,
   )
 import Whorlytail.Time.Zone (ZoneName)
 
@@ -59,13 +58,6 @@ newtype AccountId = AccountId Int64
 
 newtype Username = Username Text
   deriving (Eq, Ord, Show)
-
--- Usernames appear verbatim in entity URIs, so they are limited to characters that need no escaping there
-usernameIsValid :: Text -> Bool
-usernameIsValid name =
-  not (Text.null name)
-    && Text.length name <= 64
-    && Text.all (\c -> (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c `elem` ("._-" :: String)) name
 
 newtype PlanId = PlanId UUID
   deriving (Eq, Ord, Show)
@@ -93,12 +85,10 @@ data PasswordRejection
   | PasswordTooLong
   deriving (Eq, Show)
 
--- A new password has at least 8 and at most 255 characters, counted as Unicode code points. The most
--- bounds what hashing one may cost. There are no rules on what the characters are (OWASP, NIST 800-63B).
 checkPassword :: Password -> Either PasswordRejection ()
 checkPassword (Password plain)
-  | Text.length plain < 8 = Left PasswordTooShort
-  | Text.length plain > 255 = Left PasswordTooLong
+  | Text.length plain < passwordMinLength = Left PasswordTooShort
+  | Text.length plain > passwordMaxLength = Left PasswordTooLong
   | otherwise = Right ()
 
 renderPasswordRejection :: PasswordRejection -> Text

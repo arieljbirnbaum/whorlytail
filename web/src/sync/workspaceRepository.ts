@@ -2,10 +2,16 @@ import { match } from "ts-pattern";
 import { tablesFromSnapshot } from "../domain/planTables.ts";
 import { rowsBy } from "../domain/rows.ts";
 import {
+  planUri,
+  STARTER_PLAN_NAME,
+  starterTracks,
+} from "../domain/starterPlan.ts";
+import {
   type WorkspaceSnapshot,
   workspaceFromPlans,
 } from "../domain/workspace.ts";
 import type {
+  AccountOutcome,
   ProtocolClient,
   RequestFailure,
   WriteOutcome,
@@ -31,6 +37,7 @@ import {
   type PlanRecord,
   type Replica,
   type ReplicaChange,
+  unsentEditCount,
   type WorkspaceChange,
 } from "../replica/replica.ts";
 import type { ReplicaStore } from "../replica/replicaStore.ts";
@@ -46,9 +53,28 @@ import {
   stepScheduler,
 } from "./scheduler.ts";
 import type { Cancel, SyncEnvironment } from "./syncEnvironment.ts";
-import type { Rollback, SyncCondition, SyncState } from "./syncState.ts";
+import type {
+  AccountPresence,
+  Rollback,
+  SyncCondition,
+  SyncState,
+} from "./syncState.ts";
 
 export type ConflictChoice = "mine" | "server";
+
+export type SessionOutcome =
+  | AccountOutcome
+  | { readonly kind: "storageUnavailable" }
+  /** This browser holds the data of another account than the one asked for. */
+  | { readonly kind: "otherAccountPresent" };
+
+/** Anything but "accepted" leaves the account's data in place. */
+export type SignOutOutcome =
+  | SessionOutcome
+  /** There are more unsent edits than the caller agreed to lose. */
+  | { readonly kind: "unsentEdits" };
+
+type AccountRequest = () => Promise<AccountOutcome>;
 
 /** Redux is L1, the replica store is L2 and the server is L3. */
 export type WorkspaceRepository = {
@@ -57,6 +83,24 @@ export type WorkspaceRepository = {
   /** Shows the edit at once and stores it until the server has it. */
   readonly enqueue: (change: WorkspaceChange) => Promise<void>;
   readonly retry: () => void;
+  /** Never replaces another account's data: that one has to sign out first. */
+  readonly openSession: (
+    username: string,
+    authenticate: AccountRequest,
+  ) => Promise<SessionOutcome>;
+  /** Sends a request that only this account's session may make. */
+  readonly asAccount: (
+    username: string,
+    request: AccountRequest,
+  ) => Promise<SessionOutcome>;
+  /**
+   * Ends the session, then deletes everything in L1 and L2. It loses at most
+   * `discardableEditCount` unsent edits, whichever tab they come from.
+   */
+  readonly closeSession: (
+    discardableEditCount: number,
+    logOut: AccountRequest,
+  ) => Promise<SignOutOutcome>;
   readonly resolveConflict: (
     id: string,
     choice: ConflictChoice,
@@ -67,6 +111,8 @@ export type WorkspaceRepository = {
 
 export type WorkspaceRepositoryDependencies = {
   readonly client: ProtocolClient;
+  /** Null until the client has reached the server once. */
+  readonly serverName: () => string | null;
   readonly store: ReplicaStore;
   readonly environment: SyncEnvironment;
   readonly publishWorkspace: (workspace: WorkspaceSnapshot) => void;
@@ -85,6 +131,13 @@ type FreshReads = {
 
 const FOCUS_SYNC_INTERVAL_MS = 15_000;
 const MISMATCHES_BEFORE_PAUSE = 5;
+
+/**
+ * Fixed, so that the server answers a second device or tab with the first
+ * one's result instead of making another starter plan.
+ */
+const STARTER_KEYS = { plan: "starter-plan", tracks: "starter-tracks" };
+const STARTER_ATTEMPTS = 6;
 
 /** "Unmodified" answers only a request that names a version. */
 const UNASKED_UNMODIFIED: RequestFailure = {
@@ -181,6 +234,7 @@ export function createWorkspaceRepository(
   let scheduler = INITIAL_SCHEDULER_STATE;
   let cancelRetry: Cancel | null = null;
   let lastRejection: Rollback | null = null;
+  let isAccountAbsent = false;
   let subscriptions: readonly Cancel[] = [];
   let storage: Promise<unknown> = Promise.resolve();
 
@@ -190,6 +244,16 @@ export function createWorkspaceRepository(
     now: environment.now(),
     random: environment.random(),
   });
+
+  const presentUsername = (): string | null =>
+    replica.account?.username ?? null;
+
+  const accountPresence = (): AccountPresence => {
+    if (replica.account !== null) {
+      return { kind: "present", username: replica.account.username };
+    }
+    return { kind: isAccountAbsent ? "absent" : "unknown" };
+  };
 
   const publishSync = (): void => {
     const contents = optimisticContents(replica);
@@ -203,6 +267,7 @@ export function createWorkspaceRepository(
     };
     dependencies.publishSync({
       ...(pause === null ? unpaused : conditionOf(pause)),
+      account: accountPresence(),
       isActive,
       pendingCount: replica.outbox.length,
       unreadableEditCount: replica.unreadableEditCount,
@@ -214,6 +279,10 @@ export function createWorkspaceRepository(
   };
 
   const adopt = (next: Replica): void => {
+    if (replica.account?.username !== next.account?.username) {
+      lastRejection = null;
+      isAccountAbsent = replica.account !== null && next.account === null;
+    }
     replica = next;
     const { plans, tables } = optimisticContents(replica);
     dependencies.publishWorkspace(
@@ -473,13 +542,90 @@ export function createWorkspaceRepository(
     return null;
   };
 
+  /**
+   * The server starts an account without plans. An untouched `My Plan` is one
+   * whose tracks were never added, because the first attempt was cut short.
+   */
+  const writeStarterPlan = (
+    account: AccountRecord,
+    planList: PlanListRecord,
+  ): Promise<WriteOutcome> | null => {
+    const plans = Object.values(planList.plans);
+    const [plan] = plans;
+    const serverName = dependencies.serverName();
+    if (plan === undefined && serverName !== null) {
+      return client.writePlanCommand(
+        {
+          command: "createPlan",
+          plan: planUri(account.username, serverName, environment.newId()),
+          name: STARTER_PLAN_NAME,
+        },
+        { idempotencyKey: STARTER_KEYS.plan, version: planList.version },
+      );
+    }
+    const isUnfinished =
+      plans.length === 1 &&
+      plan?.name === STARTER_PLAN_NAME &&
+      replica.plans[plan.plan]?.version === 0;
+    return plan === undefined || !isUnfinished
+      ? null
+      : client.writeBacklogCommand(
+          plan.plan,
+          starterTracks(
+            plan.plan,
+            plan.effectiveTimeZone,
+            environment.now(),
+            environment.newId,
+          ),
+          { idempotencyKey: STARTER_KEYS.tracks, version: 0 },
+        );
+  };
+
+  const ensureStarterPlan = async (): Promise<StepResult> => {
+    for (let attempt = 0; attempt < STARTER_ATTEMPTS; attempt += 1) {
+      const { account, outbox } = replica;
+      if (
+        account === null ||
+        account.planList === null ||
+        outbox.length > 0 ||
+        isStopped()
+      ) {
+        return null;
+      }
+      const outcome = await writeStarterPlan(account, account.planList);
+      if (outcome === null) {
+        return null;
+      }
+      if (outcome.kind === "rejected") {
+        console.error("The starter plan was refused", outcome.rejection);
+        return { kind: "refused" };
+      }
+      if (outcome.kind !== "accepted" && outcome.kind !== "versionMismatch") {
+        return outcome;
+      }
+      const failure = await readWorkspace(null);
+      if (failure !== null) {
+        return failure;
+      }
+      const isStillEmpty =
+        Object.keys(replica.account?.planList?.plans ?? {}).length === 0;
+      // The receipt of an earlier starter plan, which is gone by now.
+      if (outcome.kind === "accepted" && isStillEmpty) {
+        return null;
+      }
+    }
+    return { kind: "serverError", retryAfterMs: null };
+  };
+
   const syncOnce = async (depth: SyncDepth): Promise<StepResult> => {
     await withStorage(() => store.load());
     const failure =
       (await confirmAccount()) ??
       (await sendOutbox()) ??
       (depth === "sendAndRead" || (replica.account?.planList ?? null) === null
-        ? ((await readWorkspace(null)) ?? (await sendOutbox()))
+        ? ((await readWorkspace(null)) ??
+          (await sendOutbox()) ??
+          (await ensureStarterPlan()))
         : null);
     if (failure !== null) {
       return failure;
@@ -508,6 +654,9 @@ export function createWorkspaceRepository(
         console.error("Sync stopped on a local failure", error);
       })
       .finally(() => {
+        if (outcome.kind === "unauthenticated" && replica.account === null) {
+          isAccountAbsent = true;
+        }
         dispatch({ kind: "finished", outcome, moment: moment() });
       });
   };
@@ -555,9 +704,36 @@ export function createWorkspaceRepository(
     }
   };
 
+  /** The storage may show that another tab has signed in or out. */
+  const followAccount = (before: string | null): void => {
+    const after = presentUsername();
+    if (before !== after) {
+      dispatch({ kind: after === null ? "signedOut" : "signedIn" });
+    }
+  };
+
+  const loadAndFollow = async (): Promise<void> => {
+    const before = presentUsername();
+    await withStorage(() => store.load());
+    followAccount(before);
+  };
+
+  const followOtherTab = async (): Promise<void> => {
+    await loadAndFollow();
+    if (
+      replica.account !== null &&
+      shownPause(scheduler)?.kind === "unauthenticated"
+    ) {
+      // The other tab may have a new session, which this one shares.
+      dispatch({ kind: "retryRequested" });
+    } else {
+      sendStoredEdits();
+    }
+  };
+
   const listen = (): readonly Cancel[] => [
     environment.onChangeElsewhere(() => {
-      withStorage(() => store.load()).then(sendStoredEdits, reportStorage);
+      followOtherTab().catch(reportStorage);
     }),
     environment.onOnline(() => {
       dispatch({ kind: "retryRequested" });
@@ -579,15 +755,110 @@ export function createWorkspaceRepository(
     dispatch({ kind: "storageFailed", moment: moment() });
   };
 
+  const underSyncLock = <Result>(run: () => Promise<Result>): Promise<Result> =>
+    new Promise((resolve, reject) => {
+      environment
+        .withSyncLock(async () => {
+          resolve(await run());
+        })
+        .catch(reject);
+    });
+
+  /**
+   * The lock keeps a sync of the old session from storing its answer later, and
+   * the other tabs from changing the account meanwhile.
+   */
+  const withAccountLocked = async <Outcome>(
+    run: () => Promise<Outcome>,
+  ): Promise<Outcome | { readonly kind: "storageUnavailable" }> => {
+    try {
+      return await underSyncLock(async () => {
+        await loadAndFollow();
+        return run();
+      });
+    } catch (error) {
+      reportStorage(error);
+      return { kind: "storageUnavailable" };
+    }
+  };
+
+  const openSession = async (
+    username: string,
+    authenticate: AccountRequest,
+  ): Promise<SessionOutcome> => {
+    const outcome = await withAccountLocked<SessionOutcome>(async () => {
+      if (replica.account !== null && replica.account.username !== username) {
+        return { kind: "otherAccountPresent" };
+      }
+      const answer = await authenticate();
+      if (answer.kind === "accepted") {
+        isAccountAbsent = false;
+        await confirmAccount();
+      }
+      return answer;
+    });
+    if (outcome.kind === "accepted") {
+      dispatch({ kind: "signedIn" });
+    }
+    return outcome;
+  };
+
+  const closeSession = (
+    discardableEditCount: number,
+    logOut: AccountRequest,
+  ): Promise<SignOutOutcome> => {
+    const confirmed = replica;
+    const confirmedEdits = new Set(
+      confirmed.outbox.map((entry) => entry.idempotencyKey),
+    );
+    const confirmedConflicts = new Set(
+      confirmed.conflicts.map((conflict) => conflict.id),
+    );
+    const isDisposable = (current: Replica): boolean =>
+      unsentEditCount(current) <= discardableEditCount &&
+      current.outbox.every((entry) =>
+        confirmedEdits.has(entry.idempotencyKey),
+      ) &&
+      current.conflicts.every((conflict) =>
+        confirmedConflicts.has(conflict.id),
+      ) &&
+      current.unreadableEditCount <= confirmed.unreadableEditCount;
+    const username = presentUsername();
+    return withAccountLocked<SignOutOutcome>(async () => {
+      if (replica.account !== null && replica.account.username !== username) {
+        return { kind: "otherAccountPresent" };
+      }
+      if (!isDisposable(replica)) {
+        return { kind: "unsentEdits" };
+      }
+      const outcome = await logOut();
+      if (outcome.kind !== "accepted" && outcome.kind !== "unauthenticated") {
+        return outcome;
+      }
+      await withStorage(() => store.clear(isDisposable));
+      if (!isDisposable(replica)) {
+        // Stored during the request. The session is over, but its edits stay.
+        dispatch({ kind: "retryRequested" });
+        return { kind: "unsentEdits" };
+      }
+      isAccountAbsent = true;
+      environment.announceChange();
+      dispatch({ kind: "signedOut" });
+      return { kind: "accepted" };
+    });
+  };
+
   const commitEdit = async (
     plan: (current: Replica) => readonly ReplicaChange[],
   ): Promise<void> => {
+    const before = presentUsername();
     try {
       await commit(plan);
     } catch (error) {
       reportStorage(error);
       return;
     }
+    followAccount(before);
     sendStoredEdits();
   };
 
@@ -602,23 +873,38 @@ export function createWorkspaceRepository(
       }
       dispatch({ kind: "loaded" });
     },
-    enqueue: (change) =>
-      commitEdit((current) => {
+    enqueue: (change) => {
+      const author = presentUsername();
+      return commitEdit((current) => {
         const contents = optimisticContents(current);
         const result = applyChange(contents, change, environment.now());
         const isNoOp =
           result.kind === "applied" && hasSameRows(contents, result.contents);
-        return current.account === null || isNoOp
+        return current.account === null ||
+          current.account.username !== author ||
+          isNoOp
           ? []
           : enqueueAll([change], current);
-      }),
+      });
+    },
     retry: () => {
       dispatch({ kind: "retryRequested" });
     },
-    resolveConflict: (id, choice) =>
-      commitEdit((current) => {
+    openSession,
+    asAccount: (username, request) =>
+      withAccountLocked<SessionOutcome>(async () =>
+        presentUsername() === username
+          ? request()
+          : { kind: "otherAccountPresent" },
+      ),
+    closeSession,
+    resolveConflict: (id, choice) => {
+      const author = presentUsername();
+      return commitEdit((current) => {
         const conflict = current.conflicts.find((other) => other.id === id);
-        return conflict === undefined
+        return conflict === undefined ||
+          current.account === null ||
+          current.account.username !== author
           ? []
           : [
               { kind: "unpark", id },
@@ -626,7 +912,8 @@ export function createWorkspaceRepository(
                 ? enqueueAll(conflict.changes, current)
                 : []),
             ];
-      }),
+      });
+    },
     dismissRejection: () => {
       lastRejection = null;
       publishSync();

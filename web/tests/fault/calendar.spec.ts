@@ -1,5 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { SEED } from "../../src/preview/seed.ts";
+import { expect, test } from "../browser.ts";
 import { PREVIEW_PATH } from "./builds.ts";
 
 function cardLods(page: Page): Promise<(string | undefined)[]> {

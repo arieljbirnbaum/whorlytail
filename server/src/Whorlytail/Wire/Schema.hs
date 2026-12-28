@@ -6,6 +6,7 @@ module Whorlytail.Wire.Schema
   ( WireSchemaEntry (..),
     wireSchemaCatalog,
     writeWireSchemas,
+    writeAccountRules,
   )
 where
 
@@ -26,6 +27,7 @@ import System.FilePath (takeExtension, (</>))
 import Whorlytail.Wire (jsonSchemaSealedViaCodec)
 import Whorlytail.Wire.Accepted (WireAccepted, WireAcceptedAt, WireRejected)
 import Whorlytail.Wire.Account (WireAccountCommand, WireSessionDelivery)
+import Whorlytail.Wire.AccountRules (accountRulesValue)
 import Whorlytail.Wire.Backlog
   ( WireBacklog,
     WireDependencyEdge,
@@ -68,6 +70,7 @@ import Whorlytail.Wire.Profile
     WireProfileQuery,
   )
 import Whorlytail.Wire.Query (WireBacklogQuery)
+import Whorlytail.Wire.Rejection (WireRejectionName)
 import Whorlytail.Wire.Request
   ( WireBacklogCommandEnvelope,
     WireCommandRequest,
@@ -113,6 +116,7 @@ wireSchemaCatalog =
     entry "ProfileRead" (jsonSchemaSealedViaCodec @(WireVersionedRead WireProfile)),
     entry "Accepted" (jsonSchemaSealedViaCodec @WireAccepted),
     entry "AcceptedAt" (jsonSchemaSealedViaCodec @WireAcceptedAt),
+    entry "RejectionName" (jsonSchemaSealedViaCodec @WireRejectionName),
     entry "Rejected" (jsonSchemaSealedViaCodec @WireRejected),
     entry "SessionDelivery" (jsonSchemaSealedViaCodec @WireSessionDelivery),
     entry "AccountCommand" (jsonSchemaSealedViaCodec @WireAccountCommand),
@@ -170,3 +174,6 @@ writeWireSchemas directory = do
   for_ wireSchemaCatalog $ \WireSchemaEntry {schemaName, schemaValue} -> do
     let path = directory </> (Text.unpack schemaName <> ".json")
     LBS.writeFile path (encodePretty' prettyConfig schemaValue)
+
+writeAccountRules :: FilePath -> IO ()
+writeAccountRules path = LBS.writeFile path (encodePretty' prettyConfig accountRulesValue)

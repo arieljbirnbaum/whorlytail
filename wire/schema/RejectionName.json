@@ -1,0 +1,49 @@
+{
+  "oneOf": [
+    {
+      "const": "currentPasswordWrong"
+    },
+    {
+      "const": "emailAddressTaken"
+    },
+    {
+      "const": "emailMalformed"
+    },
+    {
+      "const": "emailTokenInvalid"
+    },
+    {
+      "const": "emailTooLong"
+    },
+    {
+      "const": "invalidCredentials"
+    },
+    {
+      "const": "inviteInvalid"
+    },
+    {
+      "const": "passwordTooLong"
+    },
+    {
+      "const": "passwordTooShort"
+    },
+    {
+      "const": "planIdTaken"
+    },
+    {
+      "const": "resetTokenInvalid"
+    },
+    {
+      "const": "timeZoneInvalid"
+    },
+    {
+      "const": "unknownPlan"
+    },
+    {
+      "const": "usernameInvalid"
+    },
+    {
+      "const": "usernameTaken"
+    }
+  ]
+}

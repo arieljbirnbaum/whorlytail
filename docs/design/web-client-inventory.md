@@ -23,11 +23,13 @@ already uses. `WHORLYTAIL_API_ORIGIN` is only for this file.
 - The plan list, the account profile, and one `snapshot` query per plan. Each read sends the
   version the client holds, and `{"unmodified": null, "version": …}` leaves the stored data as is.
 - A copy of the last confirmed state in IndexedDB, and a durable outbox of unsent commands. Both
-  survive a reload, a lost connection, and an ended session, and are kept per account.
+  survive a reload, a lost connection, and an expired session. Signing out deletes both.
 - Every plan and backlog command, applied locally before the server answers. No screen issues
   them yet.
 - Sync states with their screens: slow, offline, server error, rate limit, ended session, a
   rejected edit, and a conflict that asks which version to keep.
+- Sign-up, log-in, email verification, password reset, and sign-out, with a starter plan for a new
+  account. An expired session asks for the password over the calendar.
 - Cookie sessions. Requests use `credentials: 'include'`, and the client never reads
   `__Host-session`.
 - A simulated server with sample plans and a fault switcher, in pull request previews only. There,
@@ -46,8 +48,7 @@ Local trial, from `web/`, after `npm ci` and `npm run certificate`:
 
 ## Designed and not in this client
 
-- Sign-up, log-in, log-out, and account settings. The client uses a session that already exists;
-  `Sign in to sync` only checks again whether there is one.
+- Account settings: changing the email, the password, or the time zone.
 - Any screen that edits: goals, schedule, dependencies, tracks, and cycles.
 - Dependency indexes in both directions beyond the flat `blocks` list.
 - Plan, Do, and Review screens. Specs under

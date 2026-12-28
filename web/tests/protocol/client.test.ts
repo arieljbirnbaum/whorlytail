@@ -65,6 +65,54 @@ describe("requests", () => {
     ]);
   });
 
+  test("account commands ask for a session cookie, never a token", async () => {
+    const { client, sent } = answering(reply(200, { accepted: null }));
+    const credentials = { username: "ada", password: "correct horse" };
+    const registration = {
+      ...credentials,
+      timeZone: "Europe/Berlin",
+      invite: "invite",
+    };
+    await client.logIn(credentials);
+    await client.signUp(registration);
+    await client.logOut();
+    await client.verifyEmail("token");
+    await client.requestEmailChange("ada@example.com");
+    await client.requestPasswordReset("ada");
+    await client.completePasswordReset({
+      token: "token",
+      newPassword: "battery staple",
+    });
+    expect(sent.map(({ path }) => path)).toEqual(Array(7).fill("/rpc"));
+    expect(sent.map(({ request }) => request)).toEqual([
+      {
+        account: {
+          command: "logIn",
+          ...credentials,
+          deliverSessionAs: "cookie",
+        },
+      },
+      {
+        account: {
+          command: "signUp",
+          ...registration,
+          deliverSessionAs: "cookie",
+        },
+      },
+      { logOut: {} },
+      { account: { command: "verifyEmail", token: "token" } },
+      { profile: { command: "requestEmailChange", email: "ada@example.com" } },
+      { account: { command: "requestPasswordReset", username: "ada" } },
+      {
+        account: {
+          command: "completePasswordReset",
+          token: "token",
+          newPassword: "battery staple",
+        },
+      },
+    ]);
+  });
+
   test("writes keep composites nested beside the routing and working data", async () => {
     const { client, sent } = answering(
       reply(200, wireFixture("responses", "AcceptedAt", 0)),
@@ -192,5 +240,32 @@ describe("failures", () => {
     [reply(200, "<html>"), { kind: "unexpectedReply", status: 200 }],
   ] satisfies [WireReply, object][])("%j", async (wireReply, outcome) => {
     expect(await write(answering(wireReply).client)).toEqual(outcome);
+  });
+});
+
+describe("answers to account commands", () => {
+  const logIn = (answer: WireReply) =>
+    answering(answer).client.logIn({ username: "ada", password: "x" });
+
+  test.each<[string, WireReply, unknown]>([
+    ["accepted", reply(200, { accepted: null }), { kind: "accepted" }],
+    [
+      "wrong credentials, which are no expired session",
+      reply(401, { rejected: "invalidCredentials" }),
+      { kind: "rejected", rejection: "invalidCredentials" },
+    ],
+    [
+      "no session",
+      reply(401, { error: { unauthorized: {} } }),
+      { kind: "unauthenticated" },
+    ],
+    ["no connection", { kind: "unreachable" }, { kind: "unreachable" }],
+    [
+      "a body of another kind",
+      reply(200, { accepted: null, version: 1 }),
+      { kind: "unexpectedReply", status: 200 },
+    ],
+  ])("%s", async (_name, answer, outcome) => {
+    expect(await logIn(answer)).toEqual(outcome);
   });
 });

@@ -31,7 +31,15 @@ export type SyncCondition =
       readonly retryAfterMs: number;
     };
 
+/** Whose data this device holds. An expired session leaves it `present`. */
+export type AccountPresence =
+  /** Nothing is stored, and the server has not said yet whether a session exists. */
+  | { readonly kind: "unknown" }
+  | { readonly kind: "absent" }
+  | { readonly kind: "present"; readonly username: string };
+
 export type SyncState = SyncCondition & {
+  readonly account: AccountPresence;
   /** Whether a request is under way, whatever the status shows. */
   readonly isActive: boolean;
   readonly pendingCount: number;
@@ -46,6 +54,7 @@ export type SyncState = SyncCondition & {
 
 export const INITIAL_SYNC_STATE: SyncState = {
   status: "idle",
+  account: { kind: "unknown" },
   isActive: false,
   pendingCount: 0,
   unreadableEditCount: 0,

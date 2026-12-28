@@ -4,7 +4,9 @@
 
 -- | Closed structured domain rejection objects under @"rejected"@.
 module Whorlytail.Wire.Rejection
-  ( WireStructuredRejection (..),
+  ( WireRejectionName (..),
+    WireStructuredRejection (..),
+    encodeRejectionName,
     structuredRejectionCodec,
     rejectionValueCodec,
   )
@@ -23,19 +25,65 @@ import Autodocodec
     pureCodec,
     requiredField,
     requiredFieldWith,
-    textCodec,
+    stringConstCodec,
     toJSONViaCodec,
     (.=),
   )
 import Data.Aeson (Value (..))
 import Data.Aeson.Types (parseMaybe)
 import Data.Int (Int64)
+import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
 import Data.Time (UTCTime (..))
 import Data.Time.Calendar (Day (ModifiedJulianDay))
 import Whorlytail.Wire.Backlog (WireDependencyEdge, WireParentEdge (..))
 import Whorlytail.Wire.Plan (WireCycleRow (..), WireInterval (..))
 import Whorlytail.Wire.Time (WireDateTime (..))
+
+-- | Refusals that carry nothing but their reason.
+data WireRejectionName
+  = WireCurrentPasswordWrong
+  | WireEmailAddressTaken
+  | WireEmailMalformed
+  | WireEmailTokenInvalid
+  | WireEmailTooLong
+  | WireInvalidCredentials
+  | WireInviteInvalid
+  | WirePasswordTooLong
+  | WirePasswordTooShort
+  | WirePlanIdTaken
+  | WireResetTokenInvalid
+  | WireTimeZoneInvalid
+  | WireUnknownPlan
+  | WireUsernameInvalid
+  | WireUsernameTaken
+  deriving stock (Bounded, Enum, Eq, Show)
+
+rejectionName :: WireRejectionName -> Text
+rejectionName = \case
+  WireCurrentPasswordWrong -> "currentPasswordWrong"
+  WireEmailAddressTaken -> "emailAddressTaken"
+  WireEmailMalformed -> "emailMalformed"
+  WireEmailTokenInvalid -> "emailTokenInvalid"
+  WireEmailTooLong -> "emailTooLong"
+  WireInvalidCredentials -> "invalidCredentials"
+  WireInviteInvalid -> "inviteInvalid"
+  WirePasswordTooLong -> "passwordTooLong"
+  WirePasswordTooShort -> "passwordTooShort"
+  WirePlanIdTaken -> "planIdTaken"
+  WireResetTokenInvalid -> "resetTokenInvalid"
+  WireTimeZoneInvalid -> "timeZoneInvalid"
+  WireUnknownPlan -> "unknownPlan"
+  WireUsernameInvalid -> "usernameInvalid"
+  WireUsernameTaken -> "usernameTaken"
+
+instance HasCodec WireRejectionName where
+  codec = stringConstCodec (fmap named (minBound :| [succ minBound ..]))
+    where
+      named name = (name, rejectionName name)
+
+encodeRejectionName :: WireRejectionName -> Value
+encodeRejectionName = toJSONViaCodec
 
 -- | Structured (object) domain rejection forms produced by the server.
 data WireStructuredRejection
@@ -100,22 +148,20 @@ placeholderOverlap = WireCycleOverlap "" placeholderCycleRow placeholderCycleRow
 structuredRejectionCodec :: JSONCodec WireStructuredRejection
 structuredRejectionCodec = codec
 
--- | Domain rejection payload: a string tag or a closed structured object.
+-- | Domain rejection payload: a name or a closed structured object.
 rejectionValueCodec :: JSONCodec Value
 rejectionValueCodec =
   dimapCodec toRejectionValue fromRejectionValue $
-    disjointEitherCodec textCodec structuredRejectionCodec
+    disjointEitherCodec codec structuredRejectionCodec
   where
-    toRejectionValue :: Either Text WireStructuredRejection -> Value
-    toRejectionValue = either String toJSONViaCodec
-    fromRejectionValue :: Value -> Either Text WireStructuredRejection
-    fromRejectionValue = \case
-      String text -> Left text
-      other ->
-        Right $
-          case parseMaybe (parseJSONVia structuredRejectionCodec) other of
-            Just structured -> structured
-            Nothing -> WireRejectionGoalNotFound ""
+    toRejectionValue :: Either WireRejectionName WireStructuredRejection -> Value
+    toRejectionValue = either encodeRejectionName toJSONViaCodec
+    fromRejectionValue :: Value -> Either WireRejectionName WireStructuredRejection
+    fromRejectionValue value =
+      case (parseMaybe (parseJSONVia codec) value, parseMaybe (parseJSONVia structuredRejectionCodec) value) of
+        (Just name, _) -> Left name
+        (Nothing, Just structured) -> Right structured
+        (Nothing, Nothing) -> Right (WireRejectionGoalNotFound "")
 
 instance HasCodec WireCycleOverlap where
   codec = object "CycleOverlap" objectCodec

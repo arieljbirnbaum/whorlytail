@@ -9,6 +9,11 @@ import type {
 
 export const SEED_USERNAME = "preview";
 export const SEED_TIME_ZONE = "Europe/Berlin";
+/** Public sample values: they open nothing but the simulated server. */
+export const SEED_PASSWORD = "sample-password";
+export const SEED_INVITE = "sample-invite";
+export const SEED_EMAIL = "preview@whorlytail.test";
+export const SEED_SERVER_NAME = "whorlytail.test";
 
 const STUDIO =
   "whorlytail://preview@whorlytail.test/plan/00000000-0000-4000-8000-000000000001";

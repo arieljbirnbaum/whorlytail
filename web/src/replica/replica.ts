@@ -108,6 +108,15 @@ export const EMPTY_REPLICA: Replica = {
   unreadableEditCount: 0,
 };
 
+/** The edits that deleting the replica would lose. */
+export function unsentEditCount(replica: Replica): number {
+  return (
+    replica.outbox.length +
+    replica.conflicts.length +
+    replica.unreadableEditCount
+  );
+}
+
 export type ReplicaChange =
   | { readonly kind: "putAccount"; readonly account: AccountRecord }
   | { readonly kind: "putPlan"; readonly record: PlanRecord }

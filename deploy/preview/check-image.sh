@@ -97,6 +97,12 @@ session=$(sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-session=[^;]*\);.*/\1/p' "$work/
 expect 200 /query "${json[@]}" "${own[@]}" --header "Cookie: $session" --data "$account"
 expect 403 /query "${json[@]}" --header 'Origin: https://other.whorlytail.test' --header "Cookie: $session" --data "$account"
 
+expect 200 /rpc "${json[@]}" "${own[@]}" --header "Cookie: $session" --data '{"profile":{"command":"requestEmailChange","email":"ada@whorlytail.test"}}'
+docker exec "$container" cat /data/mail.txt > "$work/mail"
+link=$(grep -o "https://$host/app/?verify=[A-Za-z0-9_-]*" "$work/mail") || die "the mail has no verification link"
+expect 302 "${link#"https://$host"}"
+grep -qi '^location: /?api=live&verify=[a-z0-9_-]' "$work/headers" || die "a mailed link does not open the live page"
+
 stop
 start
 expect 200 /query "${json[@]}" "${own[@]}" --header "Cookie: $session" --data "$account"

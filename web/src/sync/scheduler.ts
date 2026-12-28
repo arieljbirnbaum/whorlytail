@@ -55,6 +55,8 @@ export type SchedulerEvent =
   /** The user asked, or the connection came back. */
   | { readonly kind: "retryRequested" }
   | { readonly kind: "retryTimerElapsed" }
+  | { readonly kind: "signedIn" }
+  | { readonly kind: "signedOut" }
   | { readonly kind: "focused"; readonly isStale: boolean }
   | { readonly kind: "connectionLost"; readonly moment: Moment }
   | { readonly kind: "storageFailed"; readonly moment: Moment }
@@ -78,6 +80,11 @@ type Paused = Extract<SchedulerState, { readonly phase: "paused" }>;
 export const INITIAL_SCHEDULER_STATE: SchedulerState = { phase: "loading" };
 
 const RESTING: Resting = { phase: "resting" };
+const SIGNED_OUT: Paused = {
+  phase: "paused",
+  pause: { kind: "unauthenticated" },
+  failures: 0,
+};
 
 function stay(state: SchedulerState): SchedulerStep {
   return { state, run: null };
@@ -178,9 +185,13 @@ function whileLoading(
 function whileResting(state: Resting, event: SchedulerEvent): SchedulerStep {
   return match(event)
     .with({ kind: "editStored" }, () => startSync(null, 0, "send"))
-    .with({ kind: "retryRequested" }, { kind: "focused", isStale: true }, () =>
-      startSync(null, 0, "sendAndRead"),
+    .with(
+      { kind: "retryRequested" },
+      { kind: "focused", isStale: true },
+      { kind: "signedIn" },
+      () => startSync(null, 0, "sendAndRead"),
     )
+    .with({ kind: "signedOut" }, () => stay(SIGNED_OUT))
     .with({ kind: "connectionLost" }, ({ moment }) =>
       stay({
         phase: "paused",
@@ -197,6 +208,12 @@ function whileResting(state: Resting, event: SchedulerEvent): SchedulerStep {
 function whilePaused(state: Paused, event: SchedulerEvent): SchedulerStep {
   if (event.kind === "retryTimerElapsed") {
     return leavePause(state);
+  }
+  if (event.kind === "signedIn") {
+    return startSync(null, 0, "sendAndRead");
+  }
+  if (event.kind === "signedOut") {
+    return stay(SIGNED_OUT);
   }
   // Only the server's own wait ends a rate limit.
   if (isRateLimited(state.pause)) {
@@ -235,6 +252,20 @@ function whileSyncing(state: Syncing, event: SchedulerEvent): SchedulerStep {
         interruption:
           state.interruption?.kind === "offline" ? null : state.interruption,
       }),
+    )
+    .with({ kind: "signedIn" }, () =>
+      stay({
+        ...state,
+        leaving: null,
+        next: "sendAndRead",
+        interruption:
+          state.interruption?.kind === "unauthenticated"
+            ? null
+            : state.interruption,
+      }),
+    )
+    .with({ kind: "signedOut" }, () =>
+      stay({ ...state, next: null, interruption: SIGNED_OUT.pause }),
     )
     .with({ kind: "connectionLost" }, ({ moment }) =>
       stay({ ...state, interruption: offlineUntilOnline(moment) }),

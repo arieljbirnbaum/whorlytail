@@ -3,11 +3,21 @@ import { z } from "zod";
 import { WEEK_MS } from "../domain/scale.ts";
 import { fixedDateTime, instantMs } from "../domain/time.ts";
 import type { BacklogCommand, CycleInterval } from "../domain/types.ts";
-import type { Transport } from "../protocol/transport.ts";
+import type { Connection } from "../protocol/transport.ts";
+import { type AccountLink, linkSearch } from "../session/accountLink.ts";
 import type { WorkspaceRepository } from "../sync/workspaceRepository.ts";
 import { FaultSwitcher } from "./FaultSwitcher.tsx";
 import { createFaultyTransport, type Fault, faultSchema } from "./faults.ts";
-import { SEED, SEED_TIME_ZONE, SEED_USERNAME, seededPlans } from "./seed.ts";
+import {
+  SEED,
+  SEED_EMAIL,
+  SEED_INVITE,
+  SEED_PASSWORD,
+  SEED_SERVER_NAME,
+  SEED_TIME_ZONE,
+  SEED_USERNAME,
+  seededPlans,
+} from "./seed.ts";
 import {
   createSimulatedServer,
   type ServerState,
@@ -27,10 +37,16 @@ export type PreviewScenarios = {
   readonly causeConflict: () => void;
   readonly causeRejection: () => void;
   readonly clearDeviceAndReload: () => void;
+  readonly expireSession: () => void;
+  /** Opens the newest mailed link, or one for the seed account. */
+  readonly openMailedLink: (kind: AccountLink["kind"]) => void;
+  readonly startOver: () => void;
+  readonly isPanelOpen: () => boolean;
+  readonly setPanelOpen: (isOpen: boolean) => void;
 };
 
 export type Preview = {
-  readonly transport: Transport;
+  readonly connection: Connection;
   readonly controls: (repository: WorkspaceRepository) => ReactNode;
 };
 
@@ -54,7 +70,12 @@ function initialServerState(key: string): ServerState {
     ? stored
     : seededServerState(
         nowMs,
-        { username: SEED_USERNAME, timeZone: SEED_TIME_ZONE, email: null },
+        {
+          username: SEED_USERNAME,
+          timeZone: SEED_TIME_ZONE,
+          email: { address: SEED_EMAIL, verified: true },
+        },
+        SEED_PASSWORD,
         seededPlans(nowMs),
       );
 }
@@ -64,13 +85,15 @@ export function createPreview(name: string): Preview {
   const faultKey = `${name}:fault`;
   const coldBootKey = `${name}:cold-boot`;
 
-  const server = createSimulatedServer(
-    initialServerState(serverKey),
-    () => Date.now(),
-    (state) => {
+  const server = createSimulatedServer({
+    initial: initialServerState(serverKey),
+    invite: SEED_INVITE,
+    now: () => Date.now(),
+    newToken: () => crypto.randomUUID(),
+    persist: (state) => {
       localStorage.setItem(serverKey, JSON.stringify(state));
     },
-  );
+  });
   localStorage.setItem(serverKey, JSON.stringify(server.state()));
 
   let fault = readStored(sessionStorage, faultKey, faultSchema) ?? "healthy";
@@ -89,6 +112,9 @@ export function createPreview(name: string): Preview {
     },
   );
 
+  let isPanelOpen =
+    new URLSearchParams(window.location.search).get("debug") === "sync";
+
   const { studio } = SEED.plans;
 
   const retitled = (suffix: string): BacklogCommand => ({
@@ -100,7 +126,8 @@ export function createPreview(name: string): Preview {
 
   const freeWeek = (): CycleInterval => {
     const cycles = Object.values(
-      server.state().plans[studio]?.tables.cycles ?? {},
+      server.state().accounts[SEED_USERNAME]?.plans[studio]?.tables.cycles ??
+        {},
     ).filter(({ track }) => track === SEED.tracks.studioWeek);
     const startMs = Math.max(
       Date.now(),
@@ -119,6 +146,17 @@ export function createPreview(name: string): Preview {
     interval,
   });
 
+  const clearDevice = (
+    repository: WorkspaceRepository,
+    onCleared: () => void,
+  ): void => {
+    void repository.stop().then(() => {
+      const deletion = indexedDB.deleteDatabase(name);
+      deletion.onsuccess = onCleared;
+      deletion.onerror = onCleared;
+    });
+  };
+
   const scenariosFor = (repository: WorkspaceRepository): PreviewScenarios => {
     const send = (command: BacklogCommand): void => {
       void repository.enqueue({ scope: "plan", plan: studio, command });
@@ -135,37 +173,56 @@ export function createPreview(name: string): Preview {
         send(retitled(timeOfDay()));
       },
       causeConflict: () => {
-        server.editElsewhere(studio, retitled(`other device ${timeOfDay()}`));
+        server.editElsewhere(
+          SEED_USERNAME,
+          studio,
+          retitled(`other device ${timeOfDay()}`),
+        );
         send(retitled(`this device ${timeOfDay()}`));
       },
       causeRejection: () => {
         const interval = freeWeek();
-        server.editElsewhere(studio, newCycle(interval));
+        server.editElsewhere(SEED_USERNAME, studio, newCycle(interval));
         send(newCycle(interval));
       },
       clearDeviceAndReload: () => {
-        void repository.stop().then(() => {
-          sessionStorage.setItem(coldBootKey, "true");
-          const deletion = indexedDB.deleteDatabase(name);
-          const reload = (): void => {
-            window.location.reload();
-          };
-          deletion.onsuccess = reload;
-          deletion.onerror = reload;
+        sessionStorage.setItem(coldBootKey, "true");
+        clearDevice(repository, () => {
+          window.location.reload();
         });
+      },
+      expireSession: () => {
+        server.expireSession();
+        repository.retry();
+      },
+      openMailedLink: (kind) => {
+        const newest = server
+          .state()
+          .mail.findLast((mail) => mail.kind === kind);
+        window.location.search = linkSearch(window.location.search, {
+          kind,
+          token:
+            newest?.token ?? server.mailLink(kind, SEED_USERNAME, SEED_EMAIL),
+        });
+      },
+      startOver: () => {
+        clearDevice(repository, () => {
+          sessionStorage.removeItem(faultKey);
+          localStorage.removeItem(serverKey);
+          window.location.search = linkSearch(window.location.search, null);
+        });
+      },
+      isPanelOpen: () => isPanelOpen,
+      setPanelOpen: (isOpen) => {
+        isPanelOpen = isOpen;
       },
     };
   };
 
   return {
-    transport,
+    connection: { transport, serverName: () => SEED_SERVER_NAME },
     controls: (repository) => (
-      <FaultSwitcher
-        scenarios={scenariosFor(repository)}
-        isInitiallyOpen={
-          new URLSearchParams(window.location.search).get("debug") === "sync"
-        }
-      />
+      <FaultSwitcher scenarios={scenariosFor(repository)} />
     ),
   };
 }

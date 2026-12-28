@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { profileQueryRequest } from "../../src/protocol/requests.ts";
-import { createHttpTransport } from "../../src/protocol/transport.ts";
+import { createHttpConnection } from "../../src/protocol/transport.ts";
 
 const NOW = Date.UTC(2026, 6, 15, 10);
 const CONFIG = JSON.stringify({
@@ -18,9 +18,14 @@ function serve(responses: readonly (() => Response)[]) {
       ? Promise.reject(new TypeError("Failed to fetch"))
       : Promise.resolve(respond());
   });
-  const transport = createHttpTransport("/app/config.json", () => NOW);
+  const { transport, serverName } = createHttpConnection(
+    "/app/config.json",
+    "page.whorlytail.test",
+    () => NOW,
+  );
   return {
     fetched,
+    serverName,
     ask: () => transport("/query", profileQueryRequest(null)),
   };
 }
@@ -43,6 +48,20 @@ describe("host settings", () => {
       "https://api.whorlytail.test/query",
       "https://api.whorlytail.test/query",
     ]);
+  });
+
+  test.each([
+    ["whorlytail.test", "whorlytail.test"],
+    ["", "page.whorlytail.test"],
+  ])("with the server name %o", async (configured, expected) => {
+    const { ask, serverName } = serve([
+      () =>
+        new Response(JSON.stringify({ apiOrigin: "", serverName: configured })),
+      () => new Response("{}"),
+    ]);
+    expect(serverName()).toBeNull();
+    await ask();
+    expect(serverName()).toBe(expected);
   });
 
   test.each([

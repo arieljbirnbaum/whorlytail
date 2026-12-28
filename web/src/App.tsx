@@ -6,11 +6,20 @@ import {
 } from "react";
 import { CalendarViewport } from "./calendar/CalendarViewport.tsx";
 import { Icon } from "./Icon.tsx";
+import type {
+  AccountService,
+  EmailVerification,
+} from "./session/accountService.ts";
+import { AccountMenu } from "./session/ui/AccountMenu.tsx";
+import {
+  EmailVerificationCard,
+  SignInAgainCard,
+} from "./session/ui/sessionNotices.tsx";
+import { useSignOut } from "./session/ui/useSignOut.tsx";
 import { useAppSelector } from "./store/hooks.ts";
 import { ConflictCard } from "./sync/ui/ConflictCard.tsx";
 import { RollbackToast } from "./sync/ui/RollbackToast.tsx";
 import { SyncPill } from "./sync/ui/SyncPill.tsx";
-import "./sync/ui/sync.css";
 import { TrackSkeleton } from "./sync/ui/TrackSkeleton.tsx";
 import { useSyncIndicator } from "./sync/ui/useSyncIndicator.ts";
 import type { WorkspaceRepository } from "./sync/workspaceRepository.ts";
@@ -28,12 +37,15 @@ function subscribeToShortViewport(onChange: () => void): () => void {
 
 function Workspace(props: { readonly initialNowMs: number }) {
   const hasTracks = useAppSelector((state) => state.tracks.ids.length > 0);
-  const isKnown = useAppSelector((state) => state.sync.isWorkspaceKnown);
+  /** A new account's starter tracks arrive with its first sync. */
+  const isSynced = useAppSelector(
+    ({ sync }) => sync.isWorkspaceKnown && sync.lastSyncedAt !== null,
+  );
   const isLoading = useAppSelector((state) => state.sync.isActive);
   if (hasTracks) {
     return <CalendarViewport initialNowMs={props.initialNowMs} />;
   }
-  return isKnown ? (
+  return isSynced ? (
     <p className="wt-empty-workspace">No tracks yet</p>
   ) : (
     <TrackSkeleton isLoading={isLoading} />
@@ -84,8 +96,12 @@ export function App(props: {
   readonly repository: WorkspaceRepository;
   /** Rendered with the other notices; null outside pull request previews. */
   readonly previewControls: ReactNode;
+  readonly accounts: AccountService;
+  /** Null once dismissed, and for everyone who has not just asked for it. */
+  readonly emailVerification: EmailVerification | null;
+  readonly onEmailVerificationDismissed: () => void;
 }) {
-  const { repository } = props;
+  const { accounts, repository, emailVerification } = props;
   const short = useSyncExternalStore(
     subscribeToShortViewport,
     () => SHORT_VIEWPORT.matches,
@@ -106,6 +122,15 @@ export function App(props: {
   }
   /** Only the conflict pill can reopen the card, so it stays closed only beside it. */
   const isConflictCardOpen = !(isConflictCardClosed && isPillForConflicts);
+  const account = useAppSelector((state) => state.sync.account);
+  const isSignedOut = useAppSelector(
+    (state) => state.sync.status === "unauthenticated",
+  );
+  const [isSignInCardClosed, setIsSignInCardClosed] = useState(false);
+  if (!isSignedOut && isSignInCardClosed) {
+    setIsSignInCardClosed(false);
+  }
+  const signOut = useSignOut(accounts.signOut);
   const chrome = short ? (expanded ? "expanded" : "collapsed") : "full";
   const indicator = useSyncIndicator();
   const toggleStatus =
@@ -144,7 +169,7 @@ export function App(props: {
           className="wt-topbar-content"
           hidden={chrome === "collapsed"}
         >
-          <span>Whorlytail</span>
+          <AccountMenu hasMark={!short} onSignOut={signOut.request} />
           <SyncPill
             indicator={indicator}
             conflictCardId={CONFLICT_CARD_ID}
@@ -152,16 +177,39 @@ export function App(props: {
             onToggleConflictCard={() => {
               setIsConflictCardClosed(isConflictCardOpen);
             }}
-            onRetry={() => {
-              repository.retry();
+            onAction={() => {
+              if (isSignedOut) {
+                setIsSignInCardClosed(false);
+              } else {
+                repository.retry();
+              }
             }}
           />
         </div>
       </header>
       <Workspace initialNowMs={props.initialNowMs} />
       <Notices repository={repository} isConflictCardOpen={isConflictCardOpen}>
+        {isSignedOut && account.kind === "present" && !isSignInCardClosed ? (
+          <SignInAgainCard
+            key={account.username}
+            username={account.username}
+            logIn={accounts.logIn}
+            onUseAnotherAccount={signOut.switchAccounts}
+            onDismiss={() => {
+              setIsSignInCardClosed(true);
+            }}
+          />
+        ) : null}
+        {emailVerification === null || isSignedOut ? null : (
+          <EmailVerificationCard
+            verification={emailVerification}
+            requestEmailChange={accounts.requestEmailChange}
+            onDismiss={props.onEmailVerificationDismissed}
+          />
+        )}
         {props.previewControls}
       </Notices>
+      {signOut.dialog}
     </div>
   );
 }

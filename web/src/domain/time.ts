@@ -30,7 +30,7 @@ export function firstUnknownZone(dates: readonly DateTime[]): string | null {
   return zones.find((zone) => !isKnownTimeZone(zone)) ?? null;
 }
 
-function resolveZone(timeZone: string): string {
+export function resolveZone(timeZone: string): string {
   const resolved = resolvedZones.get(timeZone);
   if (resolved !== undefined) {
     return resolved;

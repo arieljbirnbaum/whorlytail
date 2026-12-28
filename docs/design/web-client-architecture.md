@@ -129,11 +129,24 @@ The calendar ground is Canvas2D.
 | Layer | Holds |
 | --- | --- |
 | **L1 Redux** | the confirmed plans with every unsent edit applied, and the sync state |
-| **L2 IndexedDB** | per account: the last confirmed plan list and plans with their versions, the outbox, and parked conflicts |
+| **L2 IndexedDB** | for one account: the last confirmed plan list and plans with their versions, the outbox, and parked conflicts |
 | **L3 server** | plan versions and idempotency receipts, over `POST /query` and `POST /rpc` |
 
 **Wire types.** `web/src/protocol/schema.generated.ts` is generated from `wire/schema/`. Every
 object is closed, and a test fails when the file no longer matches the schemas.
+
+**Account rules.** The server alone defines what a valid username, password and email address is. It
+exports the rules to `wire/account-rules.json`, and `npm run protocol` generates
+`web/src/session/accountRules.generated.ts` from them. The forms check against that file before they
+send. Server and client both judge the samples in `wire/fixtures/account-rules.json`.
+
+**Password strength.** The sign-up and password-reset forms load zxcvbn with its common and English
+word lists on demand. After the user pauses typing, the browser also sends the first five characters
+of the password's SHA-1 hash to Have I Been Pwned, with padding requested and without cookies or a
+referrer, and compares the rest of the hash locally. A password found in a breach is shown as
+`Exposed in a breach` at the lowest strength. The check is advisory: it does not prevent submitting
+the form, and if the request fails or takes longer than five seconds, the form shows the local
+estimate.
 
 **Command rules.** An edit shows before the server answers, so `domain/applyBacklogCommand.ts`
 repeats the server's rules, refusals included. Both sides run the vectors in
@@ -142,7 +155,8 @@ the browser does not know is refused in an edit, but still shows in stored dates
 
 **Boot.** L1 hydrates from L2 before the first render, so a reload shows plans and unsent edits
 without the server. Reconciling replaces only the rows that changed, and never moves the camera.
-A device with nothing stored shows skeleton tracks.
+A device with nothing stored shows only the logo until the server says whether there is a session, then
+the log-in form or skeleton tracks.
 
 **Reads.** The client reads on boot, on `online`, on Retry, and on focus once the last sync is 15
 seconds old. Each read sends the version it holds, and first confirms which account the session
@@ -163,7 +177,7 @@ still counts after that sync succeeds.
 | Answer | Effect | Next attempt |
 | --- | --- | --- |
 | No answer | `offline`; edits keep queueing | backoff, `online`, or Retry |
-| 401 | `unauthenticated`; L2 and the outbox stay | focus, or `Sign in to sync` |
+| 401 | `unauthenticated`; L2 and the outbox stay | logging in again, or focus |
 | 429 | `error` | after exactly the server's `retryAfterSeconds` |
 | 503 | `error` | the longer of `retryAfterSeconds` and backoff, or Retry |
 | Other 5xx | `error` | backoff, or Retry |
@@ -173,6 +187,23 @@ still counts after that sync succeeds.
 
 A proxy's `Retry-After` header counts when the body carries no wire error, as seconds or as a date.
 Backoff is 1, 2, 4, 8, 16, 32, then 60 seconds, each shortened by up to 25% at random.
+
+**Accounts.** L2 holds one account at a time. An expired session keeps all of it, and a card over the
+calendar asks for that account's password. Signing out ends the session first and then empties L1 and
+L2, unsent edits included, so it asks before it drops any. It changes nothing while the server cannot be
+reached, because only the server can end an `HttpOnly` cookie. An edit that arrives while it waits is
+not lost: signing out stops and asks again. Logging in never replaces another account's data; that
+account signs out first. L2 is also emptied when the server answers for another account. Logging in
+and out take the same Web Lock as a sync, so an answer to the old session is never stored for the new
+one, and the other tabs follow. An edit from a tab that still shows the previous account is dropped,
+never queued for the new one.
+
+**Starter plan.** The server starts an account without plans. After a full read finds none, the client
+creates `My Plan` with a year, month, week and day track, each with its current cycle. Both commands
+have fixed idempotency keys, so a second device or a repeated attempt gets the first one's answer.
+An account whose starter plan is gone gets no second one.
+Plan IDs are unique across the server, so they are random. A `My Plan` at version 0 has never had its
+tracks, and gets them on the next sync.
 
 **Conflicts.** After a 412, or any read that finds a newer version, each queued edit is compared
 with what changed on the server. An edit collides when it writes a row that the server also
@@ -193,9 +224,11 @@ The conflict pill opens and closes the conflict card, which starts open. On a sh
 corner mark carries the status as a dot and in its accessible name.
 
 **Simulated server.** A pull request preview answers from an in-memory server with sample plans,
-and has a switcher for each failure above. With `?api=live` it uses the pull request's own API, on
-the same origin, and separate local storage. Only `npm run build:preview` includes it. Any other
-build that would contain `web/src/preview/` fails. The default build never shows sample plans.
+and has a switcher for each failure above. It starts signed in to a sample account and answers every
+account command, and the switcher opens the links that a real server would mail. With `?api=live` it
+uses the pull request's own API, on the same origin, and separate local storage. Only
+`npm run build:preview` includes it. Any other build that would contain `web/src/preview/` fails. The
+default build never shows sample plans.
 
 ## Backlog tray
 

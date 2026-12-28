@@ -1,5 +1,6 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { SEED } from "../../src/preview/seed.ts";
+import { expect, test } from "../browser.ts";
 import { PREVIEW_PATH } from "./builds.ts";
 
 const DEBUG_PATH = `${PREVIEW_PATH}?debug=sync`;
@@ -193,8 +194,8 @@ test("a signed-out session keeps the plans and asks to sign in", async ({
   page,
 }) => {
   await openPreview(page);
-  await button(page, "401").click();
-  const signIn = button(page, "Sign in to sync");
+  await button(page, "Expire session").click();
+  const signIn = button(page, "Log in to sync");
   await expect(signIn).toBeVisible();
   await expect(icon(signIn, "lock")).toHaveCount(1);
   await expect(signIn).toHaveCSS(

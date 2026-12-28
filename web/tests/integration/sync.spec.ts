@@ -1,10 +1,4 @@
-import {
-  type Browser,
-  expect,
-  type Locator,
-  type Page,
-  test,
-} from "@playwright/test";
+import type { Browser, Locator, Page } from "@playwright/test";
 import { z } from "zod";
 import { fixedDateTime } from "../../src/domain/time.ts";
 import type {
@@ -12,6 +6,7 @@ import type {
   CycleInterval,
 } from "../../src/protocol/schema.generated.ts";
 import type { OutboxEntry } from "../../src/replica/replica.ts";
+import { expect, mockPwnedPasswords, test } from "../browser.ts";
 
 const APP_PATH = "/app/";
 const DEPLOYMENT = "whorlytail:/app/";
@@ -157,14 +152,14 @@ async function openSynced(page: Page): Promise<void> {
 /** Stores an edit as another tab would, then tells the open page about it. */
 async function queueEdit(page: Page, command: BacklogCommand): Promise<string> {
   const idempotencyKey = crypto.randomUUID();
-  const value: OutboxEntry = {
+  const entry: OutboxEntry = {
     idempotencyKey,
     sequence: Date.now(),
     enqueuedAtMs: Date.now(),
     change: { scope: "plan", plan: PLAN, command },
   };
   await page.evaluate(
-    async ({ name, row }) => {
+    async ({ name, entry }) => {
       const database = await new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open(name);
         request.onsuccess = () => {
@@ -176,7 +171,7 @@ async function queueEdit(page: Page, command: BacklogCommand): Promise<string> {
       });
       await new Promise<void>((resolve, reject) => {
         const transaction = database.transaction("outbox", "readwrite");
-        transaction.objectStore("outbox").put(row);
+        transaction.objectStore("outbox").put(entry);
         transaction.oncomplete = () => {
           resolve();
         };
@@ -189,7 +184,7 @@ async function queueEdit(page: Page, command: BacklogCommand): Promise<string> {
       channel.postMessage(null);
       channel.close();
     },
-    { name: DEPLOYMENT, row: { account: USERNAME, value } },
+    { name: DEPLOYMENT, entry },
   );
   return idempotencyKey;
 }
@@ -222,6 +217,7 @@ async function openSecondClient(
     baseURL: origin,
     ignoreHTTPSErrors: true,
   });
+  await mockPwnedPasswords(context);
   const page = await context.newPage();
   await post(page, origin, "/rpc", {
     account: {
@@ -242,13 +238,11 @@ function requiredOrigin(baseURL: string | undefined): string {
   return baseURL;
 }
 
-test("a signed-out client asks to sign in and shows no sample plans", async ({
+test("a signed-out client asks to log in and shows no sample plans", async ({
   page,
 }) => {
   await page.goto(APP_PATH);
-  await expect(
-    page.getByRole("button", { name: "Sign in to sync" }),
-  ).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Log in" })).toBeVisible();
   await expect(page.locator("[data-track-header]")).toHaveCount(0);
   await expect(page.getByText("Simulated server")).toHaveCount(0);
 });
@@ -271,6 +265,7 @@ test("an edit reaches the server and comes back to a new client", async ({
     ignoreHTTPSErrors: true,
     storageState: await page.context().storageState(),
   });
+  await mockPwnedPasswords(context);
   const fresh = await context.newPage();
   await fresh.goto(APP_PATH);
   await expect(card(fresh)).toContainText("Edited goal");
@@ -304,6 +299,26 @@ test("plans and unsent edits survive a reload without the server", async ({
   await expect(pill(page)).toHaveCount(0);
   expect(await writeStatuses(page, key)).toEqual([200]);
   expect(await serverGoals(page, origin)).toContain("Offline goal");
+});
+
+test("an edit queued after the session expired is sent after logging in", async ({
+  page,
+  baseURL,
+}) => {
+  const origin = requiredOrigin(baseURL);
+  await signUpWithPlan(page, origin);
+  await openSynced(page);
+  await page.context().clearCookies();
+  const key = await queueEdit(page, setGoal(FIRST_GOAL, "Queued goal"));
+  await expect(pill(page)).toContainText("1 queued");
+
+  await page.reload();
+  await expect(card(page)).toContainText("Queued goal");
+  await page.getByLabel(`Password for ${USERNAME}`).fill(PASSWORD);
+  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  await expect(pill(page)).toHaveCount(0);
+  expect(await writeStatuses(page, key)).toEqual([200]);
+  expect(await serverGoals(page, origin)).toContain("Queued goal");
 });
 
 test("edits to different goals from two clients both land", async ({

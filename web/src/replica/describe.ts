@@ -8,6 +8,7 @@ import type {
   GoalState,
 } from "../domain/types.ts";
 import type { Rejection, UnsendableFailure } from "../protocol/client.ts";
+import type { RejectionName } from "../protocol/schema.generated.ts";
 import { applyChange, type Contents } from "./optimistic.ts";
 import { PLAN_LIST_TABLE, TRACK_ORDER_TABLE } from "./reconcile.ts";
 import type {
@@ -281,15 +282,30 @@ export function describeConflict(
   };
 }
 
-function namedRejection(name: string): string {
+function namedRejection(name: RejectionName): string {
   return match(name)
     .with("planIdTaken", () => "A plan with this identity already exists")
     .with("unknownPlan", () => "The plan no longer exists")
     .with("timeZoneInvalid", () => "Unknown time zone")
-    .otherwise(() => "The server refused it");
+    .with(
+      "currentPasswordWrong",
+      "emailAddressTaken",
+      "emailMalformed",
+      "emailTokenInvalid",
+      "emailTooLong",
+      "inviteInvalid",
+      "invalidCredentials",
+      "passwordTooLong",
+      "passwordTooShort",
+      "resetTokenInvalid",
+      "usernameInvalid",
+      "usernameTaken",
+      () => "The server refused it",
+    )
+    .exhaustive();
 }
 
-type KeyedRejection = Exclude<Rejection, string>;
+type KeyedRejection = Exclude<Rejection, RejectionName>;
 
 export function rejectionReason(rejection: Rejection): string {
   if (typeof rejection === "string") {

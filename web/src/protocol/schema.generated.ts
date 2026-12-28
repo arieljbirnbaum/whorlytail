@@ -789,7 +789,21 @@ export type QueryRequest = z.infer<typeof QueryRequest>;
 
 export const Rejected = z.strictObject({
   rejected: z.union([
-    z.string(),
+    z.literal("currentPasswordWrong"),
+    z.literal("emailAddressTaken"),
+    z.literal("emailMalformed"),
+    z.literal("emailTokenInvalid"),
+    z.literal("emailTooLong"),
+    z.literal("invalidCredentials"),
+    z.literal("inviteInvalid"),
+    z.literal("passwordTooLong"),
+    z.literal("passwordTooShort"),
+    z.literal("planIdTaken"),
+    z.literal("resetTokenInvalid"),
+    z.literal("timeZoneInvalid"),
+    z.literal("unknownPlan"),
+    z.literal("usernameInvalid"),
+    z.literal("usernameTaken"),
     z.strictObject({ goalNotFound: z.string() }),
     z.strictObject({ dependencyCycle: z.array(DependencyEdge) }),
     z.strictObject({ unknownGoal: z.string() }),
@@ -844,7 +858,21 @@ export type Rejected = z.infer<typeof Rejected>;
 
 export const RejectedAt = z.strictObject({
   rejected: z.union([
-    z.string(),
+    z.literal("currentPasswordWrong"),
+    z.literal("emailAddressTaken"),
+    z.literal("emailMalformed"),
+    z.literal("emailTokenInvalid"),
+    z.literal("emailTooLong"),
+    z.literal("invalidCredentials"),
+    z.literal("inviteInvalid"),
+    z.literal("passwordTooLong"),
+    z.literal("passwordTooShort"),
+    z.literal("planIdTaken"),
+    z.literal("resetTokenInvalid"),
+    z.literal("timeZoneInvalid"),
+    z.literal("unknownPlan"),
+    z.literal("usernameInvalid"),
+    z.literal("usernameTaken"),
     z.strictObject({ goalNotFound: z.string() }),
     z.strictObject({ dependencyCycle: z.array(DependencyEdge) }),
     z.strictObject({ unknownGoal: z.string() }),
@@ -897,6 +925,25 @@ export const RejectedAt = z.strictObject({
   version: z.int(),
 });
 export type RejectedAt = z.infer<typeof RejectedAt>;
+
+export const RejectionName = z.enum([
+  "currentPasswordWrong",
+  "emailAddressTaken",
+  "emailMalformed",
+  "emailTokenInvalid",
+  "emailTooLong",
+  "invalidCredentials",
+  "inviteInvalid",
+  "passwordTooLong",
+  "passwordTooShort",
+  "planIdTaken",
+  "resetTokenInvalid",
+  "timeZoneInvalid",
+  "unknownPlan",
+  "usernameInvalid",
+  "usernameTaken",
+]);
+export type RejectionName = z.infer<typeof RejectionName>;
 
 export const ScheduleRead = z.union([
   z.strictObject({ unmodified: z.null(), version: z.int() }),

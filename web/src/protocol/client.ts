@@ -1,14 +1,19 @@
 import { match, P } from "ts-pattern";
 import { z } from "zod";
 import {
+  accountCommandRequest,
   backlogCommandRequest,
+  emailChangeRequest,
+  LOG_OUT_REQUEST,
   planCommandRequest,
   planListQueryRequest,
   profileQueryRequest,
   snapshotQueryRequest,
 } from "./requests.ts";
 import {
+  Accepted,
   AcceptedAt,
+  type AccountCommand,
   type BacklogCommand,
   type CommandRequest,
   ErrorBody,
@@ -65,7 +70,37 @@ export type WriteOutcome =
   | { readonly kind: "versionMismatch"; readonly version: number }
   | RequestFailure;
 
+/** The answer to a command about the account itself, which has no version. */
+export type AccountOutcome =
+  | { readonly kind: "accepted" }
+  | { readonly kind: "rejected"; readonly rejection: Rejection }
+  | RequestFailure;
+
+export type Credentials = {
+  readonly username: string;
+  readonly password: string;
+};
+
+export type Registration = Credentials & {
+  readonly timeZone: string;
+  readonly invite: string;
+};
+
+export type PasswordReset = {
+  readonly token: string;
+  readonly newPassword: string;
+};
+
 export type ProtocolClient = {
+  readonly logIn: (credentials: Credentials) => Promise<AccountOutcome>;
+  readonly signUp: (registration: Registration) => Promise<AccountOutcome>;
+  readonly logOut: () => Promise<AccountOutcome>;
+  readonly verifyEmail: (token: string) => Promise<AccountOutcome>;
+  readonly requestEmailChange: (email: string) => Promise<AccountOutcome>;
+  readonly requestPasswordReset: (username: string) => Promise<AccountOutcome>;
+  readonly completePasswordReset: (
+    reset: PasswordReset,
+  ) => Promise<AccountOutcome>;
   readonly readProfile: () => Promise<ReadOutcome<Profile>>;
   readonly readPlanList: (
     version: number | null,
@@ -162,6 +197,14 @@ function failureOfStatus(reply: Reply): RequestFailure {
     : { kind: "unexpectedReply", status: reply.status };
 }
 
+/** For requests that send no version, so a mismatch makes no sense. */
+function unversionedFailureOf(reply: Reply): RequestFailure {
+  const failure = failureOf(reply);
+  return failure.kind === "versionMismatch"
+    ? { kind: "unexpectedReply", status: reply.status }
+    : failure;
+}
+
 type VersionedRead = PlanListRead | PlanSnapshotRead | ProfileRead;
 
 type ResultOf<Read extends VersionedRead> = Extract<
@@ -177,10 +220,7 @@ export function decodeRead<Read extends VersionedRead>(
     return reply;
   }
   if (reply.status !== 200) {
-    const failure = failureOf(reply);
-    return failure.kind === "versionMismatch"
-      ? { kind: "unexpectedReply", status: reply.status }
-      : failure;
+    return unversionedFailureOf(reply);
   }
   const read = readSchema.safeParse(reply.body);
   if (!read.success) {
@@ -207,6 +247,21 @@ export function decodeWrite(reply: WireReply): WriteOutcome {
     : failureOf(reply);
 }
 
+export function decodeAccountReply(reply: WireReply): AccountOutcome {
+  if (reply.kind !== "reply") {
+    return reply;
+  }
+  if (reply.status === 200) {
+    return Accepted.safeParse(reply.body).success
+      ? { kind: "accepted" }
+      : { kind: "unexpectedReply", status: reply.status };
+  }
+  const rejected = Rejected.safeParse(reply.body);
+  return rejected.success
+    ? { kind: "rejected", rejection: rejected.data.rejected }
+    : unversionedFailureOf(reply);
+}
+
 export function createProtocolClient(transport: Transport): ProtocolClient {
   const query = async <Read extends VersionedRead>(
     request: QueryRequest,
@@ -214,8 +269,35 @@ export function createProtocolClient(transport: Transport): ProtocolClient {
   ) => decodeRead(await transport("/query", request), readSchema);
   const command = async (request: CommandRequest) =>
     decodeWrite(await transport("/rpc", request));
+  const accountRequest = async (request: CommandRequest) =>
+    decodeAccountReply(await transport("/rpc", request));
+  const account = (accountCommand: AccountCommand) =>
+    accountRequest(accountCommandRequest(accountCommand));
 
   return {
+    logIn: ({ username, password }) =>
+      account({
+        command: "logIn",
+        username,
+        password,
+        deliverSessionAs: "cookie",
+      }),
+    signUp: ({ username, password, timeZone, invite }) =>
+      account({
+        command: "signUp",
+        username,
+        password,
+        timeZone,
+        invite,
+        deliverSessionAs: "cookie",
+      }),
+    logOut: () => accountRequest(LOG_OUT_REQUEST),
+    verifyEmail: (token) => account({ command: "verifyEmail", token }),
+    requestEmailChange: (email) => accountRequest(emailChangeRequest(email)),
+    requestPasswordReset: (username) =>
+      account({ command: "requestPasswordReset", username }),
+    completePasswordReset: ({ token, newPassword }) =>
+      account({ command: "completePasswordReset", token, newPassword }),
     readProfile: () => query(profileQueryRequest(null), ProfileRead),
     readPlanList: (version) =>
       query(planListQueryRequest(version), PlanListRead),

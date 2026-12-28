@@ -73,6 +73,10 @@ whorlytail://{user}@{server}/plan/{planId}/track/{trackId}
 whorlytail://{user}@{server}/plan/{planId}/cycle/{cycleId}
 ```
 
+`{user}` is the username with every UTF-8 byte percent-encoded except the RFC 3986 unreserved characters (`A–Z`, `a–z`, `0–9`, `-`, `.`, `_`, `~`).
+
+A username has 1 to 64 Unicode code points, with no control characters and no leading or trailing whitespace. Usernames are case-sensitive and are stored exactly as given, without Unicode normalization. Accounts are distinguished by exact equality, so `Ada` and `ada`, and the composed and decomposed forms of `Zoë`, are different usernames. Format characters, such as zero-width and bidirectional characters, are also allowed and distinguish usernames.
+
 **Why the plan is in the goal path today.** Each plan is its own SQLite tenant database and
 command log. Goal UUIDs are unique inside that database; the wire URI nests them under the plan
 so a goal URI names both the storage boundary and the id. Addressing a backlog request with a
