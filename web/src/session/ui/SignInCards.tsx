@@ -1,12 +1,13 @@
 import { type ReactNode, useState } from "react";
 import { Icon } from "../../Icon.tsx";
-import type {
-  AccountOutcome,
-  Credentials,
-  ProtocolClient,
-  Registration,
-} from "../../protocol/client.ts";
-import { invalidFields, missingFields } from "../accountProblem.ts";
+import type { Registration } from "../../protocol/client.ts";
+import {
+  LOG_IN_FORM,
+  RESET_REQUEST_FORM,
+  SIGN_UP_FORM,
+} from "../accountForms.ts";
+import type { AccountProblem } from "../accountProblem.ts";
+import type { AccountService } from "../accountService.ts";
 import { AccountForm } from "./AccountForm.tsx";
 import { PasswordField, PasswordStrengthMeter, TextField } from "./fields.tsx";
 import { TimeZoneField } from "./TimeZoneField.tsx";
@@ -19,23 +20,23 @@ type UsernameProps = {
 
 function LogInForm(
   props: UsernameProps & {
-    readonly logIn: (credentials: Credentials) => Promise<AccountOutcome>;
+    readonly logIn: AccountService["logIn"];
     readonly onForgotPassword: () => void;
   },
 ) {
   const submission = useSubmission([]);
   const [password, setPassword] = useState("");
-  const username = props.username.trim();
   return (
     <>
       <AccountForm
         submission={submission}
         submitLabel="Log in"
         isFocusedFirst={false}
-        check={() => missingFields({ username, password })}
         onSubmit={() => {
-          submission.run(
-            () => props.logIn({ username, password }),
+          submission.submit(
+            LOG_IN_FORM,
+            { username: props.username, password },
+            props.logIn,
             () => {},
           );
         }}
@@ -66,37 +67,34 @@ function LogInForm(
   );
 }
 
+type SignUp = (
+  registration: Registration,
+  email: string,
+) => Promise<AccountProblem | null>;
+
 function SignUpForm(
-  props: UsernameProps & {
-    readonly signUp: (
-      registration: Registration,
-      email: string,
-    ) => Promise<AccountOutcome>;
-  },
+  props: UsernameProps & { readonly signUp: SignUp; readonly nowMs: number },
 ) {
   const submission = useSubmission([]);
   const [ownZone] = useState(
     () => Intl.DateTimeFormat().resolvedOptions().timeZone,
   );
-  const [nowMs] = useState(() => Date.now());
-  const [emailText, setEmail] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [timeZone, setTimeZone] = useState(ownZone);
-  const [inviteText, setInvite] = useState("");
-  const username = props.username.trim();
-  const email = emailText.trim();
-  const invite = inviteText.trim();
+  const [invite, setInvite] = useState("");
+  const { username } = props;
   return (
     <AccountForm
       submission={submission}
       submitLabel="Create account"
       isFocusedFirst={false}
-      check={() =>
-        invalidFields({ username, email, password, timeZone, invite })
-      }
       onSubmit={() => {
-        submission.run(
-          () => props.signUp({ username, password, timeZone, invite }, email),
+        submission.submit(
+          SIGN_UP_FORM,
+          { username, email, password, timeZone, invite },
+          ({ email: address, ...registration }) =>
+            props.signUp(registration, address),
           () => {},
         );
       }}
@@ -105,14 +103,14 @@ function SignUpForm(
         field="username"
         hint="a–z, 0–9, . _ -"
         submission={submission}
-        value={props.username}
+        value={username}
         onChange={props.onUsernameChange}
       />
       <TextField
         field="email"
         hint="For verification & recovery"
         submission={submission}
-        value={emailText}
+        value={email}
         onChange={setEmail}
       />
       <div>
@@ -123,12 +121,15 @@ function SignUpForm(
           value={password}
           onChange={setPassword}
         />
-        <PasswordStrengthMeter password={password} />
+        <PasswordStrengthMeter
+          password={password}
+          personal={[username, email]}
+        />
       </div>
       <TimeZoneField
         submission={submission}
         ownZone={ownZone}
-        nowMs={nowMs}
+        nowMs={props.nowMs}
         value={timeZone}
         onChange={setTimeZone}
       />
@@ -136,7 +137,7 @@ function SignUpForm(
         field="invite"
         hint={null}
         submission={submission}
-        value={inviteText}
+        value={invite}
         onChange={setInvite}
       />
     </AccountForm>
@@ -145,13 +146,12 @@ function SignUpForm(
 
 function ResetRequestCard(
   props: UsernameProps & {
-    readonly requestPasswordReset: ProtocolClient["requestPasswordReset"];
+    readonly requestPasswordReset: AccountService["requestPasswordReset"];
     readonly onBack: () => void;
   },
 ) {
   const submission = useSubmission([]);
   const [isSent, setIsSent] = useState(false);
-  const username = props.username.trim();
   return (
     <div className="wt-session-card">
       <h1>Reset your password</h1>
@@ -166,10 +166,11 @@ function ResetRequestCard(
             submission={submission}
             submitLabel="Send reset link"
             isFocusedFirst
-            check={() => missingFields({ username })}
             onSubmit={() => {
-              submission.run(
-                () => props.requestPasswordReset(username),
+              submission.submit(
+                RESET_REQUEST_FORM,
+                { username: props.username },
+                ({ username }) => props.requestPasswordReset(username),
                 () => {
                   setIsSent(true);
                 },
@@ -249,12 +250,10 @@ function TabbedCard(props: {
 }
 
 export function SignInCards(props: {
-  readonly logIn: (credentials: Credentials) => Promise<AccountOutcome>;
-  readonly signUp: (
-    registration: Registration,
-    email: string,
-  ) => Promise<AccountOutcome>;
-  readonly requestPasswordReset: ProtocolClient["requestPasswordReset"];
+  readonly nowMs: number;
+  readonly logIn: AccountService["logIn"];
+  readonly signUp: SignUp;
+  readonly requestPasswordReset: AccountService["requestPasswordReset"];
 }) {
   const [view, setView] = useState<Tab | "resetPassword">("logIn");
   const [username, setUsername] = useState("");
@@ -281,7 +280,11 @@ export function SignInCards(props: {
           }}
         />
       ) : (
-        <SignUpForm {...usernameProps} signUp={props.signUp} />
+        <SignUpForm
+          {...usernameProps}
+          signUp={props.signUp}
+          nowMs={props.nowMs}
+        />
       )}
     </TabbedCard>
   );

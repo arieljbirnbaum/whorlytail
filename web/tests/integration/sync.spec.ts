@@ -157,14 +157,14 @@ async function openSynced(page: Page): Promise<void> {
 /** Stores an edit as another tab would, then tells the open page about it. */
 async function queueEdit(page: Page, command: BacklogCommand): Promise<string> {
   const idempotencyKey = crypto.randomUUID();
-  const value: OutboxEntry = {
+  const entry: OutboxEntry = {
     idempotencyKey,
     sequence: Date.now(),
     enqueuedAtMs: Date.now(),
     change: { scope: "plan", plan: PLAN, command },
   };
   await page.evaluate(
-    async ({ name, row }) => {
+    async ({ name, entry }) => {
       const database = await new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open(name);
         request.onsuccess = () => {
@@ -176,7 +176,7 @@ async function queueEdit(page: Page, command: BacklogCommand): Promise<string> {
       });
       await new Promise<void>((resolve, reject) => {
         const transaction = database.transaction("outbox", "readwrite");
-        transaction.objectStore("outbox").put(row);
+        transaction.objectStore("outbox").put(entry);
         transaction.oncomplete = () => {
           resolve();
         };
@@ -189,7 +189,7 @@ async function queueEdit(page: Page, command: BacklogCommand): Promise<string> {
       channel.postMessage(null);
       channel.close();
     },
-    { name: DEPLOYMENT, row: { account: USERNAME, value } },
+    { name: DEPLOYMENT, entry },
   );
   return idempotencyKey;
 }

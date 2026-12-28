@@ -23,6 +23,9 @@
   },
   "dependencies": {
     "@reduxjs/toolkit": "^2.11.2",
+    "@zxcvbn-ts/core": "^4.3.0",
+    "@zxcvbn-ts/language-common": "^4.2.0",
+    "downshift": "^9.7.5",
     "idb": "^8.0.4",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",

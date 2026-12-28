@@ -128,9 +128,11 @@ export function createHttpConnection(
 
   return {
     transport,
-    serverName: () =>
-      known === null || known.serverName !== ""
-        ? (known?.serverName ?? null)
-        : pageHost,
+    serverName: () => {
+      if (known === null) {
+        return null;
+      }
+      return known.serverName === "" ? pageHost : known.serverName;
+    },
   };
 }

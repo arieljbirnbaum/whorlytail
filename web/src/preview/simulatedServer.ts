@@ -15,6 +15,7 @@ import {
   PlanListing,
   Profile,
   type ProfileCommandEnvelope,
+  type RejectionName,
   type WorkingData,
 } from "../protocol/schema.generated.ts";
 import type { WireReply } from "../protocol/transport.ts";
@@ -164,7 +165,7 @@ function rejectedAt(rejection: Rejection, version: number): WireReply {
   return reply(422, { rejected: rejection, version });
 }
 
-function rejected(status: number, rejection: string): WireReply {
+function rejected(status: number, rejection: RejectionName): WireReply {
   return reply(status, { rejected: rejection });
 }
 

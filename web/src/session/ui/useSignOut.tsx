@@ -1,6 +1,6 @@
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useAppSelector } from "../../store/hooks.ts";
-import type { SignOutOutcome } from "../../sync/workspaceRepository.ts";
+import type { AccountService } from "../accountService.ts";
 import { AccountForm } from "./AccountForm.tsx";
 import { type Submission, useSubmission } from "./useSubmission.ts";
 
@@ -36,7 +36,6 @@ function SignOutDialog(props: {
         submission={props.submission}
         submitLabel="Sign out"
         isFocusedFirst={false}
-        check={() => []}
         onSubmit={props.onConfirm}
       >
         {null}
@@ -59,23 +58,32 @@ export type SignOut = {
   readonly dialog: ReactNode;
 };
 
-export function useSignOut(signOut: () => Promise<SignOutOutcome>): SignOut {
+export function useSignOut(signOut: AccountService["signOut"]): SignOut {
   const submission = useSubmission([]);
   const [isConfirming, setIsConfirming] = useState(false);
   const unsentCount = useAppSelector(
     ({ sync }) =>
       sync.pendingCount + sync.unreadableEditCount + sync.conflicts.length,
   );
-  const { run, refuse } = submission;
-  const confirm = useCallback(() => {
-    run(signOut, () => {});
-  }, [run, signOut]);
+  /** Edits made since the user was asked, in any tab, make it ask again. */
+  const signOutLosing = (discardableEditCount: number): void => {
+    submission.run(
+      async () => {
+        const result = await signOut(discardableEditCount);
+        if (result.kind === "unsentEdits") {
+          setIsConfirming(true);
+        }
+        return result.kind === "failed" ? result.problem : null;
+      },
+      () => {},
+    );
+  };
   return {
     request: () => {
       if (unsentCount > 0) {
         setIsConfirming(true);
       } else {
-        confirm();
+        signOutLosing(0);
       }
     },
     dialog:
@@ -83,10 +91,12 @@ export function useSignOut(signOut: () => Promise<SignOutOutcome>): SignOut {
         <SignOutDialog
           unsentCount={unsentCount}
           submission={submission}
-          onConfirm={confirm}
+          onConfirm={() => {
+            signOutLosing(unsentCount);
+          }}
           onClose={() => {
             setIsConfirming(false);
-            refuse([]);
+            submission.clear();
           }}
         />
       ) : null,

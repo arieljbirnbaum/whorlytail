@@ -74,6 +74,9 @@ the container too, and open the live page:
 cat /data/mail.txt
 ```
 
+The file grows until the container is replaced, and its links work: anyone who can read it can reset the
+password of a preview account.
+
 `seed-fixtures.py` signs up an account with that invite and fills it with a year of plans. It reads the
 invite and then the password from stdin, one line each:
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { accountLinkOf, linkSearch } from "../../src/session/accountLink.ts";
-import { passwordStrength } from "../../src/session/passwordStrength.ts";
+import { loadStrengthEstimator } from "../../src/session/passwordStrength.ts";
 import {
   availableTimeZones,
   matchingTimeZones,
@@ -12,6 +12,7 @@ describe("mailed links", () => {
     ["?verify=abc", { kind: "verifyEmail", token: "abc" }],
     ["?reset=x-_1", { kind: "passwordReset", token: "x-_1" }],
     ["?api=live&reset=abc", { kind: "passwordReset", token: "abc" }],
+    ["?verify=abc&reset=abc", null],
     ["?verify=", null],
     ["?api=live", null],
     ["", null],
@@ -29,15 +30,15 @@ describe("mailed links", () => {
 });
 
 test.each([
-  ["", null],
-  ["Ab1!", "Too short"],
-  ["aaaaaaaaaaaaaaaaaaaa", "Weak"],
   ["12345678", "Weak"],
-  ["sunflower42", "Fair"],
-  ["correct horse 9", "Strong"],
+  ["Password1!", "Weak"],
+  ["ada@example.com", "Weak"],
+  ["Sunflower-42", "Fair"],
+  ["blue sunflower", "Strong"],
   ["Correct-Horse-Battery-9", "Very strong"],
-])("the strength of %o is %o", (password, label) => {
-  expect(passwordStrength(password)?.label ?? null).toBe(label);
+])("the strength of %o is %o", async (password, label) => {
+  const estimate = await loadStrengthEstimator();
+  expect(estimate(password, ["ada", "ada@example.com"]).label).toBe(label);
 });
 
 describe("time zones", () => {

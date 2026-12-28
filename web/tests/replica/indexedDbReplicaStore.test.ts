@@ -25,15 +25,9 @@ test("edits that cannot be read are counted and kept", async () => {
   const store = createIndexedDbReplicaStore("unreadable");
   await store.activateAccount(PROFILE);
 
-  const connection = await openDB("unreadable", 1);
-  await connection.put("outbox", {
-    account: "ada",
-    value: { idempotencyKey: "from-another-version" },
-  });
-  await connection.put("conflicts", {
-    account: "ada",
-    value: { id: "from-another-version" },
-  });
+  const connection = await openDB("unreadable");
+  await connection.put("outbox", { idempotencyKey: "from-another-version" });
+  await connection.put("conflicts", { id: "from-another-version" });
 
   expect(await store.load()).toMatchObject({
     outbox: [],
@@ -71,7 +65,11 @@ test("clearing leaves no row in any store", async () => {
   await store.activateAccount(PROFILE);
   await store.transact(() => [{ kind: "enqueue", entry: EDIT }]);
   expect(await rowCount("cleared")).toBeGreaterThan(0);
-  expect(await store.clear()).toMatchObject({ account: null, outbox: [] });
+  expect((await store.clear(() => false)).outbox).toHaveLength(1);
+  expect(await store.clear(() => true)).toMatchObject({
+    account: null,
+    outbox: [],
+  });
   expect(await rowCount("cleared")).toBe(0);
   await store.close();
 });
@@ -99,5 +97,62 @@ test("storage held at an older version by another tab fails, then recovers", asy
     expect(close).toHaveBeenCalledOnce();
   });
   expect((await store.activateAccount(PROFILE)).account?.username).toBe("ada");
+  await store.close();
+});
+
+test("the first version's rows survive, but only of the active account", async () => {
+  const account = {
+    username: "ada",
+    timeZone: "UTC",
+    planList: null,
+    lastSyncedAtMs: 5,
+  };
+  const unreadable = { id: "from-another-version" };
+  const first = await openDB("migrated", 1, {
+    upgrade: (database) => {
+      database.createObjectStore("meta").put("ada", "activeAccount");
+      const accounts = database.createObjectStore("accounts");
+      accounts.put(account, "ada");
+      accounts.put({ ...account, username: "eve" }, "eve");
+      database.createObjectStore("plans", {
+        keyPath: ["account", "value.plan"],
+      });
+      const outbox = database.createObjectStore("outbox", {
+        keyPath: "value.idempotencyKey",
+      });
+      outbox.put({ account: "ada", value: EDIT });
+      outbox.put({
+        account: "eve",
+        value: { ...EDIT, idempotencyKey: "eve's" },
+      });
+      database
+        .createObjectStore("conflicts", { keyPath: "value.id" })
+        .put({ account: "ada", value: unreadable });
+    },
+  });
+  first.close();
+
+  const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const store = createIndexedDbReplicaStore("migrated");
+  expect(await store.load()).toMatchObject({
+    account,
+    outbox: [EDIT],
+    unreadableEditCount: 1,
+  });
+  await store.close();
+  logged.mockRestore();
+});
+
+test("storage of the first version without an account opens empty", async () => {
+  const first = await openDB("migrated-empty", 1, {
+    upgrade: (database) => {
+      for (const name of ["meta", "accounts", "plans", "outbox", "conflicts"]) {
+        database.createObjectStore(name);
+      }
+    },
+  });
+  first.close();
+  const store = createIndexedDbReplicaStore("migrated-empty");
+  expect(await store.load()).toMatchObject({ account: null, outbox: [] });
   await store.close();
 });

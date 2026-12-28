@@ -6,10 +6,12 @@ import {
 } from "react";
 import { CalendarViewport } from "./calendar/CalendarViewport.tsx";
 import { Icon } from "./Icon.tsx";
-import type { ProtocolClient } from "./protocol/client.ts";
+import type {
+  AccountService,
+  EmailVerification,
+} from "./session/accountService.ts";
 import { AccountMenu } from "./session/ui/AccountMenu.tsx";
 import {
-  type EmailVerification,
   EmailVerificationCard,
   SignInAgainCard,
 } from "./session/ui/sessionNotices.tsx";
@@ -94,12 +96,12 @@ export function App(props: {
   readonly repository: WorkspaceRepository;
   /** Rendered with the other notices; null outside pull request previews. */
   readonly previewControls: ReactNode;
-  readonly requestEmailChange: ProtocolClient["requestEmailChange"];
+  readonly accounts: AccountService;
   /** Null once dismissed, and for everyone who has not just asked for it. */
   readonly emailVerification: EmailVerification | null;
   readonly onEmailVerificationDismissed: () => void;
 }) {
-  const { repository, emailVerification } = props;
+  const { accounts, repository, emailVerification } = props;
   const short = useSyncExternalStore(
     subscribeToShortViewport,
     () => SHORT_VIEWPORT.matches,
@@ -128,7 +130,7 @@ export function App(props: {
   if (!isSignedOut && isSignInCardClosed) {
     setIsSignInCardClosed(false);
   }
-  const signOut = useSignOut(repository.signOut);
+  const signOut = useSignOut(accounts.signOut);
   const chrome = short ? (expanded ? "expanded" : "collapsed") : "full";
   const indicator = useSyncIndicator();
   const toggleStatus =
@@ -191,7 +193,7 @@ export function App(props: {
           <SignInAgainCard
             key={account.username}
             username={account.username}
-            logIn={repository.logIn}
+            logIn={accounts.logIn}
             onUseAnotherAccount={signOut.request}
             onDismiss={() => {
               setIsSignInCardClosed(true);
@@ -201,7 +203,7 @@ export function App(props: {
         {emailVerification === null || isSignedOut ? null : (
           <EmailVerificationCard
             verification={emailVerification}
-            requestEmailChange={props.requestEmailChange}
+            requestEmailChange={accounts.requestEmailChange}
             onDismiss={props.onEmailVerificationDismissed}
           />
         )}

@@ -1,78 +1,116 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { useCombobox } from "downshift";
+import { useState } from "react";
 import { Icon } from "../../Icon.tsx";
 import {
   availableTimeZones,
   matchingTimeZones,
   timeZoneLabel,
 } from "../timeZones.ts";
-import { Field } from "./fields.tsx";
+import { Field, type InputLinks } from "./fields.tsx";
 import type { Submission } from "./useSubmission.ts";
 
-type Search = {
-  readonly text: string;
-  readonly matches: readonly string[];
-  readonly active: number;
-};
-
-export function TimeZoneField(props: {
-  readonly submission: Submission;
+type ComboboxProps = {
   readonly ownZone: string;
   readonly nowMs: number;
   readonly value: string;
   readonly onChange: (timeZone: string) => void;
-}) {
-  const { submission, nowMs, value } = props;
-  const listId = useId();
-  const list = useRef<HTMLDivElement>(null);
+};
+
+function TimeZoneCombobox(
+  props: ComboboxProps & { readonly links: InputLinks },
+) {
+  const { links, nowMs, value } = props;
   const [timeZones] = useState(() => availableTimeZones(props.ownZone));
-  const [search, setSearch] = useState<Search | null>(null);
+  const [search, setSearch] = useState("");
+  const matches = matchingTimeZones(timeZones, search);
+  const { InputChange, InputKeyDownEnter, ItemClick } =
+    useCombobox.stateChangeTypes;
+  const combobox = useCombobox<string>({
+    items: [...matches],
+    itemToString: (timeZone) => timeZone ?? "",
+    inputId: links.id,
+    initialInputValue: "",
+    selectedItem: value,
+    // Only Enter and a click choose. Anything else that closes the list keeps the zone.
+    stateReducer: (state, { type, changes }) => {
+      if (type === InputKeyDownEnter && matches.length === 0) {
+        return state;
+      }
+      return {
+        ...changes,
+        highlightedIndex: type === InputChange ? 0 : changes.highlightedIndex,
+        inputValue: changes.isOpen === true ? changes.inputValue : "",
+        selectedItem:
+          type === InputKeyDownEnter || type === ItemClick
+            ? changes.selectedItem
+            : state.selectedItem,
+      };
+    },
+    onInputValueChange: (change) => {
+      setSearch(change.inputValue);
+    },
+    onSelectedItemChange: ({ selectedItem }) => {
+      props.onChange(selectedItem ?? value);
+    },
+  });
+  const { isOpen, highlightedIndex, inputValue } = combobox;
+  const label = timeZoneLabel(value, nowMs);
 
-  const isOpen = search !== null;
-  const active = search?.active ?? 0;
-  useEffect(() => {
-    if (isOpen) {
-      list.current?.children.item(active)?.scrollIntoView({ block: "nearest" });
-    }
-  }, [isOpen, active]);
+  return (
+    <div className="wt-input-frame">
+      <input
+        {...combobox.getInputProps({
+          onFocus: (event) => {
+            event.currentTarget.select();
+          },
+          onKeyDown: (event) => {
+            if (event.key === "Enter" && isOpen) {
+              event.preventDefault();
+            }
+          },
+        })}
+        {...links}
+        aria-labelledby={undefined}
+        className="wt-input"
+        type="text"
+        autoCapitalize="none"
+        autoCorrect="off"
+        spellCheck={false}
+        placeholder={label}
+        value={isOpen ? inputValue : label}
+      />
+      <span className="wt-input-icon wt-chevron" data-open={isOpen}>
+        <Icon name="chevron" sizePx={12} />
+      </span>
+      <div
+        {...combobox.getMenuProps({ "aria-label": "Time zones" })}
+        className="wt-options"
+        hidden={!isOpen}
+      >
+        {isOpen
+          ? matches.map((timeZone, index) => (
+              <div
+                key={timeZone}
+                {...combobox.getItemProps({ item: timeZone, index })}
+                data-chosen={timeZone === value}
+                data-active={index === highlightedIndex}
+              >
+                {timeZoneLabel(timeZone, nowMs)}
+              </div>
+            ))
+          : null}
+        {isOpen && matches.length === 0 ? (
+          <p className="wt-options-empty">No match</p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
 
-  const open = (): void => {
-    setSearch({
-      text: "",
-      matches: timeZones,
-      active: Math.max(timeZones.indexOf(value), 0),
-    });
-  };
-  const choose = (timeZone: string | undefined): void => {
-    if (timeZone !== undefined) {
-      submission.forget("timeZone");
-      props.onChange(timeZone);
-    }
-    setSearch(null);
-  };
-  const move = (step: 1 | -1): void => {
-    if (search === null) {
-      open();
-    } else if (search.matches.length > 0) {
-      const { length } = search.matches;
-      setSearch({ ...search, active: (active + step + length) % length });
-    }
-  };
-
-  const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      move(event.key === "ArrowDown" ? 1 : -1);
-    } else if (event.key === "Enter" && search !== null) {
-      event.preventDefault();
-      choose(search.matches[active]);
-    } else if (event.key === "Escape" && search !== null) {
-      event.preventDefault();
-      setSearch(null);
-    }
-  };
-
-  const optionId = (index: number): string => `${listId}-${index}`;
-
+export function TimeZoneField(
+  props: ComboboxProps & { readonly submission: Submission },
+) {
+  const { submission, onChange, ...combobox } = props;
   return (
     <Field
       field="timeZone"
@@ -81,82 +119,14 @@ export function TimeZoneField(props: {
       submission={submission}
     >
       {(links) => (
-        <div className="wt-input-frame">
-          <input
-            {...links}
-            className="wt-input"
-            type="text"
-            role="combobox"
-            autoComplete="off"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            aria-expanded={isOpen}
-            aria-controls={listId}
-            aria-autocomplete="list"
-            aria-activedescendant={
-              search?.matches[active] === undefined
-                ? undefined
-                : optionId(active)
-            }
-            placeholder={timeZoneLabel(value, nowMs)}
-            value={search?.text ?? timeZoneLabel(value, nowMs)}
-            onClick={() => {
-              if (!isOpen) {
-                open();
-              }
-            }}
-            onChange={(event) => {
-              const text = event.target.value;
-              setSearch({
-                text,
-                matches: matchingTimeZones(timeZones, text),
-                active: 0,
-              });
-            }}
-            onFocus={(event) => {
-              event.target.select();
-            }}
-            onBlur={() => {
-              setSearch(null);
-            }}
-            onKeyDown={onKeyDown}
-          />
-          <span className="wt-input-icon wt-chevron" data-open={isOpen}>
-            <Icon name="chevron" sizePx={12} />
-          </span>
-          <div
-            ref={list}
-            id={listId}
-            role="listbox"
-            aria-label="Time zones"
-            className="wt-options"
-            hidden={!isOpen}
-          >
-            {search?.matches.map((timeZone, index) => (
-              <div
-                key={timeZone}
-                id={optionId(index)}
-                role="option"
-                tabIndex={-1}
-                aria-selected={timeZone === value}
-                data-active={index === active}
-                onPointerDown={(event) => {
-                  event.preventDefault();
-                }}
-                onClick={() => {
-                  choose(timeZone);
-                }}
-                onKeyDown={onKeyDown}
-              >
-                {timeZoneLabel(timeZone, nowMs)}
-              </div>
-            ))}
-            {search?.matches.length === 0 ? (
-              <p className="wt-options-empty">No match</p>
-            ) : null}
-          </div>
-        </div>
+        <TimeZoneCombobox
+          {...combobox}
+          links={links}
+          onChange={(timeZone) => {
+            submission.forget("timeZone");
+            onChange(timeZone);
+          }}
+        />
       )}
     </Field>
   );

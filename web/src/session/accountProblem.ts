@@ -1,17 +1,18 @@
 import { match } from "ts-pattern";
-import type { AccountOutcome } from "../protocol/client.ts";
-import {
-  emailRejection,
-  passwordRejection,
-  usernameRejection,
-} from "./accountRules.ts";
+import { z } from "zod";
+import type { RejectionName } from "../protocol/schema.generated.ts";
+import type { SessionOutcome } from "../sync/workspaceRepository.ts";
+import { ACCOUNT_RULES } from "./accountRules.generated.ts";
 
-export type AccountField =
-  | "username"
-  | "email"
-  | "password"
-  | "timeZone"
-  | "invite";
+export const accountField = z.enum([
+  "username",
+  "email",
+  "password",
+  "timeZone",
+  "invite",
+]);
+
+export type AccountField = z.infer<typeof accountField>;
 
 export type AccountProblem =
   | {
@@ -25,9 +26,10 @@ export type AccountProblem =
   /** Nothing is accepted before `retryAtMs`. */
   | { readonly kind: "rateLimited"; readonly retryAtMs: number };
 
-export type FailedOutcome =
-  | Exclude<AccountOutcome, { readonly kind: "accepted" }>
-  | { readonly kind: "storageUnavailable" };
+export type FailedOutcome = Exclude<
+  SessionOutcome,
+  { readonly kind: "accepted" }
+>;
 
 function inField(field: AccountField, message: string): AccountProblem {
   return { kind: "field", field, message };
@@ -37,7 +39,24 @@ function inForm(message: string): AccountProblem {
   return { kind: "form", message };
 }
 
-function problemOfRejection(rejection: string): AccountProblem {
+const REFUSED = "The server refused it.";
+
+const UNEXPECTED_PROBLEM = inForm("Something went wrong. Try again.");
+
+/** A request that breaks unexpectedly is a problem too, so a form never waits forever. */
+export async function settledProblem(
+  request: () => Promise<AccountProblem | null>,
+): Promise<AccountProblem | null> {
+  try {
+    return await request();
+  } catch (error) {
+    console.error("An account request failed unexpectedly", error);
+    return UNEXPECTED_PROBLEM;
+  }
+}
+
+function problemOfRejection(rejection: RejectionName): AccountProblem {
+  const { email, password } = ACCOUNT_RULES;
   return match(rejection)
     .returnType<AccountProblem>()
     .with("usernameInvalid", () =>
@@ -45,15 +64,17 @@ function problemOfRejection(rejection: string): AccountProblem {
     )
     .with("usernameTaken", () => inField("username", "This username is taken."))
     .with("passwordTooShort", () =>
-      inField("password", "Use at least 8 characters."),
+      inField("password", `Use at least ${password.minLength} characters.`),
     )
     .with("passwordTooLong", () =>
-      inField("password", "Use at most 255 characters."),
+      inField("password", `Use at most ${password.maxLength} characters.`),
     )
     .with("emailMalformed", () =>
       inField("email", "Enter a valid email address."),
     )
-    .with("emailTooLong", () => inField("email", "Use at most 254 characters."))
+    .with("emailTooLong", () =>
+      inField("email", `Use at most ${email.maxLength} characters.`),
+    )
     .with("emailAddressTaken", () =>
       inField("email", "Another account uses this address."),
     )
@@ -68,7 +89,15 @@ function problemOfRejection(rejection: string): AccountProblem {
       kind: "linkUnusable",
       message: "This link has expired or was already used.",
     }))
-    .otherwise(() => inForm("The server refused it."));
+    .with("currentPasswordWrong", "planIdTaken", "unknownPlan", () =>
+      inForm(REFUSED),
+    )
+    .exhaustive();
+}
+
+export function rejectionMessage(rejection: RejectionName): string {
+  const problem = problemOfRejection(rejection);
+  return problem.kind === "rateLimited" ? REFUSED : problem.message;
 }
 
 export function problemOf(
@@ -80,7 +109,7 @@ export function problemOf(
     .with({ kind: "rejected" }, ({ rejection }) =>
       typeof rejection === "string"
         ? problemOfRejection(rejection)
-        : inForm("The server refused it."),
+        : inForm(REFUSED),
     )
     .with({ kind: "rateLimited" }, ({ retryAfterMs }) => ({
       kind: "rateLimited",
@@ -98,6 +127,9 @@ export function problemOf(
     .with({ kind: "storageUnavailable" }, () =>
       inForm("This browser's storage is unavailable."),
     )
+    .with({ kind: "otherAccountPresent" }, () =>
+      inForm("Another account is logged in on this browser. Sign out first."),
+    )
     .with({ kind: "unauthenticated" }, () =>
       inForm("Your session has expired."),
     )
@@ -106,51 +138,7 @@ export function problemOf(
       { kind: "unsendable" },
       { kind: "planGone" },
       { kind: "unexpectedReply" },
-      () => inForm("Something went wrong. Try again."),
+      () => UNEXPECTED_PROBLEM,
     )
     .exhaustive();
-}
-
-type FieldValues = Readonly<Partial<Record<AccountField, string>>>;
-
-const MISSING: Readonly<Record<AccountField, string>> = {
-  username: "Enter a username.",
-  email: "Enter an email address.",
-  password: "Enter a password.",
-  timeZone: "Choose a time zone.",
-  invite: "Enter your invite code.",
-};
-
-const FIELD_ORDER: readonly AccountField[] = [
-  "username",
-  "email",
-  "password",
-  "timeZone",
-  "invite",
-];
-
-export function missingFields(values: FieldValues): readonly AccountProblem[] {
-  return FIELD_ORDER.filter((field) => values[field] === "").map((field) =>
-    inField(field, MISSING[field]),
-  );
-}
-
-/** What the server would refuse, without asking it. */
-export function invalidFields(values: FieldValues): readonly AccountProblem[] {
-  const { username, email, password } = values;
-  const rejections = [
-    username === undefined || username === ""
-      ? null
-      : usernameRejection(username),
-    email === undefined || email === "" ? null : emailRejection(email),
-    password === undefined || password === ""
-      ? null
-      : passwordRejection(password),
-  ];
-  return [
-    ...missingFields(values),
-    ...rejections.flatMap((rejection) =>
-      rejection === null ? [] : [problemOfRejection(rejection)],
-    ),
-  ];
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ProtocolClient } from "../../protocol/client.ts";
-import { invalidFields } from "../accountProblem.ts";
+import { NEW_PASSWORD_FORM } from "../accountForms.ts";
+import type { AccountService } from "../accountService.ts";
 import { AccountForm, FormProblem } from "./AccountForm.tsx";
 import { PasswordField, PasswordStrengthMeter } from "./fields.tsx";
 import { useSubmission } from "./useSubmission.ts";
@@ -9,7 +9,7 @@ import { useSubmission } from "./useSubmission.ts";
 
 export function NewPasswordCard(props: {
   readonly token: string;
-  readonly completePasswordReset: ProtocolClient["completePasswordReset"];
+  readonly completePasswordReset: AccountService["completePasswordReset"];
   readonly onDone: () => void;
 }) {
   const { token } = props;
@@ -40,10 +40,12 @@ export function NewPasswordCard(props: {
         submission={submission}
         submitLabel="Set password"
         isFocusedFirst
-        check={() => invalidFields({ password })}
         onSubmit={() => {
-          submission.run(
-            () => props.completePasswordReset({ token, newPassword: password }),
+          submission.submit(
+            NEW_PASSWORD_FORM,
+            { password },
+            ({ password: newPassword }) =>
+              props.completePasswordReset({ token, newPassword }),
             () => {
               setIsDone(true);
             },
@@ -58,7 +60,7 @@ export function NewPasswordCard(props: {
             value={password}
             onChange={setPassword}
           />
-          <PasswordStrengthMeter password={password} />
+          <PasswordStrengthMeter password={password} personal={[]} />
         </div>
       </AccountForm>
       <button type="button" className="wt-link" onClick={props.onDone}>
@@ -70,7 +72,7 @@ export function NewPasswordCard(props: {
 
 export function VerifyEmailCard(props: {
   readonly token: string;
-  readonly verifyEmail: ProtocolClient["verifyEmail"];
+  readonly verifyEmail: AccountService["verifyEmail"];
   /** Null unless a session could ask for another link. */
   readonly onRequestNewLink: (() => void) | null;
   readonly onDone: () => void;
@@ -148,7 +150,6 @@ export function VerifyEmailCard(props: {
         submission={submission}
         submitLabel="Try again"
         isFocusedFirst={false}
-        check={() => []}
         onSubmit={verify}
       >
         {null}

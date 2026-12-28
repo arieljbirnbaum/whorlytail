@@ -1,21 +1,28 @@
 import { useCallback, useState } from "react";
+import type { z } from "zod";
+import { readForm } from "../accountForms.ts";
 import {
   type AccountField,
   type AccountProblem,
-  type FailedOutcome,
-  problemOf,
+  settledProblem,
 } from "../accountProblem.ts";
-
-type Outcome = { readonly kind: "accepted" } | FailedOutcome;
 
 export type Submission = {
   readonly isRunning: boolean;
   readonly problems: readonly AccountProblem[];
+  /** The request answers with what went wrong, or null. */
   readonly run: (
-    request: () => Promise<Outcome>,
+    request: () => Promise<AccountProblem | null>,
     onAccepted: () => void,
   ) => void;
-  readonly refuse: (problems: readonly AccountProblem[]) => void;
+  /** Runs the request only with values that the form accepts. */
+  readonly submit: <Values, Input>(
+    form: z.ZodType<Values, Input>,
+    input: Input,
+    request: (values: Values) => Promise<AccountProblem | null>,
+    onAccepted: () => void,
+  ) => void;
+  readonly clear: () => void;
   /** An edited field is no longer the one that was refused. */
   readonly forget: (field: AccountField) => void;
 };
@@ -27,15 +34,29 @@ export function useSubmission(
   const [problems, setProblems] = useState(initialProblems);
   const run = useCallback<Submission["run"]>((request, onAccepted) => {
     setIsRunning(true);
-    void request().then((outcome) => {
+    setProblems([]);
+    void settledProblem(request).then((problem) => {
       setIsRunning(false);
-      if (outcome.kind === "accepted") {
-        setProblems([]);
+      if (problem === null) {
         onAccepted();
       } else {
-        setProblems([problemOf(outcome, Date.now())]);
+        setProblems([problem]);
       }
     });
+  }, []);
+  const submit = useCallback<Submission["submit"]>(
+    (form, input, request, onAccepted) => {
+      const reading = readForm(form, input);
+      if (reading.kind === "invalid") {
+        setProblems(reading.problems);
+      } else {
+        run(() => request(reading.values), onAccepted);
+      }
+    },
+    [run],
+  );
+  const clear = useCallback(() => {
+    setProblems([]);
   }, []);
   const forget = useCallback((field: AccountField) => {
     setProblems((current) =>
@@ -46,5 +67,5 @@ export function useSubmission(
       ),
     );
   }, []);
-  return { isRunning, problems, run, refuse: setProblems, forget };
+  return { isRunning, problems, run, submit, clear, forget };
 }

@@ -9,6 +9,7 @@ import { createHttpConnection } from "./protocol/transport.ts";
 import { Root } from "./Root.tsx";
 import { createIndexedDbReplicaStore } from "./replica/indexedDbReplicaStore.ts";
 import { accountLinkOf, linkSearch } from "./session/accountLink.ts";
+import { createAccountService } from "./session/accountService.ts";
 import "./session/ui/session.css";
 import { workspaceHydrated } from "./store/hydration.ts";
 import { createWorkspaceStore } from "./store/store.ts";
@@ -37,11 +38,9 @@ const preview =
     : null;
 
 /** A one-time token has no place in the address bar or the history. */
-const accountLink = accountLinkOf(window.location.search);
-if (accountLink !== null) {
-  const { pathname, search } = window.location;
-  window.history.replaceState(null, "", pathname + linkSearch(search, null));
-}
+const { pathname, search } = window.location;
+const accountLink = accountLinkOf(search);
+window.history.replaceState(null, "", pathname + linkSearch(search, null));
 
 const { transport, serverName } =
   preview?.connection ??
@@ -72,7 +71,11 @@ createRoot(rootNode).render(
       <Root
         initialNowMs={initialNowMs}
         initialLink={accountLink}
-        client={client}
+        accounts={createAccountService({
+          client,
+          repository,
+          now: () => Date.now(),
+        })}
         repository={repository}
         previewControls={preview?.controls(repository) ?? null}
       />

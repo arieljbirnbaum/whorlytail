@@ -1,17 +1,16 @@
 import { type ReactNode, useState } from "react";
 import { match } from "ts-pattern";
 import { App } from "./App.tsx";
-import type {
-  AccountOutcome,
-  ProtocolClient,
-  Registration,
-} from "./protocol/client.ts";
+import type { Registration } from "./protocol/client.ts";
 import type { AccountLink } from "./session/accountLink.ts";
-import { problemOf } from "./session/accountProblem.ts";
+import type { AccountProblem } from "./session/accountProblem.ts";
+import type {
+  AccountService,
+  EmailVerification,
+} from "./session/accountService.ts";
 import { NewPasswordCard, VerifyEmailCard } from "./session/ui/LinkCards.tsx";
 import { SessionScreen } from "./session/ui/SessionScreen.tsx";
 import { SignInCards } from "./session/ui/SignInCards.tsx";
-import type { EmailVerification } from "./session/ui/sessionNotices.tsx";
 import { useAppSelector } from "./store/hooks.ts";
 import { StatusPill } from "./sync/ui/SyncPill.tsx";
 import { useSyncIndicator } from "./sync/ui/useSyncIndicator.ts";
@@ -32,12 +31,12 @@ function BootStatus(props: { readonly onRetry: () => void }) {
 export function Root(props: {
   readonly initialNowMs: number;
   readonly initialLink: AccountLink | null;
-  readonly client: ProtocolClient;
+  readonly accounts: AccountService;
   readonly repository: WorkspaceRepository;
   /** Null outside pull request previews. */
   readonly previewControls: ReactNode;
 }) {
-  const { client, repository, previewControls } = props;
+  const { accounts, repository, previewControls } = props;
   const account = useAppSelector((state) => state.sync.account);
   const sessionUsername = useAppSelector(({ sync }) =>
     sync.account.kind === "present" && sync.status !== "unauthenticated"
@@ -48,23 +47,16 @@ export function Root(props: {
   const [emailVerification, setEmailVerification] =
     useState<EmailVerification | null>(null);
 
-  /** The account exists whether or not its address could be mailed. */
   const signUp = async (
     registration: Registration,
     email: string,
-  ): Promise<AccountOutcome> => {
-    const outcome = await repository.signUp(registration);
-    if (outcome.kind === "accepted") {
-      const mailed = await client.requestEmailChange(email);
-      setEmailVerification({
-        username: registration.username,
-        email,
-        isSent: mailed.kind === "accepted",
-        problem:
-          mailed.kind === "accepted" ? null : problemOf(mailed, Date.now()),
-      });
+  ): Promise<AccountProblem | null> => {
+    const result = await accounts.signUp(registration, email);
+    if (result.kind === "failed") {
+      return result.problem;
     }
-    return outcome;
+    setEmailVerification(result.verification);
+    return null;
   };
 
   if (link !== null) {
@@ -77,13 +69,13 @@ export function Root(props: {
         {link.kind === "passwordReset" ? (
           <NewPasswordCard
             token={link.token}
-            completePasswordReset={client.completePasswordReset}
+            completePasswordReset={accounts.completePasswordReset}
             onDone={leave}
           />
         ) : (
           <VerifyEmailCard
             token={link.token}
-            verifyEmail={client.verifyEmail}
+            verifyEmail={accounts.verifyEmail}
             onRequestNewLink={
               sessionUsername === null
                 ? null
@@ -111,7 +103,7 @@ export function Root(props: {
         initialNowMs={props.initialNowMs}
         repository={repository}
         previewControls={previewControls}
-        requestEmailChange={client.requestEmailChange}
+        accounts={accounts}
         emailVerification={
           emailVerification?.username === username ? emailVerification : null
         }
@@ -123,9 +115,10 @@ export function Root(props: {
     .with({ kind: "absent" }, () => (
       <SessionScreen notices={previewControls}>
         <SignInCards
-          logIn={repository.logIn}
+          nowMs={props.initialNowMs}
+          logIn={accounts.logIn}
           signUp={signUp}
-          requestPasswordReset={client.requestPasswordReset}
+          requestPasswordReset={accounts.requestPasswordReset}
         />
       </SessionScreen>
     ))

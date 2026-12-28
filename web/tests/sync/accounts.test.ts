@@ -19,6 +19,7 @@ import {
 } from "./harness.ts";
 
 const UNREACHABLE: WireReply = { kind: "unreachable" };
+const EMAIL = "grace@example.com";
 const NEWCOMER = {
   username: "grace",
   password: PASSWORD,
@@ -86,11 +87,11 @@ describe("starting", () => {
 describe("logging in", () => {
   test("loads the account's workspace", async () => {
     const tab = await open(createSignedOutWorld());
-    const outcome = await tab.repository.logIn({
+    const problem = await tab.accounts.logIn({
       username: "ada",
       password: PASSWORD,
     });
-    expect(outcome).toEqual({ kind: "accepted" });
+    expect(problem).toBeNull();
     await settled(tab);
     expect(tab.sync()).toMatchObject({
       status: "idle",
@@ -101,13 +102,13 @@ describe("logging in", () => {
 
   test("with a wrong password changes nothing", async () => {
     const tab = await open(createSignedOutWorld());
-    const outcome = await tab.repository.logIn({
+    const problem = await tab.accounts.logIn({
       username: "ada",
       password: "wrong",
     });
-    expect(outcome).toEqual({
-      kind: "rejected",
-      rejection: "invalidCredentials",
+    expect(problem).toEqual({
+      kind: "form",
+      message: "Wrong username or password.",
     });
     expect(tab.sync().account).toEqual({ kind: "absent" });
   });
@@ -123,7 +124,7 @@ describe("signing out", () => {
     expect(tab.sync().pendingCount).toBe(1);
     expect(await storedRows(world)).not.toEqual([]);
 
-    expect(await tab.repository.signOut()).toEqual({ kind: "accepted" });
+    expect(await tab.accounts.signOut(1)).toEqual({ kind: "signedOut" });
     expect(world.server.state().session).toBeNull();
     expect(tab.sync()).toMatchObject({
       status: "unauthenticated",
@@ -143,7 +144,7 @@ describe("signing out", () => {
     const world = createWorld("ada");
     const tab = await open(world);
     world.server.expireSession();
-    expect(await tab.repository.signOut()).toEqual({ kind: "accepted" });
+    expect(await tab.accounts.signOut(0)).toEqual({ kind: "signedOut" });
     expect(await storedRows(world)).toEqual([]);
   });
 
@@ -151,7 +152,10 @@ describe("signing out", () => {
     const world = createWorld("ada");
     const tab = await open(world);
     world.interfere = () => UNREACHABLE;
-    expect(await tab.repository.signOut()).toEqual({ kind: "unreachable" });
+    expect(await tab.accounts.signOut(0)).toMatchObject({
+      kind: "failed",
+      problem: { kind: "form" },
+    });
     expect(tab.sync().account).toEqual({ kind: "present", username: "ada" });
     expect(tab.workspace()?.tracks).toHaveLength(5);
   });
@@ -160,7 +164,7 @@ describe("signing out", () => {
     const world = createWorld("ada");
     const tab = await open(world);
     tab.repository.retry();
-    await tab.repository.signOut();
+    await tab.accounts.signOut(0);
     await settled(tab);
     expect(tab.sync().account).toEqual({ kind: "absent" });
     expect(await storedRows(world)).toEqual([]);
@@ -184,13 +188,13 @@ describe("an expired session", () => {
     expect(reloaded.title(GOAL)).toBe("Queued");
     expect(reloaded.sync().pendingCount).toBe(1);
 
-    await reloaded.repository.logIn({ username: "ada", password: PASSWORD });
+    await reloaded.accounts.logIn({ username: "ada", password: PASSWORD });
     await settled(reloaded);
     expect(reloaded.sync()).toMatchObject({ status: "idle", pendingCount: 0 });
     expect(serverTitle(world)).toBe("Queued");
   });
 
-  test("gives nothing to another account that logs in", async () => {
+  test("lets no other account in before a sign-out", async () => {
     const world = createWorld("ada");
     const tab = await open(world);
     world.server.expireSession();
@@ -198,10 +202,29 @@ describe("an expired session", () => {
     await settled(tab);
     world.exchanges.length = 0;
 
-    await tab.repository.signUp(NEWCOMER);
+    expect(await tab.accounts.signUp(NEWCOMER, EMAIL)).toMatchObject({
+      kind: "failed",
+      problem: { message: expect.stringContaining("Sign out first") },
+    });
+    expect(world.exchanges).toEqual([]);
+    expect(tab.sync()).toMatchObject({
+      account: { kind: "present", username: "ada" },
+      pendingCount: 1,
+    });
+  });
+
+  test("gives nothing to another account whose session took its place", async () => {
+    const world = createWorld("ada");
+    const tab = await open(world);
+    world.server.expireSession();
+    await rename(tab, "Ada's");
+    await settled(tab);
+    signUpElsewhere(world);
+    world.exchanges.length = 0;
+
+    tab.repository.retry();
     await settled(tab);
     expect(tab.sync()).toMatchObject({
-      status: "idle",
       account: { kind: "present", username: "grace" },
       pendingCount: 0,
     });
@@ -213,20 +236,66 @@ describe("an expired session", () => {
   });
 });
 
+describe("signing out with edits that nobody agreed to lose", () => {
+  test("asks before it ends the session", async () => {
+    const world = createWorld("ada");
+    const tab = await open(world);
+    const other = await open(world);
+    world.interfere = (request) => ("plan" in request ? UNREACHABLE : null);
+    await rename(other, "From the other tab");
+    await settled(other);
+
+    expect(await tab.accounts.signOut(0)).toEqual({ kind: "unsentEdits" });
+    expect(world.server.state().session).toBe("ada");
+    expect(tab.sync().pendingCount).toBe(1);
+    expect(await tab.accounts.signOut(1)).toEqual({ kind: "signedOut" });
+  });
+
+  test("keeps an edit made while the server ends the session", async () => {
+    const world = createWorld("ada");
+    const tab = await open(world);
+    let edit = Promise.resolve();
+    world.interfere = (request) => {
+      if ("logOut" in request) {
+        edit = rename(tab, "Too late");
+      }
+      return null;
+    };
+    expect(await tab.accounts.signOut(0)).toEqual({ kind: "unsentEdits" });
+    await edit;
+    await settled(tab);
+    expect(tab.sync()).toMatchObject({
+      status: "unauthenticated",
+      account: { kind: "present", username: "ada" },
+      pendingCount: 1,
+    });
+
+    expect(await tab.accounts.signOut(1)).toEqual({ kind: "signedOut" });
+    expect(await storedRows(world)).toEqual([]);
+  });
+});
+
+/** Another client that shares the session cookie, but not the storage. */
+function signUpElsewhere(world: World): void {
+  world.server.answer({
+    account: { command: "signUp", ...NEWCOMER, deliverSessionAs: "cookie" },
+  });
+}
+
 describe("other tabs", () => {
   test("follow a sign-out and a log-in", async () => {
     const world = createWorld("ada");
     const first = await open(world);
     const second = await open(world);
 
-    await first.repository.signOut();
+    await first.accounts.signOut(0);
     second.emit("elsewhere");
     await vi.waitFor(() => {
       expect(second.sync().account).toEqual({ kind: "absent" });
     });
     expect(second.workspace()?.tracks).toEqual([]);
 
-    await first.repository.logIn({ username: "ada", password: PASSWORD });
+    await first.accounts.logIn({ username: "ada", password: PASSWORD });
     second.emit("elsewhere");
     await vi.waitFor(() => {
       expect(second.sync()).toMatchObject({
@@ -236,12 +305,71 @@ describe("other tabs", () => {
     });
     expect(second.workspace()?.tracks).toHaveLength(5);
   });
+
+  test("resume together when one of them logs in again", async () => {
+    const world = createWorld("ada");
+    const first = await open(world);
+    const second = await open(world);
+    world.server.expireSession();
+    for (const tab of [first, second]) {
+      tab.repository.retry();
+      await settled(tab);
+      expect(tab.sync().status).toBe("unauthenticated");
+    }
+    await first.accounts.logIn({ username: "ada", password: PASSWORD });
+    second.emit("elsewhere");
+    await vi.waitFor(() => {
+      expect(second.sync().status).toBe("idle");
+    });
+  });
+
+  test("never store an edit for the account that another tab changed to", async () => {
+    const world = createWorld("ada");
+    const stale = await open(world);
+    const other = await open(world);
+    await other.accounts.signOut(0);
+    await other.accounts.signUp(NEWCOMER, EMAIL);
+    await settled(other);
+
+    await rename(stale, "Ada's");
+    await settled(stale);
+    expect(stale.sync()).toMatchObject({
+      account: { kind: "present", username: "grace" },
+      pendingCount: 0,
+    });
+    expect(JSON.stringify(world.exchanges)).not.toContain("Ada's");
+  });
+
+  test("never sign out the account that another tab changed to", async () => {
+    const world = createWorld("ada");
+    const stale = await open(world);
+    const other = await open(world);
+    await other.accounts.signOut(0);
+    await other.accounts.signUp(NEWCOMER, EMAIL);
+
+    expect(await stale.accounts.signOut(0)).toMatchObject({ kind: "failed" });
+    expect(world.server.state().session).toBe("grace");
+  });
+
+  test("never mail an address for the account that another tab changed to", async () => {
+    const world = createWorld("ada");
+    const stale = await open(world);
+    const other = await open(world);
+    await other.accounts.signOut(0);
+    await other.accounts.signUp(NEWCOMER, EMAIL);
+    const { mail } = world.server.state();
+
+    expect(
+      await stale.accounts.requestEmailChange("ada", "ada@example.com"),
+    ).toMatchObject({ kind: "form" });
+    expect(world.server.state().mail).toEqual(mail);
+  });
 });
 
 describe("a new account", () => {
   async function signUp(world: World): Promise<Tab> {
     const tab = await open(world);
-    await tab.repository.signUp(NEWCOMER);
+    await tab.accounts.signUp(NEWCOMER, EMAIL);
     await settled(tab);
     return tab;
   }
@@ -261,6 +389,23 @@ describe("a new account", () => {
     ]);
     expect(Object.keys(accountOf(world).listings)).toHaveLength(1);
   }
+
+  test("asks the server to mail its address", async () => {
+    const world = createEmptyWorld();
+    const tab = await open(world);
+    expect(await tab.accounts.signUp(NEWCOMER, EMAIL)).toEqual({
+      kind: "signedUp",
+      verification: {
+        username: NEWCOMER.username,
+        email: EMAIL,
+        isSent: true,
+        problem: null,
+      },
+    });
+    expect(world.server.state().mail).toMatchObject([
+      { kind: "verifyEmail", username: NEWCOMER.username, address: EMAIL },
+    ]);
+  });
 
   test("starts with My Plan and its four tracks", async () => {
     const world = createEmptyWorld();
@@ -306,6 +451,29 @@ describe("a new account", () => {
     expect(tab.workspace()?.tracks).toEqual([]);
     world.interfere = () => null;
     expectStarterPlan(world, await open(world));
+  });
+
+  test("asks for no other starter plan once it is gone", async () => {
+    const world = createEmptyWorld();
+    await signUp(world);
+    world.exchanges.length = 0;
+    world.interfere = (request) =>
+      "plans" in request && "query" in request.plans
+        ? {
+            kind: "reply",
+            status: 200,
+            body: { result: [], version: accountOf(world).version },
+            retryAfterSeconds: null,
+          }
+        : null;
+    const elsewhere = { ...world, databaseName: `${world.databaseName}-2` };
+    const tab = await open(elsewhere);
+    expect(tab.sync().status).toBe("idle");
+    expect(
+      world.exchanges.filter(
+        ({ request }) => "plans" in request && "command" in request.plans,
+      ),
+    ).toHaveLength(1);
   });
 
   test("keeps a plan list that its owner emptied of tracks", async () => {

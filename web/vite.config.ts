@@ -53,6 +53,18 @@ export default defineConfig(({ command, mode }) => {
     build: {
       outDir: "dist",
       emptyOutDir: true,
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: "vendor",
+                test: /node_modules[\\/](?!@zxcvbn-ts|fastest-levenshtein)/,
+              },
+            ],
+          },
+        },
+      },
     },
   };
 });

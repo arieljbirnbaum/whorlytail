@@ -166,7 +166,7 @@ test("signing up opens My Plan, and its mailed link verifies the email", async (
   await field(page, "Username").fill("Ada");
   await field(page, "Email").fill("ada@example.com");
   await field(page, "Password").fill("correct horse 9");
-  await expect(page.getByLabel("Password strength")).toHaveText("Strong");
+  await expect(page.getByLabel("Password strength")).toHaveText("Very strong");
   await field(page, "Invite code").fill("wrong");
   await button(page, "Create account").click();
   await expect(field(page, "Username")).toHaveAttribute("aria-invalid", "true");
@@ -261,11 +261,45 @@ test("an expired session keeps queued edits until the next log-in", async ({
   await card.getByLabel(`Password for ${SEED_USERNAME}`).fill(SEED_PASSWORD);
   await card.getByRole("button", { name: "Log in" }).click();
   await expect(card).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => Object.values(localStorage).join()))
+    .toContain("Land calendar preview · ");
   await expect(page.locator(".wt-sync-pill")).toHaveCount(0);
   await button(page, "Clear L2 & reload").click();
   await expect(
     page.locator(`[data-cycle-card="${SEED.cycles.thisWeek}"]`),
   ).toContainText("Land calendar preview · ");
+});
+
+test("choosing a time zone needs Enter or a click", async ({ page }) => {
+  await openPreview(page);
+  await signOut(page);
+  await page.getByRole("tab", { name: "Sign up" }).click();
+  const timeZone = field(page, "Time zone");
+  const own = await timeZone.inputValue();
+  const options = page.getByRole("option");
+
+  await timeZone.click();
+  await expect(options.first()).toBeVisible();
+  await timeZone.pressSequentially("tokyo");
+  await expect(options).toHaveCount(1);
+  await timeZone.press("Escape");
+  await expect(options).toHaveCount(0);
+  await expect(timeZone).toHaveValue(own);
+
+  await timeZone.press("ArrowDown");
+  await timeZone.pressSequentially("tokyo");
+  await field(page, "Invite code").focus();
+  await expect(timeZone).toHaveValue(own);
+
+  await timeZone.click();
+  await timeZone.pressSequentially("atlantis");
+  await expect(page.getByText("No match")).toBeVisible();
+  await timeZone.press("Enter");
+  await expect(timeZone).toHaveValue("atlantis");
+  await timeZone.fill("tokyo");
+  await options.first().click();
+  await expect(timeZone).toHaveValue("Asia/Tokyo (UTC+9)");
 });
 
 test("signing out with unsent edits asks first", async ({ page }) => {

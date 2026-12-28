@@ -271,7 +271,7 @@
   background: var(--wt-surface-subtle);
 }
 
-.wt-options > [aria-selected="true"] {
+.wt-options > [data-chosen="true"] {
   font-weight: 700;
 }
 

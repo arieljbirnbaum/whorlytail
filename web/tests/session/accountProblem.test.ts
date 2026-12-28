@@ -1,19 +1,19 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import type { RejectionName } from "../../src/protocol/schema.generated.ts";
 import {
   type FailedOutcome,
-  invalidFields,
-  missingFields,
   problemOf,
+  settledProblem,
 } from "../../src/session/accountProblem.ts";
 
 const NOW = Date.UTC(2026, 6, 15, 10);
 
-function rejected(rejection: string): FailedOutcome {
+function rejected(rejection: RejectionName): FailedOutcome {
   return { kind: "rejected", rejection };
 }
 
 describe("a refused request", () => {
-  test.each([
+  test.each<[RejectionName, string]>([
     ["usernameInvalid", "username"],
     ["usernameTaken", "username"],
     ["emailMalformed", "email"],
@@ -37,7 +37,7 @@ describe("a refused request", () => {
     });
   });
 
-  test.each(["emailTokenInvalid", "resetTokenInvalid"])(
+  test.each<RejectionName>(["emailTokenInvalid", "resetTokenInvalid"])(
     "%s can't be tried again",
     (rejection) => {
       expect(problemOf(rejected(rejection), NOW).kind).toBe("linkUnusable");
@@ -64,41 +64,12 @@ describe("a refused request", () => {
   });
 });
 
-describe("checks before a request", () => {
-  function fieldsOf(problems: ReturnType<typeof invalidFields>) {
-    return problems.map((problem) =>
-      problem.kind === "field" ? problem.field : null,
-    );
-  }
-
-  test("name every empty field once", () => {
-    const values = { username: "", email: "", password: "", invite: "" };
-    expect(fieldsOf(invalidFields(values))).toEqual([
-      "username",
-      "email",
-      "password",
-      "invite",
-    ]);
-  });
-
-  test("leave a short password to the server when logging in", () => {
-    expect(missingFields({ username: "ada", password: "short" })).toEqual([]);
-  });
-
-  test.each([
-    [{ username: "Ada" }, ["username"]],
-    [{ username: "ada lovelace" }, ["username"]],
-    [{ username: "ada.l-1_x" }, []],
-    [{ email: "ada@localhost" }, ["email"]],
-    [{ email: "ada@@example.com" }, ["email"]],
-    [{ email: "ada@example.com" }, []],
-    [{ email: `${"a".repeat(250)}@b.c` }, []],
-    [{ email: `${"a".repeat(251)}@b.c` }, ["email"]],
-    [{ password: "1234567" }, ["password"]],
-    [{ password: "🐼🐼🐼🐼" }, ["password"]],
-    [{ password: "12345678" }, []],
-    [{ password: "x".repeat(256) }, ["password"]],
-  ])("%o", (values, fields) => {
-    expect(fieldsOf(invalidFields(values))).toEqual(fields);
-  });
+test("a request that throws ends as a problem instead of running forever", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  expect(
+    await settledProblem(() => Promise.reject(new Error("broken"))),
+  ).toEqual({ kind: "form", message: "Something went wrong. Try again." });
+  expect(logged).toHaveBeenCalledOnce();
+  expect(await settledProblem(() => Promise.resolve(null))).toBeNull();
+  logged.mockRestore();
 });

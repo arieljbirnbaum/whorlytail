@@ -13,6 +13,10 @@ import type { WireRequest } from "../../src/protocol/requests.ts";
 import type { WireReply } from "../../src/protocol/transport.ts";
 import { createIndexedDbReplicaStore } from "../../src/replica/indexedDbReplicaStore.ts";
 import {
+  type AccountService,
+  createAccountService,
+} from "../../src/session/accountService.ts";
+import {
   INITIAL_SYNC_STATE,
   type SyncState,
 } from "../../src/sync/syncState.ts";
@@ -52,6 +56,7 @@ export type World = {
 
 export type Tab = {
   readonly repository: WorkspaceRepository;
+  readonly accounts: AccountService;
   readonly sync: () => SyncState;
   readonly workspace: () => WorkspaceSnapshot | null;
   readonly title: (goal: string) => string | undefined;
@@ -103,14 +108,15 @@ export function openTab(world: World): Tab {
       listeners.delete(event);
     };
   };
+  const client = createProtocolClient(async (_path, request) => {
+    await Promise.resolve();
+    const answer = () => world.server.answer(request);
+    const reply = world.interfere(request, answer) ?? answer();
+    world.exchanges.push({ request, reply });
+    return reply;
+  });
   const repository = createWorkspaceRepository({
-    client: createProtocolClient(async (_path, request) => {
-      await Promise.resolve();
-      const answer = () => world.server.answer(request);
-      const reply = world.interfere(request, answer) ?? answer();
-      world.exchanges.push({ request, reply });
-      return reply;
-    }),
+    client,
     serverName: () => SERVER_NAME,
     store: createIndexedDbReplicaStore(world.databaseName),
     environment: {
@@ -144,6 +150,11 @@ export function openTab(world: World): Tab {
   });
   return {
     repository,
+    accounts: createAccountService({
+      client,
+      repository,
+      now: () => world.now,
+    }),
     sync: () => sync,
     workspace: () => workspace,
     title: (goal) =>

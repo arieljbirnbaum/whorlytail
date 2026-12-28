@@ -1,8 +1,8 @@
 import type { IconName } from "../../../../design/src/icons.ts";
 import { Icon } from "../../Icon.tsx";
 import { useAppSelector } from "../../store/hooks.ts";
-import { useSecondsUntil, waitLabel } from "../../useSecondsUntil.ts";
 import type { SyncIndicator } from "./syncIndicator.ts";
+import { useSecondsUntil, waitLabel } from "./useSecondsUntil.ts";
 
 function RetryCountdown(props: { readonly retryAt: number }) {
   const seconds = useSecondsUntil(props.retryAt);

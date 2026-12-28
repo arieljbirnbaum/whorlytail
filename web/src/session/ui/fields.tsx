@@ -1,9 +1,11 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { Icon } from "../../Icon.tsx";
 import type { AccountField } from "../accountProblem.ts";
+import { passwordRejection } from "../accountRules.ts";
 import {
+  loadStrengthEstimator,
   type PasswordStrength,
-  passwordStrength,
+  type StrengthEstimator,
 } from "../passwordStrength.ts";
 import type { Submission } from "./useSubmission.ts";
 
@@ -146,8 +148,38 @@ export function PasswordField(
 
 const STRENGTH_LEVELS: readonly PasswordStrength["level"][] = [1, 2, 3, 4];
 
-export function PasswordStrengthMeter(props: { readonly password: string }) {
-  const strength = passwordStrength(props.password);
+const TOO_SHORT: PasswordStrength = { level: 1, label: "Too short" };
+
+/** Null while there is nothing to judge, or nothing to judge it with. */
+function strengthOf(
+  password: string,
+  personal: readonly string[],
+  estimate: StrengthEstimator | null,
+): PasswordStrength | null {
+  if (password === "") {
+    return null;
+  }
+  return passwordRejection(password) === "passwordTooShort"
+    ? TOO_SHORT
+    : (estimate?.(password, personal) ?? null);
+}
+
+export function PasswordStrengthMeter(props: {
+  readonly password: string;
+  readonly personal: readonly string[];
+}) {
+  const [estimate, setEstimate] = useState<StrengthEstimator | null>(null);
+  useEffect(() => {
+    loadStrengthEstimator().then(
+      (loaded) => {
+        setEstimate(() => loaded);
+      },
+      (error: unknown) => {
+        console.error("The password strength is unavailable", error);
+      },
+    );
+  }, []);
+  const strength = strengthOf(props.password, props.personal, estimate);
   return (
     <div className="wt-strength" data-level={strength?.level ?? 0}>
       {STRENGTH_LEVELS.map((level) => (

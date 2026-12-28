@@ -1,31 +1,30 @@
-/** The server's rules for account fields, under the server's rejection names. */
+import type { RejectionName } from "../protocol/schema.generated.ts";
+import { ACCOUNT_RULES } from "./accountRules.generated.ts";
 
-const USERNAME = /^[a-z0-9._-]{1,64}$/;
-const EMAIL =
-  /^[\x21-\x3f\x41-\x7e]+@[\x21-\x3f\x41-\x7e]*\.[\x21-\x3f\x41-\x7e]*$/;
-const EMAIL_MAX_LENGTH = 254;
-const PASSWORD_MIN_LENGTH = 8;
-const PASSWORD_MAX_LENGTH = 255;
+/** What the server would refuse about an account field, without asking it. */
 
-export function usernameRejection(username: string): "usernameInvalid" | null {
-  return USERNAME.test(username) ? null : "usernameInvalid";
+function lengthOf(text: string): number {
+  return [...text].length;
 }
 
-export function emailRejection(
-  email: string,
-): "emailTooLong" | "emailMalformed" | null {
-  if (email.length > EMAIL_MAX_LENGTH) {
+export function usernameRejection(username: string): RejectionName | null {
+  return ACCOUNT_RULES.username.pattern.test(username)
+    ? null
+    : "usernameInvalid";
+}
+
+export function emailRejection(email: string): RejectionName | null {
+  if (lengthOf(email) > ACCOUNT_RULES.email.maxLength) {
     return "emailTooLong";
   }
-  return EMAIL.test(email) ? null : "emailMalformed";
+  return ACCOUNT_RULES.email.pattern.test(email) ? null : "emailMalformed";
 }
 
-export function passwordRejection(
-  password: string,
-): "passwordTooShort" | "passwordTooLong" | null {
-  const length = [...password].length;
-  if (length < PASSWORD_MIN_LENGTH) {
+export function passwordRejection(password: string): RejectionName | null {
+  const { minLength, maxLength } = ACCOUNT_RULES.password;
+  const length = lengthOf(password);
+  if (length < minLength) {
     return "passwordTooShort";
   }
-  return length > PASSWORD_MAX_LENGTH ? "passwordTooLong" : null;
+  return length > maxLength ? "passwordTooLong" : null;
 }

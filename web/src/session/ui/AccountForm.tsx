@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useRef } from "react";
 import { Icon } from "../../Icon.tsx";
-import { useSecondsUntil, waitLabel } from "../../useSecondsUntil.ts";
-import type { AccountProblem } from "../accountProblem.ts";
+import { useSecondsUntil, waitLabel } from "../../sync/ui/useSecondsUntil.ts";
 import type { Submission } from "./useSubmission.ts";
 
 function RateLimitMessage(props: {
@@ -24,7 +23,7 @@ function RateLimitMessage(props: {
 }
 
 export function FormProblem(props: { readonly submission: Submission }) {
-  const { problems, refuse } = props.submission;
+  const { problems, clear } = props.submission;
   const problem = problems.find(({ kind }) => kind !== "field");
   if (problem === undefined || problem.kind === "field") {
     return null;
@@ -33,9 +32,7 @@ export function FormProblem(props: { readonly submission: Submission }) {
     <RateLimitMessage
       key={problem.retryAtMs}
       retryAtMs={problem.retryAtMs}
-      onElapsed={() => {
-        refuse([]);
-      }}
+      onElapsed={clear}
     />
   ) : (
     <p className="wt-form-problem" role="alert">
@@ -74,8 +71,6 @@ export function SubmitButton(props: {
 export function AccountForm(props: {
   readonly submission: Submission;
   readonly submitLabel: string;
-  /** Problems found here keep the request from being sent. */
-  readonly check: () => readonly AccountProblem[];
   readonly onSubmit: () => void;
   readonly isFocusedFirst: boolean;
   readonly children: ReactNode;
@@ -104,12 +99,7 @@ export function AccountForm(props: {
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (isBlocked(submission)) {
-          return;
-        }
-        const found = props.check();
-        submission.refuse(found);
-        if (found.length === 0) {
+        if (!isBlocked(submission)) {
           props.onSubmit();
         }
       }}

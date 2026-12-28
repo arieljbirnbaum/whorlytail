@@ -135,6 +135,11 @@ The calendar ground is Canvas2D.
 **Wire types.** `web/src/protocol/schema.generated.ts` is generated from `wire/schema/`. Every
 object is closed, and a test fails when the file no longer matches the schemas.
 
+**Account rules.** The server alone defines what a valid username, password and email address is. It
+exports the rules to `wire/account-rules.json`, and `npm run protocol` generates
+`web/src/session/accountRules.generated.ts` from them. The forms check against that file before they
+send. Server and client both judge the samples in `wire/fixtures/account-rules.json`.
+
 **Command rules.** An edit shows before the server answers, so `domain/applyBacklogCommand.ts`
 repeats the server's rules, refusals included. Both sides run the vectors in
 `wire/fixtures/backlog-commands.json`, and a test fails on the side that differs. A time zone that
@@ -178,13 +183,17 @@ Backoff is 1, 2, 4, 8, 16, 32, then 60 seconds, each shortened by up to 25% at r
 **Accounts.** L2 holds one account at a time. An expired session keeps all of it, and a card over the
 calendar asks for that account's password. Signing out ends the session first and then empties L1 and
 L2, unsent edits included, so it asks before it drops any. It changes nothing while the server cannot be
-reached, because only the server can end an `HttpOnly` cookie. L2 is also emptied when the server
-answers for another account. Logging in and out take the same Web Lock as a sync, so an answer to the
-old session is never stored for the new one, and the other tabs follow.
+reached, because only the server can end an `HttpOnly` cookie. An edit that arrives while it waits is
+not lost: signing out stops and asks again. Logging in never replaces another account's data; that
+account signs out first. L2 is also emptied when the server answers for another account. Logging in
+and out take the same Web Lock as a sync, so an answer to the old session is never stored for the new
+one, and the other tabs follow. An edit from a tab that still shows the previous account is dropped,
+never queued for the new one.
 
 **Starter plan.** The server starts an account without plans. After a full read finds none, the client
 creates `My Plan` with a year, month, week and day track, each with its current cycle. Both commands
 have fixed idempotency keys, so a second device or a repeated attempt gets the first one's answer.
+An account whose starter plan is gone gets no second one.
 Plan IDs are unique across the server, so they are random. A `My Plan` at version 0 has never had its
 tracks, and gets them on the next sync.
 

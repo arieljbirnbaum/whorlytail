@@ -1,15 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { Icon } from "../../Icon.tsx";
-import type {
-  AccountOutcome,
-  Credentials,
-  ProtocolClient,
-} from "../../protocol/client.ts";
-import {
-  type AccountProblem,
-  invalidFields,
-  missingFields,
-} from "../accountProblem.ts";
+import { EMAIL_FORM, LOG_IN_FORM } from "../accountForms.ts";
+import type { AccountService, EmailVerification } from "../accountService.ts";
 import { AccountForm } from "./AccountForm.tsx";
 import { PasswordField, TextField } from "./fields.tsx";
 import { useSubmission } from "./useSubmission.ts";
@@ -40,7 +32,7 @@ function NoticeCard(props: {
 /** For an expired session. The account's data and unsent edits stay. */
 export function SignInAgainCard(props: {
   readonly username: string;
-  readonly logIn: (credentials: Credentials) => Promise<AccountOutcome>;
+  readonly logIn: AccountService["logIn"];
   readonly onUseAnotherAccount: () => void;
   readonly onDismiss: () => void;
 }) {
@@ -53,10 +45,11 @@ export function SignInAgainCard(props: {
         submission={submission}
         submitLabel="Log in"
         isFocusedFirst={false}
-        check={() => missingFields({ password })}
         onSubmit={() => {
-          submission.run(
-            () => props.logIn({ username, password }),
+          submission.submit(
+            LOG_IN_FORM,
+            { username, password },
+            props.logIn,
             () => {},
           );
         }}
@@ -86,41 +79,34 @@ export function SignInAgainCard(props: {
   );
 }
 
-export type EmailVerification = {
-  /** The account it is for. No other account may see the address. */
-  readonly username: string;
-  readonly email: string;
-  readonly isSent: boolean;
-  readonly problem: AccountProblem | null;
-};
-
 export function EmailVerificationCard(props: {
   readonly verification: EmailVerification;
-  readonly requestEmailChange: ProtocolClient["requestEmailChange"];
+  readonly requestEmailChange: AccountService["requestEmailChange"];
   readonly onDismiss: () => void;
 }) {
   const { verification } = props;
   const submission = useSubmission(
     verification.problem === null ? [] : [verification.problem],
   );
-  const [text, setText] = useState(verification.email);
+  const [email, setEmail] = useState(verification.email);
   const [isSent, setIsSent] = useState(verification.isSent);
-  const email = text.trim();
   return (
     <NoticeCard title="Verify your email" onDismiss={props.onDismiss}>
       {isSent ? (
         <p role="status">
-          Verification link sent to <strong>{email}</strong>
+          Verification link sent to <strong>{email.trim()}</strong>
         </p>
       ) : (
         <AccountForm
           submission={submission}
           submitLabel="Send link"
           isFocusedFirst={false}
-          check={() => invalidFields({ email })}
           onSubmit={() => {
-            submission.run(
-              () => props.requestEmailChange(email),
+            submission.submit(
+              EMAIL_FORM,
+              { email },
+              (values) =>
+                props.requestEmailChange(verification.username, values.email),
               () => {
                 setIsSent(true);
               },
@@ -131,8 +117,8 @@ export function EmailVerificationCard(props: {
             field="email"
             hint={null}
             submission={submission}
-            value={text}
-            onChange={setText}
+            value={email}
+            onChange={setEmail}
           />
         </AccountForm>
       )}
