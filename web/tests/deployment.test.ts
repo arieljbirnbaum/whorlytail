@@ -5,16 +5,16 @@ describe("a pull request preview", () => {
   test.each(["", "?debug=sync", "?api=", "?api=other"])(
     "answers from sample data with %j",
     (search) => {
-      expect(deploymentOf("/r/pr-7/app/", search, true)).toEqual({
-        name: "whorlytail:/r/pr-7/app/",
+      expect(deploymentOf("/", search, true)).toEqual({
+        name: "whorlytail:/",
         server: "simulated",
       });
     },
   );
 
   test("uses its API and separate storage with ?api=live", () => {
-    expect(deploymentOf("/r/pr-7/app/", "?debug=sync&api=live", true)).toEqual({
-      name: "whorlytail:/r/pr-7/app/:live",
+    expect(deploymentOf("/", "?debug=sync&api=live", true)).toEqual({
+      name: "whorlytail:/:live",
       server: "configured",
     });
   });

@@ -1,0 +1,49 @@
+name: Remove pull request preview
+
+# Deletes the Dokploy preview of every closed pull request, and its data with it. GitHub starts
+# no workflow when a pull request with a merge conflict closes, so the schedule finds those.
+on:
+  workflow_run:
+    workflows: [Close pull request preview]
+    types: [completed]
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  remove:
+    name: remove preview
+    if: github.event_name == 'schedule' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: preview
+    # Shared with Deploy pull request preview. Cleanup covers every pull request, so no deploy may
+    # overlap with it.
+    concurrency:
+      group: dokploy-previews
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Remove from Dokploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOKPLOY_URL: ${{ vars.DOKPLOY_URL }}
+          DOKPLOY_PREVIEW_APPLICATION_ID: ${{ vars.DOKPLOY_PREVIEW_APPLICATION_ID }}
+          DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          configured=$(deploy/preview/dokploy-preview.sh configured)
+          if [ "$configured" = "configured=true" ]; then
+            deploy/preview/remove-closed.sh "$GITHUB_REPOSITORY"
+          fi

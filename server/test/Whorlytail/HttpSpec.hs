@@ -72,6 +72,7 @@ tests =
       testCase "a missing or wrong Content-Type is 415 JSON after a session is accepted" contentTypeIsTyped,
       testCase "a missing Content-Type on a session-less account command is 415 JSON" accountContentTypeIsTyped,
       testCase "non-JSON bodies and unknown paths and methods are typed JSON" protocolErrorsAreTyped,
+      testCase "GET /health is 204 without a session" healthNeedsNoSession,
       testCase "accepted work is 200, domain refusals and conflicts use the mapped 4xx" domainStatuses,
       testCase "a corrupt log is 500 JSON with no internal detail" internalErrorsAreOpaque,
       testCase "signUp requires a zone from the bundled tz database" signUpRequiresZone,
@@ -159,6 +160,13 @@ protocolErrorsAreTyped = withAppAndServer $ \app testServer -> do
   tooLarge <- expect app methodPost "/query" auth (LazyByteString.replicate (fromIntegral maxRequestBodyBytes + 1) 120)
   statusCode (simpleStatus tooLarge) @?= 413
   jsonEq (responseBody PayloadTooLarge) tooLarge
+
+healthNeedsNoSession :: IO ()
+healthNeedsNoSession = withApp $ \app -> do
+  healthy <- expect app methodGet "/health" [] ""
+  statusCode (simpleStatus healthy) @?= 204
+  simpleBody healthy @?= ""
+  expectJson app methodPost "/health" [] "" 405 (errorField "methodNotAllowed")
 
 domainStatuses :: IO ()
 domainStatuses = withAppAndServer $ \app testServer -> do

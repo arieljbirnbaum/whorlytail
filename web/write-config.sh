@@ -35,9 +35,9 @@ def server_name(value):
             return False
     return True
 
-origin = re.fullmatch(r"https://([a-z0-9.-]+)(?::([0-9]{1,5}))?(?:/r/pr-[1-9][0-9]*)?", api)
+origin = re.fullmatch(r"https://([a-z0-9.-]+)(?::([0-9]{1,5}))?", api)
 if origin is None or not server_name(origin.group(1)):
-    sys.exit("write-config.sh: WHORLYTAIL_API_ORIGIN must be https://host with an optional port, and no path except /r/pr-<number>")
+    sys.exit("write-config.sh: WHORLYTAIL_API_ORIGIN must be https://host with an optional port and no path")
 if not server_name(name):
     sys.exit("write-config.sh: WHORLYTAIL_SERVER_NAME is not a server name")
 

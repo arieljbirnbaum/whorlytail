@@ -1,0 +1,27 @@
+name: Close pull request preview
+
+# Ends the preview build of a closed pull request, and starts Remove pull request preview. This
+# file comes from the pull request, so it gets no secrets and no access.
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+concurrency:
+  group: preview-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  close:
+    name: close preview
+    if: >
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Closed
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: echo "Pull request $PR_NUMBER closed."

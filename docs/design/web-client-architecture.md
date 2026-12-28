@@ -193,10 +193,9 @@ The conflict pill opens and closes the conflict card, which starts open. On a sh
 corner mark carries the status as a dot and in its accessible name.
 
 **Simulated server.** A pull request preview answers from an in-memory server with sample plans,
-and has a switcher for each failure above. With `?api=live` it uses the pull request's own API and
-separate local storage. A build includes it only when its base path is
-`/r/pr-<number>/app/`. Any other build that would contain `web/src/preview/` fails. The default
-build never shows sample plans.
+and has a switcher for each failure above. With `?api=live` it uses the pull request's own API, on
+the same origin, and separate local storage. Only `npm run build:preview` includes it. Any other
+build that would contain `web/src/preview/` fails. The default build never shows sample plans.
 
 ## Backlog tray
 

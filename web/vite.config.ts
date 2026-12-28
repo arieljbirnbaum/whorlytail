@@ -5,7 +5,7 @@ import { defineConfig, type Plugin } from "vite";
 
 const webRoot = path.dirname(fileURLToPath(import.meta.url));
 const previewSources = path.resolve(webRoot, "src/preview");
-const PREVIEW_BASE = /^\/r\/pr-\d+\/app\/$/;
+const PREVIEW_MODE = "pull-request-preview";
 
 function webBase(command: "serve" | "build"): string {
   const value = process.env.WHORLYTAIL_WEB_BASE;
@@ -39,11 +39,10 @@ function forbidPreviewSources(): Plugin {
   };
 }
 
-export default defineConfig(({ command }) => {
-  const base = webBase(command);
-  const isPreview = PREVIEW_BASE.test(base);
+export default defineConfig(({ command, mode }) => {
+  const isPreview = mode === PREVIEW_MODE;
   return {
-    base,
+    base: isPreview ? "/" : webBase(command),
     define: { __SIMULATED_SERVER__: JSON.stringify(isPreview) },
     plugins: [react(), ...(isPreview ? [] : [forbidPreviewSources()])],
     server: {

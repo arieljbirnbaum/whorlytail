@@ -24,7 +24,7 @@ import Data.Text (Text)
 import Network.HTTP.Types (hContentType)
 import Network.Socket (SockAddr)
 import Network.Wai (remoteHost, requestHeaders)
-import Servant.API (Header, Header', Headers, JSON, Optional, Post, Strict, (:<|>), (:>))
+import Servant.API (GetNoContent, Header, Header', Headers, JSON, Optional, Post, Strict, (:<|>), (:>))
 import Servant.Server (HasServer (..), ServerT)
 import Servant.Server.Internal (addBodyCheck, delayedFailFatal, withRequest)
 import Whorlytail.Api.Errors
@@ -59,6 +59,7 @@ type Api =
     :> ( "rpc" :> RawBody :> Post '[JSON] Replied
            :<|> "query" :> RawBody :> Post '[JSON] Value
        )
+    :<|> "health" :> GetNoContent
 
 api :: Proxy Api
 api = Proxy

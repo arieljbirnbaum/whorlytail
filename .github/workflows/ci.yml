@@ -14,10 +14,6 @@ on:
 permissions:
   contents: read
 
-env:
-  GHC_VERSION: "9.14.1"
-  CABAL_VERSION: "3.16.1.0"
-
 # One run per ref. Cancel a superseded run so the latest commit is the one
 # that finishes, including master.
 concurrency:
@@ -84,6 +80,9 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Load the Haskell versions
+        run: cat .github/haskell-versions.env >> "$GITHUB_ENV"
 
       # ubuntu-latest sets GHCUP_INSTALL_BASE_PREFIX=/usr/local, so setup
       # would install GHC 9.14.1 into root-owned /usr/local/.ghcup beside
@@ -325,6 +324,9 @@ jobs:
       # Artifacts drop the executable bit.
       - run: chmod +x reference/whorlytail-ref
 
+      - name: Load the Haskell versions
+        run: cat .github/haskell-versions.env >> "$GITHUB_ENV"
+
       # Same user-writable prefix as core. Restore only: core owns this
       # cache entry and finishes, including the save, before this job
       # starts. Same key as core so a warm x64 GHCup tree skips the GHC
@@ -389,74 +391,13 @@ jobs:
     permissions:
       contents: read
       actions: write
-    env:
-      SERVER_GLIBC: ${{ vars.SERVER_GLIBC }}
     steps:
-      - name: Require the host glibc ceiling
-        run: |
-          if [ -z "$SERVER_GLIBC" ]; then
-            echo "SERVER_GLIBC is unset. Set the repository variable to the highest glibc version on the host that runs this binary." >&2
-            exit 1
-          fi
-          if [[ ! $SERVER_GLIBC =~ ^[0-9]+([.][0-9]+)*$ ]]; then
-            echo "SERVER_GLIBC must be digits separated by dots." >&2
-            exit 1
-          fi
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # ~/.ghcup is where setup installs GHC and cabal on ubuntu-26.04-arm
-      # (no preinstalled toolchain). Restored before setup so ghcup can
-      # set the cached versions and skip the install.
-      - name: Cache GHCup
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/build-server-arm64
         with:
-          path: ~/.ghcup
-          key: ghcup-${{ runner.os }}-${{ runner.arch }}-ghc-${{ env.GHC_VERSION }}-cabal-${{ env.CABAL_VERSION }}
-
-      - id: setup
-        uses: haskell-actions/setup@9f3ac506801e8cf9661c4418b85eac599d33e426 # v2.13.1
-        with:
-          ghc-version: ${{ env.GHC_VERSION }}
-          cabal-version: ${{ env.CABAL_VERSION }}
-
-      - name: Configure
-        run: |
-          cabal configure --disable-tests --disable-documentation --enable-optimization=2
-          cabal build exe:whorlytail-server --dry-run
-
-      - name: Restore Cabal store
-        id: cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.setup.outputs.cabal-store }}
-          key: cabal-${{ runner.os }}-${{ runner.arch }}-release-ghc-${{ steps.setup.outputs.ghc-version }}-cabal-${{ steps.setup.outputs.cabal-version }}-${{ hashFiles('**/plan.json') }}
-          restore-keys: |
-            cabal-${{ runner.os }}-${{ runner.arch }}-release-ghc-${{ steps.setup.outputs.ghc-version }}-cabal-${{ steps.setup.outputs.cabal-version }}-
-
-      - name: Build dependencies
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: cabal build exe:whorlytail-server --only-dependencies
-
-      - name: Save Cabal store
-        if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.setup.outputs.cabal-store }}
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-
-      - name: Build
-        run: |
-          cabal build exe:whorlytail-server --ghc-options=-Werror
-          mkdir -p artifact
-          cp "$(cabal list-bin exe:whorlytail-server)" artifact/whorlytail-server
-          strip artifact/whorlytail-server
-
-      - name: Check glibc and shared libraries
-        run: |
-          ldd artifact/whorlytail-server
-          deploy/server/check-glibc.sh objdump artifact/whorlytail-server "$SERVER_GLIBC"
-          (cd artifact && sha256sum whorlytail-server > whorlytail-server.sha256)
+          server-glibc: ${{ vars.SERVER_GLIBC }}
+          save-caches: "true"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -618,8 +559,6 @@ jobs:
             echo "an API origin with a path was accepted" >&2
             exit 1
           fi
-          WHORLYTAIL_API_ORIGIN=https://api.example/r/pr-7 WHORLYTAIL_SERVER_NAME=whorlytail.test ./write-config.sh "$tmp"
-          python3 -c 'import json,sys; assert json.load(open(sys.argv[1],encoding="utf-8"))["apiOrigin"]=="https://api.example/r/pr-7"' "$tmp"
           WHORLYTAIL_API_ORIGIN=https://api.example WHORLYTAIL_SERVER_NAME=whorlytail.test ./write-config.sh "$tmp"
           python3 -c 'import json,sys; written=json.load(open(sys.argv[1],encoding="utf-8")); assert list(written)==["apiOrigin","serverName"]; assert written["apiOrigin"]=="https://api.example"; assert written["serverName"]=="whorlytail.test"' "$tmp"
 
@@ -667,49 +606,6 @@ jobs:
           echo "===== webkit ====="
           cat "$webkit_log"
           exit "$status"
-
-  # The client that Preview pull request publishes for this pull request. That workflow has the
-  # preview secrets, so it takes this build and runs none of the pull request's code itself.
-  preview-client:
-    name: preview client
-    needs: changes
-    if: >
-      needs.changes.outputs.code == 'true' &&
-      needs.changes.outputs.web == 'true' &&
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-          package-manager-cache: false
-
-      - name: Install
-        working-directory: web
-        env:
-          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-        run: npm ci
-
-      - name: Build
-        working-directory: web
-        env:
-          WHORLYTAIL_WEB_BASE: /r/pr-${{ github.event.pull_request.number }}/app/
-        run: npm run build
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: preview-client-pr-${{ github.event.pull_request.number }}
-          path: web/dist/
-          if-no-files-found: error
-          retention-days: 7
 
   # Playwright against the real whorlytail-server (delivery.kind: log), not the Node stub.
   # The stub job above keeps fault-injection cases that are hard to provoke on the real server.
@@ -774,29 +670,3 @@ jobs:
           deploy/site/check.sh
           deploy/preview/check.sh
           deploy/storybook/check.sh
-
-  # The pull request preview scripts against a real host: this runner, with its own systemd,
-  # nginx and SSH, and the server binary that core built.
-  pull-request-previews:
-    name: pull request previews
-    needs:
-      - changes
-      - core
-    if: needs.changes.outputs.code == 'true' && github.event_name != 'push' && needs.core.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Download server binary
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh run download "${{ github.run_id }}" --name whorlytail-server-linux-x64 --dir artifact
-
-      - name: Check a whole pull request preview
-        run: |
-          chmod +x artifact/whorlytail-server
-          deploy/preview/pr/check-live.sh artifact/whorlytail-server

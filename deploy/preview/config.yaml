@@ -1,10 +1,8 @@
-# Preview instance settings. deploy-preview.yml installs this file via
-# WHORLYTAIL_CONFIG_SOURCE (not deploy/server/config.yaml). Keep non-mail keys aligned
-# with deploy/server/config.yaml. Mail is log-only so preview does not need
-# WHORLYTAIL_SMTP_PASSWORD and never emits production appOrigin links.
-#
-# Installed next to the binary, at the path WHORLYTAIL_CONFIG names. The service may read it
-# and not change it. Whatever is here is committed, so nothing secret belongs in it.
+# Settings of every pull request preview. The preview image contains this file, and
+# whorlytail-preview.sh puts the preview's own origin in place of __APP_ORIGIN__. Keep the
+# keys other than mail aligned with deploy/server/config.yaml. Mail is only logged, so a
+# preview needs no SMTP password and sends nothing. Whatever is here is committed, so nothing
+# secret belongs in it.
 #
 # The server checks the whole file at startup and refuses to start on an unknown key, a
 # missing key, a key given twice or an unreasonable value. There are no defaults.
@@ -76,18 +74,16 @@ rateLimits:
   maxTrackedKeys: 20000
 
 # Argon2id takes 64 MiB for every password hash or check, so only so many run at once; this many more
-# wait for a turn and the rest are answered 503 with Retry-After. The service has MemoryMax=512M, so
-# maxConcurrent is 2 (128 MiB), leaving the rest for the Haskell heap and the databases.
+# wait for a turn and the rest are answered 503 with Retry-After. maxConcurrent is 2 (128 MiB) here
+# as in production.
 passwordHashing:
   maxConcurrent: 2
   maxQueued: 8
 
-# Preview mail: log delivery only. Links use the preview site origin so dogfood resets
-# never point at production. No WHORLYTAIL_SMTP_PASSWORD required.
 mail:
   fromAddress: "noreply@whorlytail.ailurid.app"
   fromName: "Whorlytail"
-  appOrigin: "https://whorlytail-preview.ailurid.app"
+  appOrigin: "__APP_ORIGIN__"
   emailVerificationLifetime: "24h"
   passwordResetLifetime: "1h"
   delivery:

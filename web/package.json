@@ -7,8 +7,10 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:preview": "vite --mode pull-request-preview",
     "build": "vite build",
-    "build:e2e": "WHORLYTAIL_WEB_BASE=/app/ vite build && WHORLYTAIL_WEB_BASE=/r/pr-0/app/ vite build --outDir dist-preview",
+    "build:preview": "vite build --mode pull-request-preview",
+    "build:e2e": "WHORLYTAIL_WEB_BASE=/app/ vite build && npm run build:preview -- --outDir dist-preview",
     "protocol": "node scripts/generate-protocol.mjs",
     "certificate": "openssl req -x509 -newkey rsa:2048 -nodes -keyout tests/key.pem -out tests/cert.pem -days 2 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1,DNS:localhost",
     "typecheck": "tsc --noEmit",

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local checks for preview helper scripts. Does not SSH and does not call an API.
+# Local checks for the preview scripts and settings. Calls no API and needs no Docker.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -17,63 +17,52 @@ must_fail() {
   fi
 }
 
-test -x deploy/preview/issue-invite.sh
-test -x deploy/preview/delete-account.sh
-test -x deploy/preview/seed-demo.sh
-test -x deploy/preview/seed-demo-on-host.sh
-test -x deploy/preview/seed-fixtures.py
-test -x deploy/preview/slugify-ref.sh
-test -f deploy/preview/verify-cookie-login.mjs
-test -x deploy/preview/verify-cookie-localhost.py
-test -x deploy/preview/ci-verify.sh
-test -x deploy/preview/classify-server-paths.sh
-test -x deploy/preview/check-classify-server-paths.sh
-test -x deploy/preview/classify-preview-paths.sh
-test -x deploy/preview/with-ssh.sh
-test -x deploy/preview/pr-comment.sh
-test -x deploy/preview/resolve-pr.sh
-test -x deploy/preview/check-seed-live.sh
-test -f deploy/preview/config.yaml
 grep -q 'kind: log' deploy/preview/config.yaml
-grep -q 'https://whorlytail-preview.ailurid.app' deploy/preview/config.yaml
+grep -q '__APP_ORIGIN__' deploy/preview/config.yaml
 grep -q 'kind: smtp' deploy/server/config.yaml
 # Preview must not ship the production SMTP delivery block.
 if grep -q 'smtp.mx.cloudflare.net' deploy/preview/config.yaml; then
   echo "check.sh: preview config must not name the production SMTP host" >&2
   exit 1
 fi
+# A preview runs with the settings of production, except for mail.
+without_mail() {
+  awk '/^[^[:space:]#]/ { mail = /^mail:/ } !mail && !/^[[:space:]]*(#|$)/' "$1"
+}
+diff <(without_mail deploy/server/config.yaml) <(without_mail deploy/preview/config.yaml)
 # Production unit must allow egress for SMTP/DNS (no IPAddressDeny).
 if grep -q '^IPAddressDeny=' deploy/server/whorlytail-server.service.template; then
   echo "check.sh: service template must not set IPAddressDeny (blocks SMTP/DNS)" >&2
   exit 1
 fi
 
-test "$(deploy/preview/slugify-ref.sh cursor/ail-104-preview)" = "cursor-ail-104-preview"
-must_fail "an empty ref slug" deploy/preview/slugify-ref.sh ""
+# These two run what a pull request contains.
+must_fail "a secret or write access in a pull request workflow" \
+  grep -nE 'secrets\.|environment:|: write' .github/workflows/preview-pr.yml .github/workflows/preview-pr-close.yml
+# These two hold the secrets, so they may not check out or run what a pull request contains.
+must_fail "pull request code in a deploy workflow" \
+  grep -nE 'ref:|docker (run|load|build)|check-image' .github/workflows/preview-pr-deploy.yml .github/workflows/preview-pr-cleanup.yml
 
-must_fail "delete-account without a name" deploy/preview/delete-account.sh
-must_fail "delete-account with a space" deploy/preview/delete-account.sh "bad name"
-must_fail "seed-demo without args" deploy/preview/seed-demo.sh
 must_fail "seed-fixtures without args" python3 deploy/preview/seed-fixtures.py
 
 printf '' | must_fail "seed-fixtures with empty stdin" \
   python3 deploy/preview/seed-fixtures.py \
-  https://whorlytail-api-preview.ailurid.app \
-  whorlytail-preview.ailurid.app \
+  https://preview.whorlytail.test \
+  preview.whorlytail.test \
   demo \
   Europe/Berlin
 
 printf '%s\n' invite | must_fail "seed-fixtures with only an invite" \
   python3 deploy/preview/seed-fixtures.py \
-  https://whorlytail-api-preview.ailurid.app \
-  whorlytail-preview.ailurid.app \
+  https://preview.whorlytail.test \
+  preview.whorlytail.test \
   demo \
   Europe/Berlin
 
 must_fail "seed-fixtures with a path in the API origin" \
   python3 deploy/preview/seed-fixtures.py \
-  https://whorlytail-api-preview.ailurid.app/rpc \
-  whorlytail-preview.ailurid.app \
+  https://preview.whorlytail.test/rpc \
+  preview.whorlytail.test \
   demo \
   Europe/Berlin <<'EOF'
 invite
@@ -82,68 +71,132 @@ EOF
 
 must_fail "seed-fixtures with an uppercase username" \
   python3 deploy/preview/seed-fixtures.py \
-  https://whorlytail-api-preview.ailurid.app \
-  whorlytail-preview.ailurid.app \
+  https://preview.whorlytail.test \
+  preview.whorlytail.test \
   Demo \
   Europe/Berlin <<'EOF'
 invite
 password-long-enough
 EOF
 
-must_fail "verify-cookie-login without args" \
-  node deploy/preview/verify-cookie-login.mjs
-
-must_fail "verify-cookie-localhost without args" \
-  python3 deploy/preview/verify-cookie-localhost.py
-
-must_fail "seed-demo-on-host without args" deploy/preview/seed-demo-on-host.sh
-for refused in "" "invite" "invite\n" "invite\npassword\nthird\n"; do
-  # shellcheck disable=SC2059 # the line ends are part of each case
-  printf "$refused" | must_fail "seed-demo-on-host with stdin '$refused'" \
-    deploy/preview/seed-demo-on-host.sh http://127.0.0.1:1 whorlytail-preview.ailurid.app demo Europe/Berlin
-done
-
-must_fail "ci-verify without args" deploy/preview/ci-verify.sh
-must_fail "pr-comment without args" deploy/preview/pr-comment.sh
 must_fail "check-seed-live without args" deploy/preview/check-seed-live.sh
-must_fail "resolve-pr without args" deploy/preview/resolve-pr.sh
-must_fail "classify-server-paths without args" deploy/preview/classify-server-paths.sh
-must_fail "resolve-pr of a fork head" \
-  deploy/preview/resolve-pr.sh \
-  arieljbirnbaum/whorlytail \
-  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
-  someone/whorlytail
-comment() {
-  deploy/preview/pr-comment.sh \
-    arieljbirnbaum/whorlytail \
-    1 \
-    pr-1 \
-    aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
-    "3 plans" \
-    whorlytail-preview.ailurid.app \
-    "$1"
-}
-must_fail "pr-comment with the API of another pull request" comment https://api.example/r/pr-11
+must_fail "check-image without args" deploy/preview/check-image.sh
 
 mkdir "$work/bin"
 cat > "$work/bin/gh" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
-  *POST*) cat > "$work/comment.json" ;;
-  *) echo '[]' ;;
+  *POST*|*PATCH*)
+    [ ! -e "$work/refuse-comments" ] || exit 1
+    printf '%s\n' "\$*" > "$work/comment-call"; cat > "$work/comment.json" ;;
+  *pulls/2*) echo open ;;
+  *pulls/404*) exit 1 ;;
+  *pulls/*) echo closed ;;
+  *) cat "$work/comments.json" ;;
 esac
 EOF
-chmod +x "$work/bin/gh"
-(
-  export PATH=$work/bin:$PATH
-  comment https://api.example/r/pr-1
-)
+# Answers with the file named after the procedure, and keeps each request.
+cat > "$work/bin/curl" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "\$*" >> "$work/requests"
+while [ "\$#" -gt 1 ]; do
+  case \$1 in
+    --output) output=\$2 ;;
+    --header) cat "\${2#@}" > "$work/sent-headers" ;;
+  esac
+  shift
+done
+cat "$work/\${1##*/}.json" > "\$output"
+cat "$work/status"
+EOF
+chmod +x "$work/bin/gh" "$work/bin/curl"
+
+commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+comment() {
+  PATH=$work/bin:$PATH deploy/preview/pr-comment.sh deployed arieljbirnbaum/whorlytail 1 "$commit" "$1"
+}
+comment_removed() {
+  PATH=$work/bin:$PATH deploy/preview/pr-comment.sh removed arieljbirnbaum/whorlytail 1
+}
+must_fail "pr-comment without args" deploy/preview/pr-comment.sh
+must_fail "pr-comment removed with an origin" deploy/preview/pr-comment.sh removed arieljbirnbaum/whorlytail 1 "$commit" https://preview.example
+must_fail "pr-comment with an http origin" comment http://preview.example
+must_fail "pr-comment with a path" comment https://preview.example/app/
+echo '[{"id":5,"user":{"login":"someone"},"body":"<!-- whorlytail-preview -->"}]' > "$work/comments.json"
+comment_removed
+test ! -e "$work/comment-call"
+comment https://preview.example
+grep -q 'POST' "$work/comment-call"
 jq -r .body "$work/comment.json" > "$work/comment"
-grep -Fqx 'Preview: https://whorlytail-preview.ailurid.app/r/pr-1/app/' "$work/comment"
-grep -Fq 'https://whorlytail-preview.ailurid.app/r/pr-1/app/?api=live' "$work/comment"
-grep -Fqx 'API: https://api.example/r/pr-1' "$work/comment"
-deploy/preview/pr/check.sh
-deploy/preview/check-classify-server-paths.sh
+grep -Fqx 'Preview: https://preview.example/' "$work/comment"
+grep -Fqx 'Live API: https://preview.example/?api=live' "$work/comment"
+grep -Fq "$commit" "$work/comment"
+echo '[{"id":7,"user":{"login":"github-actions[bot]"},"body":"<!-- whorlytail-preview --> old"}]' > "$work/comments.json"
+comment https://preview.example
+grep -q 'PATCH .*/issues/comments/7 ' "$work/comment-call"
+comment_removed
+must_fail "links to a removed preview" grep -q 'https://' "$work/comment.json"
+
+with_dokploy() {
+  PATH=$work/bin:$PATH \
+    DOKPLOY_URL=https://dokploy.example \
+    DOKPLOY_PREVIEW_APPLICATION_ID=application \
+    DOKPLOY_API_KEY=key-value \
+    CF_ACCESS_CLIENT_ID=id-value \
+    CF_ACCESS_CLIENT_SECRET=secret-value \
+    "$@"
+}
+dokploy() {
+  with_dokploy deploy/preview/dokploy-preview.sh "$@"
+}
+test "$(dokploy configured)" = "configured=true"
+test "$(DOKPLOY_URL=https://dokploy.example deploy/preview/dokploy-preview.sh configured 2>"$work/notice")" = "configured=false"
+grep -q '^::notice .*DOKPLOY_PREVIEW_APPLICATION_ID DOKPLOY_API_KEY CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET' "$work/notice"
+must_fail "dokploy-preview without args" dokploy
+must_fail "dokploy-preview without a tag" dokploy deploy
+must_fail "dokploy-preview with another tag" dokploy deploy latest
+must_fail "dokploy-preview without settings" deploy/preview/dokploy-preview.sh deploy pr-1
+
+printf 200 > "$work/status"
+echo '{"previewDeploymentId":"one","url":"http://preview-1.example"}' > "$work/previewDeployment.create.json"
+test "$(dokploy deploy pr-1)" = "https://preview-1.example"
+grep -Fqx 'x-api-key: key-value' "$work/sent-headers"
+grep -Fqx 'CF-Access-Client-Id: id-value' "$work/sent-headers"
+grep -Fqx 'CF-Access-Client-Secret: secret-value' "$work/sent-headers"
+echo '{"previewDeploymentId":"one","url":null}' > "$work/previewDeployment.create.json"
+must_fail "a preview without a url" dokploy deploy pr-1
+printf 302 > "$work/status"
+must_fail "a redirect to a sign-in page" dokploy deploy pr-1
+printf 400 > "$work/status"
+echo '{"message":"The preview limit is reached"}' > "$work/previewDeployment.create.json"
+must_fail "a refused preview" dokploy deploy pr-1 2> "$work/refusal"
+grep -q 'HTTP 400: The preview limit is reached' "$work/refusal"
+
+printf 200 > "$work/status"
+echo true > "$work/previewDeployment.delete.json"
+echo '[{"previewDeploymentId":"one","imageTag":"pr-1"},{"previewDeploymentId":"ten","imageTag":"pr-10"}]' > "$work/previewDeployment.all.json"
+test "$(dokploy remove pr-1)" = "removed preview one of pr-1"
+test "$(dokploy remove pr-2)" = "no preview of pr-2"
+
+echo '[{"previewDeploymentId":"one","imageTag":"pr-1"},{"previewDeploymentId":"two","imageTag":"pr-2"},{"previewDeploymentId":"none","imageTag":null},{"previewDeploymentId":"other","imageTag":"latest"}]' > "$work/previewDeployment.all.json"
+test "$(dokploy tags)" = $'pr-1\npr-2'
+must_fail "remove-closed without a repository" with_dokploy deploy/preview/remove-closed.sh
+with_dokploy deploy/preview/remove-closed.sh arieljbirnbaum/whorlytail > "$work/removed"
+grep -Fqx 'removed preview one of pr-1' "$work/removed"
+must_fail "removing the preview of an open pull request" grep -q 'preview two' "$work/removed"
+echo '[{"previewDeploymentId":"lost","imageTag":"pr-404"},{"previewDeploymentId":"one","imageTag":"pr-1"}]' > "$work/previewDeployment.all.json"
+must_fail "a failed lookup" with_dokploy deploy/preview/remove-closed.sh arieljbirnbaum/whorlytail > "$work/removed" 2> "$work/refusal"
+grep -Fqx 'removed preview one of pr-1' "$work/removed"
+grep -Fqx 'remove-closed.sh: failed for pr-404' "$work/refusal"
+touch "$work/refuse-comments"
+must_fail "a failed comment" with_dokploy deploy/preview/remove-closed.sh arieljbirnbaum/whorlytail > "$work/removed" 2> "$work/refusal"
+must_fail "removing a preview whose comment still links to it" grep -q '^removed preview' "$work/removed"
+rm "$work/refuse-comments"
+
+# A secret on a command line would be visible to every process of the machine.
+must_fail "a secret in a curl argument" grep -E 'key-value|id-value|secret-value' "$work/requests"
+
 python3 - <<'PY'
 import importlib.machinery
 import importlib.util
@@ -206,8 +259,8 @@ export https_proxy=http://127.0.0.1:9
 export http_proxy=http://127.0.0.1:9
 must_fail "seed-fixtures against an unreachable host" \
   python3 deploy/preview/seed-fixtures.py \
-  https://whorlytail-api-preview.ailurid.app \
-  whorlytail-preview.ailurid.app \
+  https://preview.whorlytail.test \
+  preview.whorlytail.test \
   demo \
   Europe/Berlin <<'EOF'
 invite
@@ -217,7 +270,7 @@ EOF
 must_fail "seed-fixtures with a non-loopback http origin" \
   python3 deploy/preview/seed-fixtures.py \
   http://example.com \
-  whorlytail-preview.ailurid.app \
+  preview.whorlytail.test \
   demo \
   Europe/Berlin <<'EOF'
 invite
@@ -225,5 +278,4 @@ password-long-enough
 EOF
 
 python3 -m py_compile deploy/preview/seed-fixtures.py
-python3 -m py_compile deploy/preview/verify-cookie-localhost.py
 echo "preview helpers ok"

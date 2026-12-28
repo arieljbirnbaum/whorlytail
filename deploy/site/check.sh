@@ -25,50 +25,32 @@ printf '%s\n' '{"apiOrigin":"","serverName":""}' > "$empty_config"
 
 if [ -f web/public/config.json ]; then
   python3 -c 'import json,sys; data=json.load(open(sys.argv[1],encoding="utf-8")); assert data=={"apiOrigin":"","serverName":""}' web/public/config.json
-  must_fail "the committed config" python3 deploy/site/require_config.py web/public/config.json ""
+  must_fail "the committed config" python3 deploy/site/require_config.py web/public/config.json
   empty_config=web/public/config.json
 else
-  must_fail "the committed config" python3 deploy/site/require_config.py "$empty_config" ""
+  must_fail "the committed config" python3 deploy/site/require_config.py "$empty_config"
 fi
 
 cfg=$work/written.json
 if [ -x web/write-config.sh ]; then
   WHORLYTAIL_API_ORIGIN=https://api.example WHORLYTAIL_SERVER_NAME=whorlytail.test \
     web/write-config.sh "$cfg"
-  python3 deploy/site/require_config.py "$cfg" ""
+  python3 deploy/site/require_config.py "$cfg"
 
   ported=$work/ported.json
   WHORLYTAIL_API_ORIGIN=https://api.example:8443 WHORLYTAIL_SERVER_NAME=whorlytail.test \
     web/write-config.sh "$ported"
-  python3 deploy/site/require_config.py "$ported" ""
+  python3 deploy/site/require_config.py "$ported"
 
   must_fail "an API origin with a path" \
     env WHORLYTAIL_API_ORIGIN=https://api.example/rpc WHORLYTAIL_SERVER_NAME=whorlytail.test \
     web/write-config.sh "$work/path.json"
-  for path in /r/pr-0 /r/pr-07 /r/pr-7/ /r/pr-7/rpc /r/branch; do
-    must_fail "an API origin with the path $path" \
-      env WHORLYTAIL_API_ORIGIN="https://api.example$path" WHORLYTAIL_SERVER_NAME=whorlytail.test \
-      web/write-config.sh "$work/path.json"
-  done
   must_fail "an uppercase API host" \
     env WHORLYTAIL_API_ORIGIN=https://API.example WHORLYTAIL_SERVER_NAME=whorlytail.test \
     web/write-config.sh "$work/upper.json"
 else
   printf '%s\n' '{"apiOrigin":"https://api.example","serverName":"whorlytail.test"}' > "$cfg"
-  python3 deploy/site/require_config.py "$cfg" ""
-fi
-
-pr_cfg=$work/pr-config.json
-printf '%s\n' '{"apiOrigin":"https://api.example/r/pr-42","serverName":"whorlytail.test"}' > "$pr_cfg"
-python3 deploy/site/require_config.py "$pr_cfg" /r/pr-42
-must_fail "a pull request API where a whole host belongs" python3 deploy/site/require_config.py "$pr_cfg" ""
-must_fail "the API of another pull request" python3 deploy/site/require_config.py "$pr_cfg" /r/pr-4
-must_fail "a whole host where a pull request API belongs" python3 deploy/site/require_config.py "$cfg" /r/pr-42
-must_fail "another kind of path" python3 deploy/site/require_config.py "$cfg" /rpc
-if [ -x web/write-config.sh ]; then
-  WHORLYTAIL_API_ORIGIN=https://api.example/r/pr-42 WHORLYTAIL_SERVER_NAME=whorlytail.test \
-    web/write-config.sh "$work/written-pr.json"
-  python3 deploy/site/require_config.py "$work/written-pr.json" /r/pr-42
+  python3 deploy/site/require_config.py "$cfg"
 fi
 
 site=$work/site
@@ -99,12 +81,6 @@ cp "$dist/index.html" "$empty/index.html"
 cp "$empty_config" "$empty/config.json"
 must_fail "an empty config" deploy/site/assemble.sh "$site" "$empty" "$work/empty-out"
 test ! -e "$work/empty-out"
-
-pr_dist=$work/pr-dist
-cp -a "$dist" "$pr_dist"
-cp "$pr_cfg" "$pr_dist/config.json"
-must_fail "a production build that names a pull request API" \
-  deploy/site/assemble.sh "$site" "$pr_dist" "$work/pr-production-out"
 
 mkdir "$site/app"
 must_fail "a site app directory" deploy/site/assemble.sh "$site" "$dist" "$work/app-out"
@@ -202,7 +178,7 @@ must_fail "a bad mode" \
   env CLOUDFLARE_API_TOKEN=local-test-token \
     CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef \
     CLOUDFLARE_PAGES_PROJECT=example \
-    deploy/site/publish.sh "$fake" "$out" master aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "Publish the site" staging
+    deploy/site/publish.sh "$fake" "$out" master aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "Publish the site" preview
 test ! -s "$stamp"
 
 must_fail "the wrong number of arguments" deploy/site/publish.sh "$fake"
@@ -245,48 +221,3 @@ change = text.find('cd "$output_real"')
 if resolve < 0 or change < 0 or resolve > change:
     raise SystemExit("pages-upload.sh resolves WRANGLER after it changes directory")
 PY
-
-clients=$work/clients
-mkdir -p "$clients/demo-branch/assets" "$clients/pr-42"
-printf '%s\n' '<script src="/r/demo-branch/app/assets/index.js"></script>' > "$clients/demo-branch/index.html"
-printf '%s\n' 'console.log(1)' > "$clients/demo-branch/assets/index.js"
-cp "$cfg" "$clients/demo-branch/config.json"
-printf '%s\n' '<p>42</p>' > "$clients/pr-42/index.html"
-cp "$pr_cfg" "$clients/pr-42/config.json"
-preview_out=$work/preview-out
-deploy/site/assemble-preview.sh "$clients" "$preview_out"
-grep -Fq 'href="/r/pr-42/app/"' "$preview_out/index.html"
-cmp -s "$clients/demo-branch/assets/index.js" "$preview_out/r/demo-branch/app/assets/index.js"
-cmp -s "$clients/pr-42/config.json" "$preview_out/r/pr-42/app/config.json"
-printf '%s\n' '/r/demo-branch/app /r/demo-branch/app/ 301' '/r/pr-42/app /r/pr-42/app/ 301' > "$work/preview-redirects"
-cmp -s "$work/preview-redirects" "$preview_out/_redirects"
-
-mkdir "$work/no-clients"
-deploy/site/assemble-preview.sh "$work/no-clients" "$work/no-clients-out"
-test -f "$work/no-clients-out/index.html"
-test ! -s "$work/no-clients-out/_redirects"
-
-mkdir "$work/bad-slug"
-cp -a "$clients/demo-branch" "$work/bad-slug/Bad_Slug"
-must_fail "a bad preview slug" deploy/site/assemble-preview.sh "$work/bad-slug" "$work/bad-slug-out"
-mkdir "$work/wrong-api"
-cp -a "$clients/pr-42" "$work/wrong-api/pr-43"
-must_fail "a client that names the API of another pull request" \
-  deploy/site/assemble-preview.sh "$work/wrong-api" "$work/wrong-api-out"
-test ! -e "$work/wrong-api-out"
-
-broken_preview=$work/broken-preview
-cp -a "$preview_out" "$broken_preview"
-head -n 1 "$preview_out/_redirects" > "$broken_preview/_redirects"
-must_fail "preview publish without every redirect" \
-  env CLOUDFLARE_API_TOKEN=local-test-token \
-    CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef \
-    CLOUDFLARE_PAGES_PROJECT=example \
-    deploy/site/publish.sh "$fake" "$broken_preview" preview aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "Publish preview" preview
-test ! -s "$stamp"
-must_fail "preview publish of a production tree" \
-  env CLOUDFLARE_API_TOKEN=local-test-token \
-    CLOUDFLARE_ACCOUNT_ID=0123456789abcdef0123456789abcdef \
-    CLOUDFLARE_PAGES_PROJECT=example \
-    deploy/site/publish.sh "$fake" "$out" preview aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "Publish preview" preview
-test ! -s "$stamp"

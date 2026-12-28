@@ -45,21 +45,6 @@ describe("host settings", () => {
     ]);
   });
 
-  test("may name an API under a path", async () => {
-    const { ask, fetched } = serve([
-      () =>
-        new Response(
-          JSON.stringify({
-            apiOrigin: "https://api.whorlytail.test/r/pr-7",
-            serverName: "whorlytail.test",
-          }),
-        ),
-      () => new Response("{}"),
-    ]);
-    await ask();
-    expect(fetched[1]).toBe("https://api.whorlytail.test/r/pr-7/query");
-  });
-
   test.each([
     ["missing", () => new Response("Not found", { status: 404 })],
     ["another page", () => new Response("<html>")],
