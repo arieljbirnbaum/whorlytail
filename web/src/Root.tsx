@@ -29,6 +29,7 @@ function BootStatus(props: { readonly onRetry: () => void }) {
 }
 
 export function Root(props: {
+  readonly deployment: string;
   readonly initialNowMs: number;
   readonly initialLink: AccountLink | null;
   readonly accounts: AccountService;
@@ -100,6 +101,7 @@ export function Root(props: {
     .with({ kind: "present" }, ({ username }) => (
       <App
         key={username}
+        deployment={props.deployment}
         initialNowMs={props.initialNowMs}
         repository={repository}
         previewControls={previewControls}

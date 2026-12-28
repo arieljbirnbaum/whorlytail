@@ -2,7 +2,11 @@ import type { Page } from "@playwright/test";
 import { SEED } from "../../src/preview/seed.ts";
 import { expect, test } from "../browser.ts";
 import { PREVIEW_PATH } from "./builds.ts";
-import { boxOf, referenceY } from "./calendar-geometry.ts";
+import {
+  boxOf,
+  DESKTOP_CALENDAR_WIDTH,
+  referenceY,
+} from "./calendar-geometry.ts";
 
 const LANDSCAPE = { width: 812, height: 375 };
 
@@ -117,7 +121,7 @@ test("the bar is collapsed again after a turn to portrait and back", async ({
 test("a header stays at the left edge until its track has left", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: DESKTOP_CALENDAR_WIDTH, height: 900 });
   await page.goto(PREVIEW_PATH);
   const first = page.locator(
     `[data-track-header="${SEED.tracks.atlasQuarter}"]`,

@@ -5,6 +5,8 @@ import { planAccentSolidVar } from "../domain/planAccent.ts";
 import { scaleLabel } from "../domain/scale.ts";
 import { instantMs } from "../domain/time.ts";
 import type { Goal, PlanAccentAssignment } from "../domain/types.ts";
+import { subscribeToTheme } from "../preferences/theme.ts";
+import { useViewPreferences } from "../preferences/ViewPreferences.tsx";
 import { buildScaleLayout } from "../projection/layout.ts";
 import { cycleMembershipSelectors } from "../store/cycleMembershipsSlice.ts";
 import { cycleSelectors } from "../store/cyclesSlice.ts";
@@ -84,8 +86,31 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
   const planAccents = useAppSelector((state) =>
     planAccentSelectors.selectAll(state.planAccents),
   );
-  const tracks = useAppSelector((state) =>
+  const allTracks = useAppSelector((state) =>
     trackSelectors.selectAll(state.tracks),
+  );
+  const { visibility, visibilityOf, allPlansHidden } = useViewPreferences();
+  const tracks = useMemo(
+    () => allTracks.filter((track) => visibilityOf(track.plan) !== "hide"),
+    [allTracks, visibilityOf],
+  );
+  const hiddenPlans = useMemo(
+    () =>
+      Object.keys(visibility)
+        .filter((plan) => visibility[plan] === "hide")
+        .sort()
+        .join("\n"),
+    [visibility],
+  );
+  const hiddenPlansRef = useRef(hiddenPlans);
+  const dimmedTracks = useMemo(
+    () =>
+      new Set(
+        tracks
+          .filter((track) => visibilityOf(track.plan) === "dim")
+          .map((track) => track.track),
+      ),
+    [tracks, visibilityOf],
   );
   const cycles = useAppSelector((state) =>
     cycleSelectors.selectAll(state.cycles),
@@ -134,10 +159,18 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
     [goals],
   );
 
-  const model = useMemo<SceneModel>(
-    () => ({ cycles, layout, membershipsByCycle }),
-    [cycles, layout, membershipsByCycle],
-  );
+  const model = useMemo<SceneModel>(() => {
+    const visibleTracks = new Set(tracks.map((track) => track.track));
+    return {
+      cycles: cycles.filter((cycle) => {
+        const membership = membershipsByCycle.get(cycle.cycle);
+        return membership !== undefined && visibleTracks.has(membership.track);
+      }),
+      layout,
+      membershipsByCycle,
+      dimmedTracks,
+    };
+  }, [cycles, layout, membershipsByCycle, tracks, dimmedTracks]);
   const modelRef = useRef(model);
 
   useEffect(() => {
@@ -244,6 +277,7 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
     const unsubscribe = camera.subscribe(() => {
       paint();
     });
+    const unsubscribeFromTheme = subscribeToTheme(paint);
     const unsubscribeFromLatch = camera.subscribeToLatch(() => {
       setLatch(camera.getSnapshot().latch);
     });
@@ -297,6 +331,7 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
 
     return () => {
       unsubscribe();
+      unsubscribeFromTheme();
       unsubscribeFromLatch();
       camera.dispose();
       observer.disconnect();
@@ -312,12 +347,17 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
     };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const camera = cameraRef.current;
     if (camera !== null) {
-      camera.setLayout(layout);
+      if (hiddenPlansRef.current !== hiddenPlans) {
+        camera.setVisibleLayout(layout);
+      } else {
+        camera.setLayout(layout);
+      }
     }
-  }, [layout]);
+    hiddenPlansRef.current = hiddenPlans;
+  }, [layout, hiddenPlans]);
 
   useLayoutEffect(() => {
     modelRef.current = model;
@@ -364,7 +404,7 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
     <div className="wt-calendar" ref={hostRef}>
       <canvas className="wt-calendar-canvas" ref={canvasRef} />
       <div className="wt-cycle-overlay" ref={overlayRef}>
-        {cycles.map((cycle) => {
+        {model.cycles.map((cycle) => {
           const membership = membershipsByCycle.get(cycle.cycle);
           const track =
             membership === undefined
@@ -380,6 +420,9 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
               key={cycle.cycle}
               className="wt-cycle-card"
               data-cycle-card={cycle.cycle}
+              data-visibility={
+                track === undefined ? "show" : visibilityOf(track.plan)
+              }
             >
               <span
                 className="wt-cycle-accent"
@@ -424,6 +467,7 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
               key={track.track}
               className="wt-track-header"
               data-track-header={track.track}
+              data-visibility={visibilityOf(track.plan)}
             >
               <span
                 className="wt-plan-dot"
@@ -437,6 +481,9 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
           );
         })}
       </div>
+      {allPlansHidden ? (
+        <p className="wt-calendar-hidden">All plans hidden</p>
+      ) : null}
       <div className="wt-caliper" ref={caliperRef} data-latch={latch}>
         <CaliperJaw side="left" />
         <span

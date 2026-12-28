@@ -107,7 +107,16 @@ export function isochronePolyline(
   const first = points[0];
   const last = points[points.length - 1];
   if (first === undefined || last === undefined) {
-    return [];
+    const y = screenYFromTime(
+      timeMs,
+      contentXToScale(layout, 0),
+      camera,
+      viewport,
+    );
+    return [
+      { x: 0, y },
+      { x: viewport.width, y },
+    ];
   }
   if (first.x > 0) {
     points.unshift({ x: 0, y: first.y });

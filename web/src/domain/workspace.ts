@@ -9,6 +9,7 @@ import type {
   CycleRow,
   DependencyEdge,
   Goal,
+  ParentEdge,
   PlanAccentAssignment,
   PlanListing,
   SchedulePlacement,
@@ -24,6 +25,7 @@ export type WorkspaceSnapshot = {
   readonly goals: readonly Goal[];
   readonly schedule: readonly SchedulePlacement[];
   readonly blocks: readonly DependencyEdge[];
+  readonly parents: readonly ParentEdge[];
 };
 
 const EMPTY_TRACK_SCALE: TrackScale = "week";
@@ -97,5 +99,6 @@ export function workspaceFromPlans(
     goals: contents.flatMap(({ tables }) => Object.values(tables.goals)),
     schedule: contents.flatMap(({ tables }) => Object.values(tables.schedule)),
     blocks: contents.flatMap(({ tables }) => Object.values(tables.blocks)),
+    parents: contents.flatMap(({ tables }) => Object.values(tables.parents)),
   };
 }

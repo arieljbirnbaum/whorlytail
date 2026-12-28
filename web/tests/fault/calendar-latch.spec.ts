@@ -2,7 +2,11 @@ import type { Page } from "@playwright/test";
 import { SEED } from "../../src/preview/seed.ts";
 import { expect, test } from "../browser.ts";
 import { PREVIEW_PATH } from "./builds.ts";
-import { boxOf, referenceY } from "./calendar-geometry.ts";
+import {
+  boxOf,
+  DESKTOP_CALENDAR_WIDTH,
+  referenceY,
+} from "./calendar-geometry.ts";
 
 const nowButton = (page: Page) => page.getByRole("button", { name: /^Now · / });
 const caliper = (page: Page) => page.locator(".wt-caliper");
@@ -11,7 +15,7 @@ const viewedPill = (page: Page) => page.locator(".wt-viewed-pill");
 const MORNING = new Date("2026-12-27T10:00:00");
 
 async function openCalendar(page: Page): Promise<void> {
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: DESKTOP_CALENDAR_WIDTH, height: 900 });
   await page.goto(PREVIEW_PATH);
   await expect(caliper(page)).toHaveAttribute("data-latch", "open");
   await expect(nowButton(page)).toBeVisible();

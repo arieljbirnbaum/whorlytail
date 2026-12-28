@@ -19,3 +19,5 @@ export async function referenceY(page: Page): Promise<number> {
   const headers = await boxOf(page.locator(".wt-track-headers"));
   return (headers.bottom + host.bottom) / 2;
 }
+
+export const DESKTOP_CALENDAR_WIDTH = 1440 + 380 + 7;

@@ -3,6 +3,7 @@ import { cycleMembershipsReducer } from "./cycleMembershipsSlice.ts";
 import { cyclesReducer } from "./cyclesSlice.ts";
 import { dependenciesReducer } from "./dependenciesSlice.ts";
 import { goalsReducer } from "./goalsSlice.ts";
+import { parentsReducer } from "./parentsSlice.ts";
 import { planAccentsReducer } from "./planAccentsSlice.ts";
 import { plansReducer } from "./plansSlice.ts";
 import { scheduleReducer } from "./scheduleSlice.ts";
@@ -20,6 +21,7 @@ export function createWorkspaceStore() {
       goals: goalsReducer,
       schedule: scheduleReducer,
       dependencies: dependenciesReducer,
+      parents: parentsReducer,
       sync: syncSlice.reducer,
     },
   });

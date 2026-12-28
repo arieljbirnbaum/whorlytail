@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { Icon } from "../../Icon.tsx";
+import { setTheme, THEMES, useTheme } from "../../preferences/theme.ts";
 import { useAppSelector } from "../../store/hooks.ts";
 
 export function AccountMenu(props: {
@@ -10,6 +11,7 @@ export function AccountMenu(props: {
   const menuId = useId();
   const [isOpen, setIsOpen] = useState(false);
   const account = useAppSelector((state) => state.sync.account);
+  const theme = useTheme();
   return (
     <>
       <button
@@ -19,7 +21,7 @@ export function AccountMenu(props: {
         popoverTarget={menuId}
       >
         {props.hasMark ? <Icon name="mark" sizePx={22} /> : null}
-        <span className="wt-wordmark">Whorlytail</span>
+        <span className="wt-visually-hidden">Whorlytail</span>
         <span className="wt-chevron" data-open={isOpen}>
           <Icon name="chevron" sizePx={12} />
         </span>
@@ -33,6 +35,31 @@ export function AccountMenu(props: {
         }}
       >
         {account.kind === "present" ? <p>{account.username}</p> : null}
+        <div className="wt-theme-row">
+          <span id={`${menuId}-theme`}>Theme</span>
+          <fieldset
+            className="wt-theme-swatches"
+            aria-labelledby={`${menuId}-theme`}
+          >
+            {THEMES.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className="wt-theme-swatch"
+                data-theme={option.id}
+                aria-label={option.label}
+                title={option.label}
+                aria-pressed={theme === option.id}
+                onClick={() => {
+                  setTheme(option.id);
+                }}
+              >
+                <span className="wt-theme-color" />
+                <span>{option.label}</span>
+              </button>
+            ))}
+          </fieldset>
+        </div>
         <button
           type="button"
           popoverTarget={menuId}

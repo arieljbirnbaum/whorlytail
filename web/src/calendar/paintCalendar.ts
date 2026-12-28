@@ -206,6 +206,7 @@ export function paintCalendar(
   layout: ScaleLayout,
   widestPillPx: number,
   colors: CalendarColors,
+  dimmedTracks: ReadonlySet<string>,
 ): void {
   const viewport = camera.viewport;
   context.fillStyle = colors.gutter;
@@ -213,6 +214,15 @@ export function paintCalendar(
   context.textBaseline = "middle";
   for (const band of layout.bands) {
     paintTrack(context, camera, band, widestPillPx, colors);
+    if (dimmedTracks.has(band.trackId)) {
+      const left = screenXFromContentX(band.contentLeft, camera, viewport);
+      const right = screenXFromContentX(band.contentRight, camera, viewport);
+      context.save();
+      context.globalAlpha = 0.6;
+      context.fillStyle = colors.gutter;
+      context.fillRect(left, viewport.top, right - left, viewport.height);
+      context.restore();
+    }
   }
   if (camera.latch !== "latched") {
     strokeViewedIsochrone(context, camera, layout, colors.viewedIsochrone);

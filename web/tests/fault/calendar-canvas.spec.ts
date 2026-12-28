@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { SEED } from "../../src/preview/seed.ts";
 import { expect, test } from "../browser.ts";
 import { PREVIEW_PATH } from "./builds.ts";
+import { DESKTOP_CALENDAR_WIDTH } from "./calendar-geometry.ts";
 
 const MORNING = new Date("2026-12-27T10:00:00");
 const DISTINCT_FONT = readFileSync("../site/fonts/Nunito-Variable.ttf");
@@ -20,7 +21,7 @@ async function repaint(page: Page): Promise<void> {
     { height: 901, painted: "853px" },
     { height: 900, painted: "852px" },
   ]) {
-    await page.setViewportSize({ width: 1440, height });
+    await page.setViewportSize({ width: DESKTOP_CALENDAR_WIDTH, height });
     await expect(page.locator(".wt-calendar-canvas")).toHaveCSS(
       "height",
       painted,
@@ -50,7 +51,7 @@ test("tick labels repaint by themselves when the web font arrives", async ({
       body: DISTINCT_FONT,
     });
   });
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: DESKTOP_CALENDAR_WIDTH, height: 900 });
   await page.goto(PREVIEW_PATH, { waitUntil: "commit" });
   await expect(page.locator("[data-cycle-card]").first()).toBeVisible();
   const fallback = await canvasImage(page);
@@ -64,7 +65,7 @@ test("tick labels repaint by themselves when the web font arrives", async ({
 
 test("each ruler tier paints in its theme's own colors", async ({ page }) => {
   await page.clock.setFixedTime(MORNING);
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: DESKTOP_CALENDAR_WIDTH, height: 900 });
   await page.goto(PREVIEW_PATH);
   for (const theme of ["peacock", "bamboo", "cobalt"]) {
     await page.evaluate((next) => {
@@ -116,7 +117,7 @@ test("each ruler tier paints in its theme's own colors", async ({ page }) => {
 
 test("tick pills never reach under the neighbor's cards", async ({ page }) => {
   await page.clock.setFixedTime(MORNING);
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: DESKTOP_CALENDAR_WIDTH, height: 900 });
   await page.goto(PREVIEW_PATH);
   await page.evaluate(() => document.fonts.load("700 11px Inter"));
   const card = page.locator(`[data-cycle-card="${SEED.cycles.thisWeek}"]`);

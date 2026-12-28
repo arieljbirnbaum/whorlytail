@@ -34,6 +34,7 @@ export type PreviewScenarios = {
   readonly fault: () => Fault;
   readonly chooseFault: (fault: Fault) => void;
   readonly queueSampleEdit: () => void;
+  readonly emptyBacklog: () => void;
   readonly causeConflict: () => void;
   readonly causeRejection: () => void;
   readonly clearDeviceAndReload: () => void;
@@ -168,6 +169,25 @@ export function createPreview(name: string): Preview {
         fault = next;
         sessionStorage.setItem(faultKey, JSON.stringify(next));
         repository.retry();
+      },
+      emptyBacklog: () => {
+        const plans = server.state().accounts[SEED_USERNAME]?.plans ?? {};
+        for (const [plan, record] of Object.entries(plans)) {
+          const goals = Object.keys(record.tables.goals);
+          if (goals.length > 0) {
+            void repository.enqueue({
+              scope: "plan",
+              plan,
+              command: {
+                command: "bulk",
+                commands: goals.map((goal) => ({
+                  command: "removeGoal",
+                  goal,
+                })),
+              },
+            });
+          }
+        }
       },
       queueSampleEdit: () => {
         send(retitled(timeOfDay()));

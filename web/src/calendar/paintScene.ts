@@ -24,6 +24,7 @@ export type SceneModel = {
   readonly cycles: readonly CycleRow[];
   readonly layout: ScaleLayout;
   readonly membershipsByCycle: ReadonlyMap<string, CycleMembership>;
+  readonly dimmedTracks: ReadonlySet<string>;
 };
 
 export type SceneNodes = {
@@ -105,7 +106,14 @@ export function paintScene(
   resizeCanvasBuffer(nodes.canvas, buffer, width, height, ratio);
   const context = requireContext(nodes.canvas);
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  paintCalendar(context, snapshot, layout, widestPillPx, colors);
+  paintCalendar(
+    context,
+    snapshot,
+    layout,
+    widestPillPx,
+    colors,
+    model.dimmedTracks,
+  );
 
   const nowPoints = isochronePolyline(
     snapshot.nowMs,

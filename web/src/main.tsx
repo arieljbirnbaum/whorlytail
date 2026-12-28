@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import "../../design/src/tokens.css";
 import { deploymentOf } from "./deployment.ts";
+import { initializeTheme } from "./preferences/theme.ts";
 import "./index.css";
 import { createProtocolClient } from "./protocol/client.ts";
 import { createHttpConnection } from "./protocol/transport.ts";
@@ -21,6 +22,8 @@ import { syncChanged } from "./store/syncSlice.ts";
 import "./sync/ui/sync.css";
 import { createBrowserEnvironment } from "./sync/syncEnvironment.ts";
 import { createWorkspaceRepository } from "./sync/workspaceRepository.ts";
+
+initializeTheme();
 
 const rootNode = document.getElementById("root");
 if (rootNode === null) {
@@ -79,6 +82,7 @@ createRoot(rootNode).render(
   <StrictMode>
     <Provider store={store}>
       <Root
+        deployment={deployment.name}
         initialNowMs={initialNowMs}
         initialLink={accountLink}
         accounts={createAccountService({

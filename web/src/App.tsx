@@ -4,8 +4,11 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { BacklogWorkspace } from "./backlog/BacklogWorkspace.tsx";
+import { PlansMenu } from "./backlog/PlansMenu.tsx";
 import { CalendarViewport } from "./calendar/CalendarViewport.tsx";
 import { Icon } from "./Icon.tsx";
+import { ViewPreferencesProvider } from "./preferences/ViewPreferences.tsx";
 import type {
   AccountService,
   EmailVerification,
@@ -91,7 +94,8 @@ function Notices(props: {
   );
 }
 
-export function App(props: {
+type AppProps = {
+  readonly deployment: string;
   readonly initialNowMs: number;
   readonly repository: WorkspaceRepository;
   /** Rendered with the other notices; null outside pull request previews. */
@@ -100,7 +104,17 @@ export function App(props: {
   /** Null once dismissed, and for everyone who has not just asked for it. */
   readonly emailVerification: EmailVerification | null;
   readonly onEmailVerificationDismissed: () => void;
-}) {
+};
+
+export function App(props: AppProps) {
+  return (
+    <ViewPreferencesProvider deployment={props.deployment}>
+      <AppContent {...props} />
+    </ViewPreferencesProvider>
+  );
+}
+
+function AppContent(props: AppProps) {
   const { accounts, repository, emailVerification } = props;
   const short = useSyncExternalStore(
     subscribeToShortViewport,
@@ -170,6 +184,7 @@ export function App(props: {
           hidden={chrome === "collapsed"}
         >
           <AccountMenu hasMark={!short} onSignOut={signOut.request} />
+          <PlansMenu />
           <SyncPill
             indicator={indicator}
             conflictCardId={CONFLICT_CARD_ID}
@@ -187,7 +202,9 @@ export function App(props: {
           />
         </div>
       </header>
-      <Workspace initialNowMs={props.initialNowMs} />
+      <BacklogWorkspace repository={repository}>
+        <Workspace initialNowMs={props.initialNowMs} />
+      </BacklogWorkspace>
       <Notices repository={repository} isConflictCardOpen={isConflictCardOpen}>
         {isSignedOut && account.kind === "present" && !isSignInCardClosed ? (
           <SignInAgainCard

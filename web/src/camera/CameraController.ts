@@ -15,12 +15,14 @@ import {
   type WheelPan,
   wheelIntent,
 } from "../projection/gestures.ts";
+import { contentXToScale } from "../projection/layout.ts";
 import { pixelsPerMs, viewportFromSize } from "../projection/screen.ts";
 import type {
   Camera,
   HeaderStrip,
   ScaleLayout,
   ScreenPoint,
+  TrackBand,
   Viewport,
 } from "../projection/types.ts";
 import {
@@ -111,6 +113,56 @@ export class CameraController {
       return;
     }
     this.layout = layout;
+    this.emit();
+  }
+
+  /** Changes which tracks show, keeping a track that stays in place on screen. */
+  setVisibleLayout(layout: ScaleLayout): void {
+    if (this.layout === layout) {
+      return;
+    }
+    const previous = this.layout;
+    this.layout = layout;
+    if (layout.bands.length === 0) {
+      this.emit();
+      return;
+    }
+    const { camera, viewport } = this;
+    const nextById = new Map(layout.bands.map((band) => [band.trackId, band]));
+    let anchor: TrackBand | null = null;
+    let nearest = Number.POSITIVE_INFINITY;
+    for (const band of previous.bands) {
+      if (!nextById.has(band.trackId)) {
+        continue;
+      }
+      const distance =
+        camera.x0 < band.contentLeft
+          ? band.contentLeft - camera.x0
+          : camera.x0 > band.contentRight
+            ? camera.x0 - band.contentRight
+            : 0;
+      if (distance < nearest) {
+        nearest = distance;
+        anchor = band;
+      }
+    }
+    const moved = anchor === null ? undefined : nextById.get(anchor.trackId);
+    let x0 =
+      anchor === null || moved === undefined
+        ? camera.x0
+        : camera.x0 + moved.contentLeft - anchor.contentLeft;
+
+    const halfWidth = viewport.width / 2 / camera.zs;
+    const margin = 12 / camera.zs;
+    if (layout.contentMax - layout.contentMin + 2 * margin <= 2 * halfWidth) {
+      x0 = (layout.contentMin + layout.contentMax) / 2;
+    } else {
+      x0 = Math.min(
+        layout.contentMax + margin - halfWidth,
+        Math.max(layout.contentMin - margin + halfWidth, x0),
+      );
+    }
+    this.camera = { ...camera, x0 };
     this.emit();
   }
 
@@ -388,8 +440,12 @@ export class CameraController {
   }
 
   private restOffsetMs(): number {
+    const scales =
+      this.layout.bands.length === 0
+        ? [contentXToScale(this.layout, 0)]
+        : this.layout.bands.map((band) => band.scale);
     const fastest = Math.max(
-      ...this.layout.bands.map((band) => pixelsPerMs(band.scale, this.camera)),
+      ...scales.map((scale) => pixelsPerMs(scale, this.camera)),
     );
     return SPRING_REST_PX / fastest;
   }
