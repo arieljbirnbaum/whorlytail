@@ -35,8 +35,6 @@ test("a preview uses the API on its own origin only when asked", async ({
 
 test("a signed-out live preview shows no sample plans", async ({ page }) => {
   await page.goto(LIVE_PATH);
-  await expect(
-    page.getByRole("button", { name: "Sign in to sync" }),
-  ).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Log in" })).toBeVisible();
   await expect(page.locator("[data-track-header]")).toHaveCount(0);
 });

@@ -1,4 +1,5 @@
 import type {
+  AccountCommand,
   BacklogCommand,
   CommandRequest,
   PlanCommand,
@@ -7,6 +8,16 @@ import type {
 } from "./schema.generated.ts";
 
 export type WireRequest = QueryRequest | CommandRequest;
+
+export const LOG_OUT_REQUEST: CommandRequest = { logOut: {} };
+
+export function accountCommandRequest(command: AccountCommand): CommandRequest {
+  return { account: command };
+}
+
+export function emailChangeRequest(email: string): CommandRequest {
+  return { profile: { command: "requestEmailChange", email } };
+}
 
 /** A null version asks for the full result, never for `unmodified`. */
 export function profileQueryRequest(version: number | null): QueryRequest {

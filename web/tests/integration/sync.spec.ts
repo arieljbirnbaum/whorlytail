@@ -242,13 +242,11 @@ function requiredOrigin(baseURL: string | undefined): string {
   return baseURL;
 }
 
-test("a signed-out client asks to sign in and shows no sample plans", async ({
+test("a signed-out client asks to log in and shows no sample plans", async ({
   page,
 }) => {
   await page.goto(APP_PATH);
-  await expect(
-    page.getByRole("button", { name: "Sign in to sync" }),
-  ).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Log in" })).toBeVisible();
   await expect(page.locator("[data-track-header]")).toHaveCount(0);
   await expect(page.getByText("Simulated server")).toHaveCount(0);
 });
@@ -304,6 +302,26 @@ test("plans and unsent edits survive a reload without the server", async ({
   await expect(pill(page)).toHaveCount(0);
   expect(await writeStatuses(page, key)).toEqual([200]);
   expect(await serverGoals(page, origin)).toContain("Offline goal");
+});
+
+test("an edit queued after the session expired is sent after logging in", async ({
+  page,
+  baseURL,
+}) => {
+  const origin = requiredOrigin(baseURL);
+  await signUpWithPlan(page, origin);
+  await openSynced(page);
+  await page.context().clearCookies();
+  const key = await queueEdit(page, setGoal(FIRST_GOAL, "Queued goal"));
+  await expect(pill(page)).toContainText("1 queued");
+
+  await page.reload();
+  await expect(card(page)).toContainText("Queued goal");
+  await page.getByLabel(`Password for ${USERNAME}`).fill(PASSWORD);
+  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  await expect(pill(page)).toHaveCount(0);
+  expect(await writeStatuses(page, key)).toEqual([200]);
+  expect(await serverGoals(page, origin)).toContain("Queued goal");
 });
 
 test("edits to different goals from two clients both land", async ({

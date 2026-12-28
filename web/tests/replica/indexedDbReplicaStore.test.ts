@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import { openDB } from "idb";
 import { expect, test, vi } from "vitest";
 import { createIndexedDbReplicaStore } from "../../src/replica/indexedDbReplicaStore.ts";
+import type { OutboxEntry } from "../../src/replica/replica.ts";
 
 type Open = (
   name: string,
@@ -44,6 +45,45 @@ test("edits that cannot be read are counted and kept", async () => {
   connection.close();
   await store.close();
   logged.mockRestore();
+});
+
+async function rowCount(name: string): Promise<number> {
+  const connection = await openDB(name);
+  const counts = await Promise.all(
+    [...connection.objectStoreNames].map((store) => connection.count(store)),
+  );
+  connection.close();
+  return counts.reduce((total, count) => total + count, 0);
+}
+
+const EDIT: OutboxEntry = {
+  idempotencyKey: "key",
+  sequence: 1,
+  enqueuedAtMs: 0,
+  change: {
+    scope: "plans",
+    command: { command: "clearPlanTimeZone", plan: "plan" },
+  },
+};
+
+test("clearing leaves no row in any store", async () => {
+  const store = createIndexedDbReplicaStore("cleared");
+  await store.activateAccount(PROFILE);
+  await store.transact(() => [{ kind: "enqueue", entry: EDIT }]);
+  expect(await rowCount("cleared")).toBeGreaterThan(0);
+  expect(await store.clear()).toMatchObject({ account: null, outbox: [] });
+  expect(await rowCount("cleared")).toBe(0);
+  await store.close();
+});
+
+test("only another account loses the stored edits", async () => {
+  const store = createIndexedDbReplicaStore("switched");
+  await store.activateAccount(PROFILE);
+  await store.transact(() => [{ kind: "enqueue", entry: EDIT }]);
+  expect((await store.activateAccount(PROFILE)).outbox).toHaveLength(1);
+  await store.activateAccount({ ...PROFILE, username: "eve" });
+  expect((await store.activateAccount(PROFILE)).outbox).toEqual([]);
+  await store.close();
 });
 
 test("storage held at an older version by another tab fails, then recovers", async () => {

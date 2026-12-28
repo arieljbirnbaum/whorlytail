@@ -166,6 +166,14 @@ async function readReplica<Mode extends IDBTransactionMode>(
   };
 }
 
+async function clearStores(
+  transaction: Transaction<"readwrite">,
+): Promise<void> {
+  await Promise.all(
+    STORES.map((store) => transaction.objectStore(store).clear()),
+  );
+}
+
 async function readActiveUsername<Mode extends IDBTransactionMode>(
   transaction: Transaction<Mode>,
 ): Promise<string | null> {
@@ -251,6 +259,9 @@ export function createIndexedDbReplicaStore(name: string): ReplicaStore {
       }),
     activateAccount: ({ username, timeZone }) =>
       inTransaction("readwrite", async (transaction) => {
+        if ((await readActiveUsername(transaction)) !== username) {
+          await clearStores(transaction);
+        }
         const replica = await readReplica(transaction, username);
         const account =
           replica.account === null
@@ -261,6 +272,11 @@ export function createIndexedDbReplicaStore(name: string): ReplicaStore {
           writeChange(transaction, username, { kind: "putAccount", account }),
         ]);
         return { ...replica, account };
+      }),
+    clear: () =>
+      inTransaction("readwrite", async (transaction) => {
+        await clearStores(transaction);
+        return EMPTY_REPLICA;
       }),
     transact: (plan) =>
       inTransaction("readwrite", async (transaction) => {

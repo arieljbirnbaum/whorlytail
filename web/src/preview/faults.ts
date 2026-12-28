@@ -8,7 +8,6 @@ export const faultSchema = z.enum([
   "slow",
   "offline",
   "serverError",
-  "signedOut",
   "rateLimited",
 ]);
 export type Fault = z.infer<typeof faultSchema>;
@@ -31,7 +30,6 @@ function answerOf(fault: Fault, answer: () => WireReply): WireReply {
     .with("healthy", "slow", answer)
     .with("offline", () => ({ kind: "unreachable" }))
     .with("serverError", () => failed(500, { internal: {} }, null))
-    .with("signedOut", () => failed(401, { sessionExpired: {} }, null))
     .with("rateLimited", () =>
       failed(
         429,

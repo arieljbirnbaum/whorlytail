@@ -68,5 +68,28 @@
 
 .wt-faults-group button:disabled {
   opacity: 0.6;
-  cursor: progress;
+  cursor: default;
+}
+
+.wt-faults-samples {
+  display: grid;
+  gap: 2px;
+  margin: var(--wt-space-2) 0 0;
+  padding-top: var(--wt-space-2);
+  border-top: 1px solid var(--wt-border);
+}
+
+.wt-faults-samples > div {
+  display: flex;
+  gap: var(--wt-space-2);
+}
+
+.wt-faults-samples dt {
+  width: 64px;
+  color: var(--wt-ink-muted);
+}
+
+.wt-faults-samples dd {
+  margin: 0;
+  user-select: all;
 }

@@ -80,8 +80,8 @@ listed out.
 ## Clients
 
 - **Site**: `fetch(url, {method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'}, ...})`
-  with `deliverSessionAs: "cookie"`, and no token in script. The site today is a static "coming soon" page
-  with no script, so there is no client code yet to change.
+  with `deliverSessionAs: "cookie"`, and no token in script. The web client in `web/` does this. The
+  "coming soon" page has no script.
 - **Android, MCP**: `deliverSessionAs: "token"` and `Authorization: Bearer`, unchanged. They send no
   `Origin` and need none.
 

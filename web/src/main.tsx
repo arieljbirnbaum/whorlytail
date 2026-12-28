@@ -2,15 +2,18 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import "../../design/src/tokens.css";
-import { App } from "./App.tsx";
 import { deploymentOf } from "./deployment.ts";
 import "./index.css";
 import { createProtocolClient } from "./protocol/client.ts";
-import { createHttpTransport } from "./protocol/transport.ts";
+import { createHttpConnection } from "./protocol/transport.ts";
+import { Root } from "./Root.tsx";
 import { createIndexedDbReplicaStore } from "./replica/indexedDbReplicaStore.ts";
+import { accountLinkOf, linkSearch } from "./session/accountLink.ts";
+import "./session/ui/session.css";
 import { workspaceHydrated } from "./store/hydration.ts";
 import { createWorkspaceStore } from "./store/store.ts";
 import { syncChanged } from "./store/syncSlice.ts";
+import "./sync/ui/sync.css";
 import { createBrowserEnvironment } from "./sync/syncEnvironment.ts";
 import { createWorkspaceRepository } from "./sync/workspaceRepository.ts";
 
@@ -33,14 +36,25 @@ const preview =
     ? (await import("./preview/preview.tsx")).createPreview(deployment.name)
     : null;
 
+/** A one-time token has no place in the address bar or the history. */
+const accountLink = accountLinkOf(window.location.search);
+if (accountLink !== null) {
+  const { pathname, search } = window.location;
+  window.history.replaceState(null, "", pathname + linkSearch(search, null));
+}
+
+const { transport, serverName } =
+  preview?.connection ??
+  createHttpConnection(
+    `${import.meta.env.BASE_URL}config.json`,
+    window.location.hostname,
+    () => Date.now(),
+  );
+const client = createProtocolClient(transport);
 const store = createWorkspaceStore();
 const repository = createWorkspaceRepository({
-  client: createProtocolClient(
-    preview?.transport ??
-      createHttpTransport(`${import.meta.env.BASE_URL}config.json`, () =>
-        Date.now(),
-      ),
-  ),
+  client,
+  serverName,
   store: createIndexedDbReplicaStore(deployment.name),
   environment: createBrowserEnvironment(deployment.name),
   publishWorkspace: (workspace) => {
@@ -55,8 +69,10 @@ await repository.start();
 createRoot(rootNode).render(
   <StrictMode>
     <Provider store={store}>
-      <App
+      <Root
         initialNowMs={initialNowMs}
+        initialLink={accountLink}
+        client={client}
         repository={repository}
         previewControls={preview?.controls(repository) ?? null}
       />

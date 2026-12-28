@@ -8,7 +8,7 @@ const NOW = Date.UTC(2026, 6, 15, 10);
 
 test("a scale is the nearest one by ratio", () => {
   expect(
-    [0.04, 1, 2, 5, 10, 14, 28, 31, 60, 90, 365].map((days) =>
+    [0.04, 1, 2, 5, 10, 14, 28, 31, 60, 90, 180, 365].map((days) =>
       scaleOfDuration(days * DAY_MS),
     ),
   ).toEqual([
@@ -23,6 +23,7 @@ test("a scale is the nearest one by ratio", () => {
     "quarter",
     "quarter",
     "quarter",
+    "year",
   ]);
 });
 

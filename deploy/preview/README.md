@@ -3,8 +3,9 @@
 Every pull request from a branch of this repository gets a preview: one container with the site and
 the API on one origin, run by Dokploy.
 
-- `https://<preview host>/` answers from sample data in the browser. It has a switcher for simulated
-  failures.
+- `https://<preview host>/` answers from sample data in the browser, signed in to a sample account. Its
+  switcher simulates failures, ends the session, opens mailed links, and shows the sample password and
+  invite.
 - `https://<preview host>/?api=live` uses the pull request's own server at `/rpc` and `/query` on the
   same origin. It keeps separate local storage.
 
@@ -53,16 +54,24 @@ nginx listens on port 8080. It serves the site, with `index.html` for any unknow
 | --- | --- |
 | `/data/whorlytail.db` | Accounts database |
 | `/data/tenants/` | One database per account |
+| `/data/mail.txt` | Every mail that the server would have sent |
 | `DOKPLOY_DEPLOY_URL` | Host name of the preview, which Dokploy sets. It becomes the server name and the only allowed origin. The container refuses to start without it. |
 
-[config.yaml](config.yaml) has the server's settings. Mail is only logged, so a preview needs no SMTP
-password and sends nothing. Everything else has to equal production's settings, which `check.sh` tests.
-Request limits count each visitor by the `CF-Connecting-IP` header that Cloudflare sets.
+[config.yaml](config.yaml) has the server's settings. Mail is only written to a file, so a preview needs
+no SMTP password and sends nothing. Everything else has to equal production's settings, which `check.sh`
+tests. Request limits count each visitor by the `CF-Connecting-IP` header that Cloudflare sets.
 
 A preview starts with no accounts. To make one, open a terminal in its container in Dokploy and run:
 
 ```sh
 whorlytail-preview issue-invite
+```
+
+Then sign up at `/?api=live` with that invite. The links that verify an email or reset a password are in
+the container too, and open the live page:
+
+```sh
+cat /data/mail.txt
 ```
 
 `seed-fixtures.py` signs up an account with that invite and fills it with a year of plans. It reads the

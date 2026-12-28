@@ -7,8 +7,10 @@ import type { Replica, ReplicaChange } from "./replica.ts";
  */
 export type ReplicaStore = {
   readonly load: () => Promise<Replica>;
-  /** Other accounts keep their data and their unsent edits. */
+  /** Deletes everything first when another account was active. */
   readonly activateAccount: (profile: Profile) => Promise<Replica>;
+  /** Deletes every row of every account. */
+  readonly clear: () => Promise<Replica>;
   readonly transact: (
     plan: (replica: Replica) => readonly ReplicaChange[],
   ) => Promise<Replica>;

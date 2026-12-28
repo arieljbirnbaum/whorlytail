@@ -8,10 +8,7 @@ test.beforeEach(async ({ request, baseURL }) => {
 
 test("a signed-out client never shows sample plans", async ({ page }) => {
   await page.goto(DEFAULT_PATH);
-  await expect(
-    page.getByRole("button", { name: "Sign in to sync" }),
-  ).toBeVisible();
-  await expect(page.locator(".wt-skeleton-track").first()).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Log in" })).toBeVisible();
   await expect(page.locator("[data-track-header]")).toHaveCount(0);
   await expect(page.getByText("Simulated server")).toHaveCount(0);
 });

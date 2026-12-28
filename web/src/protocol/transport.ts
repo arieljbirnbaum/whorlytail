@@ -19,6 +19,12 @@ export type Transport = (
   request: WireRequest,
 ) => Promise<WireReply>;
 
+export type Connection = {
+  readonly transport: Transport;
+  /** The server's part of every plan identity; null until the settings are read. */
+  readonly serverName: () => string | null;
+};
+
 const REQUEST_TIMEOUT_MS = 15_000;
 
 const clientConfigSchema = z.strictObject({
@@ -62,14 +68,16 @@ async function replyOf(response: Response, nowMs: number): Promise<WireReply> {
   };
 }
 
-type ApiOrigin =
-  | { readonly kind: "found"; readonly apiOrigin: string }
+type ClientConfig = z.infer<typeof clientConfigSchema>;
+
+type HostSettings =
+  | { readonly kind: "found"; readonly config: ClientConfig }
   | { readonly kind: "missing"; readonly reply: WireReply };
 
-async function readApiOrigin(
+async function readHostSettings(
   configUrl: string,
   nowMs: number,
-): Promise<ApiOrigin> {
+): Promise<HostSettings> {
   const response = await fetch(configUrl, {
     cache: "no-store",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -79,28 +87,32 @@ async function readApiOrigin(
   }
   const config = clientConfigSchema.safeParse(parseJson(await response.text()));
   return response.ok && config.success
-    ? { kind: "found", apiOrigin: config.data.apiOrigin }
+    ? { kind: "found", config: config.data }
     : { kind: "missing", reply: { kind: "misconfigured" } };
 }
 
-/** The host settings are read on first use, so they never delay local data. */
-export function createHttpTransport(
+/**
+ * The host settings are read on first use, so they never delay local data. A
+ * site that leaves them empty is served by the server's own host.
+ */
+export function createHttpConnection(
   configUrl: string,
+  pageHost: string,
   now: () => number,
-): Transport {
-  let known: string | null = null;
+): Connection {
+  let known: ClientConfig | null = null;
 
-  return async (path, request) => {
+  const transport: Transport = async (path, request) => {
     try {
-      const origin: ApiOrigin =
+      const settings: HostSettings =
         known === null
-          ? await readApiOrigin(configUrl, now())
-          : { kind: "found", apiOrigin: known };
-      if (origin.kind === "missing") {
-        return origin.reply;
+          ? await readHostSettings(configUrl, now())
+          : { kind: "found", config: known };
+      if (settings.kind === "missing") {
+        return settings.reply;
       }
-      known = origin.apiOrigin;
-      const response = await fetch(`${origin.apiOrigin}${path}`, {
+      known = settings.config;
+      const response = await fetch(`${known.apiOrigin}${path}`, {
         method: "POST",
         credentials: "include",
         cache: "no-store",
@@ -112,5 +124,13 @@ export function createHttpTransport(
     } catch {
       return { kind: "unreachable" };
     }
+  };
+
+  return {
+    transport,
+    serverName: () =>
+      known === null || known.serverName !== ""
+        ? (known?.serverName ?? null)
+        : pageHost,
   };
 }

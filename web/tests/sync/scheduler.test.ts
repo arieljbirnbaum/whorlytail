@@ -21,6 +21,8 @@ const STORAGE_FAILED: SchedulerEvent = {
 };
 const FOCUS: SchedulerEvent = { kind: "focused", isStale: false };
 const STALE_FOCUS: SchedulerEvent = { kind: "focused", isStale: true };
+const SIGNED_IN: SchedulerEvent = { kind: "signedIn" };
+const SIGNED_OUT: SchedulerEvent = { kind: "signedOut" };
 const STOP: SchedulerEvent = { kind: "stopped" };
 const SUCCEEDED: SchedulerEvent = {
   kind: "finished",
@@ -72,6 +74,13 @@ describe("what starts a sync", () => {
     ["focus on old data", RESTING, STALE_FOCUS, "sendAndRead"],
     ["Retry offline", paused(OFFLINE), RETRY, "sendAndRead"],
     ["the timer", paused(RATE_LIMITED), TIMER, "sendAndRead"],
+    ["a log-in", paused({ kind: "unauthenticated" }), SIGNED_IN, "sendAndRead"],
+    [
+      "a log-in that a rate limit let through",
+      paused(RATE_LIMITED),
+      SIGNED_IN,
+      "sendAndRead",
+    ],
     [
       "focus after signing in",
       paused({ kind: "unauthenticated" }),
@@ -82,6 +91,25 @@ describe("what starts a sync", () => {
     const step = stepScheduler(state, event);
     expect(step.run).toBe(run);
     expect(step.state.phase).toBe("syncing");
+  });
+});
+
+describe("signing out", () => {
+  test.each<[string, SchedulerState, readonly SchedulerEvent[]]>([
+    ["at rest", RESTING, [SIGNED_OUT]],
+    ["offline", paused(OFFLINE), [SIGNED_OUT]],
+    ["during a rate limit", paused(RATE_LIMITED), [SIGNED_OUT]],
+    ["during a sync", SYNCING, [SIGNED_OUT, SUCCEEDED]],
+    ["during a sync with an edit", SYNCING, [EDIT, SIGNED_OUT, SUCCEEDED]],
+  ])("%s waits for a log-in", (_name, state, events) => {
+    const after = stateAfter(state, events);
+    expect(shownPause(after)).toEqual({ kind: "unauthenticated" });
+    expect(retryDelayMs(after)).toBeNull();
+  });
+
+  test("then logging in during the same sync reads again", () => {
+    const after = stateAfter(SYNCING, [SIGNED_OUT, SIGNED_IN]);
+    expect(stepScheduler(after, SUCCEEDED).run).toBe("sendAndRead");
   });
 });
 

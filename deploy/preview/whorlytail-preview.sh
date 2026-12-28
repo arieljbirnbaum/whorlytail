@@ -33,6 +33,7 @@ export WHORLYTAIL_TENANTS_DIR=/data/tenants
 export WHORLYTAIL_SERVER_NAME=$host
 export WHORLYTAIL_ALLOWED_ORIGIN=https://$host
 export WHORLYTAIL_CONFIG=/tmp/whorlytail-config.yaml
+export WHORLYTAIL_MAIL_CAPTURE=/data/mail.txt
 config=$(mktemp)
 sed "s|__APP_ORIGIN__|https://$host|" /etc/whorlytail/config.yaml > "$config"
 mv "$config" "$WHORLYTAIL_CONFIG"

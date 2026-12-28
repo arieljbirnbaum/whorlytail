@@ -3,6 +3,7 @@ import type { BacklogCommand } from "../../src/domain/types.ts";
 import { SEED } from "../../src/preview/seed.ts";
 import type { WireReply } from "../../src/protocol/transport.ts";
 import {
+  accountOf,
   createWorld,
   GOAL,
   isWrite,
@@ -196,7 +197,7 @@ describe("the outbox", () => {
     expect(keys).toHaveLength(2);
     expect(new Set(keys).size).toBe(1);
     expect(
-      world.server.state().plans[STUDIO]?.tables.cycleReviews[SEED.cycles.today]
+      accountOf(world).plans[STUDIO]?.tables.cycleReviews[SEED.cycles.today]
         ?.remarks,
     ).toHaveLength(1);
   });
@@ -224,7 +225,7 @@ describe("the outbox", () => {
       pendingCount: 0,
       conflicts: [],
     });
-    expect(world.server.state().plans[plan]?.tables.trackOrder).toHaveLength(1);
+    expect(accountOf(world).plans[plan]?.tables.trackOrder).toHaveLength(1);
   });
 
   test("an edit that changes nothing is not sent", async () => {
@@ -354,7 +355,11 @@ describe("failures", () => {
       track: SEED.tracks.studioWeek,
       interval,
     });
-    world.server.editElsewhere(STUDIO, newCycle(`${STUDIO}/cycle/theirs`));
+    world.server.editElsewhere(
+      "ada",
+      STUDIO,
+      newCycle(`${STUDIO}/cycle/theirs`),
+    );
     tab.emit("offline");
     await edit(tab, newCycle(`${STUDIO}/cycle/ours`));
     await edit(tab, retitle("Still sent"));
@@ -379,7 +384,7 @@ describe("version mismatches", () => {
   test("edits to other rows are replayed silently", async () => {
     const world = createWorld("ada");
     const tab = await openSynced(world);
-    world.server.editElsewhere(STUDIO, {
+    world.server.editElsewhere("ada", STUDIO, {
       command: "setState",
       goal: SEED.goals.review,
       state: "completed",
@@ -401,7 +406,7 @@ describe("version mismatches", () => {
 
   async function openConflicted(world: World): Promise<Tab> {
     const tab = await openSynced(world);
-    world.server.editElsewhere(STUDIO, retitle("Theirs"));
+    world.server.editElsewhere("ada", STUDIO, retitle("Theirs"));
     tab.emit("offline");
     await edit(tab, retitle("Mine"));
     await edit(tab, {
@@ -437,8 +442,7 @@ describe("version mismatches", () => {
       ],
     });
     expect(
-      world.server.state().plans[STUDIO]?.tables.goals[SEED.goals.review]
-        ?.state,
+      accountOf(world).plans[STUDIO]?.tables.goals[SEED.goals.review]?.state,
     ).toBe("completed");
 
     const reloaded = await (async () => {
@@ -478,35 +482,12 @@ describe("version mismatches", () => {
   test("the same edit made elsewhere is not a conflict", async () => {
     const world = createWorld("ada");
     const tab = await openSynced(world);
-    world.server.editElsewhere(STUDIO, retitle("Agreed"));
+    world.server.editElsewhere("ada", STUDIO, retitle("Agreed"));
     await edit(tab, retitle("Agreed"));
     await settled(tab);
     expect(tab.sync()).toMatchObject({ status: "idle", conflicts: [] });
     expect(serverTitle(world)).toBe("Agreed");
     expect(tab.title(GOAL)).toBe("Agreed");
-  });
-});
-
-describe("accounts", () => {
-  test("another account never sees or sends the first one's edits", async () => {
-    const ada = createWorld("ada");
-    const first = await openSynced(ada);
-    first.emit("offline");
-    await edit(first, retitle("Ada's"));
-    await first.repository.stop();
-
-    const eve: World = {
-      ...createWorld("eve"),
-      databaseName: ada.databaseName,
-    };
-    const second = await openSynced(eve);
-    expect(second.title(GOAL)).toBe(ORIGINAL);
-    expect(eve.exchanges.filter(isWrite)).toEqual([]);
-    await second.repository.stop();
-
-    const again = await openSynced(ada);
-    expect(again.title(GOAL)).toBe("Ada's");
-    expect(serverTitle(ada)).toBe("Ada's");
   });
 });
 
