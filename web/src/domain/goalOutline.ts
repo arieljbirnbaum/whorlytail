@@ -190,6 +190,42 @@ function removals(edges: readonly DependencyEdge[]): BacklogStep[] {
   return edges.map((edge) => ({ command: "removeDependencyEdge", edge }));
 }
 
+function leavingSequence(
+  graph: GoalGraph,
+  goal: GoalId,
+): {
+  readonly dropped: readonly DependencyEdge[];
+  readonly restitched: readonly BacklogStep[];
+} {
+  const links = sequenceLinks(
+    graph.goals,
+    graph.goalPlans,
+    graph.blocks,
+    graph.parents,
+  );
+  const predecessor = links.previous.get(goal);
+  const successor = links.next.get(goal);
+  return {
+    dropped: [
+      ...(predecessor === undefined
+        ? []
+        : [{ blocker: predecessor, blocked: goal }]),
+      ...(successor === undefined
+        ? []
+        : [{ blocker: goal, blocked: successor }]),
+    ],
+    restitched:
+      predecessor === undefined || successor === undefined
+        ? []
+        : [
+            {
+              command: "addDependencyEdge",
+              edge: { blocker: predecessor, blocked: successor },
+            },
+          ],
+  };
+}
+
 export function indentEdit(graph: GoalGraph, goal: GoalId): OutlineEdit | null {
   const plan = planOfGoal(graph, goal);
   const parent = previousSibling(graph, goal);
@@ -203,15 +239,19 @@ export function indentEdit(graph: GoalGraph, goal: GoalId): OutlineEdit | null {
       new Map(graph.parents.map((edge) => [edge.child, edge.parent])),
     ),
   ]);
+  const { dropped, restitched } = leavingSequence(graph, goal);
+  const droppedIds = new Set(dropped.map(dependencyId));
   const between = graph.blocks.filter(
     (edge) =>
-      (chain.has(edge.blocker) && edge.blocked === goal) ||
-      (edge.blocker === goal && chain.has(edge.blocked)),
+      !droppedIds.has(dependencyId(edge)) &&
+      ((chain.has(edge.blocker) && edge.blocked === goal) ||
+        (edge.blocker === goal && chain.has(edge.blocked))),
   );
   return validEdit(graph, {
     plan,
     steps: [
-      ...removals(between),
+      ...removals([...dropped, ...between]),
+      ...restitched,
       { command: "setParent", child: goal, parent },
     ],
   });
@@ -231,14 +271,13 @@ export function outdentEdit(
     grandparent === null
       ? { command: "unsetParent", goal }
       : { command: "setParent", child: goal, parent: grandparent };
+  const { dropped, restitched } = leavingSequence(graph, goal);
   return validEdit(graph, {
     plan,
     steps: [
       promote,
-      {
-        command: "removeDependencyEdge",
-        edge: { blocker: goal, blocked: parent },
-      },
+      ...removals([{ blocker: goal, blocked: parent }, ...dropped]),
+      ...restitched,
     ],
   });
 }

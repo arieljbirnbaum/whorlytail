@@ -314,6 +314,71 @@ test("outdenting promotes one level at a time", () => {
   expect(outdentEdit(graphOfPlan(plan, root), c)).toBeNull();
 });
 
+test("indenting a goal added mid-sequence rejoins the steps around it", () => {
+  const { graph } = fixture();
+  const { build, test: tested } = SEED.goals;
+  const draft = present(nextGoal(graph, build, NEW_ID, ""));
+  const spliced = projectOutline(graph, [draft.edit]);
+  expect(spliced.blocks).toContainEqual({
+    blocker: build,
+    blocked: draft.goal,
+  });
+  expect(spliced.blocks).toContainEqual({
+    blocker: draft.goal,
+    blocked: tested,
+  });
+
+  const indented = present(indentEdit(spliced, draft.goal));
+  const after = applied(studioTables(), {
+    plan: draft.edit.plan,
+    steps: [
+      ...titledSteps(draft.edit.steps, draft.goal, "New"),
+      ...indented.steps,
+    ],
+  });
+  const edges = Object.values(after.blocks);
+  expect(after.parents[draft.goal]?.parent).toBe(build);
+  expect(edges).toContainEqual({ blocker: build, blocked: tested });
+  expect(edges.filter((edge) => edge.blocker === draft.goal)).toEqual([
+    { blocker: draft.goal, blocked: build },
+  ]);
+  expect(edges.filter((edge) => edge.blocked === draft.goal)).toEqual([]);
+  expect(
+    buildGoalTree(graphOfPlan(SEED.plans.studio, after), showAll, "").rows.find(
+      (row) => row.goal.goal === tested,
+    ),
+  ).toMatchObject({ predecessor: build, followsPrevious: true });
+});
+
+test("outdenting a goal mid-sequence rejoins its steps and keeps other edges", () => {
+  const { graph } = fixture();
+  const { design, build, test: tested, calendar } = SEED.goals;
+  const edit = present(outdentEdit(graph, build));
+  expect(outlineCommand(edit.steps).command).toBe("bulk");
+  const after = applied(studioTables(), edit);
+  const edges = Object.values(after.blocks);
+  expect(after.parents[build]).toBeUndefined();
+  expect(edges).toContainEqual({ blocker: design, blocked: tested });
+  expect(edges).not.toContainEqual({ blocker: design, blocked: build });
+  expect(edges).not.toContainEqual({ blocker: build, blocked: tested });
+  expect(edges).toContainEqual({ blocker: calendar, blocked: build });
+});
+
+test("moving either end of a sequence drops the edge it leaves behind", () => {
+  const { graph } = fixture();
+  const { design, build, test: tested } = SEED.goals;
+  const head = applied(studioTables(), present(outdentEdit(graph, design)));
+  expect(Object.values(head.blocks)).not.toContainEqual({
+    blocker: design,
+    blocked: build,
+  });
+  const tail = applied(studioTables(), present(outdentEdit(graph, tested)));
+  expect(Object.values(tail.blocks)).not.toContainEqual({
+    blocker: build,
+    blocked: tested,
+  });
+});
+
 test("renaming keeps the description and ignores blank or unchanged titles", () => {
   const goal = present(studioTables().goals[SEED.goals.notes]);
   expect(renameSteps(goal, ` ${goal.title} `)).toEqual([]);

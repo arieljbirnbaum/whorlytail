@@ -191,24 +191,35 @@ function GoalMiniBar(props: {
   const actions: readonly {
     readonly action: OutlineAction;
     readonly label: string;
+    readonly icon: IconName;
     readonly enabled: boolean;
   }[] = [
-    { action: "outdent", label: "Outdent", enabled: available.outdent },
-    { action: "indent", label: "Indent", enabled: available.indent },
+    {
+      action: "outdent",
+      label: "Outdent",
+      icon: "arrow-left",
+      enabled: available.outdent,
+    },
+    {
+      action: "indent",
+      label: "Indent",
+      icon: "arrow-right",
+      enabled: available.indent,
+    },
     {
       action: "next",
       label: "Next goal",
+      icon: "plus",
       enabled: (active?.title.trim().length ?? 0) > 0,
     },
   ];
   return (
     <div className="wt-goal-bar" role="toolbar" aria-label="Goal outline">
-      {actions.map(({ action, label, enabled }) => (
+      {actions.map(({ action, label, icon, enabled }) => (
         <button
           key={action}
           type="button"
           tabIndex={-1}
-          data-action={action}
           aria-label={label}
           title={label}
           disabled={!enabled}
@@ -219,14 +230,7 @@ function GoalMiniBar(props: {
             props.onAction(action);
           }}
         >
-          {action === "next" ? (
-            <>
-              <Icon name="plus" sizePx={12} />
-              <Icon name="chevron" sizePx={8} />
-            </>
-          ) : (
-            <Icon name="chevron" sizePx={12} />
-          )}
+          <Icon name={icon} sizePx={12} />
         </button>
       ))}
     </div>

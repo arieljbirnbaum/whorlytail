@@ -36,9 +36,10 @@
   - `Enter` adds the next goal in the sequence and focuses it.
   - `Tab` nests the goal under the sibling above it and drops any `blocks` edge between the goal and its new ancestors in the same edit.
   - `Shift+Tab` promotes the goal one level and drops the edge that tied it to its former parent.
+  - Nesting or promoting a goal takes it out of its sequence in the same edit. When the goal sat between two steps, those steps join directly. Other `blocks` edges of the goal stay.
   - `Backspace` on an empty title removes a goal without subgoals and moves to the end of the previous row.
   - `ArrowUp` and `ArrowDown` move between visible rows and save the title being edited.
-  - An icon mini-bar beneath the edited row offers outdent, indent, and the next goal for touch.
+  - An icon mini-bar beneath the edited row offers outdent and indent as stemmed arrows and the next goal as a plus for touch.
   - A new goal is saved once it has a title and is dropped if left empty.
 
 Sequences are a display heuristic of the Backlog tray and have no separate stored or server representation. The tray considers `blocks` edges between sibling goals of the same plan, excluding child-to-parent edges, in goal order. Each goal joins at most one predecessor and one successor; remaining edges are drawn as arcs. Adding the next goal in a sequence creates a sibling and inserts it directly after the selected goal: the new goal is blocked by the selected goal and, when the selected goal had a successor, blocks that successor in place of the selected goal.

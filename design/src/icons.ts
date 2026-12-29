@@ -3,6 +3,8 @@
 
 export type IconName =
   | "chevron"
+  | "arrow-left"
+  | "arrow-right"
   | "now-arrow"
   | "caliper-jaw"
   | "mark"
@@ -45,6 +47,16 @@ export const ICON_REGISTRY: Readonly<Record<IconName, IconDefinition>> = {
     viewBox: "0 0 12 12",
     note: "Global rounded open chevron for all dropdowns, collapsibles, and drawer handles.",
     body: '<path d="M2.6 4.4L6 7.8l3.4-3.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  },
+  "arrow-left": {
+    viewBox: "0 0 16 16",
+    note: "Stemmed left arrow for direction and flow, such as outdenting a goal.",
+    body: '<path d="M13 8H3M7.4 3.6L3 8l4.4 4.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+  },
+  "arrow-right": {
+    viewBox: "0 0 16 16",
+    note: "Stemmed right arrow for direction and flow, such as indenting a goal.",
+    body: '<path d="M3 8h10M8.6 3.6L13 8l-4.4 4.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
   },
   "now-arrow": {
     viewBox: "0 0 16 16",
@@ -200,6 +212,8 @@ export const ICON_REGISTRY: Readonly<Record<IconName, IconDefinition>> = {
 
 export const ICON_NAMES: ReadonlyArray<IconName> = [
   "chevron",
+  "arrow-left",
+  "arrow-right",
   "now-arrow",
   "caliper-jaw",
   "mark",

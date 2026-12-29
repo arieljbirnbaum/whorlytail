@@ -125,10 +125,18 @@ test("the outliner sits on the dot grid with and without the mini-bar", async ({
 
   await edit(page, SEED.goals.design);
   await expect(bar(page).getByRole("button")).toHaveText(["", "", ""]);
-  for (const label of ["Outdent", "Indent", "Next goal"]) {
-    await expect(
-      bar(page).getByRole("button", { name: label }),
-    ).toHaveAttribute("title", label);
+  for (const [label, icon] of [
+    ["Outdent", "arrow-left"],
+    ["Indent", "arrow-right"],
+    ["Next goal", "plus"],
+  ] as const) {
+    const button = bar(page).getByRole("button", { name: label });
+    await expect(button).toHaveAttribute("title", label);
+    await expect(button.locator("use")).toHaveCount(1);
+    await expect(button.locator("use")).toHaveAttribute(
+      "href",
+      new RegExp(`#wt-icon-${icon}$`),
+    );
   }
   const row = await boxOf(goal(page, SEED.goals.design));
   expect((await boxOf(bar(page))).y).toBe(row.bottom);
@@ -431,6 +439,27 @@ test("a sequence arrow passes the subgoals of its earlier step", async ({
   expect(arrow.y).toBeCloseTo(parent.y + 7, 0);
   expect(arrow.bottom).toBeCloseTo(next.y - 7, 0);
   await expect(stepInto(page, await idOf(page, "Inner two"))).toHaveCount(1);
+});
+
+test("indenting a goal added mid-sequence keeps the sequence joined", async ({
+  page,
+}) => {
+  await openPreview(page);
+  await edit(page, SEED.goals.build);
+  await input(page).press("Enter");
+  await input(page).fill("Between");
+  await input(page).press("Tab");
+  await input(page).press("Escape");
+
+  const between = await idOf(page, "Between");
+  await expect(goal(page, between)).toHaveAttribute("data-depth", "2");
+  await expect(guideOf(page, SEED.goals.build)).toHaveCount(1);
+  const parent = await glyphCenter(page, SEED.goals.build);
+  const next = await glyphCenter(page, SEED.goals.test);
+  const arrow = await pathBox(stepInto(page, SEED.goals.test));
+  expect(arrow.y).toBeCloseTo(parent.y + 7, 0);
+  expect(arrow.bottom).toBeCloseTo(next.y - 7, 0);
+  await expect(tray(page).locator("[data-block-arc]")).toHaveCount(0);
 });
 
 test("arcs start beside the title and tint the connected goal", async ({

@@ -638,14 +638,6 @@ button.wt-goal-disclosure:disabled {
   cursor: pointer;
 }
 
-.wt-goal-bar button[data-action="outdent"] svg {
-  transform: rotate(90deg);
-}
-
-.wt-goal-bar button[data-action="indent"] svg {
-  transform: rotate(-90deg);
-}
-
 .wt-goal-bar button:disabled {
   opacity: 0.38;
   cursor: default;
