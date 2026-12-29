@@ -1,5 +1,6 @@
 import { match } from "ts-pattern";
 import type { WorkspaceChange } from "../replica/replica.ts";
+import { emptyReview, NEW_GOAL_STATE } from "./applyBacklogCommand.ts";
 import {
   dependencyId,
   EMPTY_PLAN_TABLES,
@@ -89,19 +90,21 @@ function reviewSteps(
   from: CycleReview | undefined,
   to: CycleReview | undefined,
 ): BacklogStep[] {
-  const before = from ?? { cycle, outcome: "", remarks: [], finished: false };
-  const after = to ?? { cycle, outcome: "", remarks: [], finished: false };
+  const before = from ?? emptyReview(cycle);
+  const after = to ?? emptyReview(cycle);
   const steps: BacklogStep[] = [];
   if (before.outcome !== after.outcome) {
     steps.push({ command: "setCycleOutcome", cycle, outcome: after.outcome });
   }
-  if (!sameValue(before.remarks, after.remarks)) {
-    for (const remark of before.remarks) {
-      steps.push({ command: "removeCycleRemark", cycle, remark });
-    }
-    for (const remark of after.remarks) {
-      steps.push({ command: "appendCycleRemark", cycle, remark });
-    }
+  const diverges = before.remarks.findIndex(
+    (remark, index) => !sameValue(remark, after.remarks[index]),
+  );
+  const kept = diverges === -1 ? before.remarks.length : diverges;
+  for (const remark of before.remarks.slice(kept).toReversed()) {
+    steps.push({ command: "removeCycleRemark", cycle, remark });
+  }
+  for (const remark of after.remarks.slice(kept)) {
+    steps.push({ command: "appendCycleRemark", cycle, remark });
   }
   if (before.finished !== after.finished) {
     steps.push({
@@ -126,7 +129,7 @@ function goalSteps(from: PlanTables, to: PlanTables): BacklogStep[] {
     ) {
       steps.push({ command: "setGoal", goal, title, description });
     }
-    if ((existing?.state ?? "needsAction") !== state) {
+    if ((existing?.state ?? NEW_GOAL_STATE) !== state) {
       steps.push({ command: "setState", goal, state });
     }
   }
@@ -226,7 +229,14 @@ export function transitionSteps(
   ];
 }
 
-function plansChange(command: PlanCommand): WorkspaceChange {
+export function planChange(
+  plan: string,
+  steps: readonly BacklogStep[],
+): WorkspaceChange {
+  return { scope: "plan", plan, command: stepsCommand(steps) };
+}
+
+export function plansChange(command: PlanCommand): WorkspaceChange {
   return { scope: "plans", command };
 }
 
@@ -271,15 +281,7 @@ export function inversePlanChanges(
         plansChange({ command: "createPlan", plan, name: before.name }),
         ...(before.timeZone === null ? [] : [timeZoneChange]),
         ...(before.accent === null ? [] : [accentChange]),
-        ...(contents.length === 0
-          ? []
-          : [
-              {
-                scope: "plan",
-                plan,
-                command: stepsCommand(contents),
-              } satisfies WorkspaceChange,
-            ]),
+        ...(contents.length === 0 ? [] : [planChange(plan, contents)]),
       ];
     })
     .exhaustive();

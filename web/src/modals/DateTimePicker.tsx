@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Temporal } from "temporal-polyfill";
 import type { TrackScale } from "../domain/scale.ts";
 import { type DateTime, instantMs } from "../domain/time.ts";
 import {
@@ -11,7 +12,6 @@ import {
   monthDays,
   readClock,
   sameDay,
-  shiftClock,
   type WallClock,
   wallClockAt,
   wallClockOf,
@@ -24,10 +24,9 @@ const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
 const MINUTE_STEP = 5;
 
 function monthName(month: number): string {
-  return dateText(
-    { year: 2000, month, day: 1, hour: 0, minute: 0 },
-    { month: "short" },
-  );
+  return dateText(Temporal.PlainDateTime.from({ year: 2000, month, day: 1 }), {
+    month: "short",
+  });
 }
 
 function padded(value: number): string {
@@ -238,12 +237,7 @@ export function DateTimePicker(props: {
               year: "numeric",
             })}
             onClick={() => {
-              choose({
-                ...requested,
-                year: day.year,
-                month: day.month,
-                day: day.day,
-              });
+              choose(day.withPlainTime(requested.toPlainTime()));
             }}
           >
             {padded(day.day)}
@@ -258,7 +252,7 @@ export function DateTimePicker(props: {
           limit={24}
           step={1}
           onChange={(hour) => {
-            choose({ ...requested, hour });
+            choose(requested.with({ hour }));
           }}
         />
         <span aria-hidden="true">:</span>
@@ -268,7 +262,7 @@ export function DateTimePicker(props: {
           limit={60}
           step={MINUTE_STEP}
           onChange={(minute) => {
-            choose({ ...requested, minute });
+            choose(requested.with({ minute }));
           }}
         />
       </fieldset>
@@ -339,7 +333,7 @@ export function DateTimePicker(props: {
 export function defaultDue(timeZone: string): DateTime {
   const today = wallClockAt(Date.now(), timeZone);
   return dateTimeOf(
-    { ...shiftClock(today, { days: 1 }), hour: 17, minute: 0 },
+    today.add({ days: 1 }).with({ hour: 17, minute: 0 }),
     timeZone,
     null,
   );

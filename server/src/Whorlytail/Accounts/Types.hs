@@ -7,6 +7,7 @@ module Whorlytail.Accounts.Types
     PlanId (..),
     PlanName (..),
     PlanSummary (..),
+    PlanStorage (..),
     RequestedZone (..),
     Password (..),
     PasswordRejection (..),
@@ -25,6 +26,9 @@ module Whorlytail.Accounts.Types
     SetAccountTimeZoneRejection (..),
     SetPlanTimeZoneRejection (..),
     ClearPlanTimeZoneRejection (..),
+    SetPlanAccentRejection (..),
+    ClearPlanAccentRejection (..),
+    DeletePlanRejection (..),
     DeleteAccountRejection (..),
     Email (..),
     emailText,
@@ -166,6 +170,21 @@ data SetPlanTimeZoneRejection
   deriving (Eq, Show)
 
 data ClearPlanTimeZoneRejection = ClearPlanTimeZoneUnknownPlan
+  deriving (Eq, Show)
+
+data SetPlanAccentRejection = PlanAccentUnknownPlan
+  deriving (Eq, Show)
+
+data ClearPlanAccentRejection = ClearPlanAccentUnknownPlan
+  deriving (Eq, Show)
+
+data DeletePlanRejection = DeletePlanUnknownPlan
+  deriving (Eq, Show)
+
+data PlanStorage = PlanStorage
+  { storedPlan :: PlanId,
+    storedGeneration :: Maybe Text
+  }
   deriving (Eq, Show)
 
 data DeleteAccountRejection = NoSuchAccount

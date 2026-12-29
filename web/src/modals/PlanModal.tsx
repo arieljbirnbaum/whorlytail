@@ -4,6 +4,7 @@ import {
   cyclesOn,
   type NamedTrack,
   namedTracks,
+  nextTrackScale,
   removeTrackSteps,
   scaleUnit,
 } from "../domain/cycleEditing.ts";
@@ -13,12 +14,12 @@ import type { PlanTables } from "../domain/planTables.ts";
 import { TRACK_SCALES } from "../domain/scale.ts";
 import { instantMs } from "../domain/time.ts";
 import type { PlanListing } from "../domain/types.ts";
+import { plansChange } from "../domain/undo.ts";
 import { dateText, wallClockOf } from "../domain/wallClock.ts";
 import { Icon } from "../Icon.tsx";
 import { Chevron, IconButton, MenuButton, SavedField } from "./controls.tsx";
 import { type Confirmation, ModalShell } from "./ModalShell.tsx";
 import { usePlanAccent, usePlanScope } from "./planScope.ts";
-import { plansChange } from "./WorkspaceEditor.tsx";
 
 const PREVIEW_COUNT = 3;
 
@@ -65,7 +66,7 @@ export function PlanModal(props: { readonly listing: PlanListing }) {
   const plan = listing.plan;
   const scope = usePlanScope(plan);
   const { editor, tables, latest, apply } = scope;
-  const accent = usePlanAccent(plan);
+  const accent = usePlanAccent(listing);
   const tracks = namedTracks(tables);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const cancel = useCallback(() => {
@@ -80,7 +81,7 @@ export function PlanModal(props: { readonly listing: PlanListing }) {
   return (
     <ModalShell
       label={listing.name}
-      kind="plan"
+      size="regular"
       confirmation={confirmation}
       onConfirmationCancel={cancel}
       onClose={editor.close}
@@ -278,8 +279,8 @@ export function PlanModal(props: { readonly listing: PlanListing }) {
           className="wt-inline-add"
           onClick={() => {
             const current = latest();
-            const track = trackIdIn(plan, crypto.randomUUID());
-            const scale = namedTracks(current).at(-1)?.scale ?? "week";
+            const track = trackIdIn(plan, editor.newId());
+            const scale = nextTrackScale(current);
             apply([
               { command: "addTrack", track, index: current.trackOrder.length },
               { command: "setTrackScale", track, scale },

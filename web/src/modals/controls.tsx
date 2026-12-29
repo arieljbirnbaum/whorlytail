@@ -1,5 +1,6 @@
 import {
   type ReactNode,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -8,6 +9,7 @@ import {
 } from "react";
 import type { IconName } from "../../../design/src/icons.ts";
 import { Icon } from "../Icon.tsx";
+import { useEscape } from "./useEscape.ts";
 
 export function IconButton(props: {
   readonly icon: IconName;
@@ -182,6 +184,11 @@ export function Popover(props: {
     };
   }, [anchor]);
 
+  useEscape(() => {
+    onClose();
+    anchor.focus();
+  });
+
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
       const { target } = event;
@@ -193,24 +200,9 @@ export function Popover(props: {
         onClose();
       }
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      const node = ref.current;
-      if (
-        event.key === "Escape" &&
-        node !== null &&
-        node.querySelector(".wt-popover") === null
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-        anchor.focus();
-      }
-    };
     document.addEventListener("pointerdown", onPointerDown, true);
-    window.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown, true);
-      window.removeEventListener("keydown", onKeyDown, true);
     };
   }, [anchor, onClose]);
 
@@ -230,16 +222,16 @@ export function Popover(props: {
 
 export function usePopover() {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const closeRef = useRef(() => {
+  const close = useCallback(() => {
     setAnchor(null);
-  });
+  }, []);
   return {
     anchor,
     isOpen: anchor !== null,
     toggle: (element: HTMLElement) => {
       setAnchor((current) => (current === null ? element : null));
     },
-    close: closeRef.current,
+    close,
   };
 }
 

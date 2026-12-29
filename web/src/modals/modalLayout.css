@@ -1,0 +1,66 @@
+.wt-modal :focus-visible,
+.wt-popover :focus-visible,
+.wt-confirm :focus-visible,
+.wt-history-button:focus-visible,
+.wt-undo-toast-action:focus-visible,
+.wt-plans-edit:focus-visible,
+.wt-plans-new:focus-visible,
+.wt-new-cycle:focus-visible,
+.wt-cycle-open:focus-visible,
+.wt-cycle-goal:focus-visible {
+  outline: 2px solid var(--wt-primary);
+  outline-offset: 1px;
+}
+
+@media (max-width: 767px) {
+  .wt-modal-layer {
+    padding: var(--wt-space-4) var(--wt-space-2) var(--wt-space-2);
+  }
+
+  .wt-modal-header {
+    padding-left: var(--wt-space-3);
+  }
+
+  .wt-modal-body {
+    padding: var(--wt-space-3);
+  }
+
+  .wt-pair,
+  .wt-interval {
+    grid-template-columns: 1fr;
+  }
+
+  .wt-goal-heading {
+    flex-wrap: wrap;
+  }
+
+  .wt-title-field {
+    flex-basis: 100%;
+  }
+
+  .wt-track-preview {
+    display: none;
+  }
+
+  .wt-modal-field,
+  .wt-outcome-field,
+  .wt-menu-search {
+    font-size: 16px;
+  }
+}
+
+@media (max-height: 500px) {
+  .wt-modal-layer {
+    padding: var(--wt-space-2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wt-modal,
+  .wt-modal-scrim,
+  .wt-popover,
+  .wt-confirm,
+  .wt-undo-toast {
+    animation: none;
+  }
+}

@@ -15,6 +15,7 @@ import type {
   CycleReview,
   DateTime,
   DependencyEdge,
+  GoalState,
   ParentEdge,
 } from "./types.ts";
 
@@ -53,6 +54,12 @@ type GraphRefusal = Extract<Rejection, { readonly dependencyCycle: unknown }>;
 export type Applied<Refusal> =
   | { readonly kind: "applied"; readonly tables: PlanTables }
   | { readonly kind: "rejected"; readonly rejection: Refusal };
+
+export const NEW_GOAL_STATE: GoalState = "needsAction";
+
+export function emptyReview(cycle: CycleId): CycleReview {
+  return { cycle, outcome: "", remarks: [], finished: false };
+}
 
 function applied(tables: PlanTables): Applied<never> {
   return { kind: "applied", tables };
@@ -155,7 +162,7 @@ function writeEdit(
           goal,
           title,
           description,
-          state: tables.goals[goal]?.state ?? "needsAction",
+          state: tables.goals[goal]?.state ?? NEW_GOAL_STATE,
         }),
       }),
     )
@@ -291,14 +298,7 @@ function reviewCycle(
   cycle: CycleId,
   update: (review: CycleReview) => CycleReview,
 ): PlanTables {
-  const review = update(
-    tables.cycleReviews[cycle] ?? {
-      cycle,
-      outcome: "",
-      remarks: [],
-      finished: false,
-    },
-  );
+  const review = update(tables.cycleReviews[cycle] ?? emptyReview(cycle));
   const isEmpty =
     review.outcome === "" && review.remarks.length === 0 && !review.finished;
   return {

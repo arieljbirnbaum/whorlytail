@@ -56,10 +56,14 @@ test("the top bar stays above and usable while a modal is open", async ({
   );
   expect(onTop).toBe(true);
   await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(page.locator(".wt-workspace")).toHaveAttribute("inert");
 
   const menu = await openPlansMenu(page);
   await menu.getByRole("button", { name: "Edit Garden" }).click();
   await expect(modal(page)).toHaveAttribute("aria-label", "Garden");
+  await expect(page.locator(".wt-workspace")).toHaveAttribute("inert");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".wt-workspace")).not.toHaveAttribute("inert");
 });
 
 test("modals close with Escape, the close button and the backdrop", async ({
@@ -265,7 +269,9 @@ test("the picker resolves repeated and skipped times", async ({ page }) => {
 
 test("a new cycle is created on its track", async ({ page }) => {
   await page.locator(`[data-new-cycle="${tracks.gardenWeek}"]`).click();
-  await expect(modal(page)).toHaveAttribute("data-kind", "cycle");
+  await expect(
+    modal(page).getByRole("region", { name: "Goals", exact: true }),
+  ).toBeVisible();
   await expect(button(page, "Track")).toContainText("Garden · Week");
   await closeModal(page);
   await expect(page.locator("[data-cycle-card]")).toHaveCount(10);

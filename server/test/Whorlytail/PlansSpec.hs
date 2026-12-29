@@ -4,16 +4,18 @@ module Whorlytail.PlansSpec (tests) where
 
 import Data.Map.Strict qualified as Map
 import Data.UUID.Types qualified as UUID
+import System.Directory (listDirectory)
+import System.FilePath ((</>))
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
-import Whorlytail.Accounts.Db (createPlan, listPlans, renamePlan)
+import Whorlytail.Accounts.Db (WorkingResult (..), commitWorkingCommand, createPlan, deletePlanOn, listPlans, listPlansAt, renamePlan)
 import Whorlytail.Accounts.Session (sessionAccount)
 import Whorlytail.Accounts.Types
 import Whorlytail.Backlog
 import Whorlytail.BacklogCommand (BacklogCommand (..))
 import Whorlytail.Plan (planBacklog)
 import Whorlytail.Tenant.BacklogStore (LoadedPlan (..), executeCommand, loadPlan)
-import Whorlytail.Tenant.Db (PlanDb, PlanOpenError (..), withPlanDb)
+import Whorlytail.Tenant.Db (PlanDb, PlanOpenError (..), removeDeletedPlans, withPlanDb)
 import Whorlytail.TestAccounts
 
 tests :: TestTree
@@ -24,7 +26,8 @@ tests =
       testCase "another tester cannot open a plan" foreignPlanCannotBeOpened,
       testCase "another tester cannot claim or rename a plan" foreignPlanCannotBeChanged,
       testCase "creating a plan again with the same name is accepted" createPlanIsRetryable,
-      testCase "plans are listed per tester" plansAreListedPerTester
+      testCase "plans are listed per tester" plansAreListedPerTester,
+      testCase "a plan created again under a deleted id starts empty" deletedPlanFilesAreNotReused
     ]
 
 goalA, goalB :: GoalId
@@ -80,3 +83,22 @@ plansAreListedPerTester = withTestServer $ \testServer -> do
   listPlans (testAccounts testServer) (sessionAccount bob) >>= (@?= [(third, PlanName "plan")]) . map summaryParts
   where
     summaryParts summary = (summaryId summary, summaryName summary)
+
+deletedPlanFilesAreNotReused :: IO ()
+deletedPlanFilesAreNotReused = withTestServer $ \testServer -> do
+  ada <- signUp testServer "ada"
+  let accounts = testAccounts testServer
+      owner@(AccountId accountId) = sessionAccount ada
+      files = listDirectory (testTenantsDir testServer </> show accountId)
+  plan <- newPlan testServer ada 1
+  kept <- newPlan testServer ada 2
+  _ <- openPlan testServer ada plan $ \planDb -> executeCommand planDb "a" 0 (SetGoal goalA (GoalPayload "a" ""))
+  openPlan testServer ada kept (const (pure ()))
+  (revision, _) <- listPlansAt accounts owner
+  deleted <- commitWorkingCommand accounts owner "delete" revision (\conn -> deletePlanOn conn owner plan)
+  deleted @?= WorkingDone (revision + 1)
+  createPlan accounts owner plan (PlanName "plan") >>= (@?= Right ())
+  openPlan testServer ada plan goalIds >>= (@?= [])
+  length <$> files >>= (@?= 3)
+  removeDeletedPlans accounts (testTenantsDir testServer) owner
+  length <$> files >>= (@?= 2)

@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   counted,
   cycleLabel,
+  cycleScale,
   durationMs,
   durationText,
   type IntervalEdit,
@@ -90,10 +91,10 @@ export function CycleModal(props: {
   const id = cycle.cycle;
   const scope = usePlanScope(plan);
   const { editor, tables, latest, apply } = scope;
-  const accent = usePlanAccent(plan);
+  const accent = usePlanAccent(listing);
   const [pulse, setPulse] = useState<Pulse | null>(null);
   const track = trackOf(tables, cycle.track);
-  const scale = track?.scale ?? "week";
+  const scale = cycleScale(tables, cycle);
   const label = cycleLabel(tables, cycle);
 
   const applyKeepingScales = (
@@ -166,7 +167,7 @@ export function CycleModal(props: {
   return (
     <ModalShell
       label={label}
-      kind="cycle"
+      size="regular"
       confirmation={null}
       onConfirmationCancel={editor.close}
       onClose={editor.close}
@@ -312,7 +313,7 @@ export function CycleModal(props: {
           <InlineCreate
             label="New goal"
             onCreate={(title) => {
-              const goal = goalIdIn(plan, crypto.randomUUID());
+              const goal = goalIdIn(plan, editor.newId());
               apply([
                 { command: "setGoal", goal, title, description: "" },
                 { command: "setSchedule", placement: { goal, cycle: id } },

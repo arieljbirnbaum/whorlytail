@@ -3,5 +3,5 @@ import { liveModalsPersist } from "../liveModals.ts";
 
 test("modal edits reach the server", async ({ page, baseURL }) => {
   test.slow();
-  await liveModalsPersist(page, baseURL ?? "", "/app/");
+  await liveModalsPersist(page, baseURL, "/app/");
 });

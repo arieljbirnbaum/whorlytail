@@ -505,3 +505,5 @@ server wire/RPC/persistence slice, not after alpha.
 `setPlanAccent` (`plan`, `accent`) stores one of the plan accent colours, and `clearPlanAccent`
 (`plan`) drops it. The plan listing reports it as `accent`, null when unchosen. `deletePlan`
 (`plan`) removes the plan and its contents, so a plan created again under the same id starts empty.
+Each creation of a plan gets its own database file, and files that no plan names are removed after
+a plan command commits.

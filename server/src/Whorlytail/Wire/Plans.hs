@@ -23,6 +23,7 @@ import Autodocodec
     HasCodec (..),
     HasObjectCodec (..),
     JSONCodec,
+    boundedEnumCodec,
     dimapCodec,
     mapToDecoder,
     maybeCodec,
@@ -48,9 +49,7 @@ newtype WirePlanAccent = WirePlanAccent PlanAccent
   deriving stock (Eq, Show)
 
 instance HasCodec WirePlanAccent where
-  codec = stringConstCodec (fmap named (minBound :| [succ minBound .. maxBound]))
-    where
-      named accent = (WirePlanAccent accent, renderPlanAccent accent)
+  codec = dimapCodec WirePlanAccent (\(WirePlanAccent accent) -> accent) (boundedEnumCodec renderPlanAccent)
 
 data WirePlanCommand
   = WireCreatePlan Text Text

@@ -1,6 +1,6 @@
 import type { Goal } from "../protocol/schema.generated.ts";
 import type { CycleId, PlanId, TrackId } from "./ids.ts";
-import type { PlanAccentId } from "./planAccent.ts";
+import type { PlanAccent } from "./planAccent.ts";
 import type { TrackScale } from "./scale.ts";
 
 export type {
@@ -26,7 +26,7 @@ export type GoalState = Goal["state"];
 
 export type PlanAccentAssignment = {
   readonly plan: PlanId;
-  readonly accent: PlanAccentId;
+  readonly accent: PlanAccent;
 };
 
 export type TrackLayout = {

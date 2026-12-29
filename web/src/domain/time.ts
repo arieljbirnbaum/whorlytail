@@ -101,3 +101,15 @@ export function instantMs(value: DateTime): number {
   resolvedInstants.set(value, resolved);
   return resolved;
 }
+
+export function offsetLabel(offsetNanoseconds: number): string {
+  const minutes = Math.round(Math.abs(offsetNanoseconds) / 60e9);
+  if (minutes === 0) {
+    return "UTC";
+  }
+  const sign = offsetNanoseconds < 0 ? "−" : "+";
+  const rest = minutes % 60;
+  return `UTC${sign}${Math.floor(minutes / 60)}${
+    rest === 0 ? "" : `:${String(rest).padStart(2, "0")}`
+  }`;
+}

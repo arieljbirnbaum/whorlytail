@@ -1,0 +1,70 @@
+.wt-confirm-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: calc(var(--wt-z-modal) + 1);
+  display: grid;
+  place-items: center;
+  padding: var(--wt-space-4);
+  background: var(--wt-ink-faint);
+}
+
+.wt-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wt-space-3);
+  width: min(380px, 100%);
+  padding: var(--wt-space-4);
+  border: 1px solid var(--wt-border-strong);
+  border-radius: var(--wt-radius-lg);
+  background: var(--wt-surface);
+  box-shadow: var(--wt-shadow-lg);
+  animation: wt-modal-rise var(--wt-dur-modal) var(--wt-ease-out);
+}
+
+.wt-confirm h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--wt-space-2);
+  margin: 0;
+  font-family: var(--wt-font-ui);
+  font-size: var(--wt-text-lg);
+  font-weight: 800;
+}
+
+.wt-confirm h2 svg {
+  flex: 0 0 auto;
+  color: var(--wt-danger);
+}
+
+.wt-confirm p {
+  margin: 0;
+  color: var(--wt-ink-muted);
+}
+
+.wt-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--wt-space-2);
+}
+
+.wt-confirm-cancel,
+.wt-confirm-delete {
+  min-height: 34px;
+  padding: 0 var(--wt-space-3);
+  border: 0;
+  border-radius: var(--wt-radius-sm);
+  font-size: var(--wt-text-sm);
+  font-weight: 800;
+}
+
+.wt-confirm-cancel {
+  background: var(--wt-surface-subtle);
+  color: var(--wt-ink);
+}
+
+.wt-confirm-delete {
+  background: var(--wt-danger);
+  color: var(--wt-primary-on-fill);
+}
+
+/* Toast and history */

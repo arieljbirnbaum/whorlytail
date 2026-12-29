@@ -6,6 +6,7 @@ import {
   fixedDateTime,
   instantMs,
   isKnownTimeZone,
+  offsetLabel,
   resolveZone,
   wallDateTime,
   zoneOf,
@@ -14,13 +15,7 @@ import {
 export const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;
 
-export type WallClock = {
-  readonly year: number;
-  readonly month: number;
-  readonly day: number;
-  readonly hour: number;
-  readonly minute: number;
-};
+export type WallClock = Temporal.PlainDateTime;
 
 export type ClockInstance = {
   readonly instantMs: number;
@@ -37,31 +32,18 @@ export type ClockReading =
       readonly later: ClockInstance;
     };
 
-export function browserZone(): string {
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return isKnownTimeZone(zone) ? zone : "UTC";
-}
-
 export function editingZone(preferred: string): string {
-  return isKnownTimeZone(preferred) ? preferred : browserZone();
+  return isKnownTimeZone(preferred)
+    ? preferred
+    : resolveZone(Temporal.Now.timeZoneId());
 }
 
 export function dateZone(value: DateTime): string {
   return editingZone(zoneOf(value));
 }
 
-function plainOf(clock: WallClock): Temporal.PlainDateTime {
-  return Temporal.PlainDateTime.from(clock);
-}
-
 function clockOf(value: Temporal.PlainDateTime): WallClock {
-  return {
-    year: value.year,
-    month: value.month,
-    day: value.day,
-    hour: value.hour,
-    minute: value.minute,
-  };
+  return value.round({ smallestUnit: "minute", roundingMode: "trunc" });
 }
 
 function zoned(atMs: number, timeZone: string): Temporal.ZonedDateTime {
@@ -76,13 +58,6 @@ export function wallClockAt(atMs: number, timeZone: string): WallClock {
 
 export function wallClockOf(value: DateTime): WallClock {
   return wallClockAt(instantMs(value), dateZone(value));
-}
-
-export function offsetLabel(offsetNanoseconds: number): string {
-  const minutes = Math.round(Math.abs(offsetNanoseconds) / 60e9);
-  const sign = offsetNanoseconds < 0 ? "−" : "+";
-  const rest = minutes % 60;
-  return `${sign}${String(Math.floor(minutes / 60))}${rest === 0 ? "" : `:${String(rest).padStart(2, "0")}`}`;
 }
 
 export function zoneNameAt(atMs: number, timeZone: string): string {
@@ -104,13 +79,12 @@ function instanceOf(value: Temporal.ZonedDateTime, timeZone: string) {
 
 export function readClock(clock: WallClock, timeZone: string): ClockReading {
   const zone = resolveZone(timeZone);
-  const plain = plainOf(clock);
-  const earlier = plain.toZonedDateTime(zone, { disambiguation: "earlier" });
-  const later = plain.toZonedDateTime(zone, { disambiguation: "later" });
+  const earlier = clock.toZonedDateTime(zone, { disambiguation: "earlier" });
+  const later = clock.toZonedDateTime(zone, { disambiguation: "later" });
   if (earlier.epochMilliseconds === later.epochMilliseconds) {
     return { kind: "single", instance: instanceOf(earlier, zone) };
   }
-  const isRepeated = earlier.toPlainDateTime().equals(plain);
+  const isRepeated = earlier.toPlainDateTime().equals(clock);
   return {
     kind: isRepeated ? "repeated" : "skipped",
     earlier: instanceOf(earlier, zone),
@@ -119,7 +93,7 @@ export function readClock(clock: WallClock, timeZone: string): ClockReading {
 }
 
 function localText(clock: WallClock): string {
-  return plainOf(clock).toString({ smallestUnit: "second" });
+  return clock.toString({ smallestUnit: "second" });
 }
 
 /** An unambiguous time stays a wall time; a chosen instance is fixed. */
@@ -145,31 +119,16 @@ export function dateTimeAt(atMs: number, timeZone: string): DateTime {
     : fixedDateTime(atMs, timeZone);
 }
 
-export function sameClock(left: WallClock, right: WallClock): boolean {
-  return plainOf(left).equals(plainOf(right));
-}
-
 export function sameDay(left: WallClock, right: WallClock): boolean {
-  return (
-    left.year === right.year &&
-    left.month === right.month &&
-    left.day === right.day
-  );
-}
-
-export function shiftClock(
-  clock: WallClock,
-  by: Temporal.DurationLike,
-): WallClock {
-  return clockOf(plainOf(clock).add(by));
+  return left.toPlainDate().equals(right.toPlainDate());
 }
 
 export function clockText(clock: WallClock): string {
-  return `${String(clock.hour).padStart(2, "0")}:${String(clock.minute).padStart(2, "0")}`;
+  return clock.toPlainTime().toString({ smallestUnit: "minute" });
 }
 
 export function dateText(clock: WallClock, format: Intl.DateTimeFormatOptions) {
-  return plainOf(clock).toLocaleString("en-GB", format);
+  return clock.toLocaleString("en-GB", format);
 }
 
 export function dateTimeText(value: DateTime): string {
@@ -215,7 +174,7 @@ export function scaleLength(scale: TrackScale): Temporal.DurationLike {
 }
 
 export function periodStart(clock: WallClock, scale: TrackScale): WallClock {
-  const date = plainOf(clock).toPlainDate();
+  const date = clock.toPlainDate();
   const start = match(scale)
     .with("day", () => date)
     .with("week", () => date.subtract({ days: date.dayOfWeek - 1 }))
@@ -237,15 +196,15 @@ export function clockShortcuts(
   now: WallClock,
   scale: TrackScale,
 ): readonly ClockShortcut[] {
-  const nextHour = shiftClock({ ...now, minute: 0 }, { hours: 1 });
+  const nextHour = now.with({ minute: 0 }).add({ hours: 1 });
   const today = periodStart(now, "day");
-  const tomorrow = shiftClock(today, { days: 1 });
-  const nextPeriod = shiftClock(periodStart(now, scale), scaleLength(scale));
+  const tomorrow = today.add({ days: 1 });
+  const nextPeriod = periodStart(now, scale).add(scaleLength(scale));
   return match(scale)
     .returnType<readonly ClockShortcut[]>()
     .with("day", () => [
       { label: "Next hour", clock: nextHour },
-      { label: "18:00", clock: { ...today, hour: 18 } },
+      { label: "18:00", clock: today.with({ hour: 18 }) },
       { label: "Tomorrow", clock: tomorrow },
     ])
     .with("week", () => [

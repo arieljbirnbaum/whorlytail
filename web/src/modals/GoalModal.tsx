@@ -1,8 +1,8 @@
 import {
   cycleLabel,
   cyclesOn,
+  dueScale,
   namedTracks,
-  trackOf,
 } from "../domain/cycleEditing.ts";
 import {
   type DependencyDirection,
@@ -172,7 +172,7 @@ export function GoalModal(props: {
   const id = goal.goal;
   const scope = usePlanScope(plan);
   const { editor, tables, latest, apply } = scope;
-  const accent = usePlanAccent(plan);
+  const accent = usePlanAccent(listing);
   const links = goalLinks(plan, tables, id);
   const duePicker = usePopover();
 
@@ -272,7 +272,7 @@ export function GoalModal(props: {
   return (
     <ModalShell
       label={goalTitle(goal)}
-      kind="goal"
+      size="wide"
       confirmation={null}
       onConfirmationCancel={editor.close}
       onClose={editor.close}
@@ -449,7 +449,7 @@ export function GoalModal(props: {
           <InlineCreate
             label="Add subgoal"
             onCreate={(title) => {
-              const child = goalIdIn(plan, crypto.randomUUID());
+              const child = goalIdIn(plan, editor.newId());
               apply([
                 { command: "setGoal", goal: child, title, description: "" },
                 { command: "setParent", child, parent: id },
@@ -515,11 +515,7 @@ export function GoalModal(props: {
             anchor={duePicker.anchor}
             value={due}
             fallback={defaultDue(editingZone(listing.effectiveTimeZone))}
-            scale={
-              cycle === undefined
-                ? "day"
-                : (trackOf(tables, cycle.track)?.scale ?? "day")
-            }
+            scale={dueScale(tables, cycle)}
             onChange={(value) =>
               apply([{ command: "setDue", goal: id, due: value }])
             }

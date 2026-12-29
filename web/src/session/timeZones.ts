@@ -1,23 +1,11 @@
 import { Temporal } from "temporal-polyfill";
-import { isKnownTimeZone } from "../domain/time.ts";
+import { isKnownTimeZone, offsetLabel } from "../domain/time.ts";
 
 /** Every zone this browser knows, with its own zone even if it is an alias. */
 export function availableTimeZones(ownZone: string): readonly string[] {
   return [...new Set([ownZone, "UTC", ...Intl.supportedValuesOf("timeZone")])]
     .filter(isKnownTimeZone)
     .toSorted((left, right) => left.localeCompare(right));
-}
-
-function offsetLabel(offsetNanoseconds: number): string {
-  const minutes = Math.round(Math.abs(offsetNanoseconds) / 60e9);
-  if (minutes === 0) {
-    return "UTC";
-  }
-  const sign = offsetNanoseconds < 0 ? "−" : "+";
-  const rest = minutes % 60;
-  return `UTC${sign}${Math.floor(minutes / 60)}${
-    rest === 0 ? "" : `:${String(rest).padStart(2, "0")}`
-  }`;
 }
 
 export function timeZoneLabel(timeZone: string, nowMs: number): string {

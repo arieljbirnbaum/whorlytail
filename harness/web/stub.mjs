@@ -445,8 +445,13 @@ function createPlan(username, fields, finish) {
   finish(200, { accepted: null, version: account.revision });
 }
 
-const PLAN_ACCENTS = ["teal", "emerald", "cobalt", "plum", "berry", "amber", "terracotta", "slate"];
-const TRACK_SCALES = ["day", "week", "month", "quarter", "year"];
+function wireEnum(name) {
+  const schema = JSON.parse(readFileSync(new URL(`../../wire/schema/${name}.json`, import.meta.url), "utf8"));
+  return schema.oneOf.map((option) => option.const);
+}
+
+const PLAN_ACCENTS = wireEnum("PlanAccent");
+const TRACK_SCALES = wireEnum("TrackScale");
 
 function changePlan(username, fields, finish) {
   const account = state.accounts.get(username);

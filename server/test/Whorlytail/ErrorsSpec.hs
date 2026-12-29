@@ -81,6 +81,9 @@ everyError =
     SetPlanTimeZoneRefused PlanTimeZoneInvalid,
     SetPlanTimeZoneRefused PlanTimeZoneUnknownPlan,
     ClearPlanTimeZoneRefused ClearPlanTimeZoneUnknownPlan,
+    SetPlanAccentRefused PlanAccentUnknownPlan,
+    ClearPlanAccentRefused ClearPlanAccentUnknownPlan,
+    DeletePlanRefused DeletePlanUnknownPlan,
     UnsupportedMediaType Nothing,
     PayloadTooLarge,
     PathNotFound "/x",
@@ -122,6 +125,9 @@ expectedStatus = \case
   SetPlanTimeZoneRefused PlanTimeZoneInvalid -> 400
   SetPlanTimeZoneRefused PlanTimeZoneUnknownPlan -> 404
   ClearPlanTimeZoneRefused ClearPlanTimeZoneUnknownPlan -> 404
+  SetPlanAccentRefused PlanAccentUnknownPlan -> 404
+  ClearPlanAccentRefused ClearPlanAccentUnknownPlan -> 404
+  DeletePlanRefused DeletePlanUnknownPlan -> 404
   UnsupportedMediaType _ -> 415
   PayloadTooLarge -> 413
   PathNotFound _ -> 404

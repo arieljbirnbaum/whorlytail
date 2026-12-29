@@ -12,7 +12,9 @@ export async function openGoal(page: Page, goal: string): Promise<Locator> {
   const row = page.locator(`.wt-tray [data-goal="${goal}"]`);
   await row.locator(".wt-goal-body").click();
   await page.getByRole("button", { name: "Goal details" }).click();
-  await expect(modal(page)).toHaveAttribute("data-kind", "goal");
+  await expect(
+    modal(page).getByRole("region", { name: "Subgoals", exact: true }),
+  ).toBeVisible();
   return modal(page);
 }
 
@@ -20,7 +22,9 @@ export async function openCycle(page: Page, cycle: string): Promise<Locator> {
   const card = page.locator(`[data-cycle-card="${cycle}"]`);
   await expect(card).toBeVisible();
   await card.locator(".wt-cycle-open").click();
-  await expect(modal(page)).toHaveAttribute("data-kind", "cycle");
+  await expect(
+    modal(page).getByRole("region", { name: "Goals", exact: true }),
+  ).toBeVisible();
   return modal(page);
 }
 
@@ -34,7 +38,9 @@ export async function openPlansMenu(page: Page): Promise<Locator> {
 export async function openPlan(page: Page, name: string): Promise<Locator> {
   const menu = await openPlansMenu(page);
   await menu.getByRole("button", { name: `Edit ${name}`, exact: true }).click();
-  await expect(modal(page)).toHaveAttribute("data-kind", "plan");
+  await expect(
+    modal(page).getByRole("region", { name: "Tracks", exact: true }),
+  ).toBeVisible();
   return modal(page);
 }
 

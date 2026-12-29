@@ -10,8 +10,7 @@ module Whorlytail.Api.Plans
     SomePlanQuery (..),
     parsePlanCommand,
     parsePlanQuery,
-    runPlanCommand,
-    runPlanOn,
+    commitPlanCommand,
     runPlanQuery,
     encodePlanCommandResult,
     planListings,
@@ -23,20 +22,19 @@ import Control.Monad.Trans.Except (except)
 import Data.Aeson (Object, Value (..))
 import Data.Aeson.Types (Parser)
 import Data.Int (Int64)
+import Data.Text (Text)
 import Database.SQLite.Simple (Connection)
 import Whorlytail.Accounts.Db
   ( AccountsDb,
+    WorkingResult (..),
     WriteEffect (..),
-    createPlan,
-    deletePlan,
-    deletePlanOn,
-    setPlanAccent,
-    setPlanAccentOn,
+    clearPlanAccentOn,
+    commitWorkingCommand,
     createPlanOn,
+    deletePlanOn,
     listPlansAt,
-    renamePlan,
     renamePlanOn,
-    setPlanTimeZone,
+    setPlanAccentOn,
     setPlanTimeZoneOn,
   )
 import Whorlytail.Accounts.Session (Session, sessionAccount, sessionTimeZone)
@@ -44,7 +42,10 @@ import Whorlytail.Accounts.Types
 import Whorlytail.Api.Conditional (workingDataFields)
 import Whorlytail.Api.Errors (ApiError (..))
 import Whorlytail.Api.RejectionName
-  ( clearPlanTimeZoneRejectionName,
+  ( clearPlanAccentRejectionName,
+    clearPlanTimeZoneRejectionName,
+    deletePlanRejectionName,
+    setPlanAccentRejectionName,
     createPlanRejectionName,
     renamePlanRejectionName,
     setPlanTimeZoneRejectionName,
@@ -52,6 +53,7 @@ import Whorlytail.Api.RejectionName
 import Whorlytail.Api.Uri (UriContext, UriRejection, parsePlanUri, renderPlanUri)
 import Whorlytail.Json (IdParser, encodeAccepted, encodeOutcome)
 import Whorlytail.PlanAccent (PlanAccent)
+import Whorlytail.Tenant.Db (removeDeletedPlans)
 import Whorlytail.Time.Zone (ZoneName, effectiveZone, parseZoneName, renderZoneName)
 import Whorlytail.Wire.Plans
   ( WirePlanAccent (..),
@@ -68,9 +70,9 @@ data PlanCommand r where
   RenamePlan :: PlanId -> PlanName -> PlanCommand (Either RenamePlanRejection ())
   SetPlanTimeZone :: PlanId -> RequestedZone -> PlanCommand (Either SetPlanTimeZoneRejection ())
   ClearPlanTimeZone :: PlanId -> PlanCommand (Either ClearPlanTimeZoneRejection ())
-  SetPlanAccent :: PlanId -> PlanAccent -> PlanCommand (Either RenamePlanRejection ())
-  ClearPlanAccent :: PlanId -> PlanCommand (Either RenamePlanRejection ())
-  DeletePlan :: PlanId -> PlanCommand (Either RenamePlanRejection ())
+  SetPlanAccent :: PlanId -> PlanAccent -> PlanCommand (Either SetPlanAccentRejection ())
+  ClearPlanAccent :: PlanId -> PlanCommand (Either ClearPlanAccentRejection ())
+  DeletePlan :: PlanId -> PlanCommand (Either DeletePlanRejection ())
 
 data SomePlanCommand where
   SomePlanCommand :: PlanCommand r -> SomePlanCommand
@@ -122,21 +124,13 @@ parsePlanQuery fields = fromWireQuery <$> parseWirePlanQuery ["version"] fields
 fromWireQuery :: WirePlanQuery -> SomePlanQuery
 fromWireQuery WireListPlans = SomePlanQuery ListPlans
 
-runPlanCommand :: AccountsDb -> Session -> PlanCommand r -> IO r
-runPlanCommand db session command = case command of
-  CreatePlan plan name -> createPlan db (sessionAccount session) plan name
-  RenamePlan plan name -> renamePlan db (sessionAccount session) plan name
-  SetPlanTimeZone plan (RequestedZone requested) -> case parseZoneName requested of
-    Left _ -> pure (Left PlanTimeZoneInvalid)
-    Right zone -> do
-      found <- setPlanTimeZone db (sessionAccount session) plan (Just zone)
-      pure (if found then Right () else Left PlanTimeZoneUnknownPlan)
-  ClearPlanTimeZone plan -> do
-    found <- setPlanTimeZone db (sessionAccount session) plan Nothing
-    pure (if found then Right () else Left ClearPlanTimeZoneUnknownPlan)
-  SetPlanAccent plan accent -> setPlanAccent db (sessionAccount session) plan (Just accent)
-  ClearPlanAccent plan -> setPlanAccent db (sessionAccount session) plan Nothing
-  DeletePlan plan -> deletePlan db (sessionAccount session) plan
+commitPlanCommand :: AccountsDb -> FilePath -> AccountId -> Text -> Int64 -> PlanCommand r -> IO (WorkingResult ApiError)
+commitPlanCommand db tenantsDir account key expected command = do
+  committed <- commitWorkingCommand db account key expected (\conn -> runPlanOn conn account command)
+  case committed of
+    WorkingDone _ -> removeDeletedPlans db tenantsDir account
+    _ -> pure ()
+  pure committed
 
 -- Runs inside the account transaction that checks the key and the revision.
 runPlanOn :: Connection -> AccountId -> PlanCommand r -> IO (Either ApiError WriteEffect)
@@ -151,9 +145,9 @@ runPlanOn conn account command = case command of
   ClearPlanTimeZone plan -> do
     found <- setPlanTimeZoneOn conn account plan Nothing
     pure (if found then Right WriteChanged else Left (ClearPlanTimeZoneRefused ClearPlanTimeZoneUnknownPlan))
-  SetPlanAccent plan accent -> mapWrite RenamePlanRefused <$> setPlanAccentOn conn account plan (Just accent)
-  ClearPlanAccent plan -> mapWrite RenamePlanRefused <$> setPlanAccentOn conn account plan Nothing
-  DeletePlan plan -> mapWrite RenamePlanRefused <$> deletePlanOn conn account plan
+  SetPlanAccent plan accent -> mapWrite SetPlanAccentRefused <$> setPlanAccentOn conn account plan accent
+  ClearPlanAccent plan -> mapWrite ClearPlanAccentRefused <$> clearPlanAccentOn conn account plan
+  DeletePlan plan -> mapWrite DeletePlanRefused <$> deletePlanOn conn account plan
 
 mapWrite :: (rejection -> ApiError) -> Either rejection WriteEffect -> Either ApiError WriteEffect
 mapWrite tag = either (Left . tag) Right
@@ -172,9 +166,9 @@ encodePlanCommandResult command = case command of
   RenamePlan {} -> encodeOutcome (encodeRejectionName . renamePlanRejectionName) encodeAccepted
   SetPlanTimeZone {} -> encodeOutcome (encodeRejectionName . setPlanTimeZoneRejectionName) encodeAccepted
   ClearPlanTimeZone {} -> encodeOutcome (encodeRejectionName . clearPlanTimeZoneRejectionName) encodeAccepted
-  SetPlanAccent {} -> encodeOutcome (encodeRejectionName . renamePlanRejectionName) encodeAccepted
-  ClearPlanAccent {} -> encodeOutcome (encodeRejectionName . renamePlanRejectionName) encodeAccepted
-  DeletePlan {} -> encodeOutcome (encodeRejectionName . renamePlanRejectionName) encodeAccepted
+  SetPlanAccent {} -> encodeOutcome (encodeRejectionName . setPlanAccentRejectionName) encodeAccepted
+  ClearPlanAccent {} -> encodeOutcome (encodeRejectionName . clearPlanAccentRejectionName) encodeAccepted
+  DeletePlan {} -> encodeOutcome (encodeRejectionName . deletePlanRejectionName) encodeAccepted
 
 planListings :: UriContext -> PlanQuery r -> r -> [WirePlanListing]
 planListings context query = case query of

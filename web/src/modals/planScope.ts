@@ -1,24 +1,17 @@
 import { useState } from "react";
 import { applyBacklogCommand } from "../domain/applyBacklogCommand.ts";
 import type { PlanId } from "../domain/ids.ts";
-import type { PlanAccentId } from "../domain/planAccent.ts";
+import type { PlanAccent } from "../domain/planAccent.ts";
 import type { PlanTables } from "../domain/planTables.ts";
-import type { BacklogStep } from "../domain/types.ts";
+import type { BacklogStep, PlanListing } from "../domain/types.ts";
+import { planChange } from "../domain/undo.ts";
+import { planAccentOf } from "../domain/workspace.ts";
 import { rejectionReason } from "../replica/describe.ts";
-import { useAppSelector } from "../store/hooks.ts";
-import { planAccentSelectors } from "../store/planAccentsSlice.ts";
-import {
-  planChange,
-  tablesOf,
-  useWorkspaceEditor,
-} from "./WorkspaceEditor.tsx";
+import { tablesOf } from "../replica/optimistic.ts";
+import { useWorkspaceEditor } from "./WorkspaceEditor.tsx";
 
-export function usePlanAccent(plan: PlanId): PlanAccentId {
-  return useAppSelector(
-    (state) =>
-      planAccentSelectors.selectById(state.planAccents, plan)?.accent ??
-      "slate",
-  );
+export function usePlanAccent(listing: PlanListing): PlanAccent {
+  return planAccentOf(useWorkspaceEditor().contents.plans, listing);
 }
 
 export function usePlanScope(plan: PlanId) {

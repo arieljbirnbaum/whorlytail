@@ -125,6 +125,9 @@ data ApiError
   | SetAccountTimeZoneRefused SetAccountTimeZoneRejection
   | SetPlanTimeZoneRefused SetPlanTimeZoneRejection
   | ClearPlanTimeZoneRefused ClearPlanTimeZoneRejection
+  | SetPlanAccentRefused SetPlanAccentRejection
+  | ClearPlanAccentRefused ClearPlanAccentRejection
+  | DeletePlanRefused DeletePlanRejection
   | BacklogRefused Value
   | -- The client's version is not the current one. The number is the current version.
     VersionMismatch Int64
@@ -168,6 +171,9 @@ httpStatus err = case err of
   SetPlanTimeZoneRefused PlanTimeZoneInvalid -> badRequest400
   SetPlanTimeZoneRefused PlanTimeZoneUnknownPlan -> notFound404
   ClearPlanTimeZoneRefused ClearPlanTimeZoneUnknownPlan -> notFound404
+  SetPlanAccentRefused PlanAccentUnknownPlan -> notFound404
+  ClearPlanAccentRefused ClearPlanAccentUnknownPlan -> notFound404
+  DeletePlanRefused DeletePlanUnknownPlan -> notFound404
   UnsupportedMediaType _ -> unsupportedMediaType415
   PayloadTooLarge -> requestEntityTooLarge413
   PathNotFound _ -> notFound404
@@ -229,6 +235,9 @@ responseBody err = case err of
   SetAccountTimeZoneRefused rejection -> rejected (setAccountTimeZoneRejectionName rejection)
   SetPlanTimeZoneRefused rejection -> rejected (setPlanTimeZoneRejectionName rejection)
   ClearPlanTimeZoneRefused rejection -> rejected (clearPlanTimeZoneRejectionName rejection)
+  SetPlanAccentRefused rejection -> rejected (setPlanAccentRejectionName rejection)
+  ClearPlanAccentRefused rejection -> rejected (clearPlanAccentRejectionName rejection)
+  DeletePlanRefused rejection -> rejected (deletePlanRejectionName rejection)
   LogInRefused rejection -> rejected (logInRejectionName rejection)
   CreatePlanRefused rejection -> rejected (createPlanRejectionName rejection)
   RenamePlanRefused rejection -> rejected (renamePlanRejectionName rejection)

@@ -1,15 +1,13 @@
 import { useEffect } from "react";
 import { match } from "ts-pattern";
 import { Icon } from "../Icon.tsx";
+import { tablesOf } from "../replica/optimistic.ts";
+import type { Deletion } from "../sync/editHistory.ts";
 import { CycleModal } from "./CycleModal.tsx";
 import { GoalModal } from "./GoalModal.tsx";
 import "./modals.css";
 import { PlanModal } from "./PlanModal.tsx";
-import {
-  type Deletion,
-  tablesOf,
-  useWorkspaceEditor,
-} from "./WorkspaceEditor.tsx";
+import { useWorkspaceEditor } from "./WorkspaceEditor.tsx";
 
 const DELETION_VISIBLE_MS = 8_000;
 

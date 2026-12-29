@@ -1,19 +1,14 @@
 import { type CSSProperties, useId, useRef, useState } from "react";
 import { match } from "ts-pattern";
-import { trackIdIn } from "../domain/ids.ts";
 import {
-  type PlanAccentId,
+  type PlanAccent,
   planAccentInkVar,
   planAccentOnFillVar,
   planAccentSolidVar,
   planAccentWash,
 } from "../domain/planAccent.ts";
 import { Icon } from "../Icon.tsx";
-import {
-  planChange,
-  plansChange,
-  useWorkspaceEditor,
-} from "../modals/WorkspaceEditor.tsx";
+import { useWorkspaceEditor } from "../modals/WorkspaceEditor.tsx";
 import {
   useBeaconPreferences,
   usePlanPreferences,
@@ -34,7 +29,7 @@ const STATES: readonly {
 ];
 
 function activeStyle(
-  accent: PlanAccentId,
+  accent: PlanAccent,
   visibility: PlanVisibility,
 ): CSSProperties {
   return match(visibility)
@@ -59,22 +54,15 @@ export function PlansMenu() {
     menuRef.current?.hidePopover();
     editor.open({ kind: "plan", plan });
   };
+  const [refusal, setRefusal] = useState<string | null>(null);
   const createPlan = () => {
-    const plan = editor.newPlanId();
-    if (plan === null) {
+    const created = editor.createPlan();
+    if (created.kind === "refused") {
+      setRefusal(created.reason);
       return;
     }
-    const track = trackIdIn(plan, crypto.randomUUID());
-    const refused = editor.edit([
-      plansChange({ command: "createPlan", plan, name: "New plan" }),
-      planChange(plan, [
-        { command: "addTrack", track, index: 0 },
-        { command: "setTrackScale", track, scale: "week" },
-      ]),
-    ]);
-    if (refused === null) {
-      openPlan(plan);
-    }
+    setRefusal(null);
+    openPlan(created.plan);
   };
   const [isOpen, setIsOpen] = useState(false);
   const plans = useAppSelector((state) => planSelectors.selectAll(state.plans));
@@ -186,6 +174,11 @@ export function PlansMenu() {
           <Icon name="plus" sizePx={12} />
           New plan
         </button>
+        {refusal === null ? null : (
+          <p className="wt-refusal" role="alert">
+            {refusal}
+          </p>
+        )}
       </div>
     </>
   );

@@ -1,6 +1,13 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Icon } from "../Icon.tsx";
 import { IconButton } from "./controls.tsx";
+import { useEscape } from "./useEscape.ts";
 
 export type DeleteAction =
   | {
@@ -27,26 +34,23 @@ export function ConfirmDialog(props: {
 }) {
   const { confirmation, onCancel } = props;
   const cancelRef = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
+  const scrimRef = useRef<HTMLDivElement | null>(null);
+  useEscape(onCancel);
+  useLayoutEffect(() => {
     const previous = document.activeElement;
+    const behind = scrimRef.current?.parentElement?.querySelector(".wt-modal");
+    behind?.setAttribute("inert", "");
     cancelRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
     return () => {
-      window.removeEventListener("keydown", onKeyDown, true);
+      behind?.removeAttribute("inert");
       if (previous instanceof HTMLElement && previous.isConnected) {
         previous.focus();
       }
     };
-  }, [onCancel]);
+  }, []);
   return (
     <div
+      ref={scrimRef}
       className="wt-confirm-scrim"
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) {
@@ -89,7 +93,7 @@ export function ConfirmDialog(props: {
 
 export function ModalShell(props: {
   readonly label: string;
-  readonly kind: "goal" | "cycle" | "plan";
+  readonly size: "regular" | "wide";
   readonly header: ReactNode;
   readonly deletion: DeleteAction;
   readonly confirmation: Confirmation | null;
@@ -100,44 +104,32 @@ export function ModalShell(props: {
   const { onClose, deletion } = props;
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [isConfirming, setIsConfirming] = useState(false);
-  const cancelRef = useRef(() => {
+  const stopConfirming = useCallback(() => {
     setIsConfirming(false);
-  });
+  }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = document.activeElement;
     const panel = panelRef.current;
+    const behind = document.querySelector(".wt-workspace");
+    behind?.setAttribute("inert", "");
     if (panel !== null && !panel.contains(document.activeElement)) {
       panel.focus({ preventScroll: true });
     }
     return () => {
+      behind?.removeAttribute("inert");
       if (previous instanceof HTMLElement && previous.isConnected) {
         previous.focus({ preventScroll: true });
       }
     };
   }, []);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key !== "Escape" ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        document.querySelector("dialog[open], :popover-open") !== null
-      ) {
-        return;
-      }
-      event.preventDefault();
-      if (document.activeElement instanceof HTMLElement) {
-        document.activeElement.blur();
-      }
-      onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [onClose]);
+  useEscape(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    onClose();
+  });
 
   const confirmation =
     props.confirmation ??
@@ -156,7 +148,7 @@ export function ModalShell(props: {
       <div
         ref={panelRef}
         className="wt-modal"
-        data-kind={props.kind}
+        data-size={props.size}
         role="dialog"
         aria-label={props.label}
         tabIndex={-1}
@@ -198,7 +190,7 @@ export function ModalShell(props: {
           confirmation={confirmation}
           onCancel={
             props.confirmation === null
-              ? cancelRef.current
+              ? stopConfirming
               : props.onConfirmationCancel
           }
         />

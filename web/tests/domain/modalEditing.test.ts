@@ -1,3 +1,4 @@
+import { Temporal } from "temporal-polyfill";
 import { describe, expect, it } from "vitest";
 import { applyBacklogCommand } from "../../src/domain/applyBacklogCommand.ts";
 import {
@@ -64,7 +65,7 @@ function clock(
   hour: number,
   minute: number,
 ) {
-  return { year, month, day, hour, minute };
+  return Temporal.PlainDateTime.from({ year, month, day, hour, minute });
 }
 
 describe("wall clock", () => {
@@ -83,8 +84,8 @@ describe("wall clock", () => {
       throw new Error(reading.kind);
     }
     expect(reading.later.instantMs - reading.earlier.instantMs).toBe(HOUR_MS);
-    expect(reading.earlier.offset).toBe("+2");
-    expect(reading.later.offset).toBe("+1");
+    expect(reading.earlier.offset).toBe("UTC+2");
+    expect(reading.later.offset).toBe("UTC+1");
     expect(dateTimeOf(time, SEED_TIME_ZONE, "later")).toEqual({
       fixed: { instant: "2026-10-25T01:30:00.000Z", timeZone: SEED_TIME_ZONE },
     });
@@ -103,19 +104,19 @@ describe("wall clock", () => {
 
   it("lays out a month from Monday", () => {
     const days = monthDays(2026, 10);
-    expect(days[0]).toMatchObject({ month: 9, day: 28 });
+    expect(days[0]?.toPlainDate().toString()).toBe("2026-09-28");
     expect(days.length % 7).toBe(0);
   });
 
   it("gives shortcuts for each scale", () => {
     const now = clock(2026, 12, 29, 13, 10);
-    expect(periodStart(now, "week")).toEqual(clock(2026, 12, 28, 0, 0));
-    expect(periodStart(now, "quarter")).toEqual(clock(2026, 10, 1, 0, 0));
-    expect(clockShortcuts(now, "day")[0]?.clock).toEqual(
-      clock(2026, 12, 29, 14, 0),
+    expect(periodStart(now, "week").toString()).toBe("2026-12-28T00:00:00");
+    expect(periodStart(now, "quarter").toString()).toBe("2026-10-01T00:00:00");
+    expect(clockShortcuts(now, "day")[0]?.clock.toString()).toBe(
+      "2026-12-29T14:00:00",
     );
-    expect(clockShortcuts(now, "month")[1]?.clock).toEqual(
-      clock(2027, 1, 1, 0, 0),
+    expect(clockShortcuts(now, "month")[1]?.clock.toString()).toBe(
+      "2027-01-01T00:00:00",
     );
   });
 });

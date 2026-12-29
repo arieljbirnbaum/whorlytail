@@ -40,6 +40,8 @@ export function scaleLabel(scale: TrackScale): string {
 
 export const TRACK_SCALES: readonly TrackScale[] = TrackScale.options;
 
+export const NEW_TRACK_SCALE: TrackScale = "week";
+
 /** Nearest by ratio, so a 10-day cycle is a week and not a month. */
 export function scaleOfDuration(durationMs: number): TrackScale {
   const distance = (scale: TrackScale): number =>

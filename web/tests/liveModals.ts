@@ -127,9 +127,12 @@ async function seed(page: Page, origin: string): Promise<void> {
 
 export async function liveModalsPersist(
   page: Page,
-  origin: string,
+  origin: string | undefined,
   path: string,
 ): Promise<void> {
+  if (origin === undefined) {
+    throw new Error("The project sets no baseURL");
+  }
   await seed(page, origin);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(path);
@@ -248,7 +251,9 @@ export async function liveModalsPersist(
     .toBe(1);
 
   await page.locator(`[data-new-cycle="${DAY}"]`).click();
-  await expect(modal(page)).toHaveAttribute("data-kind", "cycle");
+  await expect(
+    modal(page).getByRole("region", { name: "Goals", exact: true }),
+  ).toBeVisible();
   await expect
     .poll(
       async () =>

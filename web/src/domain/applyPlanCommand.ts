@@ -84,3 +84,13 @@ export function applyPlanCommand(
     )
     .exhaustive();
 }
+
+/** A plan's contents go with its listing. */
+export function listedContents<T>(
+  plans: Rows<PlanListing>,
+  contents: Rows<T>,
+): Rows<T> {
+  return Object.keys(contents)
+    .filter((plan) => plans[plan] === undefined)
+    .reduce((kept, plan) => withoutRow(kept, plan), contents);
+}

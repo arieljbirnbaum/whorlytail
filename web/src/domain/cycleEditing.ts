@@ -1,7 +1,12 @@
 import { match } from "ts-pattern";
 import type { TrackId } from "./ids.ts";
 import type { PlacedCycle, PlanTables } from "./planTables.ts";
-import { DAY_MS, type TrackScale } from "./scale.ts";
+import {
+  DAY_MS,
+  NEW_TRACK_SCALE,
+  scaleOfDuration,
+  type TrackScale,
+} from "./scale.ts";
 import { type DateTime, instantMs } from "./time.ts";
 import type { BacklogStep, CycleInterval } from "./types.ts";
 import {
@@ -13,7 +18,6 @@ import {
   MINUTE_MS,
   periodStart,
   scaleLength,
-  shiftClock,
   wallClockAt,
   wallClockOf,
 } from "./wallClock.ts";
@@ -158,7 +162,7 @@ export function freeInterval(
   const taken = cyclesOn(tables, track).map(({ interval }) => interval);
   const period = periodStart(wallClockAt(aroundMs, timeZone), scale);
   let start = dateTimeOf(period, timeZone, null);
-  let end = dateTimeOf(shiftClock(period, scaleLength(scale)), timeZone, null);
+  let end = dateTimeOf(period.add(scaleLength(scale)), timeZone, null);
   for (;;) {
     const candidate = { startTime: start, endTime: end };
     const blocker = taken.find((interval) => overlaps(candidate, interval));
@@ -167,7 +171,7 @@ export function freeInterval(
     }
     start = dateTimeAt(instantMs(blocker.endTime), timeZone);
     end = dateTimeOf(
-      shiftClock(wallClockOf(start), scaleLength(scale)),
+      wallClockOf(start).add(scaleLength(scale)),
       timeZone,
       null,
     );
@@ -209,6 +213,27 @@ export function namedTracks(tables: PlanTables): readonly NamedTrack[] {
 
 export function trackOf(tables: PlanTables, track: TrackId): NamedTrack | null {
   return namedTracks(tables).find((entry) => entry.track === track) ?? null;
+}
+
+export function cycleScale(tables: PlanTables, cycle: PlacedCycle): TrackScale {
+  return (
+    trackOf(tables, cycle.track)?.scale ??
+    scaleOfDuration(
+      instantMs(cycle.interval.endTime) - instantMs(cycle.interval.startTime),
+    )
+  );
+}
+
+export function dueScale(
+  tables: PlanTables,
+  cycle: PlacedCycle | undefined,
+): TrackScale {
+  return cycle === undefined ? "day" : cycleScale(tables, cycle);
+}
+
+/** A new track takes the scale of the last one. */
+export function nextTrackScale(tables: PlanTables): TrackScale {
+  return scaledTracks(tables).at(-1)?.scale ?? NEW_TRACK_SCALE;
 }
 
 export function rangeText(interval: CycleInterval): string {

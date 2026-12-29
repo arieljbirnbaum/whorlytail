@@ -5,26 +5,26 @@ module Whorlytail.Tenant.Db
     PlanOpenError (..),
     planConnection,
     withPlanDb,
+    removeDeletedPlans,
     AccountDeletion (..),
     deleteAccount,
     deletedAccountDir,
-    commitPlanDeletion,
   )
 where
 
 import Control.Exception (IOException, onException, try)
-import Control.Monad (forM, forM_, void)
-import Data.Int (Int64)
-import Data.Text (Text)
+import Control.Monad (forM_, void)
 import Data.IORef (newIORef, readIORef, writeIORef)
+import Data.List (isSuffixOf, stripPrefix)
+import Data.Text qualified as Text
 import Data.UUID.Types qualified as UUID
 import Database.SQLite.Simple (Connection, withConnection)
-import System.Directory (createDirectoryIfMissing, doesFileExist, removeFile, renameFile)
+import System.Directory (createDirectoryIfMissing, listDirectory, removeFile)
 import System.FilePath ((<.>), (</>))
-import Whorlytail.Accounts.Db (AccountsDb, WorkingResult (..), WriteEffect, commitWorkingCommand, planIsOwnedBy)
+import Whorlytail.Accounts.Db (AccountsDb, planStorage, planStorages)
 import Whorlytail.Accounts.Db qualified as Accounts
 import Whorlytail.Accounts.Session (Session, sessionAccount)
-import Whorlytail.Accounts.Types (AccountId (..), DeleteAccountRejection, PlanId (..), RowsDeleted, Username)
+import Whorlytail.Accounts.Types (AccountId (..), DeleteAccountRejection, PlanId (..), PlanStorage (..), RowsDeleted, Username)
 import Whorlytail.Sqlite (prepareConnection)
 import Whorlytail.Tenant.Erasure (TenantDataOutcome, eraseSetAside, nothingSetAside, restoreDirectory, setDirectoryAside)
 import Whorlytail.Tenant.Migrations (MigrationError, migrate)
@@ -40,59 +40,46 @@ data PlanOpenError
 withPlanDb :: AccountsDb -> FilePath -> Session -> PlanId -> (PlanDb -> IO a) -> IO (Either PlanOpenError a)
 withPlanDb accounts tenantsDir session planId action = do
   let owner = sessionAccount session
-  owned <- planIsOwnedBy accounts owner planId
-  if not owned
-    then pure (Left (PlanNotFound planId))
-    else do
+  storage <- planStorage accounts owner planId
+  case storage of
+    Nothing -> pure (Left (PlanNotFound planId))
+    Just found -> do
       createDirectoryIfMissing False (accountDir tenantsDir owner)
-      withConnection (planPath tenantsDir owner planId) $ \conn -> do
+      withConnection (accountDir tenantsDir owner </> planFile found) $ \conn -> do
         prepareConnection conn
         migrated <- migrate conn
         case migrated of
           Left err -> pure (Left (PlanMigrationFailed err))
           Right () -> Right <$> action (PlanDb conn)
 
--- The plan's database files move aside inside the transaction that deletes its row,
--- so a plan created again under the same id starts empty.
-commitPlanDeletion ::
-  AccountsDb ->
-  FilePath ->
-  AccountId ->
-  PlanId ->
-  Text ->
-  Int64 ->
-  (Connection -> IO (Either rejection WriteEffect)) ->
-  IO (WorkingResult rejection)
-commitPlanDeletion accounts tenantsDir owner planId key expected mutate = do
-  setAside <- newIORef []
-  let path = planPath tenantsDir owner planId
-      files = [path, path <> "-wal", path <> "-shm"]
-      aside file = file <> ".deleted"
-      restore = readIORef setAside >>= mapM_ (\file -> renameFile (aside file) file)
-      inTransaction conn = do
-        result <- mutate conn
-        case result of
-          Left _ -> pure ()
-          Right _ -> do
-            present <- forM files $ \file -> (,) file <$> doesFileExist file
-            forM_ [file | (file, True) <- present] $ \file -> do
-              renameFile file (aside file)
-              moved <- readIORef setAside
-              writeIORef setAside (file : moved)
-        pure result
-  committed <- commitWorkingCommand accounts owner key expected inTransaction `onException` restore
-  case committed of
-    WorkingDone _ -> do
-      moved <- readIORef setAside
-      forM_ moved $ \file -> void (try @IOException (removeFile (aside file)))
-    _ -> restore
-  pure committed
+-- Removes the database files that no plan of the account names. The files are listed before the plans
+-- are read, so a plan created meanwhile keeps its file.
+removeDeletedPlans :: AccountsDb -> FilePath -> AccountId -> IO ()
+removeDeletedPlans accounts tenantsDir owner = do
+  let dir = accountDir tenantsDir owner
+  listed <- try @IOException (listDirectory dir)
+  let files = either (const []) id listed
+  live <- map planFile <$> planStorages accounts owner
+  forM_ [file | file <- files, isOrphan live file] $ \file ->
+    void (try @IOException (removeFile (dir </> file)))
+  where
+    isOrphan live file = case databaseOf file of
+      Just database -> database `notElem` live
+      Nothing -> False
+    databaseOf file = case [database | suffix <- ["-wal", "-shm", "-journal", ""], Just database <- [withoutSuffix suffix file], ".sqlite" `isSuffixOf` database] of
+      database : _ -> Just database
+      [] -> Nothing
+    withoutSuffix suffix file = reverse <$> stripPrefix (reverse suffix) (reverse file)
 
 accountDir :: FilePath -> AccountId -> FilePath
 accountDir tenantsDir (AccountId accountId) = tenantsDir </> show accountId
 
-planPath :: FilePath -> AccountId -> PlanId -> FilePath
-planPath tenantsDir owner (PlanId uuid) = accountDir tenantsDir owner </> UUID.toString uuid <.> "sqlite"
+planFile :: PlanStorage -> FilePath
+planFile (PlanStorage (PlanId uuid) generation) = name <.> "sqlite"
+  where
+    name = case generation of
+      Nothing -> UUID.toString uuid
+      Just chosen -> UUID.toString uuid <> "-" <> Text.unpack chosen
 
 -- Where an account's plan databases wait while the account is being deleted. A name that is not a number
 -- cannot be another account's directory.

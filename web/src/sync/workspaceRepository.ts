@@ -4,6 +4,7 @@ import { rowsBy } from "../domain/rows.ts";
 import {
   planUri,
   STARTER_PLAN_NAME,
+  serverNameOf,
   starterTracks,
 } from "../domain/starterPlan.ts";
 import {
@@ -24,8 +25,11 @@ import {
 } from "../replica/describe.ts";
 import {
   applyChange,
+  type Contents,
+  type ContentsApplied,
   confirmedContents,
   optimisticContents,
+  withPendingEdits,
 } from "../replica/optimistic.ts";
 import { findCollisions, hasSameRows } from "../replica/reconcile.ts";
 import {
@@ -82,9 +86,20 @@ export type WorkspaceRepository = {
   readonly start: () => Promise<void>;
   /** Shows the edit at once and stores it until the server has it. */
   readonly enqueue: (change: WorkspaceChange) => Promise<void>;
+  /** The workspace with every edit made so far, including those being stored. */
+  readonly contents: () => Contents;
+  /** What a change would do to `contents`, without making it. */
+  readonly tryChange: (
+    contents: Contents,
+    change: WorkspaceChange,
+  ) => ContentsApplied;
+  /** Shows a refused edit among the sync notices. */
+  readonly reportRefusal: (change: WorkspaceChange, reason: string) => void;
+  /** Calls back whenever the contents change. */
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly newId: () => string;
   /** Null while neither the server's name nor any plan of the account is known. */
   readonly newPlanId: () => string | null;
-  readonly accountTimeZone: () => string;
   readonly retry: () => void;
   /** Never replaces another account's data: that one has to sign out first. */
   readonly openSession: (
@@ -240,6 +255,10 @@ export function createWorkspaceRepository(
   let isAccountAbsent = false;
   let subscriptions: readonly Cancel[] = [];
   let storage: Promise<unknown> = Promise.resolve();
+  let storing: readonly OutboxEntry[] = [];
+  let committing: OutboxEntry | null = null;
+  let contents: Contents = optimisticContents(EMPTY_REPLICA);
+  const listeners = new Set<() => void>();
 
   const isStopped = (): boolean => scheduler.phase === "stopped";
 
@@ -281,16 +300,31 @@ export function createWorkspaceRepository(
     });
   };
 
+  const refreshContents = (stored: Contents): void => {
+    contents = withPendingEdits(stored, storing);
+    for (const listener of listeners) {
+      listener();
+    }
+  };
+
   const adopt = (next: Replica): void => {
     if (replica.account?.username !== next.account?.username) {
       lastRejection = null;
       isAccountAbsent = replica.account !== null && next.account === null;
+      storing = [];
     }
     replica = next;
-    const { plans, tables } = optimisticContents(replica);
+    if (committing !== null) {
+      const committed = committing;
+      storing = storing.filter((other) => other !== committed);
+      committing = null;
+    }
+    const stored = optimisticContents(replica);
+    const { plans, tables } = stored;
     dependencies.publishWorkspace(
       workspaceFromPlans(plans, new Map(Object.entries(tables))),
     );
+    refreshContents(stored);
     publishSync();
   };
 
@@ -876,32 +910,70 @@ export function createWorkspaceRepository(
       }
       dispatch({ kind: "loaded" });
     },
-    enqueue: (change) => {
+    enqueue: async (change) => {
       const author = presentUsername();
-      return commitEdit((current) => {
-        const contents = optimisticContents(current);
-        const result = applyChange(contents, change, environment.now());
+      const edit: OutboxEntry = {
+        idempotencyKey: environment.newId(),
+        sequence: 0,
+        enqueuedAtMs: environment.now(),
+        change,
+      };
+      const settle = (): void => {
+        storing = storing.filter((other) => other !== edit);
+      };
+      if (author !== null) {
+        storing = [...storing, edit];
+        refreshContents(optimisticContents(replica));
+      }
+      await commitEdit((current) => {
+        committing = edit;
+        const before = optimisticContents(current);
+        const result = applyChange(before, change, edit.enqueuedAtMs);
         const isNoOp =
-          result.kind === "applied" && hasSameRows(contents, result.contents);
+          result.kind === "applied" && hasSameRows(before, result.contents);
         return current.account === null ||
           current.account.username !== author ||
           isNoOp
           ? []
-          : enqueueAll([change], current);
+          : [
+              {
+                kind: "enqueue",
+                entry: { ...edit, sequence: nextSequence(current) },
+              },
+            ];
       });
+      if (committing === edit) {
+        committing = null;
+      }
+      settle();
+      refreshContents(optimisticContents(replica));
     },
-    accountTimeZone: () => replica.account?.timeZone ?? "UTC",
+    contents: () => contents,
+    tryChange: (from, change) => applyChange(from, change, environment.now()),
+    reportRefusal: (change, reason) => {
+      lastRejection = {
+        id: environment.newId(),
+        subject: changeSubject(change, contents),
+        reason,
+      };
+      publishSync();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    newId: environment.newId,
     newPlanId: () => {
       const username = presentUsername();
       if (username === null) {
         return null;
       }
-      const [known] = Object.keys(optimisticContents(replica).plans);
-      if (known !== undefined) {
-        const prefix = known.slice(0, known.lastIndexOf("/") + 1);
-        return `${prefix}${environment.newId()}`;
-      }
-      const serverName = dependencies.serverName();
+      const [known] = Object.keys(contents.plans);
+      const serverName =
+        (known === undefined ? null : serverNameOf(known)) ??
+        dependencies.serverName();
       return serverName === null
         ? null
         : planUri(username, serverName, environment.newId());

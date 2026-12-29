@@ -18,16 +18,14 @@ import type {
   PlanAccentAssignment,
   TrackLayout,
 } from "../domain/types.ts";
+import { planChange } from "../domain/undo.ts";
 import { editingZone } from "../domain/wallClock.ts";
 import { Icon, iconHref } from "../Icon.tsx";
-import {
-  planChange,
-  tablesOf,
-  useWorkspaceEditor,
-} from "../modals/WorkspaceEditor.tsx";
+import { useWorkspaceEditor } from "../modals/WorkspaceEditor.tsx";
 import { subscribeToTheme } from "../preferences/theme.ts";
 import { usePlanPreferences } from "../preferences/ViewPreferences.tsx";
 import { buildScaleLayout } from "../projection/layout.ts";
+import { tablesOf } from "../replica/optimistic.ts";
 import { cycleMembershipSelectors } from "../store/cycleMembershipsSlice.ts";
 import { cycleSelectors } from "../store/cyclesSlice.ts";
 import { goalSelectors } from "../store/goalsSlice.ts";
@@ -482,7 +480,7 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
     if (listing === undefined) {
       return;
     }
-    const cycle = cycleIdIn(track.plan, crypto.randomUUID());
+    const cycle = cycleIdIn(track.plan, editor.newId());
     const viewedMs = cameraRef.current?.getSnapshot().t0 ?? Date.now();
     const interval = freeInterval(
       tablesOf(contents, track.plan),

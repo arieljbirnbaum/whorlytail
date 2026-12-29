@@ -44,7 +44,8 @@ import Autodocodec
     JSONObjectCodec,
     listCodec,
     parseJSONViaCodec,
-    stringConstCodec,
+    boundedEnumCodec,
+    dimapCodec,
     object,
     requiredField,
     requiredFieldWith,
@@ -53,7 +54,6 @@ import Autodocodec
 import Data.Aeson (FromJSON (..), Key, ToJSON (..), Value, withObject, (.:), (.:?))
 import Data.Aeson.Types (Parser)
 import Data.Int (Int64)
-import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Whorlytail.Plan (TrackScale, renderTrackScale)
@@ -287,9 +287,7 @@ newtype WireTrackScale = WireTrackScale TrackScale
   deriving stock (Eq, Show)
 
 instance HasCodec WireTrackScale where
-  codec = stringConstCodec (fmap named (minBound :| [succ minBound .. maxBound]))
-    where
-      named scale = (WireTrackScale scale, renderTrackScale scale)
+  codec = dimapCodec WireTrackScale (\(WireTrackScale scale) -> scale) (boundedEnumCodec renderTrackScale)
 
 instance FromJSON WireTrackScale where
   parseJSON = parseJSONViaCodec

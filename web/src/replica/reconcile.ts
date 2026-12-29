@@ -78,6 +78,18 @@ export function hasSameRows(before: Contents, after: Contents): boolean {
   return changedRows(before, after).size === 0;
 }
 
+/** Whether `current` still holds the rows that `expected` left, where `next` would write. */
+export function isUntouched(
+  expected: Contents,
+  current: Contents,
+  next: Contents,
+): boolean {
+  return !intersects(
+    changedRows(expected, current),
+    changedRows(current, next),
+  );
+}
+
 function intersects(left: RowMap, right: RowMap): boolean {
   return [...left.keys()].some((key) => right.has(key));
 }
