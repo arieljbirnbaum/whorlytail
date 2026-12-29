@@ -341,7 +341,22 @@ function applyPlanStep(
         : applied({
             ...tables,
             trackOrder: tables.trackOrder.filter((other) => other !== track),
+            trackScales: withoutRow(tables.trackScales, track),
           }),
+    )
+    .with({ command: "setTrackScale" }, ({ track, scale }) =>
+      tables.trackOrder.includes(track)
+        ? applied({
+            ...tables,
+            trackScales: withRow(tables.trackScales, track, { track, scale }),
+          })
+        : rejected({ trackNotFound: track }),
+    )
+    .with({ command: "unsetTrackScale" }, ({ track }) =>
+      applied({
+        ...tables,
+        trackScales: withoutRow(tables.trackScales, track),
+      }),
     )
     .with({ command: "moveTrack" }, ({ track, index }) =>
       tables.trackOrder.includes(track)

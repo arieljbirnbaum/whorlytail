@@ -26,6 +26,10 @@ module Whorlytail.Accounts.Db
     readAccount,
     setAccountTimeZoneOn,
     setPlanTimeZoneOn,
+    setPlanAccent,
+    setPlanAccentOn,
+    deletePlan,
+    deletePlanOn,
     planIsOwnedBy,
     deleteAccount,
     lookupVerifiedEmail,
@@ -67,6 +71,7 @@ import Database.SQLite.Simple.FromField qualified as FromField
 import Whorlytail.Accounts.Migrations (MigrationError, migrate)
 import Whorlytail.Accounts.SessionPolicy (ExpiryCutoffs (..), SessionPolicy, SessionTimes (..), expiryCutoffs)
 import Whorlytail.Accounts.Types
+import Whorlytail.PlanAccent (PlanAccent, parsePlanAccent, renderPlanAccent)
 import Whorlytail.Sqlite (prepareConnection)
 import Whorlytail.Time.Zone (ZoneName, parseZoneName, renderZoneName)
 
@@ -100,6 +105,18 @@ instance FromField ZoneColumn where
     case parseZoneName name of
       Right zone -> Ok (ZoneColumn zone)
       Left _ -> returnError FromField.ConversionFailed field "time zone is not in the bundled tz database"
+
+newtype AccentColumn = AccentColumn PlanAccent
+
+instance ToField AccentColumn where
+  toField (AccentColumn accent) = toField (renderPlanAccent accent)
+
+instance FromField AccentColumn where
+  fromField field = do
+    name <- fromField field
+    case parsePlanAccent name of
+      Just accent -> Ok (AccentColumn accent)
+      Nothing -> returnError FromField.ConversionFailed field "plan accent is unknown"
 
 -- An instant is stored as whole seconds since the epoch
 newtype InstantColumn = InstantColumn UTCTime
@@ -343,6 +360,28 @@ setPlanTimeZoneOn conn (AccountId owner) planId override = do
   execute conn "UPDATE plans SET time_zone = ? WHERE id = ? AND account_id = ?" (fmap ZoneColumn override, PlanIdBlob planId, owner)
   (== 1) <$> changes conn
 
+setPlanAccent :: AccountsDb -> AccountId -> PlanId -> Maybe PlanAccent -> IO (Either RenamePlanRejection ())
+setPlanAccent db owner planId accent =
+  withAccounts db $ \conn -> withImmediateTransaction conn $
+    finishAccountWrite conn owner (setPlanAccentOn conn owner planId accent)
+
+setPlanAccentOn :: Connection -> AccountId -> PlanId -> Maybe PlanAccent -> IO (Either RenamePlanRejection WriteEffect)
+setPlanAccentOn conn (AccountId owner) planId accent = do
+  execute conn "UPDATE plans SET accent = ? WHERE id = ? AND account_id = ?" (fmap AccentColumn accent, PlanIdBlob planId, owner)
+  changed <- changes conn
+  pure (if changed == 1 then Right WriteChanged else Left UnknownPlan)
+
+deletePlan :: AccountsDb -> AccountId -> PlanId -> IO (Either RenamePlanRejection ())
+deletePlan db owner planId =
+  withAccounts db $ \conn -> withImmediateTransaction conn $
+    finishAccountWrite conn owner (deletePlanOn conn owner planId)
+
+deletePlanOn :: Connection -> AccountId -> PlanId -> IO (Either RenamePlanRejection WriteEffect)
+deletePlanOn conn (AccountId owner) planId = do
+  execute conn "DELETE FROM plans WHERE id = ? AND account_id = ?" (PlanIdBlob planId, owner)
+  deleted <- changes conn
+  pure (if deleted == 1 then Right WriteChanged else Left UnknownPlan)
+
 listPlans :: AccountsDb -> AccountId -> IO [PlanSummary]
 listPlans db account = snd <$> listPlansAt db account
 
@@ -350,11 +389,11 @@ listPlansAt :: AccountsDb -> AccountId -> IO (Int64, [PlanSummary])
 listPlansAt db (AccountId owner) =
   withAccounts db $ \conn -> withImmediateTransaction conn $ do
     revision <- currentRevision conn owner
-    rows <- query conn "SELECT id, name, created_at, time_zone FROM plans WHERE account_id = ? ORDER BY created_at, id" (Only owner)
+    rows <- query conn "SELECT id, name, created_at, time_zone, accent FROM plans WHERE account_id = ? ORDER BY created_at, id" (Only owner)
     pure
       ( revision,
-        [ PlanSummary planId (PlanName name) createdAt (fmap (\(ZoneColumn zone) -> zone) override)
-        | (PlanIdBlob planId, name, createdAt :: Text, override) <- rows
+        [ PlanSummary planId (PlanName name) createdAt (fmap (\(ZoneColumn zone) -> zone) override) (fmap (\(AccentColumn accent) -> accent) chosen)
+        | (PlanIdBlob planId, name, createdAt :: Text, override, chosen) <- rows
         ]
       )
 

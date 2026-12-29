@@ -25,7 +25,7 @@ tests =
     ]
 
 currentVersion :: Int
-currentVersion = 5
+currentVersion = 6
 
 -- The tables as they were before schema versions were recorded
 legacySchema :: [Query]

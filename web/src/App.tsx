@@ -8,6 +8,8 @@ import { BacklogWorkspace } from "./backlog/BacklogWorkspace.tsx";
 import { PlansMenu } from "./backlog/PlansMenu.tsx";
 import { CalendarViewport } from "./calendar/CalendarViewport.tsx";
 import { Icon } from "./Icon.tsx";
+import { HistoryButtons, ModalHost, UndoToast } from "./modals/ModalHost.tsx";
+import { WorkspaceEditorProvider } from "./modals/WorkspaceEditor.tsx";
 import { ViewPreferencesProvider } from "./preferences/ViewPreferences.tsx";
 import type {
   AccountService,
@@ -80,6 +82,7 @@ function Notices(props: {
           }}
         />
       )}
+      <UndoToast />
       <div aria-live="polite">
         {rollback === null ? null : (
           <RollbackToast
@@ -113,7 +116,9 @@ export function App(props: AppProps) {
       deployment={props.deployment}
       username={props.username}
     >
-      <AppContent {...props} />
+      <WorkspaceEditorProvider repository={props.repository}>
+        <AppContent {...props} />
+      </WorkspaceEditorProvider>
     </ViewPreferencesProvider>
   );
 }
@@ -204,11 +209,13 @@ function AppContent(props: AppProps) {
               }
             }}
           />
+          <HistoryButtons />
         </div>
       </header>
-      <BacklogWorkspace repository={repository}>
+      <BacklogWorkspace>
         <Workspace initialNowMs={props.initialNowMs} />
       </BacklogWorkspace>
+      <ModalHost />
       <Notices repository={repository} isConflictCardOpen={isConflictCardOpen}>
         {isSignedOut && account.kind === "present" && !isSignInCardClosed ? (
           <SignInAgainCard

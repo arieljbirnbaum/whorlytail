@@ -1,0 +1,35 @@
+{
+  "$comment": "TrackScaleRow",
+  "additionalProperties": false,
+  "properties": {
+    "scale": {
+      "$comment": "Chosen track scale",
+      "oneOf": [
+        {
+          "const": "day"
+        },
+        {
+          "const": "week"
+        },
+        {
+          "const": "month"
+        },
+        {
+          "const": "quarter"
+        },
+        {
+          "const": "year"
+        }
+      ]
+    },
+    "track": {
+      "$comment": "Track with a chosen scale",
+      "type": "string"
+    }
+  },
+  "required": [
+    "scale",
+    "track"
+  ],
+  "type": "object"
+}

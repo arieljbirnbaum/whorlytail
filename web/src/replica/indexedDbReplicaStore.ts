@@ -98,6 +98,48 @@ async function keepOnlyActiveAccount({
   }
 }
 
+const storedAccountSchema = z.looseObject({
+  planList: z.looseObject({
+    plans: z.record(z.string(), z.looseObject({})),
+  }),
+});
+
+const storedPlanSchema = z.looseObject({ tables: z.looseObject({}) });
+
+/** Plans stored before accents and track scales could be chosen have neither. */
+async function addUnchosenAccentsAndScales({
+  transaction,
+}: Upgrade): Promise<void> {
+  const accounts = await transaction.objectStore("account").openCursor();
+  const account = storedAccountSchema.safeParse(accounts?.value);
+  if (accounts !== null && account.success) {
+    const { planList } = account.data;
+    unwrap(accounts).update({
+      ...account.data,
+      planList: {
+        ...planList,
+        plans: Object.fromEntries(
+          Object.entries(planList.plans).map(([plan, listing]) => [
+            plan,
+            { accent: null, ...listing },
+          ]),
+        ),
+      },
+    });
+  }
+  let cursor = await transaction.objectStore("plans").openCursor();
+  while (cursor !== null) {
+    const plan = storedPlanSchema.safeParse(cursor.value);
+    if (plan.success) {
+      unwrap(cursor).update({
+        ...plan.data,
+        tables: { trackScales: {}, ...plan.data.tables },
+      });
+    }
+    cursor = await cursor.continue();
+  }
+}
+
 /**
  * The database version is the number of migrations. A released migration never
  * changes; a new shape appends one that converts the rows already stored.
@@ -117,6 +159,7 @@ const MIGRATIONS: readonly ((upgrade: Upgrade) => Promise<void>)[] = [
       .createIndex("byAccount", "account");
   },
   keepOnlyActiveAccount,
+  addUnchosenAccentsAndScales,
 ];
 
 /**

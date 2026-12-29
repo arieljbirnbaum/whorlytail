@@ -3,7 +3,7 @@ import { z } from "zod";
 import { applyBacklogCommand } from "../domain/applyBacklogCommand.ts";
 import { applyPlanCommand } from "../domain/applyPlanCommand.ts";
 import { EMPTY_PLAN_TABLES, snapshotFromTables } from "../domain/planTables.ts";
-import { rowsBy, withRow } from "../domain/rows.ts";
+import { rowsBy, withoutRow, withRow } from "../domain/rows.ts";
 import { isKnownTimeZone } from "../domain/time.ts";
 import type { BacklogCommand } from "../domain/types.ts";
 import type { Rejection } from "../protocol/client.ts";
@@ -309,15 +309,18 @@ export function createSimulatedServer(
       updateAccount(username, {
         version: account.version + 1,
         listings: result.plans,
-        plans: withRow(
-          account.plans,
-          plan,
-          account.plans[plan] ?? {
-            plan,
-            version: 0,
-            tables: EMPTY_PLAN_TABLES,
-          },
-        ),
+        plans:
+          command.command === "deletePlan"
+            ? withoutRow(account.plans, plan)
+            : withRow(
+                account.plans,
+                plan,
+                account.plans[plan] ?? {
+                  plan,
+                  version: 0,
+                  tables: EMPTY_PLAN_TABLES,
+                },
+              ),
       });
       return reply(200, { accepted: null, version: account.version + 1 });
     });

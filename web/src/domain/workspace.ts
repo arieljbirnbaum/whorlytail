@@ -27,6 +27,12 @@ export type WorkspaceSnapshot = {
   readonly blocks: readonly DependencyEdge[];
   readonly parents: readonly ParentEdge[];
   readonly goalPlans: readonly GoalPlan[];
+  readonly planTables: readonly StoredPlanTables[];
+};
+
+export type StoredPlanTables = {
+  readonly plan: string;
+  readonly tables: PlanTables;
 };
 
 const EMPTY_TRACK_SCALE: TrackScale = "week";
@@ -41,21 +47,26 @@ function medianDurationMs(cycles: readonly PlacedCycle[]): number | null {
   return durations[Math.floor(durations.length / 2)] ?? null;
 }
 
-type ScaledTrack = { readonly track: TrackId; readonly scale: TrackScale };
+type ScaledTrack = {
+  readonly track: TrackId;
+  readonly scale: TrackScale;
+  readonly index: number;
+};
 
 /** An empty track looks like the track beside it. */
-function scaledTracks(tables: PlanTables): readonly ScaledTrack[] {
+export function scaledTracks(tables: PlanTables): readonly ScaledTrack[] {
   const cycles = Object.values(tables.cycles);
   const measured = tables.trackOrder.map((track) => {
     const duration = medianDurationMs(
       cycles.filter((cycle) => cycle.track === track),
     );
-    return duration === null ? null : scaleOfDuration(duration);
+    const measuredScale = duration === null ? null : scaleOfDuration(duration);
+    return tables.trackScales[track]?.scale ?? measuredScale;
   });
   let neighbour = measured.find((scale) => scale !== null) ?? EMPTY_TRACK_SCALE;
   return tables.trackOrder.map((track, index) => {
     neighbour = measured[index] ?? neighbour;
-    return { track, scale: neighbour };
+    return { track, scale: neighbour, index };
   });
 }
 
@@ -65,8 +76,8 @@ function byCreation(left: PlanListing, right: PlanListing): number {
 }
 
 /**
- * The wire has no track scale and no plan accent. Both follow from the data, so
- * every client shows the same plan the same way.
+ * An unchosen track scale or plan accent follows from the data, so every client
+ * shows the same plan the same way.
  */
 export function workspaceFromPlans(
   plans: Rows<PlanListing>,
@@ -81,8 +92,8 @@ export function workspaceFromPlans(
 
   return {
     plans: oldestFirst,
-    planAccents: oldestFirst.flatMap(({ plan }, index) => {
-      const accent = PLAN_ACCENTS[index % PLAN_ACCENTS.length];
+    planAccents: oldestFirst.flatMap(({ plan, accent: chosen }, index) => {
+      const accent = chosen ?? PLAN_ACCENTS[index % PLAN_ACCENTS.length];
       return accent === undefined ? [] : [{ plan, accent }];
     }),
     tracks: contents
@@ -104,5 +115,6 @@ export function workspaceFromPlans(
     goalPlans: contents.flatMap(({ plan, tables }) =>
       Object.values(tables.goals).map(({ goal }) => ({ goal, plan })),
     ),
+    planTables: contents,
   };
 }

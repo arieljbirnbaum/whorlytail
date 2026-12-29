@@ -95,12 +95,14 @@ function seededPlan(
       createdAt: new Date(createdAtMs).toISOString(),
       timeZone: SEED_TIME_ZONE,
       effectiveTimeZone: SEED_TIME_ZONE,
+      accent: null,
     },
     tables: tablesFromSnapshot({
       ...contents,
       dues: [],
       cycleReviews: [],
       goalOutcomes: [],
+      trackScales: [],
     }),
   };
 }

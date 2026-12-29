@@ -65,6 +65,14 @@ function resolveWall({ local, timeZone }: WallDateTime): number {
   }).epochMilliseconds;
 }
 
+export function zoneOf(value: DateTime): string {
+  return "fixed" in value ? value.fixed.timeZone : value.wall.timeZone;
+}
+
+export function wallDateTime(local: string, timeZone: string): DateTime {
+  return { wall: { local, timeZone } };
+}
+
 export function fixedDateTime(instantMs: number, timeZone: string): DateTime {
   return {
     fixed: {

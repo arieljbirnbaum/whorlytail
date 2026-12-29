@@ -98,6 +98,9 @@ export const CycleInterval = z.strictObject({
 });
 export type CycleInterval = z.infer<typeof CycleInterval>;
 
+export const TrackScale = z.enum(["day", "week", "month", "quarter", "year"]);
+export type TrackScale = z.infer<typeof TrackScale>;
+
 export const CycleRemark = z.strictObject({ atMs: z.int(), text: z.string() });
 export type CycleRemark = z.infer<typeof CycleRemark>;
 
@@ -138,6 +141,11 @@ export const BacklogStep = z.discriminatedUnion("command", [
     track: z.string(),
   }),
   z.strictObject({
+    command: z.literal("setTrackScale"),
+    scale: TrackScale,
+    track: z.string(),
+  }),
+  z.strictObject({
     command: z.literal("moveTrack"),
     index: z.int(),
     track: z.string(),
@@ -160,6 +168,7 @@ export const BacklogStep = z.discriminatedUnion("command", [
     track: z.string(),
   }),
   z.strictObject({ command: z.literal("unsetParent"), goal: z.string() }),
+  z.strictObject({ command: z.literal("unsetTrackScale"), track: z.string() }),
   z.strictObject({
     command: z.literal("addDependencyEdge"),
     edge: DependencyEdge,
@@ -229,6 +238,11 @@ export const BacklogCommand = z.discriminatedUnion("command", [
     track: z.string(),
   }),
   z.strictObject({
+    command: z.literal("setTrackScale"),
+    scale: TrackScale,
+    track: z.string(),
+  }),
+  z.strictObject({
     command: z.literal("moveTrack"),
     index: z.int(),
     track: z.string(),
@@ -251,6 +265,7 @@ export const BacklogCommand = z.discriminatedUnion("command", [
     track: z.string(),
   }),
   z.strictObject({ command: z.literal("unsetParent"), goal: z.string() }),
+  z.strictObject({ command: z.literal("unsetTrackScale"), track: z.string() }),
   z.strictObject({
     command: z.literal("addDependencyEdge"),
     edge: DependencyEdge,
@@ -363,6 +378,14 @@ export const BacklogCommandEnvelope = z.discriminatedUnion("command", [
     version: z.int(),
   }),
   z.strictObject({
+    command: z.literal("setTrackScale"),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    scale: TrackScale,
+    track: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
     command: z.literal("moveTrack"),
     idempotencyKey: z.string(),
     index: z.int(),
@@ -413,6 +436,13 @@ export const BacklogCommandEnvelope = z.discriminatedUnion("command", [
     goal: z.string(),
     idempotencyKey: z.string(),
     plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("unsetTrackScale"),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    track: z.string(),
     version: z.int(),
   }),
   z.strictObject({
@@ -524,6 +554,18 @@ export type BlocksRead = z.infer<typeof BlocksRead>;
 export const EmptyObject = z.strictObject({});
 export type EmptyObject = z.infer<typeof EmptyObject>;
 
+export const PlanAccent = z.enum([
+  "teal",
+  "emerald",
+  "cobalt",
+  "plum",
+  "berry",
+  "amber",
+  "terracotta",
+  "slate",
+]);
+export type PlanAccent = z.infer<typeof PlanAccent>;
+
 export const PlanCommandEnvelope = z.discriminatedUnion("command", [
   z.strictObject({
     command: z.literal("clearPlanTimeZone"),
@@ -532,9 +574,28 @@ export const PlanCommandEnvelope = z.discriminatedUnion("command", [
     version: z.int(),
   }),
   z.strictObject({
+    command: z.literal("deletePlan"),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    accent: PlanAccent,
+    command: z.literal("setPlanAccent"),
+    idempotencyKey: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
     command: z.literal("createPlan"),
     idempotencyKey: z.string(),
     name: z.string(),
+    plan: z.string(),
+    version: z.int(),
+  }),
+  z.strictObject({
+    command: z.literal("clearPlanAccent"),
+    idempotencyKey: z.string(),
     plan: z.string(),
     version: z.int(),
   }),
@@ -669,11 +730,18 @@ export type ParentsRead = z.infer<typeof ParentsRead>;
 
 export const PlanCommand = z.discriminatedUnion("command", [
   z.strictObject({ command: z.literal("clearPlanTimeZone"), plan: z.string() }),
+  z.strictObject({ command: z.literal("deletePlan"), plan: z.string() }),
+  z.strictObject({
+    accent: PlanAccent,
+    command: z.literal("setPlanAccent"),
+    plan: z.string(),
+  }),
   z.strictObject({
     command: z.literal("createPlan"),
     name: z.string(),
     plan: z.string(),
   }),
+  z.strictObject({ command: z.literal("clearPlanAccent"), plan: z.string() }),
   z.strictObject({
     command: z.literal("renamePlan"),
     name: z.string(),
@@ -688,6 +756,7 @@ export const PlanCommand = z.discriminatedUnion("command", [
 export type PlanCommand = z.infer<typeof PlanCommand>;
 
 export const PlanListing = z.strictObject({
+  accent: z.union([z.null(), PlanAccent]),
   createdAt: z.string(),
   effectiveTimeZone: z.string(),
   name: z.string(),
@@ -714,6 +783,12 @@ export type PlanQueryEnvelope = z.infer<typeof PlanQueryEnvelope>;
 export const PlanRouting = z.strictObject({ plan: z.string() });
 export type PlanRouting = z.infer<typeof PlanRouting>;
 
+export const TrackScaleRow = z.strictObject({
+  scale: TrackScale,
+  track: z.string(),
+});
+export type TrackScaleRow = z.infer<typeof TrackScaleRow>;
+
 export const TrackRow = z.strictObject({
   cycles: z.array(CycleRow),
   track: z.string(),
@@ -728,6 +803,7 @@ export const PlanSnapshot = z.strictObject({
   goals: z.array(Goal),
   parents: z.array(ParentEdge),
   schedule: z.array(SchedulePlacement),
+  trackScales: z.array(TrackScaleRow),
   tracks: z.array(TrackRow),
 });
 export type PlanSnapshot = z.infer<typeof PlanSnapshot>;

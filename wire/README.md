@@ -33,7 +33,8 @@ tests all judge them.
 ## Checks against the real server
 
 The server's test suite sends every `CommandRequest` and `QueryRequest` sample in
-`wire/fixtures/requests.json` to the real application, in file order, and fails if
+`wire/fixtures/requests.json` to the real application, in file order with `deletePlan`
+after the queries, and fails if
 one is refused as malformed. It also sends each one with every field in turn removed,
 given the wrong type, or joined by an unknown field, and fails unless the server
 refuses exactly what the published codecs refuse. `wire/fixtures/refused.json` holds

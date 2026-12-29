@@ -1,12 +1,6 @@
-export type PlanAccentId =
-  | "teal"
-  | "emerald"
-  | "cobalt"
-  | "plum"
-  | "berry"
-  | "amber"
-  | "terracotta"
-  | "slate";
+import type { PlanAccent } from "../protocol/schema.generated.ts";
+
+export type PlanAccentId = PlanAccent;
 
 /** Assigned in this order as plans are created. */
 export const PLAN_ACCENTS: readonly PlanAccentId[] = [

@@ -1,5 +1,6 @@
-import { type CSSProperties, useId, useState } from "react";
+import { type CSSProperties, useId, useRef, useState } from "react";
 import { match } from "ts-pattern";
+import { trackIdIn } from "../domain/ids.ts";
 import {
   type PlanAccentId,
   planAccentInkVar,
@@ -8,6 +9,11 @@ import {
   planAccentWash,
 } from "../domain/planAccent.ts";
 import { Icon } from "../Icon.tsx";
+import {
+  planChange,
+  plansChange,
+  useWorkspaceEditor,
+} from "../modals/WorkspaceEditor.tsx";
 import {
   useBeaconPreferences,
   usePlanPreferences,
@@ -47,6 +53,29 @@ function activeStyle(
 
 export function PlansMenu() {
   const menuId = useId();
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const editor = useWorkspaceEditor();
+  const openPlan = (plan: string) => {
+    menuRef.current?.hidePopover();
+    editor.open({ kind: "plan", plan });
+  };
+  const createPlan = () => {
+    const plan = editor.newPlanId();
+    if (plan === null) {
+      return;
+    }
+    const track = trackIdIn(plan, crypto.randomUUID());
+    const refused = editor.edit([
+      plansChange({ command: "createPlan", plan, name: "New plan" }),
+      planChange(plan, [
+        { command: "addTrack", track, index: 0 },
+        { command: "setTrackScale", track, scale: "week" },
+      ]),
+    ]);
+    if (refused === null) {
+      openPlan(plan);
+    }
+  };
   const [isOpen, setIsOpen] = useState(false);
   const plans = useAppSelector((state) => planSelectors.selectAll(state.plans));
   const tracks = useAppSelector((state) =>
@@ -79,6 +108,7 @@ export function PlansMenu() {
       </button>
       <div
         id={menuId}
+        ref={menuRef}
         popover="auto"
         role="dialog"
         aria-label="Plans"
@@ -137,10 +167,25 @@ export function PlansMenu() {
                     </button>
                   ))}
                 </fieldset>
+                <button
+                  type="button"
+                  className="wt-plans-edit"
+                  aria-label={`Edit ${plan.name}`}
+                  title={`Edit ${plan.name}`}
+                  onClick={() => {
+                    openPlan(plan.plan);
+                  }}
+                >
+                  <Icon name="edit" sizePx={14} />
+                </button>
               </li>
             );
           })}
         </ul>
+        <button type="button" className="wt-plans-new" onClick={createPlan}>
+          <Icon name="plus" sizePx={12} />
+          New plan
+        </button>
       </div>
     </>
   );

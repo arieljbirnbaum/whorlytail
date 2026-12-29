@@ -19,6 +19,7 @@ export type {
   PlanListing,
   PlanSnapshot,
   SchedulePlacement,
+  TrackScaleRow,
 } from "../protocol/schema.generated.ts";
 
 export type GoalState = Goal["state"];
@@ -32,6 +33,7 @@ export type TrackLayout = {
   readonly track: TrackId;
   readonly plan: PlanId;
   readonly order: number;
+  readonly index: number;
   readonly scale: TrackScale;
 };
 

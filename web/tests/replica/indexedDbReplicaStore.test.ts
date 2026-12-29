@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { openDB } from "idb";
 import { expect, test, vi } from "vitest";
+import { EMPTY_PLAN_TABLES } from "../../src/domain/planTables.ts";
 import { createIndexedDbReplicaStore } from "../../src/replica/indexedDbReplicaStore.ts";
 import type { OutboxEntry } from "../../src/replica/replica.ts";
 
@@ -154,5 +155,43 @@ test("storage of the first version without an account opens empty", async () => 
   first.close();
   const store = createIndexedDbReplicaStore("migrated-empty");
   expect(await store.load()).toMatchObject({ account: null, outbox: [] });
+  await store.close();
+});
+
+test("plans stored before accents and track scales open with neither", async () => {
+  const listing = {
+    plan: "plan",
+    name: "Studio",
+    createdAt: "2026-01-01T00:00:00Z",
+    timeZone: null,
+    effectiveTimeZone: "UTC",
+  };
+  const { trackScales: _trackScales, ...tables } = EMPTY_PLAN_TABLES;
+  const second = await openDB("unaccented", 2, {
+    upgrade: (database) => {
+      database.createObjectStore("account").put(
+        {
+          username: "ada",
+          timeZone: "UTC",
+          planList: { version: 1, plans: { plan: listing } },
+          lastSyncedAtMs: 5,
+        },
+        "account",
+      );
+      database
+        .createObjectStore("plans", { keyPath: "plan" })
+        .put({ plan: "plan", version: 1, tables });
+      database.createObjectStore("outbox", { keyPath: "idempotencyKey" });
+      database.createObjectStore("conflicts", { keyPath: "id" });
+    },
+  });
+  second.close();
+  const store = createIndexedDbReplicaStore("unaccented");
+  const loaded = await store.load();
+  expect(loaded.account?.planList?.plans.plan).toEqual({
+    ...listing,
+    accent: null,
+  });
+  expect(loaded.plans.plan?.tables).toEqual(EMPTY_PLAN_TABLES);
   await store.close();
 });

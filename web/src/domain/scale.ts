@@ -1,4 +1,6 @@
-export type TrackScale = "day" | "week" | "month" | "quarter" | "year";
+import { TrackScale } from "../protocol/schema.generated.ts";
+
+export type { TrackScale };
 
 export const DAY_MS = 86_400_000;
 export const WEEK_MS = 7 * DAY_MS;
@@ -36,19 +38,13 @@ export function scaleLabel(scale: TrackScale): string {
   }
 }
 
-const SCALES: readonly TrackScale[] = [
-  "day",
-  "week",
-  "month",
-  "quarter",
-  "year",
-];
+export const TRACK_SCALES: readonly TrackScale[] = TrackScale.options;
 
 /** Nearest by ratio, so a 10-day cycle is a week and not a month. */
 export function scaleOfDuration(durationMs: number): TrackScale {
   const distance = (scale: TrackScale): number =>
     Math.abs(Math.log(durationMs / scaleDurationMs(scale)));
-  return SCALES.reduce((nearest, scale) =>
+  return TRACK_SCALES.reduce((nearest, scale) =>
     distance(scale) < distance(nearest) ? scale : nearest,
   );
 }

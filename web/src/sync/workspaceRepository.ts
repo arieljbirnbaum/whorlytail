@@ -82,6 +82,9 @@ export type WorkspaceRepository = {
   readonly start: () => Promise<void>;
   /** Shows the edit at once and stores it until the server has it. */
   readonly enqueue: (change: WorkspaceChange) => Promise<void>;
+  /** Null while neither the server's name nor any plan of the account is known. */
+  readonly newPlanId: () => string | null;
+  readonly accountTimeZone: () => string;
   readonly retry: () => void;
   /** Never replaces another account's data: that one has to sign out first. */
   readonly openSession: (
@@ -886,6 +889,22 @@ export function createWorkspaceRepository(
           ? []
           : enqueueAll([change], current);
       });
+    },
+    accountTimeZone: () => replica.account?.timeZone ?? "UTC",
+    newPlanId: () => {
+      const username = presentUsername();
+      if (username === null) {
+        return null;
+      }
+      const [known] = Object.keys(optimisticContents(replica).plans);
+      if (known !== undefined) {
+        const prefix = known.slice(0, known.lastIndexOf("/") + 1);
+        return `${prefix}${environment.newId()}`;
+      }
+      const serverName = dependencies.serverName();
+      return serverName === null
+        ? null
+        : planUri(username, serverName, environment.newId());
     },
     retry: () => {
       dispatch({ kind: "retryRequested" });

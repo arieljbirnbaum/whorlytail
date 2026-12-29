@@ -78,6 +78,7 @@ tests =
       testCase "signUp requires a zone from the bundled tz database" signUpRequiresZone,
       testCase "the account's zone is read and changed through the profile" profileZone,
       testCase "a plan's zone overrides the account's, and clearing it falls back" planZoneOverridesAccountZone,
+      testCase "a plan keeps its accent and a deleted plan's id starts empty" planAccentAndDeletion,
       testCase "every response says no-store" responsesAreNotCached,
       testCase "working-data writes repeat by key and reject a stale version" conditionalWrites,
       testCase "a bulk command is one versioned write, and a failure writes nothing" bulkCommand,
@@ -275,6 +276,49 @@ planZoneOverridesAccountZone = withAppAndServer $ \app testServer -> do
   statusCode (simpleStatus foreignClear) @?= 404
   jsonEq (object ["rejected" .= ("unknownPlan" :: Text), "version" .= (0 :: Int)]) foreignClear
   listed >>= (@?= [(Nothing, "Europe/Berlin"), (Nothing, "Europe/Berlin")])
+
+planAccentAndDeletion :: IO ()
+planAccentAndDeletion = withAppAndServer $ \app testServer -> do
+  (adaToken, ada) <- signUpBearer testServer "ada"
+  (bobToken, _) <- signUpBearer testServer "bob"
+  plan <- newPlan testServer ada 1
+  let adaAuth = jsonHeaders <> bearerHeader adaToken
+      bobAuth = jsonHeaders <> bearerHeader bobToken
+      adaContext = UriContext (Username "ada") (ServerName "whorlytail.test")
+      bobContext = UriContext (Username "bob") (ServerName "whorlytail.test")
+      planUri = renderPlanUri adaContext plan
+      goal = renderGoalUri adaContext plan (Uid (UUID.fromWords64 0 1))
+      planCommand context command key version fields = encode (object ["plans" .= object (["command" .= (command :: Text), "plan" .= renderPlanUri context plan, "idempotencyKey" .= (key :: Text), "version" .= (version :: Int)] <> fields)])
+      send command key version fields = expectJson app methodPost "/rpc" adaAuth (planCommand adaContext command key version fields) 200 (has "accepted")
+      accentOf :: Value -> Parser (Maybe Text)
+      accentOf = withObject "plan" (.: "accent")
+      listedAccents = withObject "listing" $ \fields -> fields .: "result" >>= traverse accentOf
+      listed = do
+        response <- expect app methodPost "/query" adaAuth (encode (object ["plans" .= object ["query" .= ("listPlans" :: Text)]]))
+        case decode (simpleBody response) >>= parseMaybe listedAccents of
+          Just accents -> pure accents
+          Nothing -> assertFailure ("unexpected listing " <> show (simpleBody response))
+      goals = expect app methodPost "/query" adaAuth (encode (object ["plan" .= object ["plan" .= planUri, "query" .= ("goals" :: Text)]]))
+      mentions text response = text `Text.isInfixOf` decodeUtf8Lenient (LazyByteString.toStrict (simpleBody response))
+  listed >>= (@?= [Nothing])
+  send "setPlanAccent" "accent" 1 ["accent" .= ("plum" :: Text)]
+  listed >>= (@?= [Just "plum"])
+  send "clearPlanAccent" "unaccent" 2 []
+  listed >>= (@?= [Nothing])
+  expectJson app methodPost "/rpc" adaAuth (setGoal planUri goal "kept" "goal-1" 0) 200 (has "accepted")
+  foreignDelete <- expect app methodPost "/rpc" bobAuth (planCommand bobContext "deletePlan" "bob-delete" 0 [])
+  statusCode (simpleStatus foreignDelete) @?= 404
+  staleDelete <- expect app methodPost "/rpc" adaAuth (planCommand adaContext "deletePlan" "stale-delete" 0 [])
+  statusCode (simpleStatus staleDelete) @?= 412
+  goals >>= assertBool "a refused deletion keeps the plan" . mentions "kept"
+  send "deletePlan" "delete" 3 []
+  listed >>= (@?= [])
+  send "createPlan" "again" 4 ["name" .= ("Again" :: Text)]
+  send "deletePlan" "delete" 3 []
+  listed >>= (@?= [Nothing])
+  recreated <- goals
+  statusCode (simpleStatus recreated) @?= 200
+  assertBool "a plan created again starts empty" (not (mentions "kept" recreated))
 
 internalErrorsAreOpaque :: IO ()
 internalErrorsAreOpaque = withAppAndServer $ \app testServer -> do
@@ -753,7 +797,8 @@ planSnapshotQuery = withAppAndServer $ \app testServer -> do
                 "schedule" .= [object ["goal" .= goal, "cycle" .= cycleUri]],
                 "dues" .= [object ["goal" .= goal, "due" .= wall "2026-12-12T17:00:00"]],
                 "cycleReviews" .= ([] :: [Value]),
-                "goalOutcomes" .= ([] :: [Value])
+                "goalOutcomes" .= ([] :: [Value]),
+                "trackScales" .= ([] :: [Value])
               ]
         ]
     )
@@ -979,7 +1024,8 @@ reviewNotesPersist = withAppAndServer $ \app testServer -> do
                          ]
                      ],
                 "goalOutcomes"
-                  .= [object ["goal" .= goal, "outcome" .= ("Kept" :: Text)]]
+                  .= [object ["goal" .= goal, "outcome" .= ("Kept" :: Text)]],
+                "trackScales" .= ([] :: [Value])
               ]
         ]
     )
@@ -1244,13 +1290,18 @@ requestFixturesAreAccepted = withAppAndServer $ \app testServer -> do
         pure (statusCode (simpleStatus response), simpleBody response)
       (logOuts, others) = partition (has "logOut") commands
       (accountCommands, working) = partition (\body -> has "account" body || security body) others
-  for_ working $ \body -> post "/rpc" body >>= expectStatus 200 body
+  let (deletions, kept) = partition deletesPlan working
+  for_ kept $ \body -> post "/rpc" body >>= expectStatus 200 body
   for_ queries $ \body -> post "/query" body >>= expectStatus 200 body
+  for_ deletions $ \body -> post "/rpc" body >>= expectStatus 200 body
   for_ accountCommands $ \body -> do
     (status, answer) <- post "/rpc" body
     assertBool (show (body, status, answer)) (status `elem` [200, 401, 403, 409, 422])
   for_ logOuts $ \body -> post "/rpc" body >>= expectStatus 200 body
   where
+    deletesPlan body = case body of
+      Object fields | Just (Object plans) <- KeyMap.lookup "plans" fields -> KeyMap.lookup "command" plans == Just "deletePlan"
+      _ -> False
     security body = case body of
       Object fields | Just (Object profile) <- KeyMap.lookup "profile" fields -> KeyMap.lookup "command" profile /= Just "setTimeZone"
       _ -> False

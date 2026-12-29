@@ -61,8 +61,10 @@ import Whorlytail.Wire.Plan
     WirePlacement,
     WirePlanSnapshot,
     WireTrackRow,
+    WireTrackScale,
+    WireTrackScaleRow,
   )
-import Whorlytail.Wire.Plans (WirePlanCommand, WirePlanListing, WirePlanQuery)
+import Whorlytail.Wire.Plans (WirePlanAccent, WirePlanCommand, WirePlanListing, WirePlanQuery)
 import Whorlytail.Wire.Profile
   ( WireProfile,
     WireProfileCommand,
@@ -103,6 +105,9 @@ wireSchemaCatalog =
     entry "CycleRemark" (jsonSchemaSealedViaCodec @WireCycleRemark),
     entry "CycleReview" (jsonSchemaSealedViaCodec @WireCycleReview),
     entry "GoalOutcome" (jsonSchemaSealedViaCodec @WireGoalOutcome),
+    entry "TrackScale" (jsonSchemaSealedViaCodec @WireTrackScale),
+    entry "TrackScaleRow" (jsonSchemaSealedViaCodec @WireTrackScaleRow),
+    entry "PlanAccent" (jsonSchemaSealedViaCodec @WirePlanAccent),
     entry "PlanSnapshot" (jsonSchemaSealedViaCodec @WirePlanSnapshot),
     entry "DateTime" (jsonSchemaSealedViaCodec @WireDateTime),
     entry "GoalsRead" (jsonSchemaSealedViaCodec @(WireVersionedRead [WireGoal])),

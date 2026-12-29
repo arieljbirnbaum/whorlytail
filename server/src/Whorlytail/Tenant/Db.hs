@@ -8,16 +8,20 @@ module Whorlytail.Tenant.Db
     AccountDeletion (..),
     deleteAccount,
     deletedAccountDir,
+    commitPlanDeletion,
   )
 where
 
-import Control.Exception (onException)
+import Control.Exception (IOException, onException, try)
+import Control.Monad (forM, forM_, void)
+import Data.Int (Int64)
+import Data.Text (Text)
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.UUID.Types qualified as UUID
 import Database.SQLite.Simple (Connection, withConnection)
-import System.Directory (createDirectoryIfMissing)
+import System.Directory (createDirectoryIfMissing, doesFileExist, removeFile, renameFile)
 import System.FilePath ((<.>), (</>))
-import Whorlytail.Accounts.Db (AccountsDb, planIsOwnedBy)
+import Whorlytail.Accounts.Db (AccountsDb, WorkingResult (..), WriteEffect, commitWorkingCommand, planIsOwnedBy)
 import Whorlytail.Accounts.Db qualified as Accounts
 import Whorlytail.Accounts.Session (Session, sessionAccount)
 import Whorlytail.Accounts.Types (AccountId (..), DeleteAccountRejection, PlanId (..), RowsDeleted, Username)
@@ -47,6 +51,42 @@ withPlanDb accounts tenantsDir session planId action = do
         case migrated of
           Left err -> pure (Left (PlanMigrationFailed err))
           Right () -> Right <$> action (PlanDb conn)
+
+-- The plan's database files move aside inside the transaction that deletes its row,
+-- so a plan created again under the same id starts empty.
+commitPlanDeletion ::
+  AccountsDb ->
+  FilePath ->
+  AccountId ->
+  PlanId ->
+  Text ->
+  Int64 ->
+  (Connection -> IO (Either rejection WriteEffect)) ->
+  IO (WorkingResult rejection)
+commitPlanDeletion accounts tenantsDir owner planId key expected mutate = do
+  setAside <- newIORef []
+  let path = planPath tenantsDir owner planId
+      files = [path, path <> "-wal", path <> "-shm"]
+      aside file = file <> ".deleted"
+      restore = readIORef setAside >>= mapM_ (\file -> renameFile (aside file) file)
+      inTransaction conn = do
+        result <- mutate conn
+        case result of
+          Left _ -> pure ()
+          Right _ -> do
+            present <- forM files $ \file -> (,) file <$> doesFileExist file
+            forM_ [file | (file, True) <- present] $ \file -> do
+              renameFile file (aside file)
+              moved <- readIORef setAside
+              writeIORef setAside (file : moved)
+        pure result
+  committed <- commitWorkingCommand accounts owner key expected inTransaction `onException` restore
+  case committed of
+    WorkingDone _ -> do
+      moved <- readIORef setAside
+      forM_ moved $ \file -> void (try @IOException (removeFile (aside file)))
+    _ -> restore
+  pure committed
 
 accountDir :: FilePath -> AccountId -> FilePath
 accountDir tenantsDir (AccountId accountId) = tenantsDir </> show accountId

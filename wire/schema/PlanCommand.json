@@ -22,6 +22,70 @@
       "additionalProperties": false,
       "properties": {
         "command": {
+          "const": "deletePlan"
+        },
+        "plan": {
+          "$comment": "Plan URI",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "plan"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "accent": {
+          "$comment": "Plan accent",
+          "oneOf": [
+            {
+              "const": "teal"
+            },
+            {
+              "const": "emerald"
+            },
+            {
+              "const": "cobalt"
+            },
+            {
+              "const": "plum"
+            },
+            {
+              "const": "berry"
+            },
+            {
+              "const": "amber"
+            },
+            {
+              "const": "terracotta"
+            },
+            {
+              "const": "slate"
+            }
+          ]
+        },
+        "command": {
+          "const": "setPlanAccent"
+        },
+        "plan": {
+          "$comment": "Plan URI",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "accent",
+        "plan"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
           "const": "createPlan"
         },
         "name": {
@@ -36,6 +100,23 @@
       "required": [
         "command",
         "name",
+        "plan"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "clearPlanAccent"
+        },
+        "plan": {
+          "$comment": "Plan URI",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
         "plan"
       ],
       "type": "object"

@@ -55,7 +55,8 @@ are: a session token, a cookie, or `{"accepted": null}`.
 
 Working data can be edited locally and synced later. Those commands carry an `idempotencyKey`
 and the `version` the client planned against: the backlog commands, including `bulk`, `createPlan`,
-`renamePlan`, `setPlanTimeZone`, `clearPlanTimeZone`, and profile `setTimeZone`. Both fields are
+`renamePlan`, `setPlanTimeZone`, `clearPlanTimeZone`, `setPlanAccent`, `clearPlanAccent`,
+`deletePlan`, and profile `setTimeZone`. Both fields are
 required. The
 key is an opaque string of 1 to 128 Unicode code points. A missing key, a missing `version`, or a
 `version` that is not a non-negative integer is a malformed request, and the command is not

@@ -15,6 +15,7 @@ import {
 } from "../domain/goalOutline.ts";
 import type { GoalGraph, GoalRow } from "../domain/goalTree.ts";
 import type { GoalId, PlanId } from "../domain/ids.ts";
+import type { WorkspaceChange } from "../replica/replica.ts";
 import { dependencySelectors } from "../store/dependenciesSlice.ts";
 import { goalPlanSelectors } from "../store/goalPlansSlice.ts";
 import { goalSelectors } from "../store/goalsSlice.ts";
@@ -22,7 +23,6 @@ import { useAppSelector, useAppStore } from "../store/hooks.ts";
 import { parentSelectors } from "../store/parentsSlice.ts";
 import { planSelectors } from "../store/plansSlice.ts";
 import type { RootState } from "../store/store.ts";
-import type { WorkspaceRepository } from "../sync/workspaceRepository.ts";
 
 type GoalSlices = Pick<
   RootState,
@@ -105,7 +105,9 @@ function moveEdit(
     .exhaustive();
 }
 
-export function useOutlineEditor(repository: WorkspaceRepository) {
+export function useOutlineEditor(
+  enqueue: (change: WorkspaceChange) => Promise<void>,
+) {
   const store = useAppStore();
   const stored = useGoalGraph();
   const [state, setState] = useState<EditorState>(IDLE);
@@ -120,21 +122,19 @@ export function useOutlineEditor(repository: WorkspaceRepository) {
     (edit: OutlineEdit) => {
       const current = stateRef.current;
       update({ ...current, saving: [...current.saving, edit] });
-      void repository
-        .enqueue({
-          scope: "plan",
-          plan: edit.plan,
-          command: outlineCommand(edit.steps),
-        })
-        .finally(() => {
-          const latest = stateRef.current;
-          update({
-            ...latest,
-            saving: latest.saving.filter((entry) => entry !== edit),
-          });
+      void enqueue({
+        scope: "plan",
+        plan: edit.plan,
+        command: outlineCommand(edit.steps),
+      }).finally(() => {
+        const latest = stateRef.current;
+        update({
+          ...latest,
+          saving: latest.saving.filter((entry) => entry !== edit),
         });
+      });
     },
-    [repository, update],
+    [enqueue, update],
   );
 
   const commitActive = useCallback((): boolean => {

@@ -124,11 +124,12 @@ test("the outliner sits on the dot grid with and without the mini-bar", async ({
   ).toHaveCount(0);
 
   await edit(page, SEED.goals.design);
-  await expect(bar(page).getByRole("button")).toHaveText(["", "", ""]);
+  await expect(bar(page).getByRole("button")).toHaveText(["", "", "", ""]);
   for (const [label, icon] of [
     ["Outdent", "arrow-left"],
     ["Indent", "arrow-right"],
     ["Next goal", "plus"],
+    ["Goal details", "edit"],
   ] as const) {
     const button = bar(page).getByRole("button", { name: label });
     await expect(button).toHaveAttribute("title", label);

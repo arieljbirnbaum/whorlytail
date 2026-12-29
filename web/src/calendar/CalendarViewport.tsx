@@ -1,11 +1,30 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { CameraController } from "../camera/CameraController.ts";
 import type { NowLatch } from "../camera/nowLatch.ts";
+import { freeInterval, keepingScales } from "../domain/cycleEditing.ts";
+import { cycleIdIn } from "../domain/ids.ts";
 import { planAccentSolidVar } from "../domain/planAccent.ts";
 import { scaleLabel } from "../domain/scale.ts";
 import { instantMs } from "../domain/time.ts";
-import type { Goal, PlanAccentAssignment } from "../domain/types.ts";
-import { iconHref } from "../Icon.tsx";
+import type {
+  Goal,
+  PlanAccentAssignment,
+  TrackLayout,
+} from "../domain/types.ts";
+import { editingZone } from "../domain/wallClock.ts";
+import { Icon, iconHref } from "../Icon.tsx";
+import {
+  planChange,
+  tablesOf,
+  useWorkspaceEditor,
+} from "../modals/WorkspaceEditor.tsx";
 import { subscribeToTheme } from "../preferences/theme.ts";
 import { usePlanPreferences } from "../preferences/ViewPreferences.tsx";
 import { buildScaleLayout } from "../projection/layout.ts";
@@ -34,6 +53,14 @@ import {
 const LIVE_CLOCK_MS = 1_000;
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
 const LATCH_STATUS_ID = "wt-latch-status";
+const TAP_SLOP_PX = 6;
+
+type Tap = {
+  readonly pointerId: number;
+  readonly x: number;
+  readonly y: number;
+  readonly target: HTMLElement;
+};
 
 function indexById<T>(
   values: readonly T[],
@@ -97,6 +124,8 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
     trackSelectors.selectAll(state.tracks),
   );
   const { visibilityOf, allPlansHidden } = usePlanPreferences();
+  const editor = useWorkspaceEditor();
+  const tapHandlerRef = useRef<(target: HTMLElement) => void>(() => undefined);
   const tracks = useMemo(
     () => allTracks.filter((track) => visibilityOf(track.plan) !== "hide"),
     [allTracks, visibilityOf],
@@ -307,6 +336,7 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
       return { x: event.clientX - box.left, y: event.clientY - box.top };
     };
 
+    let tap: Tap | null = null;
     const onPointerDown = (event: PointerEvent) => {
       if (
         event.target instanceof Element &&
@@ -314,16 +344,50 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
       ) {
         return;
       }
+      const target =
+        event.target instanceof Element
+          ? event.target.closest(
+              "[data-new-cycle], [data-cycle-goal], [data-cycle-card]",
+            )
+          : null;
+      tap =
+        tap === null &&
+        event.isPrimary &&
+        event.button === 0 &&
+        target instanceof HTMLElement
+          ? {
+              pointerId: event.pointerId,
+              x: event.clientX,
+              y: event.clientY,
+              target,
+            }
+          : null;
       host.setPointerCapture(event.pointerId);
       const point = localPoint(event);
       camera.pointerDown(event.pointerId, point.x, point.y);
     };
     const onPointerMove = (event: PointerEvent) => {
+      if (
+        tap !== null &&
+        tap.pointerId === event.pointerId &&
+        Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > TAP_SLOP_PX
+      ) {
+        tap = null;
+      }
       const point = localPoint(event);
       camera.pointerMove(event.pointerId, point.x, point.y);
     };
     const onPointerUp = (event: PointerEvent) => {
       camera.pointerUp(event.pointerId);
+      const finished = tap;
+      tap = null;
+      if (
+        event.type === "pointerup" &&
+        finished !== null &&
+        finished.pointerId === event.pointerId
+      ) {
+        tapHandlerRef.current(finished.target);
+      }
     };
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
@@ -412,6 +476,74 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
     return map;
   }, [goalsById, schedule]);
 
+  const createCycle = (track: TrackLayout) => {
+    const contents = editor.current();
+    const listing = contents.plans[track.plan];
+    if (listing === undefined) {
+      return;
+    }
+    const cycle = cycleIdIn(track.plan, crypto.randomUUID());
+    const viewedMs = cameraRef.current?.getSnapshot().t0 ?? Date.now();
+    const interval = freeInterval(
+      tablesOf(contents, track.plan),
+      track.track,
+      track.scale,
+      viewedMs,
+      editingZone(listing.effectiveTimeZone),
+    );
+    const refused = editor.edit([
+      planChange(
+        track.plan,
+        keepingScales(
+          tablesOf(contents, track.plan),
+          [track.track],
+          [{ command: "addCycle", cycle, track: track.track, interval }],
+        ),
+      ),
+    ]);
+    if (refused === null) {
+      editor.open({ kind: "cycle", plan: track.plan, cycle });
+    }
+  };
+
+  const activate = (target: HTMLElement) => {
+    const { newCycle, cycleGoal, cycleCard } = target.dataset;
+    if (newCycle !== undefined) {
+      const track = tracksById.get(newCycle);
+      if (track !== undefined) {
+        createCycle(track);
+      }
+      return;
+    }
+    const cycle =
+      cycleCard ??
+      target.closest<HTMLElement>("[data-cycle-card]")?.dataset.cycleCard;
+    const membership =
+      cycle === undefined ? undefined : membershipsByCycle.get(cycle);
+    const track =
+      membership === undefined ? undefined : tracksById.get(membership.track);
+    if (cycle === undefined || track === undefined) {
+      return;
+    }
+    editor.open(
+      cycleGoal === undefined
+        ? { kind: "cycle", plan: track.plan, cycle }
+        : { kind: "goal", plan: track.plan, goal: cycleGoal },
+    );
+  };
+  tapHandlerRef.current = activate;
+
+  const onKeyboardClick = (event: MouseEvent<HTMLElement>) => {
+    if (event.detail === 0) {
+      const target = event.currentTarget.closest<HTMLElement>(
+        "[data-new-cycle], [data-cycle-goal], [data-cycle-card]",
+      );
+      if (target !== null) {
+        activate(target);
+      }
+    }
+  };
+
   return (
     <div
       className="wt-calendar"
@@ -445,12 +577,18 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
                 style={{ background: planAccentSolidVar(accent) }}
               />
               <h2 className="wt-cycle-title">
-                {new Date(
-                  instantMs(cycle.interval.startTime),
-                ).toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                })}
+                <button
+                  type="button"
+                  className="wt-cycle-open"
+                  onClick={onKeyboardClick}
+                >
+                  {new Date(
+                    instantMs(cycle.interval.startTime),
+                  ).toLocaleDateString("en-GB", {
+                    day: "numeric",
+                    month: "short",
+                  })}
+                </button>
               </h2>
               <p className="wt-cycle-when">
                 {new Date(instantMs(cycle.interval.endTime)).toLocaleDateString(
@@ -463,7 +601,16 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
               </p>
               <ul className="wt-cycle-items">
                 {cycleGoals.map((goal) => (
-                  <li key={goal.goal}>{goal.title}</li>
+                  <li key={goal.goal}>
+                    <button
+                      type="button"
+                      className="wt-cycle-goal"
+                      data-cycle-goal={goal.goal}
+                      onClick={onKeyboardClick}
+                    >
+                      {goal.title}
+                    </button>
+                  </li>
                 ))}
               </ul>
             </article>
@@ -512,6 +659,17 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
                 {plan === undefined ? track.track : plan.name}
               </span>
               <span className="wt-track-scale">{scaleLabel(track.scale)}</span>
+              <button
+                type="button"
+                className="wt-new-cycle"
+                data-new-cycle={track.track}
+                aria-label={`New cycle on ${plan?.name ?? ""} ${scaleLabel(track.scale)}`}
+                title="New cycle"
+                onClick={onKeyboardClick}
+              >
+                <Icon name="plus" sizePx={11} />
+                <span className="wt-new-cycle-label">New cycle</span>
+              </button>
             </header>
           );
         })}

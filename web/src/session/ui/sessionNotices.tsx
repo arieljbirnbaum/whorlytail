@@ -52,7 +52,8 @@ export function SignInAgainCard(props: {
         event.key !== "Escape" ||
         event.isComposing ||
         event.defaultPrevented ||
-        document.querySelector("dialog[open], :popover-open") !== null
+        document.querySelector("dialog[open], :popover-open, .wt-modal") !==
+          null
       ) {
         return;
       }

@@ -116,7 +116,8 @@ migrations =
         \  created_at INTEGER NOT NULL,\
         \  expires_at INTEGER NOT NULL)",
         "CREATE INDEX password_resets_by_account ON password_resets (account_id)"
-      ]
+      ],
+    unconditionally ["ALTER TABLE plans ADD COLUMN accent TEXT"]
   ]
 
 refuseExistingAccounts :: Connection -> IO (Either MigrationError ())

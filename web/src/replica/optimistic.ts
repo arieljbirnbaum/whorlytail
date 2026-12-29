@@ -1,7 +1,7 @@
 import { applyBacklogCommand } from "../domain/applyBacklogCommand.ts";
 import { applyPlanCommand } from "../domain/applyPlanCommand.ts";
 import { EMPTY_PLAN_TABLES, type PlanTables } from "../domain/planTables.ts";
-import type { Rows } from "../domain/rows.ts";
+import { type Rows, withoutRow } from "../domain/rows.ts";
 import type { PlanListing } from "../domain/types.ts";
 import type { Rejection } from "../protocol/client.ts";
 import type { Replica, WorkspaceChange } from "./replica.ts";
@@ -41,7 +41,17 @@ export function applyChange(
     });
     return result.kind === "rejected"
       ? result
-      : { kind: "applied", contents: { ...contents, plans: result.plans } };
+      : {
+          kind: "applied",
+          contents: {
+            ...contents,
+            plans: result.plans,
+            tables:
+              change.command.command === "deletePlan"
+                ? withoutRow(contents.tables, change.command.plan)
+                : contents.tables,
+          },
+        };
   }
   if (contents.plans[change.plan] === undefined) {
     return { kind: "rejected", rejection: "unknownPlan" };
