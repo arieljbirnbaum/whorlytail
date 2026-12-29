@@ -8,6 +8,7 @@ import {
   outdentEdit,
   outlineCommand,
   projectOutline,
+  removeLeafEdit,
   renameSteps,
   titledSteps,
   topLevelGoal,
@@ -169,6 +170,28 @@ export function useOutlineEditor(repository: WorkspaceRepository) {
     [finish, update],
   );
 
+  const removeActive = useCallback((): boolean => {
+    const current = stateRef.current;
+    const { active, draft } = current;
+    if (active === null || active.title.length > 0) {
+      return false;
+    }
+    if (draft !== null) {
+      update({ ...current, active: null, draft: null });
+      return true;
+    }
+    const removal = removeLeafEdit(
+      projectedGraph(goalGraphOf(store.getState()), current),
+      active.goal,
+    );
+    if (removal === null) {
+      return false;
+    }
+    update({ ...current, active: null });
+    save(removal);
+    return true;
+  }, [save, store, update]);
+
   const startDraft = useCallback(
     (draft: NewGoal) => {
       update({
@@ -284,6 +307,7 @@ export function useOutlineEditor(repository: WorkspaceRepository) {
     available,
     begin,
     finish,
+    removeActive,
     createIn,
     setTitle,
     perform,

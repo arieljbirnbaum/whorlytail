@@ -25,17 +25,19 @@
 - **Desktop (`>= 1200px`):** Docked on the right rail (preserves full vertical time window).
 - **Mobile (`< 768px`):** Right-edge pull-drawer sliding over dimmed Calendar via OS-safe thumb-zone handle.
 - **Contents:** Dotted-paper background, gap-free search input, borderless goal outliner:
-  - The outliner follows a 16px dot grid (`--wt-grid-step`) that scrolls with its rows. Plan section headers, goal rows, `New goal` rows, and the mini-bar are 32px tall, and sections are 16px apart.
+  - The outliner follows a 16px dot grid (`--wt-grid-step`) at 10% ink that scrolls with its rows and frames each line of text. Plan section headers, goal rows, `New goal` rows, and the mini-bar are 32px tall, and sections are 16px apart.
   - Each nesting level indents 16px. Status glyphs and 1.5px vertical indent guides sit on the dot columns.
-  - Goals are grouped under a header for each visible Plan, and each section ends with a `New goal` row for that Plan.
+  - Goals are grouped under a collapsible header for each visible Plan, and each section ends with a `New goal` row for that Plan.
   - A goal row holds a disclosure chevron, a status glyph, and its title.
-  - Linear goal sequences render flat (**no nested wrapper box**).
-  - Non-tree `blocks` dependencies render as soft curved dashed Bezier arcs in the right lane while a goal is selected or focused.
+  - Linear goal sequences render flat (**no nested wrapper box**), with a short downward stem between consecutive steps.
+  - Non-tree `blocks` dependencies render as soft curved dashed Bezier arcs beside the ends of their titles while a goal is selected or focused. The goals connected to the selected one take a soft spark wash. Edges between a goal and its ancestors draw no arc.
 - **Editing:** Clicking or tapping a row selects it and edits its title in place. Leaving the row saves the title.
   - `Enter` adds the next goal in the sequence and focuses it.
-  - `Tab` nests the goal under the sibling above it and drops any direct `blocks` edge between the two in the same edit.
+  - `Tab` nests the goal under the sibling above it and drops any `blocks` edge between the goal and its new ancestors in the same edit.
   - `Shift+Tab` promotes the goal one level and drops the edge that tied it to its former parent.
-  - A mini-bar beneath the edited row offers `Outdent`, `Indent`, and `Next` for touch.
+  - `Backspace` on an empty title removes a goal without subgoals and moves to the end of the previous row.
+  - `ArrowUp` and `ArrowDown` move between visible rows and save the title being edited.
+  - An icon mini-bar beneath the edited row offers outdent, indent, and the next goal for touch.
   - A new goal is saved once it has a title and is dropped if left empty.
 
 Sequences are a display heuristic of the Backlog tray and have no separate stored or server representation. The tray considers `blocks` edges between sibling goals of the same plan, excluding child-to-parent edges, in goal order. Each goal joins at most one predecessor and one successor; remaining edges are drawn as arcs. Adding the next goal in a sequence creates a sibling and inserts it directly after the selected goal: the new goal is blocked by the selected goal and, when the selected goal had a successor, blocks that successor in place of the selected goal.

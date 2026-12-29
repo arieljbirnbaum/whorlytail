@@ -1,5 +1,10 @@
 import { applyBacklogCommand } from "./applyBacklogCommand.ts";
-import { buildGoalTree, type GoalGraph, sequenceLinks } from "./goalTree.ts";
+import {
+  ancestorsOf,
+  buildGoalTree,
+  type GoalGraph,
+  sequenceLinks,
+} from "./goalTree.ts";
 import { type GoalId, goalIdIn, type PlanId } from "./ids.ts";
 import {
   dependencyId,
@@ -191,10 +196,17 @@ export function indentEdit(graph: GoalGraph, goal: GoalId): OutlineEdit | null {
   if (plan === null || parent === null) {
     return null;
   }
+  const chain = new Set([
+    parent,
+    ...ancestorsOf(
+      parent,
+      new Map(graph.parents.map((edge) => [edge.child, edge.parent])),
+    ),
+  ]);
   const between = graph.blocks.filter(
     (edge) =>
-      (edge.blocker === parent && edge.blocked === goal) ||
-      (edge.blocker === goal && edge.blocked === parent),
+      (chain.has(edge.blocker) && edge.blocked === goal) ||
+      (edge.blocker === goal && chain.has(edge.blocked)),
   );
   return validEdit(graph, {
     plan,
@@ -229,4 +241,15 @@ export function outdentEdit(
       },
     ],
   });
+}
+
+export function removeLeafEdit(
+  graph: GoalGraph,
+  goal: GoalId,
+): OutlineEdit | null {
+  const plan = planOfGoal(graph, goal);
+  if (plan === null || graph.parents.some((edge) => edge.parent === goal)) {
+    return null;
+  }
+  return { plan, steps: [{ command: "removeGoal", goal }] };
 }

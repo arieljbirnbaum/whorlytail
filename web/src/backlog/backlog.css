@@ -445,10 +445,11 @@
   background-color: var(--wt-canvas);
   background-image: radial-gradient(
     circle,
-    var(--wt-ink-faint) 0.8px,
+    color-mix(in srgb, var(--wt-ink) 10%, transparent) 0.8px,
     transparent 1px
   );
   background-size: var(--wt-grid-step) var(--wt-grid-step);
+  background-position: 0 calc(var(--wt-grid-step) / 2);
   background-attachment: local;
 }
 
@@ -520,8 +521,12 @@
   line-height: var(--wt-grid-step);
 }
 
+.wt-goal[data-peer="true"] {
+  background: var(--wt-spark-soft);
+}
+
 .wt-goal[data-selected="true"] {
-  background: color-mix(in srgb, var(--wt-primary) 10%, transparent);
+  background: var(--wt-primary-soft);
 }
 
 .wt-goal-guide {
@@ -573,7 +578,29 @@ button.wt-goal-disclosure:disabled {
 }
 
 .wt-goal-state {
+  position: relative;
   color: var(--wt-ink-muted);
+}
+
+.wt-goal-step {
+  position: absolute;
+  bottom: calc(50% + 8px);
+  left: calc(50% - 0.75px);
+  width: 1.5px;
+  height: 14px;
+  background: var(--wt-ink-faint);
+}
+
+.wt-goal-step::after {
+  position: absolute;
+  bottom: 1px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-right: 1.5px solid var(--wt-ink-faint);
+  border-bottom: 1.5px solid var(--wt-ink-faint);
+  transform: translateX(-50%) rotate(45deg);
+  content: "";
 }
 
 .wt-goal-state[data-state="completed"] {
@@ -585,7 +612,7 @@ button.wt-goal-disclosure:disabled {
 }
 
 .wt-goal-title {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
 }
 
 .wt-goal-input {
@@ -626,19 +653,24 @@ button.wt-goal-disclosure:disabled {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 2px;
+  justify-content: center;
+  min-width: 26px;
   height: 24px;
-  padding: 0 7px;
+  padding: 0 6px;
   border: 0;
   border-radius: var(--wt-radius-pill);
   background: var(--wt-surface);
   box-shadow: inset 0 0 0 1px var(--wt-border-strong);
   color: var(--wt-ink);
-  font-family: var(--wt-font-ui);
-  font-size: var(--wt-text-xs);
-  font-weight: 700;
-  white-space: nowrap;
   cursor: pointer;
+}
+
+.wt-goal-bar button[data-action="outdent"] svg {
+  transform: rotate(90deg);
+}
+
+.wt-goal-bar button[data-action="indent"] svg {
+  transform: rotate(-90deg);
 }
 
 .wt-goal-bar button:disabled {
@@ -770,8 +802,8 @@ button.wt-goal-disclosure:disabled {
   }
 
   .wt-goal-bar button {
+    min-width: 36px;
     height: 28px;
-    padding: 0 var(--wt-space-3);
   }
 
   .wt-visibility button {

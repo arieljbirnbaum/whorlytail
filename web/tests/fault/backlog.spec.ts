@@ -79,6 +79,7 @@ test("the outliner sits on the dot grid with and without the mini-bar", async ({
   const scroll = tray(page).locator(".wt-tray-scroll");
   await expect(scroll).toHaveCSS("background-size", "16px 16px");
   await expect(scroll).toHaveCSS("background-attachment", "local");
+  await expect(scroll).toHaveCSS("background-position", "0px 8px");
   await expect(scroll).toHaveCSS("background-image", /radial-gradient/);
   await expect(tray(page).locator(".wt-plan-section-header")).toHaveText([
     "Studio",
@@ -114,11 +115,12 @@ test("the outliner sits on the dot grid with and without the mini-bar", async ({
   expect((guide.x - origin.x) % GRID).toBe(0);
 
   await edit(page, SEED.goals.design);
-  await expect(bar(page).getByRole("button")).toHaveText([
-    "Outdent",
-    "Indent",
-    "Next",
-  ]);
+  await expect(bar(page).getByRole("button")).toHaveText(["", "", ""]);
+  for (const label of ["Outdent", "Indent", "Next goal"]) {
+    await expect(
+      bar(page).getByRole("button", { name: label }),
+    ).toHaveAttribute("title", label);
+  }
   const row = await boxOf(goal(page, SEED.goals.design));
   expect((await boxOf(bar(page))).y).toBe(row.bottom);
   const open = await outlineRows(page);
@@ -222,7 +224,7 @@ test("the mobile mini-bar edits the outline with single taps", async ({
   expectOnGrid(await outlineRows(page));
   await bar(page).getByRole("button", { name: "Outdent" }).click();
   await expect(goal(page, SEED.goals.map)).toHaveAttribute("data-depth", "0");
-  await bar(page).getByRole("button", { name: "Next" }).click();
+  await bar(page).getByRole("button", { name: "Next goal" }).click();
   await expect(input(page)).toHaveValue("");
   await expect(input(page)).toBeFocused();
   await input(page).fill("Frame the map");
@@ -280,4 +282,129 @@ test("visibility pills use each plan's accent", async ({ page }) => {
   await expect(page.locator(".wt-caliper")).toBeHidden();
   await pill("Studio", "Show").click();
   await expect(page.locator(".wt-now-hud")).toBeVisible();
+});
+
+test("plan sections collapse and expand", async ({ page }) => {
+  await openPreview(page);
+  const collapse = tray(page).getByRole("button", { name: "Collapse Studio" });
+  const header = tray(page).locator(".wt-plan-section-header").first();
+  const chevron = await boxOf(collapse);
+  const goalChevron = await boxOf(
+    goal(page, SEED.goals.draft).locator(".wt-goal-disclosure"),
+  );
+  expect(chevron.x).toBe(goalChevron.x);
+  expect(chevron.width).toBe(GRID);
+  expect((await boxOf(header.locator(".wt-plan-section-mark"))).x).toBe(
+    chevron.right,
+  );
+  await collapse.click();
+  await expect(goal(page, SEED.goals.notes)).toHaveCount(0);
+  await expect(
+    tray(page).getByRole("button", { name: "New goal in Studio" }),
+  ).toHaveCount(0);
+  expectOnGrid(await outlineRows(page));
+  await tray(page).getByRole("button", { name: "Expand Studio" }).click();
+  await expect(goal(page, SEED.goals.notes)).toBeVisible();
+});
+
+test("step connectors join sequential siblings only", async ({ page }) => {
+  await openPreview(page);
+  const step = goal(page, SEED.goals.build).locator("[data-step]");
+  await expect(step).toHaveCount(1);
+  await expect(step).toHaveCSS("width", "1.5px");
+  await expect(
+    goal(page, SEED.goals.survey).locator("[data-step]"),
+  ).toHaveCount(0);
+  const glyph = await boxOf(
+    goal(page, SEED.goals.build).locator(".wt-goal-state"),
+  );
+  const stem = await boxOf(step);
+  expect(stem.x + stem.width / 2).toBeCloseTo(glyph.x + glyph.width / 2, 0);
+});
+
+test("arcs start beside the title and tint the connected goal", async ({
+  page,
+}) => {
+  await openPreview(page);
+  await edit(page, SEED.goals.build);
+  await input(page).press("Escape");
+  const peer = goal(page, SEED.goals.calendar);
+  await expect(peer).toHaveCSS(
+    "background-color",
+    await token(page, "var(--wt-spark-soft)"),
+  );
+  await expect(goal(page, SEED.goals.build)).toHaveCSS(
+    "background-color",
+    await token(page, "var(--wt-primary-soft)"),
+  );
+  await expect(tray(page).locator('[data-peer="true"]')).toHaveCount(1);
+  const list = await boxOf(tray(page).locator(".wt-goal-list"));
+  const title = await boxOf(peer.locator(".wt-goal-title"));
+  const path = await tray(page)
+    .locator("[data-block-arc] path")
+    .getAttribute("d");
+  const startX = Number(path?.split(" ")[1]);
+  expect(list.x + startX - title.right).toBeCloseTo(10, 0);
+});
+
+test("Backspace on an empty title removes a leaf goal", async ({ page }) => {
+  await openPreview(page);
+  const goals = tray(page).locator("[data-goal]");
+  await edit(page, SEED.goals.publish);
+  await input(page).press("Enter");
+  await expect(goals).toHaveCount(18);
+  await input(page).press("Backspace");
+  await expect(goals).toHaveCount(17);
+  await expect(input(page)).toHaveValue("Publish release notes");
+  expect(
+    await input(page).evaluate((node) =>
+      node instanceof HTMLInputElement ? node.selectionStart : -1,
+    ),
+  ).toBe("Publish release notes".length);
+
+  await input(page).fill("");
+  await input(page).press("Backspace");
+  await expect(goal(page, SEED.goals.publish)).toHaveCount(0);
+  await expect(input(page)).toHaveValue("Test backlog tray");
+
+  await edit(page, SEED.goals.draft);
+  await input(page).fill("");
+  await input(page).press("Backspace");
+  await expect(goal(page, SEED.goals.draft).getByRole("textbox")).toBeFocused();
+  await input(page).press("Escape");
+  await expect(goal(page, SEED.goals.draft)).toHaveText("Prepare release");
+
+  await expect(page.locator(".wt-sync-pill")).toHaveCount(0);
+  await page.reload();
+  await expect(goals).toHaveCount(16);
+  await expect(goal(page, SEED.goals.publish)).toHaveCount(0);
+});
+
+test("arrow keys move between visible rows and save the title", async ({
+  page,
+}) => {
+  await openPreview(page);
+  await tray(page)
+    .getByRole("button", { name: "Collapse Prepare release" })
+    .click();
+  await edit(page, SEED.goals.draft);
+  await input(page).fill("Prepare the release");
+  await input(page).press("ArrowDown");
+  await expect(input(page)).toHaveValue("Publish release notes");
+  await expect(input(page)).toBeFocused();
+  await expect(goal(page, SEED.goals.draft)).toHaveText("Prepare the release");
+  await input(page).press("ArrowDown");
+  await expect(input(page)).toHaveValue("Tend the beds");
+  await input(page).press("ArrowUp");
+  await expect(input(page)).toHaveValue("Publish release notes");
+
+  await input(page).press("Escape");
+  await page.keyboard.press("ArrowUp");
+  await expect(
+    goal(page, SEED.goals.draft).locator(".wt-goal-body"),
+  ).toBeFocused();
+  await expect(goal(page, SEED.goals.draft)).toHaveAttribute(
+    "data-selected",
+    "true",
+  );
 });

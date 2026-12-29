@@ -75,9 +75,17 @@ export function BacklogWorkspace(props: {
     [graph, visibilityOf, query],
   );
   const activeGoal = editor.active?.goal ?? null;
+  const activePlan = editor.active?.plan ?? null;
   const folded = useMemo(
-    () => withoutAncestors(collapsed, graph.parents, activeGoal),
-    [collapsed, graph.parents, activeGoal],
+    () =>
+      withoutAncestors(
+        collapsed,
+        graph.parents,
+        activeGoal === null || activePlan === null
+          ? null
+          : { goal: activeGoal, plan: activePlan },
+      ),
+    [collapsed, graph.parents, activeGoal, activePlan],
   );
   if (folded.size !== collapsed.size) {
     setCollapsed(folded);

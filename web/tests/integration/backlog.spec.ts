@@ -661,6 +661,26 @@ test("indent and outdent rewrite nesting and edges atomically", async ({
     .toEqual([{ child: GOALS.second, parent: GOALS.first }]);
 });
 
+test("Backspace on an emptied leaf removes the goal on the server", async ({
+  page,
+  baseURL,
+}) => {
+  const origin = originOf(baseURL);
+  await openApp(page);
+  const input = await editGoal(page, "Check release notes");
+  await input.fill("");
+  await input.press("Backspace");
+  await expect(goalById(page, GOALS.child)).toHaveCount(0);
+  await expect(input).toHaveValue("Review release");
+  await expect
+    .poll(async () =>
+      (await snapshot(page, origin, STUDIO)).result.goals.map(
+        (entry) => entry.goal,
+      ),
+    )
+    .not.toContain(GOALS.child);
+});
+
 test("a goal created offline reaches the server when the connection returns", async ({
   page,
   baseURL,

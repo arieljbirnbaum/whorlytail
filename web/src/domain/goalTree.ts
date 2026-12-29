@@ -21,12 +21,14 @@ export type GoalRow = {
   readonly depth: number;
   readonly visibility: PlanVisibility;
   readonly followsPrevious: boolean;
+  readonly predecessor: GoalId | null;
   readonly hasChildren: boolean;
 };
 
 export type PlanSection = {
   readonly plan: PlanListing;
   readonly visibility: PlanVisibility;
+  readonly expanded: boolean;
   readonly rows: readonly GoalRow[];
 };
 
@@ -40,6 +42,29 @@ export type SequenceLinks = {
   readonly next: ReadonlyMap<string, string>;
   readonly previous: ReadonlyMap<string, string>;
 };
+
+export function ancestorsOf(
+  goal: GoalId,
+  parentOf: ReadonlyMap<GoalId, GoalId>,
+): readonly GoalId[] {
+  const ancestors: GoalId[] = [];
+  let cursor = parentOf.get(goal);
+  while (cursor !== undefined && !ancestors.includes(cursor)) {
+    ancestors.push(cursor);
+    cursor = parentOf.get(cursor);
+  }
+  return ancestors;
+}
+
+function joinsAncestor(
+  edge: DependencyEdge,
+  parentOf: ReadonlyMap<GoalId, GoalId>,
+): boolean {
+  return (
+    ancestorsOf(edge.blocker, parentOf).includes(edge.blocked) ||
+    ancestorsOf(edge.blocked, parentOf).includes(edge.blocker)
+  );
+}
 
 function isParentEdge(
   edge: DependencyEdge,
@@ -198,6 +223,7 @@ export function buildGoalTree(
       depth,
       visibility: visibilityOf(plan),
       followsPrevious,
+      predecessor: sequences.previous.get(id) ?? null,
       hasChildren: ownChildren.length > 0,
     });
     for (const child of ownChildren) {
@@ -269,7 +295,7 @@ export function buildGoalTree(
     (edge) =>
       shown.has(edge.blocker) &&
       shown.has(edge.blocked) &&
-      !isParentEdge(edge, parentOf) &&
+      !joinsAncestor(edge, parentOf) &&
       !sequenceEdges.has(dependencyId(edge)),
   );
   return { rows, arcs, matchCount: matches.size };
@@ -301,24 +327,66 @@ export function planSections(
     if (visibility === "hide" || (searching && rows.length === 0)) {
       return [];
     }
-    return [{ plan, visibility, rows }];
+    const expanded = searching || !collapsed.has(plan.plan);
+    return [
+      {
+        plan,
+        visibility,
+        expanded,
+        rows: expanded
+          ? rows.map((row, index) => ({
+              ...row,
+              followsPrevious:
+                row.predecessor !== null &&
+                rows[index - 1]?.goal.goal === row.predecessor,
+            }))
+          : [],
+      },
+    ];
   });
 }
 
-export function withoutAncestors(
-  collapsed: ReadonlySet<GoalId>,
-  parents: readonly ParentEdge[],
+export function visibleRows(
+  sections: readonly PlanSection[],
+): readonly GoalRow[] {
+  return sections.flatMap((section) => section.rows);
+}
+
+export function neighbourRow(
+  rows: readonly GoalRow[],
+  goal: GoalId,
+  step: -1 | 1,
+): GoalRow | null {
+  const index = rows.findIndex((row) => row.goal.goal === goal);
+  return index < 0 ? null : (rows[index + step] ?? null);
+}
+
+export function connectedPeers(
+  arcs: readonly DependencyEdge[],
   goal: GoalId | null,
 ): ReadonlySet<GoalId> {
-  if (goal === null || collapsed.size === 0) {
+  return new Set(
+    arcs.flatMap((edge) => {
+      if (edge.blocker === goal) {
+        return [edge.blocked];
+      }
+      return edge.blocked === goal ? [edge.blocker] : [];
+    }),
+  );
+}
+
+export function withoutAncestors(
+  collapsed: ReadonlySet<string>,
+  parents: readonly ParentEdge[],
+  active: { readonly goal: GoalId; readonly plan: PlanId } | null,
+): ReadonlySet<string> {
+  if (active === null || collapsed.size === 0) {
     return collapsed;
   }
   const parentOf = new Map(parents.map((edge) => [edge.child, edge.parent]));
   const remaining = new Set(collapsed);
-  let cursor = parentOf.get(goal);
-  while (cursor !== undefined) {
-    remaining.delete(cursor);
-    cursor = parentOf.get(cursor);
+  for (const id of [active.plan, ...ancestorsOf(active.goal, parentOf)]) {
+    remaining.delete(id);
   }
   return remaining;
 }

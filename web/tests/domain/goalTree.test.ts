@@ -7,15 +7,19 @@ import {
   outdentEdit,
   outlineCommand,
   projectOutline,
+  removeLeafEdit,
   renameSteps,
   titledSteps,
   topLevelGoal,
 } from "../../src/domain/goalOutline.ts";
 import {
   buildGoalTree,
+  connectedPeers,
   type GoalGraph,
   highlightTitle,
+  neighbourRow,
   planSections,
+  visibleRows,
   withoutAncestors,
 } from "../../src/domain/goalTree.ts";
 import { goalIdIn } from "../../src/domain/ids.ts";
@@ -377,9 +381,9 @@ test("plan sections list visible plans and fold collapsed subgoals", () => {
   ).toHaveLength(3);
   expect(
     withoutAncestors(
-      new Set([SEED.goals.draft]),
+      new Set([SEED.goals.draft, SEED.plans.studio]),
       graph.parents,
-      SEED.goals.build,
+      { goal: SEED.goals.build, plan: SEED.plans.studio },
     ).size,
   ).toBe(0);
 });
@@ -501,4 +505,95 @@ test("search counts and highlights use the same case matching", () => {
     );
     expect(tree.matchCount).toBe(highlighted.length);
   }
+});
+
+test("indenting strips edges to every ancestor on the new parent chain", () => {
+  const plan = SEED.plans.studio;
+  const { tables, ids } = chain(4);
+  const [root, middle, sibling, goal] = [0, 1, 2, 3].map((index) =>
+    present(ids[index]),
+  );
+  const nested = applied(tables, {
+    plan,
+    steps: [
+      { command: "setParent", child: present(middle), parent: present(root) },
+      {
+        command: "setParent",
+        child: present(sibling),
+        parent: present(middle),
+      },
+      { command: "setParent", child: present(goal), parent: present(middle) },
+      {
+        command: "addDependencyEdge",
+        edge: { blocker: present(goal), blocked: present(root) },
+      },
+      {
+        command: "addDependencyEdge",
+        edge: { blocker: present(sibling), blocked: present(goal) },
+      },
+    ],
+  });
+  const graph = graphOfPlan(plan, nested);
+  expect(buildGoalTree(graph, showAll, "").arcs).toEqual([]);
+  const edit = present(indentEdit(graph, present(goal)));
+  expect(outlineCommand(edit.steps).command).toBe("bulk");
+  const after = applied(nested, edit);
+  expect(after.parents[present(goal)]?.parent).toBe(sibling);
+  expect(
+    Object.values(after.blocks).filter(
+      (edge) => edge.blocker === goal || edge.blocked === goal,
+    ),
+  ).toEqual([{ blocker: goal, blocked: sibling }]);
+});
+
+test("only leaf goals can be removed from the outline", () => {
+  const { graph } = fixture();
+  expect(removeLeafEdit(graph, SEED.goals.draft)).toBeNull();
+  const removal = present(removeLeafEdit(graph, SEED.goals.publish));
+  expect(applied(studioTables(), removal).goals[SEED.goals.publish]).toBe(
+    undefined,
+  );
+});
+
+test("collapsed plans hide their rows from keyboard navigation", () => {
+  const { graph } = fixture();
+  const tree = buildGoalTree(graph, showAll, "");
+  const sections = planSections(
+    graph.plans,
+    tree,
+    showAll,
+    "",
+    new Set([SEED.plans.garden]),
+  );
+  expect(sections.map((section) => section.expanded)).toEqual([
+    true,
+    false,
+    true,
+  ]);
+  const rows = visibleRows(sections);
+  expect(neighbourRow(rows, SEED.goals.notes, -1)).toBeNull();
+  expect(neighbourRow(rows, SEED.goals.publish, 1)?.goal.goal).toBe(
+    SEED.goals.quarter,
+  );
+  expect(neighbourRow(rows, SEED.goals.quarter, -1)?.goal.goal).toBe(
+    SEED.goals.publish,
+  );
+  expect(neighbourRow(rows, SEED.goals.map, 1)).toBeNull();
+});
+
+test("sequence steps follow the visible rows and arcs name their peers", () => {
+  const { graph } = fixture();
+  const tree = buildGoalTree(graph, showAll, "");
+  const rows = visibleRows(
+    planSections(graph.plans, tree, showAll, "", new Set()),
+  );
+  const steps = rows
+    .filter((row) => row.followsPrevious)
+    .map((row) => row.goal.goal);
+  expect(steps).toContain(SEED.goals.build);
+  expect(steps).not.toContain(SEED.goals.survey);
+  expect([...connectedPeers(tree.arcs, SEED.goals.build)]).toEqual([
+    SEED.goals.calendar,
+  ]);
+  expect(connectedPeers(tree.arcs, null).size).toBe(0);
 });
