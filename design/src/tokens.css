@@ -28,6 +28,7 @@
   --wt-border-subtle: rgba(24, 32, 34, 0.06);
   --wt-border-strong: rgba(24, 32, 34, 0.17);
   --wt-gridline: rgba(24, 32, 34, 0.06);
+  --wt-guide-line: #CFCAC0;
   --wt-calendar-gutter: #E6E4DC;
   --wt-calendar-track: #EFECE5;
   --wt-calendar-rail: #B4B9BC;
@@ -170,6 +171,7 @@
   --wt-border-subtle: rgba(22, 32, 27, 0.06);
   --wt-border-strong: rgba(22, 32, 27, 0.17);
   --wt-gridline: rgba(22, 32, 27, 0.06);
+  --wt-guide-line: #C6D4CA;
   --wt-calendar-gutter: #DCE6DF;
   --wt-calendar-track: #E8EFEA;
   --wt-calendar-rail: #B1BCB5;
@@ -221,6 +223,7 @@
   --wt-border-subtle: rgba(21, 28, 44, 0.06);
   --wt-border-strong: rgba(21, 28, 44, 0.17);
   --wt-gridline: rgba(21, 28, 44, 0.06);
+  --wt-guide-line: #C5CFE0;
   --wt-calendar-gutter: #DAE2EF;
   --wt-calendar-track: #E6ECF6;
   --wt-calendar-rail: #AFB8C6;

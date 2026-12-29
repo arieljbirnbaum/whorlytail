@@ -25,10 +25,10 @@
 - **Desktop (`>= 1200px`):** Docked on the right rail (preserves full vertical time window).
 - **Mobile (`< 768px`):** Right-edge pull-drawer sliding over dimmed Calendar via OS-safe thumb-zone handle.
 - **Contents:** Dotted-paper background, gap-free search input, borderless goal outliner:
-  - The outliner follows a 16px dot grid (`--wt-grid-step`) at 10% ink that scrolls with its rows and frames each line of text. Plan section headers, goal rows, `New goal` rows, and the mini-bar are 32px tall, and sections are 16px apart.
-  - Each nesting level indents 16px. Status glyphs and 1.5px vertical indent guides sit on the dot columns.
+  - The outliner follows a 28px dot grid (`--wt-grid-step`) at 10% ink that scrolls with its rows. Dots sit on the row boundaries, so each line of text falls between them. Plan section headers, goal rows, `New goal` rows, and the mini-bar are 28px tall, and sections are 28px apart.
+  - Each nesting level indents 28px. Status glyphs and 1.5px vertical indent guides sit on the dot columns. A guide drops from beneath an expanded parent's glyph and runs down beside its subgoals. Guides and step stems use the opaque `--wt-guide-line`.
   - Goals are grouped under a collapsible header for each visible Plan, and each section ends with a `New goal` row for that Plan.
-  - A goal row holds a disclosure chevron, a status glyph, and its title.
+  - A goal row holds a status glyph, a disclosure chevron, and its title, so sibling glyphs share one column. Plan headers likewise put the chevron after the Plan dot.
   - Linear goal sequences render flat (**no nested wrapper box**), with a short downward stem between consecutive steps.
   - Non-tree `blocks` dependencies render as soft curved dashed Bezier arcs beside the ends of their titles while a goal is selected or focused. The goals connected to the selected one take a soft spark wash. Edges between a goal and its ancestors draw no arc.
 - **Editing:** Clicking or tapping a row selects it and edits its title in place. Leaving the row saves the title.

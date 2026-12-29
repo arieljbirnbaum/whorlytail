@@ -418,14 +418,14 @@
 }
 
 .wt-tray-scroll {
-  --wt-outline-row: calc(2 * var(--wt-grid-step));
+  --wt-disclosure-width: calc(var(--wt-grid-step) / 2);
+  --wt-title-inset: var(--wt-space-1);
   flex: 1 1 auto;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--wt-grid-step) calc(2 * var(--wt-grid-step))
-    calc(2 * var(--wt-grid-step)) var(--wt-grid-step);
+  padding: var(--wt-grid-step);
   background-color: var(--wt-canvas);
   background-image: radial-gradient(
     circle,
@@ -455,7 +455,7 @@
 .wt-tray-empty {
   display: flex;
   align-items: center;
-  height: var(--wt-outline-row);
+  height: var(--wt-grid-step);
   margin: 0;
 }
 
@@ -467,7 +467,6 @@
 }
 
 .wt-plan-section-mark,
-.wt-goal-disclosure,
 .wt-goal-state {
   display: grid;
   flex: 0 0 var(--wt-grid-step);
@@ -479,7 +478,7 @@
 .wt-plan-section-name,
 .wt-goal-title {
   min-width: 0;
-  padding-left: calc(var(--wt-grid-step) / 2);
+  padding-left: var(--wt-title-inset);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -519,8 +518,8 @@
   background-image: linear-gradient(
     to right,
     transparent calc(var(--wt-grid-step) / 2 - 0.75px),
-    var(--wt-border-strong) calc(var(--wt-grid-step) / 2 - 0.75px),
-    var(--wt-border-strong) calc(var(--wt-grid-step) / 2 + 0.75px),
+    var(--wt-guide-line) calc(var(--wt-grid-step) / 2 - 0.75px),
+    var(--wt-guide-line) calc(var(--wt-grid-step) / 2 + 0.75px),
     transparent calc(var(--wt-grid-step) / 2 + 0.75px)
   );
   background-size: var(--wt-grid-step) 100%;
@@ -528,6 +527,11 @@
 }
 
 .wt-goal-disclosure {
+  display: grid;
+  flex: 0 0 var(--wt-disclosure-width);
+  place-items: center;
+  width: var(--wt-disclosure-width);
+  height: 100%;
   padding: 0;
   border: 0;
   background: transparent;
@@ -566,13 +570,28 @@ button.wt-goal-disclosure:disabled {
   color: var(--wt-ink-muted);
 }
 
-.wt-goal-step {
+.wt-goal > .wt-goal-state,
+.wt-goal > span.wt-goal-disclosure {
+  cursor: text;
+}
+
+.wt-goal-state[data-leads="true"]::after {
   position: absolute;
-  bottom: calc(50% + 8px);
+  top: calc(50% + 7px);
+  bottom: 0;
   left: calc(50% - 0.75px);
   width: 1.5px;
-  height: 14px;
-  background: var(--wt-ink-faint);
+  background: var(--wt-guide-line);
+  content: "";
+}
+
+.wt-goal-step {
+  position: absolute;
+  bottom: calc(50% + 7px);
+  left: calc(50% - 0.75px);
+  width: 1.5px;
+  height: calc(var(--wt-grid-step) - 14px);
+  background: var(--wt-guide-line);
 }
 
 .wt-goal-step::after {
@@ -581,8 +600,8 @@ button.wt-goal-disclosure:disabled {
   left: 50%;
   width: 4px;
   height: 4px;
-  border-right: 1.5px solid var(--wt-ink-faint);
-  border-bottom: 1.5px solid var(--wt-ink-faint);
+  border-right: 1.5px solid var(--wt-guide-line);
+  border-bottom: 1.5px solid var(--wt-guide-line);
   transform: translateX(-50%) rotate(45deg);
   content: "";
 }
@@ -604,7 +623,7 @@ button.wt-goal-disclosure:disabled {
   min-width: 0;
   height: 100%;
   margin: 0;
-  padding: 0 0 0 calc(var(--wt-grid-step) / 2);
+  padding: 0 0 0 var(--wt-title-inset);
   border: 0;
   outline: none;
   background: transparent;
@@ -677,8 +696,11 @@ button.wt-goal-disclosure:disabled {
 }
 
 .wt-new-goal .wt-goal-state {
-  margin-right: calc(var(--wt-grid-step) / 2);
   color: inherit;
+}
+
+.wt-new-goal .wt-goal-disclosure {
+  margin-right: var(--wt-title-inset);
 }
 
 .wt-new-goal:hover {
@@ -787,7 +809,6 @@ button.wt-goal-disclosure:disabled {
 
   .wt-goal-bar button {
     min-width: 36px;
-    height: 28px;
   }
 
   .wt-visibility button {

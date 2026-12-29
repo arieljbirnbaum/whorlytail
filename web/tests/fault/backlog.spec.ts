@@ -4,8 +4,7 @@ import { expect, test } from "../browser.ts";
 import { PREVIEW_PATH } from "./builds.ts";
 import { boxOf } from "./calendar-geometry.ts";
 
-const GRID = 16;
-const ROW = 2 * GRID;
+const GRID = 28;
 
 const tray = (page: Page) => page.locator(".wt-tray");
 const goal = (page: Page, id: string) =>
@@ -49,7 +48,7 @@ async function outlineRows(page: Page) {
 
 function expectOnGrid(rows: readonly { top: number; height: number }[]): void {
   for (const row of rows) {
-    expect(row.height).toBe(ROW);
+    expect(row.height).toBe(GRID);
     expect(Math.abs(row.top % GRID)).toBe(0);
   }
 }
@@ -77,9 +76,9 @@ test("the outliner sits on the dot grid with and without the mini-bar", async ({
 }) => {
   await openPreview(page);
   const scroll = tray(page).locator(".wt-tray-scroll");
-  await expect(scroll).toHaveCSS("background-size", "16px 16px");
+  await expect(scroll).toHaveCSS("background-size", "28px 28px");
   await expect(scroll).toHaveCSS("background-attachment", "local");
-  await expect(scroll).toHaveCSS("background-position", "0px 8px");
+  await expect(scroll).toHaveCSS("background-position", "0px 14px");
   await expect(scroll).toHaveCSS("background-image", /radial-gradient/);
   await expect(tray(page).locator(".wt-plan-section-header")).toHaveText([
     "Studio",
@@ -113,6 +112,35 @@ test("the outliner sits on the dot grid with and without the mini-bar", async ({
   );
   expect(guide.width).toBe(GRID);
   expect((guide.x - origin.x) % GRID).toBe(0);
+  expect(guide.x).toBe(parent.x);
+  const sibling = await boxOf(
+    goal(page, SEED.goals.calendar).locator(".wt-goal-state"),
+  );
+  expect(sibling.x).toBe(parent.x);
+  const lead = await goal(page, SEED.goals.draft)
+    .locator(".wt-goal-state")
+    .evaluate((node) => {
+      const stem = getComputedStyle(node, "::after");
+      return {
+        left: Number.parseFloat(stem.left),
+        bottom: stem.bottom,
+        width: stem.width,
+        color: stem.backgroundColor,
+      };
+    });
+  const guideColor = await token(page, "var(--wt-guide-line)");
+  expect(lead).toEqual({
+    left: GRID / 2 - 0.75,
+    bottom: "0px",
+    width: "1.5px",
+    color: guideColor,
+  });
+  expect(
+    await style(
+      goal(page, SEED.goals.design).locator(".wt-goal-guide"),
+      "background-image",
+    ),
+  ).toContain(guideColor);
 
   await edit(page, SEED.goals.design);
   await expect(bar(page).getByRole("button")).toHaveText(["", "", ""]);
@@ -293,10 +321,17 @@ test("plan sections collapse and expand", async ({ page }) => {
     goal(page, SEED.goals.draft).locator(".wt-goal-disclosure"),
   );
   expect(chevron.x).toBe(goalChevron.x);
-  expect(chevron.width).toBe(GRID);
-  expect((await boxOf(header.locator(".wt-plan-section-mark"))).x).toBe(
-    chevron.right,
+  expect((await boxOf(header.locator(".wt-plan-section-mark"))).right).toBe(
+    chevron.x,
   );
+  const parentGlyph = await boxOf(
+    goal(page, SEED.goals.draft).locator(".wt-goal-state"),
+  );
+  expect(goalChevron.x).toBe(parentGlyph.right);
+  const parentTitle = await boxOf(
+    goal(page, SEED.goals.draft).locator(".wt-goal-title"),
+  );
+  expect(parentTitle.x).toBe(goalChevron.right);
   await collapse.click();
   await expect(goal(page, SEED.goals.notes)).toHaveCount(0);
   await expect(
@@ -320,6 +355,16 @@ test("step connectors join sequential siblings only", async ({ page }) => {
   );
   const stem = await boxOf(step);
   expect(stem.x + stem.width / 2).toBeCloseTo(glyph.x + glyph.width / 2, 0);
+
+  await page.getByRole("button", { name: "Whorlytail", exact: true }).click();
+  for (const theme of [
+    { label: "Peacock", guide: "rgb(207, 202, 192)" },
+    { label: "Bamboo", guide: "rgb(198, 212, 202)" },
+    { label: "Cobalt", guide: "rgb(197, 207, 224)" },
+  ]) {
+    await page.getByRole("button", { name: theme.label, exact: true }).click();
+    await expect(step).toHaveCSS("background-color", theme.guide);
+  }
 });
 
 test("arcs start beside the title and tint the connected goal", async ({

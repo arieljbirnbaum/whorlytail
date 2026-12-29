@@ -418,12 +418,34 @@ export function GoalList(props: {
     }
   };
 
-  const renderRow = (row: GoalRow) => {
+  const renderRow = (
+    row: GoalRow,
+    index: number,
+    siblings: readonly GoalRow[],
+  ) => {
     const id = row.goal.goal;
     const editing = active?.goal === id;
     const expanded = searching || !props.collapsed.has(id);
+    const leadsChildren = (siblings[index + 1]?.depth ?? 0) > row.depth;
+    const holdFocus = (event: MouseEvent) => {
+      event.preventDefault();
+    };
+    const editFromGlyph = () => {
+      if (editing) {
+        inputRef.current?.focus();
+      } else {
+        editRow(row);
+      }
+    };
     const glyph = (
-      <span className="wt-goal-state" data-state={row.goal.state}>
+      <span
+        className="wt-goal-state"
+        data-state={row.goal.state}
+        data-leads={leadsChildren}
+        aria-hidden="true"
+        onMouseDown={holdFocus}
+        onClick={editFromGlyph}
+      >
         {row.followsPrevious && row.predecessor !== activeGoal ? (
           <span className="wt-goal-step" data-step aria-hidden="true" />
         ) : null}
@@ -462,6 +484,7 @@ export function GoalList(props: {
           data-peer={peers.has(id)}
         >
           <IndentGuides depth={row.depth} />
+          {glyph}
           {row.hasChildren ? (
             <Disclosure
               name={row.goal.title}
@@ -474,11 +497,15 @@ export function GoalList(props: {
               }}
             />
           ) : (
-            <span className="wt-goal-disclosure" aria-hidden="true" />
+            <span
+              className="wt-goal-disclosure"
+              aria-hidden="true"
+              onMouseDown={holdFocus}
+              onClick={editFromGlyph}
+            />
           )}
           {editing && active !== null ? (
             <div className="wt-goal-body">
-              {glyph}
               <input
                 ref={inputRef}
                 className="wt-goal-input"
@@ -516,7 +543,6 @@ export function GoalList(props: {
                 }
               }}
             >
-              {glyph}
               <span className="wt-goal-title">
                 {row.goal.title.length === 0
                   ? "Untitled"
@@ -533,7 +559,7 @@ export function GoalList(props: {
         </div>
         {editing ? (
           <div className="wt-goal-bar-row">
-            <IndentGuides depth={row.depth} />
+            <IndentGuides depth={leadsChildren ? row.depth + 1 : row.depth} />
             <GoalMiniBar editor={editor} onAction={perform} />
           </div>
         ) : null}
@@ -560,6 +586,12 @@ export function GoalList(props: {
               className="wt-plan-section-header"
               data-visibility={section.visibility}
             >
+              <span className="wt-plan-section-mark">
+                <span
+                  className="wt-plan-dot"
+                  style={{ background: planAccentSolidVar(accent) }}
+                />
+              </span>
               <Disclosure
                 name={section.plan.name}
                 expanded={section.expanded}
@@ -570,12 +602,6 @@ export function GoalList(props: {
                   toggle(plan);
                 }}
               />
-              <span className="wt-plan-section-mark">
-                <span
-                  className="wt-plan-dot"
-                  style={{ background: planAccentSolidVar(accent) }}
-                />
-              </span>
               <span id={headingId} className="wt-plan-section-name">
                 {section.plan.name}
               </span>
@@ -597,10 +623,10 @@ export function GoalList(props: {
                     props.onCreate(plan);
                   }}
                 >
-                  <span className="wt-goal-disclosure" aria-hidden="true" />
                   <span className="wt-goal-state">
                     <Icon name="plus" sizePx={12} />
                   </span>
+                  <span className="wt-goal-disclosure" aria-hidden="true" />
                   New goal
                 </button>
               </div>
