@@ -521,7 +521,7 @@ test("tablet and mobile drawers manage focus and dismiss", async ({ page }) => {
     );
 
     await handle.click();
-    const drawer = page.getByRole("dialog", { name: "Backlog" });
+    const drawer = page.getByRole("complementary", { name: "Backlog" });
     await expect(drawer).toBeVisible();
     await expect(drawer).toBeFocused();
     await expect(page.locator(".wt-workspace-calendar")).toHaveAttribute(

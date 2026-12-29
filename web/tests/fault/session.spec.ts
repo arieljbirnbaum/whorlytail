@@ -441,6 +441,20 @@ test("Escape cancels sign-out and dismisses the expired-session card", async ({
   await expect(page.locator(".wt-sync-pill")).toContainText("1 queued");
 });
 
+test("Escape dismisses the expired-session card beside the closed mobile drawer", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await openPreview(page);
+  await expect(button(page, "Open Backlog")).toBeVisible();
+  await button(page, "Expire session").click();
+  const card = page.getByRole("region", { name: "Session expired" });
+  await expect(card).toBeVisible();
+  await card.getByLabel(`Password for ${SEED_USERNAME}`).focus();
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
+});
+
 test("a new account with a Unicode username can resend its verification link", async ({
   page,
 }) => {

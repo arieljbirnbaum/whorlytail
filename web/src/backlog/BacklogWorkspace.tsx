@@ -59,7 +59,7 @@ export function BacklogWorkspace(props: {
 
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const trayRef = useRef<HTMLElement | null>(null);
-  const drawerRef = useRef<HTMLDialogElement | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
   const tabRef = useRef<HTMLButtonElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const restoreFocusRef = useRef(false);
@@ -318,19 +318,18 @@ export function BacklogWorkspace(props: {
             {contents}
           </aside>
         ) : (
-          <dialog
+          <aside
             ref={drawerRef}
             id={trayId}
             className="wt-tray wt-tray-drawer"
             data-open={isOpen}
-            open
             inert={!isOpen}
             aria-label="Backlog"
             tabIndex={-1}
             onKeyDown={closeOnEscape}
           >
             {contents}
-          </dialog>
+          </aside>
         )}
       </div>
     </div>

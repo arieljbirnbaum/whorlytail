@@ -247,7 +247,9 @@ test("the mobile mini-bar edits the outline with single taps", async ({
   await input(page).fill("Frame the map");
   await input(page).press("Escape");
   await expect(titled(page, "Frame the map")).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Backlog" })).toBeVisible();
+  await expect(
+    page.getByRole("complementary", { name: "Backlog" }),
+  ).toBeVisible();
 });
 
 test("visibility pills use each plan's accent", async ({ page }) => {
