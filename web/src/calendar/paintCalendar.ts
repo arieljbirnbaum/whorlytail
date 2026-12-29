@@ -9,7 +9,11 @@ import {
   timeFromScreenY,
 } from "../projection/screen.ts";
 import type { ScaleLayout, TrackBand } from "../projection/types.ts";
-import type { CalendarColors, LabeledTickColors } from "./colors.ts";
+import {
+  type CalendarColors,
+  dimmedCalendarColors,
+  type LabeledTickColors,
+} from "./colors.ts";
 import {
   CARD_INSET_PX,
   railWidth,
@@ -127,7 +131,8 @@ function paintTrack(
   camera: CameraSnapshot,
   band: TrackBand,
   widestPillPx: number,
-  colors: CalendarColors,
+  palette: CalendarColors,
+  dimmed: boolean,
 ): void {
   const viewport = camera.viewport;
   const left = screenXFromContentX(band.contentLeft, camera, viewport);
@@ -135,6 +140,7 @@ function paintTrack(
   if (right < 0 || left > viewport.width) {
     return;
   }
+  const colors = dimmed ? dimmedCalendarColors(palette) : palette;
   context.fillStyle = colors.track;
   context.fillRect(left, viewport.top, right - left, viewport.height);
 
@@ -192,16 +198,14 @@ export function paintCalendar(
   context.fillRect(0, 0, viewport.width, viewport.height);
   context.textBaseline = "middle";
   for (const band of layout.bands) {
-    paintTrack(context, camera, band, widestPillPx, colors);
-    if (dimmedTracks.has(band.trackId)) {
-      const left = screenXFromContentX(band.contentLeft, camera, viewport);
-      const right = screenXFromContentX(band.contentRight, camera, viewport);
-      context.save();
-      context.globalAlpha = 0.6;
-      context.fillStyle = colors.gutter;
-      context.fillRect(left, viewport.top, right - left, viewport.height);
-      context.restore();
-    }
+    paintTrack(
+      context,
+      camera,
+      band,
+      widestPillPx,
+      colors,
+      dimmedTracks.has(band.trackId),
+    );
   }
 }
 

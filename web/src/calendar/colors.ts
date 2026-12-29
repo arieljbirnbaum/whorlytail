@@ -70,3 +70,28 @@ export function readCalendarColors(host: Element): CalendarColors | null {
     minorNotch,
   };
 }
+
+const DIMMED_STRENGTH = 0.4;
+
+function fade(color: string, toward: string): string {
+  const percent = String(DIMMED_STRENGTH * 100);
+  return `color-mix(in srgb, ${color} ${percent}%, ${toward})`;
+}
+
+export function dimmedCalendarColors(colors: CalendarColors): CalendarColors {
+  const dim = (color: string) => fade(color, colors.gutter);
+  const dimTier = (tier: LabeledTickColors): LabeledTickColors => ({
+    border: dim(tier.border),
+    ink: dim(tier.ink),
+    line: dim(tier.line),
+  });
+  return {
+    gutter: colors.gutter,
+    track: dim(colors.track),
+    railLine: dim(colors.railLine),
+    tickPillSurface: dim(colors.tickPillSurface),
+    major: dimTier(colors.major),
+    standard: dimTier(colors.standard),
+    minorNotch: dim(colors.minorNotch),
+  };
+}

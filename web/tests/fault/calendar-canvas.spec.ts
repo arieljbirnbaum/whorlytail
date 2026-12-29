@@ -171,3 +171,102 @@ test("tick pills never reach under the neighbor's cards", async ({ page }) => {
   expect(pills).toBeGreaterThan(0);
   expect(covered).toEqual([]);
 });
+
+test("a dimmed track fades its whole scale pills", async ({ page }) => {
+  await page.clock.setFixedTime(MORNING);
+  await page.setViewportSize({ width: DESKTOP_CALENDAR_WIDTH, height: 900 });
+  await page.goto(PREVIEW_PATH);
+  await page.evaluate(() => document.fonts.load("700 11px Inter"));
+  const header = page.locator(
+    `[data-track-header="${SEED.tracks.studioWeek}"]`,
+  );
+  await expect(header).toBeVisible();
+  await repaint(page);
+
+  const pillPixels = await header.evaluate((node) => {
+    const canvas = document.querySelector(".wt-calendar-canvas");
+    const context =
+      canvas instanceof HTMLCanvasElement ? canvas.getContext("2d") : null;
+    if (context === null) {
+      throw new Error("no canvas");
+    }
+    const ratio = window.devicePixelRatio;
+    const edge = Math.round(node.getBoundingClientRect().left * ratio);
+    const reach = Math.round(40 * ratio);
+    const border = getComputedStyle(document.documentElement)
+      .getPropertyValue("--wt-tick-major-border")
+      .trim()
+      .toLowerCase();
+    const { data, width, height } = context.getImageData(
+      edge - reach,
+      0,
+      reach * 2,
+      context.canvas.height,
+    );
+    const outside: [number, number][] = [];
+    const inside: [number, number][] = [];
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const index = (y * width + x) * 4;
+        const color = `#${[0, 1, 2]
+          .map((channel) =>
+            (data[index + channel] ?? 0).toString(16).padStart(2, "0"),
+          )
+          .join("")}`;
+        if (color === border) {
+          (x < reach ? outside : inside).push([edge - reach + x, y]);
+        }
+      }
+    }
+    return { outside, inside };
+  });
+  expect(pillPixels.outside.length).toBeGreaterThan(0);
+  expect(pillPixels.inside.length).toBeGreaterThan(0);
+
+  await page.getByRole("button", { name: "Plans", exact: true }).click();
+  await page
+    .getByRole("group", { name: "Studio", exact: true })
+    .getByRole("button", { name: "Dim", exact: true })
+    .click();
+  await expect(header).toHaveAttribute("data-visibility", "dim");
+  await repaint(page);
+
+  const colors = await page.evaluate(
+    (points) => {
+      const canvas = document.querySelector(".wt-calendar-canvas");
+      const context =
+        canvas instanceof HTMLCanvasElement ? canvas.getContext("2d") : null;
+      if (context === null) {
+        throw new Error("no canvas");
+      }
+      const { data, width } = context.getImageData(
+        0,
+        0,
+        context.canvas.width,
+        context.canvas.height,
+      );
+      const probe = document.createElement("canvas").getContext("2d");
+      if (probe === null) {
+        throw new Error("no probe");
+      }
+      const style = getComputedStyle(document.documentElement);
+      const border = style.getPropertyValue("--wt-tick-major-border").trim();
+      const gutter = style.getPropertyValue("--wt-calendar-gutter").trim();
+      probe.fillStyle = `color-mix(in srgb, ${border} 40%, ${gutter})`;
+      probe.fillRect(0, 0, 1, 1);
+      const expected = [...probe.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+      return {
+        expected,
+        painted: points.map(([x, y]) => {
+          const index = (y * width + x) * 4;
+          return [...data.slice(index, index + 3)];
+        }),
+      };
+    },
+    [...pillPixels.outside, ...pillPixels.inside],
+  );
+  expect(new Set(colors.painted.map((painted) => painted.join(","))).size).toBe(
+    1,
+  );
+  expect(colors.painted[0]).toEqual(colors.expected);
+});
