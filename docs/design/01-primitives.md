@@ -19,10 +19,11 @@ All shared primitives consume `tokens.css` and `icons.svg` / `icons.ts`.
 
 ## 2. Global Top Bar (`height: 48px`)
 - Identical control order on desktop and mobile (no separate `AB` avatar):
-  - Left: `[mark ⌄]` pill trigger + `[Plans ⌄]` pill trigger.
+  - Left: the mark medallion + `[Plans ⌄]` pill trigger.
   - Center: `Calendar | Focus` segmented switcher (`Focus` carries subtle warm `--wt-spark-soft` active pill).
   - Right: conditional sync pill (such as `Offline · N queued`), then `Undo (↩)` and `Redo (↪)` icon buttons.
 - **States:** `default`, `hover` (`--wt-surface-hover`), `focus-visible` (`2px solid --wt-primary` ring), `active/open` (chevron rotates `180deg`, `150ms ease-out`), `disabled` (`opacity: 0.38`, pointer-events none).
+- **Mark medallion:** A raised `52px` `--wt-brand-cream` circle holding the `46px` mark, overhanging the bar's bottom edge by `8px` above unshifted track headers. An `18px` chevron pip sits on its bottom-right rim. Open, the medallion takes a `2px` `--wt-primary` ring, the pip fills with `--wt-primary`, and the menu opens `8px` below the medallion.
 - **Short viewports (`max-height: 500px`):** collapses to a floating `44×26px` corner mark beside `26px` track headers, with a touch target that reaches `44px` down. The mark is a button (`aria-expanded`) that toggles the full bar and keeps its place and focus.
 
 ## 3. Unified Auto-Save Modal Shell
@@ -37,6 +38,8 @@ All shared primitives consume `tokens.css` and `icons.svg` / `icons.ts`.
 - Lifecycle: strictly 1 active beacon at a time; self-extinguishes permanently on first activation of the target control.
 - Pattern B (Beacon + single micro-whisper) is forbidden unless explicitly approved for a genuinely ambiguous icon-only control.
 
-## 5. Edge Pull-Drawer Handles (Mobile `< 768px`)
-- OS-safe thumb-zone pill tab (`min-width: 28px`, `min-height: 56px`, touch target `>= 44×44px`) inset slightly from raw screen bezel so taps and drags never trigger iOS Safari / Android Chrome edge-swipe back/forward.
-- Carries rotated rounded open chevron (`>` / `<`) + optional badge (coral pip for off-screen unfinished work; entry count for Cycle Log / Tray).
+## 5. Edge Pull-Drawer Handles
+- Focus and Cycle Log on mobile (`< 768px`): OS-safe thumb-zone pill tab (`min-width: 28px`, `min-height: 56px`, touch target `>= 44×44px`) inset slightly from raw screen bezel so taps and drags never trigger iOS Safari / Android Chrome edge-swipe back/forward.
+- Those handles carry a rotated rounded open chevron (`>` / `<`) + optional badge (coral pip for off-screen unfinished work; entry count for Cycle Log).
+- The Backlog tray toggles from one `32×58px` `--wt-primary` pull-tab welded to its left edge on every viewport, with rounded left corners and a `44px`-wide touch target.
+- It carries the white nested-outliner icon above a rotated rounded open chevron that points left while closed and right while open.

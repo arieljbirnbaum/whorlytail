@@ -406,6 +406,16 @@
     left: var(--wt-space-3);
     width: auto;
   }
+
+  .wt-app[data-chrome="full"] .wt-session-expired {
+    top: calc(var(--wt-medallion-bottom) + var(--wt-space-2));
+    max-height: calc(
+      100dvh -
+      var(--wt-medallion-bottom) -
+      var(--wt-space-2) -
+      var(--wt-space-3)
+    );
+  }
 }
 
 .wt-session-notice header {
@@ -424,21 +434,89 @@
 .wt-account-trigger {
   position: relative;
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: var(--wt-space-2);
-  padding: 0;
+  justify-content: center;
+  min-width: var(--wt-touch-min);
+  height: 34px;
+  padding: 0 var(--wt-space-2);
   border: 0;
-  border-radius: var(--wt-radius-sm);
+  border-radius: var(--wt-radius-pill);
   background: transparent;
   color: var(--wt-ink-muted);
   font-size: var(--wt-text-lg);
   cursor: pointer;
 }
 
-.wt-account-trigger::after {
+.wt-account-trigger[data-mark="false"][aria-expanded="true"] {
+  background: var(--wt-surface-hover);
+}
+
+.wt-account-trigger[data-mark="false"]::after {
   position: absolute;
   inset: -12px -8px;
   content: "";
+}
+
+.wt-account-pip,
+.wt-account-pip .wt-chevron {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wt-account-trigger[data-mark="true"] {
+  anchor-name: --wt-account-medallion;
+  align-self: flex-start;
+  width: var(--wt-medallion-size);
+  height: var(--wt-medallion-size);
+  margin-top: calc(
+    var(--wt-medallion-bottom) -
+    var(--wt-medallion-size) -
+    var(--wt-medallion-drop)
+  );
+  margin-right: var(--wt-space-1);
+  padding: 0;
+  border-radius: 50%;
+  background: var(--wt-brand-cream);
+  box-shadow: var(--wt-shadow-md);
+  transform: translateY(var(--wt-medallion-drop));
+}
+
+.wt-account-trigger[data-mark="true"] > svg {
+  flex: 0 0 auto;
+}
+
+.wt-account-trigger[data-mark="true"]::before {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--wt-border-strong);
+  content: "";
+}
+
+.wt-account-trigger[data-mark="true"][aria-expanded="true"]::before {
+  box-shadow: inset 0 0 0 2px var(--wt-primary);
+}
+
+.wt-account-trigger[data-mark="true"] .wt-account-pip {
+  position: absolute;
+  right: -3px;
+  bottom: -1px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--wt-surface);
+  box-shadow:
+    0 0 0 1px var(--wt-border-strong),
+    var(--wt-shadow-sm);
+  color: var(--wt-ink);
+}
+
+.wt-account-trigger[data-mark="true"][aria-expanded="true"] .wt-account-pip {
+  background: var(--wt-primary);
+  box-shadow: 0 0 0 1.5px var(--wt-primary-on-fill);
+  color: var(--wt-primary-on-fill);
 }
 
 /* The browser puts an open popover in the top layer, outside the top bar. */
@@ -446,7 +524,8 @@
   position: fixed;
   inset: calc(var(--wt-topbar-height) + var(--wt-space-1)) auto auto
     var(--wt-space-3);
-  width: 220px;
+  z-index: var(--wt-z-popover);
+  width: 264px;
   margin: 0;
   padding: var(--wt-space-1);
   border: 1px solid var(--wt-border-strong);
@@ -454,6 +533,12 @@
   background: var(--wt-surface);
   box-shadow: var(--wt-shadow-lg);
   color: var(--wt-ink);
+}
+
+.wt-account-trigger[data-mark="true"] + .wt-account-menu {
+  position-anchor: --wt-account-medallion;
+  top: calc(var(--wt-medallion-bottom) + var(--wt-space-2));
+  left: anchor(left);
 }
 
 .wt-account-menu p {

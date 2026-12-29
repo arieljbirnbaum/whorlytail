@@ -34,6 +34,7 @@ export type PreviewScenarios = {
   readonly fault: () => Fault;
   readonly chooseFault: (fault: Fault) => void;
   readonly queueSampleEdit: () => void;
+  readonly emptyBacklog: () => void;
   readonly causeConflict: () => void;
   readonly causeRejection: () => void;
   readonly clearDeviceAndReload: () => void;
@@ -85,13 +86,16 @@ export function createPreview(name: string): Preview {
   const faultKey = `${name}:fault`;
   const coldBootKey = `${name}:cold-boot`;
 
+  let serverDiscarded = false;
   const server = createSimulatedServer({
     initial: initialServerState(serverKey),
     invite: SEED_INVITE,
     now: () => Date.now(),
     newToken: () => crypto.randomUUID(),
     persist: (state) => {
-      localStorage.setItem(serverKey, JSON.stringify(state));
+      if (!serverDiscarded) {
+        localStorage.setItem(serverKey, JSON.stringify(state));
+      }
     },
   });
   localStorage.setItem(serverKey, JSON.stringify(server.state()));
@@ -169,6 +173,25 @@ export function createPreview(name: string): Preview {
         sessionStorage.setItem(faultKey, JSON.stringify(next));
         repository.retry();
       },
+      emptyBacklog: () => {
+        const plans = server.state().accounts[SEED_USERNAME]?.plans ?? {};
+        for (const [plan, record] of Object.entries(plans)) {
+          const goals = Object.keys(record.tables.goals);
+          if (goals.length > 0) {
+            void repository.enqueue({
+              scope: "plan",
+              plan,
+              command: {
+                command: "bulk",
+                commands: goals.map((goal) => ({
+                  command: "removeGoal",
+                  goal,
+                })),
+              },
+            });
+          }
+        }
+      },
       queueSampleEdit: () => {
         send(retitled(timeOfDay()));
       },
@@ -207,6 +230,7 @@ export function createPreview(name: string): Preview {
       },
       startOver: () => {
         clearDevice(repository, () => {
+          serverDiscarded = true;
           sessionStorage.removeItem(faultKey);
           localStorage.removeItem(serverKey);
           window.location.search = linkSearch(window.location.search, null);

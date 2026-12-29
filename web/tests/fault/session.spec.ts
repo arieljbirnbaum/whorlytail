@@ -344,6 +344,23 @@ test("Start over brings back the sample account", async ({ page }) => {
   await expect(tracks(page)).toHaveCount(5);
 });
 
+test("Start over restores the sample goals after emptying the Backlog", async ({
+  page,
+}) => {
+  await openPreview(page);
+  const goals = page.locator("[data-goal]");
+  await expect(goals).toHaveCount(17);
+  await button(page, "Empty backlog").click();
+  await expect(page.getByText("No goals yet")).toBeVisible();
+  await Promise.all([
+    page.waitForEvent("load"),
+    button(page, "Start over").click(),
+  ]);
+  await expect(goals).toHaveCount(17);
+  await page.reload();
+  await expect(goals).toHaveCount(17);
+});
+
 test("the sign-up form fits a small phone", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto(PREVIEW_PATH);
@@ -422,6 +439,20 @@ test("Escape cancels sign-out and dismisses the expired-session card", async ({
   await expect(card).toHaveCount(0);
   await expect(button(page, "Log in to sync")).toBeFocused();
   await expect(page.locator(".wt-sync-pill")).toContainText("1 queued");
+});
+
+test("Escape dismisses the expired-session card beside the closed mobile drawer", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await openPreview(page);
+  await expect(button(page, "Open Backlog")).toBeVisible();
+  await button(page, "Expire session").click();
+  const card = page.getByRole("region", { name: "Session expired" });
+  await expect(card).toBeVisible();
+  await card.getByLabel(`Password for ${SEED_USERNAME}`).focus();
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
 });
 
 test("a new account with a Unicode username can resend its verification link", async ({

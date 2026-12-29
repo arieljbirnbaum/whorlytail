@@ -59,6 +59,11 @@ export function FaultSwitcher(props: { readonly scenarios: PreviewScenarios }) {
         isEnabled: canEdit,
       },
       {
+        label: "Empty backlog",
+        run: scenarios.emptyBacklog,
+        isEnabled: canEdit,
+      },
+      {
         label: "Clear L2 & reload",
         run: scenarios.clearDeviceAndReload,
         isEnabled: true,

@@ -316,8 +316,8 @@ test("an edit queued after the session expired is sent after logging in", async 
   await expect(card(page)).toContainText("Queued goal");
   await page.getByLabel(`Password for ${USERNAME}`).fill(PASSWORD);
   await page.getByRole("button", { name: "Log in", exact: true }).click();
+  await expect.poll(() => writeStatuses(page, key)).toEqual([200]);
   await expect(pill(page)).toHaveCount(0);
-  expect(await writeStatuses(page, key)).toEqual([200]);
   expect(await serverGoals(page, origin)).toContain("Queued goal");
 });
 

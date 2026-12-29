@@ -51,8 +51,19 @@ export const SEED = {
     focus: `${STUDIO}/goal/${numbered(1002)}`,
     review: `${STUDIO}/goal/${numbered(1003)}`,
     calendar: `${STUDIO}/goal/${numbered(1004)}`,
+    draft: `${STUDIO}/goal/${numbered(1005)}`,
+    design: `${STUDIO}/goal/${numbered(1006)}`,
+    build: `${STUDIO}/goal/${numbered(1007)}`,
+    test: `${STUDIO}/goal/${numbered(1008)}`,
+    publish: `${STUDIO}/goal/${numbered(1009)}`,
     tend: `${GARDEN}/goal/${numbered(2001)}`,
+    sow: `${GARDEN}/goal/${numbered(2002)}`,
+    water: `${GARDEN}/goal/${numbered(2003)}`,
+    harvest: `${GARDEN}/goal/${numbered(2004)}`,
+    compost: `${GARDEN}/goal/${numbered(2005)}`,
     quarter: `${ATLAS}/goal/${numbered(3001)}`,
+    survey: `${ATLAS}/goal/${numbered(3002)}`,
+    map: `${ATLAS}/goal/${numbered(3003)}`,
   },
 };
 
@@ -72,7 +83,10 @@ function seededPlan(
   plan: string,
   name: string,
   createdAtMs: number,
-  contents: Pick<PlanSnapshot, "goals" | "blocks" | "tracks" | "schedule">,
+  contents: Pick<
+    PlanSnapshot,
+    "goals" | "blocks" | "parents" | "tracks" | "schedule"
+  >,
 ): SeededPlan {
   return {
     listing: {
@@ -84,7 +98,6 @@ function seededPlan(
     },
     tables: tablesFromSnapshot({
       ...contents,
-      parents: [],
       dues: [],
       cycleReviews: [],
       goalOutcomes: [],
@@ -121,8 +134,50 @@ export function seededPlans(nowMs: number): readonly SeededPlan[] {
           description: "Ship the calendar preview.",
           state: "inProgress",
         },
+        {
+          goal: goals.draft,
+          title: "Prepare release",
+          description: "",
+          state: "needsAction",
+        },
+        {
+          goal: goals.design,
+          title: "Design backlog tray",
+          description: "",
+          state: "completed",
+        },
+        {
+          goal: goals.build,
+          title: "Build backlog tray",
+          description: "",
+          state: "inProgress",
+        },
+        {
+          goal: goals.test,
+          title: "Test backlog tray",
+          description: "",
+          state: "needsAction",
+        },
+        {
+          goal: goals.publish,
+          title: "Publish release notes",
+          description: "",
+          state: "needsAction",
+        },
+      ],
+      parents: [
+        { child: goals.design, parent: goals.draft },
+        { child: goals.build, parent: goals.draft },
+        { child: goals.test, parent: goals.draft },
       ],
       blocks: [
+        { blocker: goals.design, blocked: goals.draft },
+        { blocker: goals.build, blocked: goals.draft },
+        { blocker: goals.test, blocked: goals.draft },
+        { blocker: goals.design, blocked: goals.build },
+        { blocker: goals.build, blocked: goals.test },
+        { blocker: goals.calendar, blocked: goals.build },
+        { blocker: goals.test, blocked: goals.publish },
         { blocker: goals.notes, blocked: goals.focus },
         { blocker: goals.focus, blocked: goals.review },
         { blocker: goals.focus, blocked: goals.calendar },
@@ -171,8 +226,44 @@ export function seededPlans(nowMs: number): readonly SeededPlan[] {
           description: "Garden tending this week.",
           state: "needsAction",
         },
+        {
+          goal: goals.sow,
+          title: "Sow spring seeds",
+          description: "",
+          state: "needsAction",
+        },
+        {
+          goal: goals.water,
+          title: "Water the seedlings",
+          description: "",
+          state: "needsAction",
+        },
+        {
+          goal: goals.harvest,
+          title: "Harvest the vegetables",
+          description: "",
+          state: "needsAction",
+        },
+        {
+          goal: goals.compost,
+          title: "Turn the compost",
+          description: "",
+          state: "needsAction",
+        },
       ],
-      blocks: [],
+      parents: [
+        { child: goals.sow, parent: goals.tend },
+        { child: goals.water, parent: goals.tend },
+        { child: goals.harvest, parent: goals.tend },
+      ],
+      blocks: [
+        { blocker: goals.sow, blocked: goals.tend },
+        { blocker: goals.water, blocked: goals.tend },
+        { blocker: goals.harvest, blocked: goals.tend },
+        { blocker: goals.sow, blocked: goals.water },
+        { blocker: goals.water, blocked: goals.harvest },
+        { blocker: goals.compost, blocked: goals.sow },
+      ],
       tracks: [
         {
           track: tracks.gardenMonth,
@@ -206,8 +297,21 @@ export function seededPlans(nowMs: number): readonly SeededPlan[] {
           description: "Close Atlas quarter goals.",
           state: "needsAction",
         },
+        {
+          goal: goals.survey,
+          title: "Survey the northern route",
+          description: "",
+          state: "needsAction",
+        },
+        {
+          goal: goals.map,
+          title: "Draw the northern map",
+          description: "",
+          state: "needsAction",
+        },
       ],
-      blocks: [],
+      parents: [],
+      blocks: [{ blocker: goals.survey, blocked: goals.map }],
       tracks: [
         {
           track: tracks.atlasQuarter,

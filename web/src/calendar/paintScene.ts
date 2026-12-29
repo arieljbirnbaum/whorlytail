@@ -1,4 +1,5 @@
 import type { CameraController } from "../camera/CameraController.ts";
+import type { NowLatch } from "../camera/nowLatch.ts";
 import { DAY_MS } from "../domain/scale.ts";
 import type { CycleMembership, CycleRow } from "../domain/types.ts";
 import { bandForTrack, contentXToScale } from "../projection/layout.ts";
@@ -9,7 +10,7 @@ import {
   screenXFromContentX,
   screenYFromTime,
 } from "../projection/screen.ts";
-import type { ScaleLayout } from "../projection/types.ts";
+import type { ScaleLayout, Viewport } from "../projection/types.ts";
 import type { CalendarColors } from "./colors.ts";
 import { cardLod } from "./lod.ts";
 import {
@@ -24,11 +25,26 @@ export type SceneModel = {
   readonly cycles: readonly CycleRow[];
   readonly layout: ScaleLayout;
   readonly membershipsByCycle: ReadonlyMap<string, CycleMembership>;
+  readonly dimmedTracks: ReadonlySet<string>;
 };
+
+export type CrosshairNodes = {
+  readonly overlay: SVGSVGElement;
+  readonly line: SVGLineElement;
+  readonly leftJaw: SVGUseElement;
+  readonly rightJaw: SVGUseElement;
+  readonly caliperWidth: () => number;
+};
+
+export const CROSSHAIR_JAW_WIDTH_PX = 5;
+export const CROSSHAIR_JAW_HEIGHT_PX = 16;
+const CROSSHAIR_JAW_INSET_PX = 8;
+const CALIPER_CLEARANCE_PX = 32;
 
 export type SceneNodes = {
   readonly canvas: HTMLCanvasElement;
   readonly nowLines: readonly SVGPolylineElement[];
+  readonly crosshair: CrosshairNodes;
   readonly nowPill: HTMLElement;
   readonly nowLabel: HTMLElement;
   readonly caliper: HTMLElement;
@@ -37,9 +53,6 @@ export type SceneNodes = {
   readonly headerNodes: ReadonlyMap<string, HTMLElement>;
   readonly cardNodes: ReadonlyMap<string, HTMLElement>;
 };
-
-/** A header this narrow still shows its plan dot; past it, it slides away. */
-const NARROWEST_HEADER_PX = 24;
 
 export type CanvasBuffer = {
   width: number;
@@ -82,10 +95,47 @@ export function resizeCanvasBuffer(
   buffer.ratio = ratio;
 }
 
+function setAttribute(node: Element, name: string, value: string): void {
+  if (node.getAttribute(name) !== value) {
+    node.setAttribute(name, value);
+  }
+}
+
 function setText(node: HTMLElement, text: string): void {
   if (node.textContent !== text) {
     node.textContent = text;
   }
+}
+
+function paintCrosshair(
+  crosshair: CrosshairNodes,
+  viewport: Viewport,
+  latch: NowLatch["kind"],
+  caliperWidth: number,
+): void {
+  const { overlay, line, leftJaw, rightJaw } = crosshair;
+  setAttribute(overlay, "data-latch", latch);
+  const y = String(viewport.centerY);
+  const left = CROSSHAIR_JAW_INSET_PX;
+  const right = Math.max(
+    left,
+    viewport.width - caliperWidth - CALIPER_CLEARANCE_PX,
+  );
+  setAttribute(line, "x1", String(left));
+  setAttribute(line, "x2", String(right));
+  setAttribute(line, "y1", y);
+  setAttribute(line, "y2", y);
+  const top = String(viewport.centerY - CROSSHAIR_JAW_HEIGHT_PX / 2);
+  setAttribute(
+    leftJaw,
+    "transform",
+    `translate(${String(left + CROSSHAIR_JAW_WIDTH_PX)} ${top}) scale(-1 1)`,
+  );
+  setAttribute(
+    rightJaw,
+    "transform",
+    `translate(${String(right - CROSSHAIR_JAW_WIDTH_PX)} ${top})`,
+  );
 }
 
 export function paintScene(
@@ -105,7 +155,14 @@ export function paintScene(
   resizeCanvasBuffer(nodes.canvas, buffer, width, height, ratio);
   const context = requireContext(nodes.canvas);
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  paintCalendar(context, snapshot, layout, widestPillPx, colors);
+  paintCalendar(
+    context,
+    snapshot,
+    layout,
+    widestPillPx,
+    colors,
+    model.dimmedTracks,
+  );
 
   const nowPoints = isochronePolyline(
     snapshot.nowMs,
@@ -119,31 +176,39 @@ export function paintScene(
     line.setAttribute("points", nowPoints);
   }
 
-  const pillScale = contentXToScale(
-    layout,
-    contentXFromScreenX(
-      width - NOW_PILL_ANCHOR_PX,
-      snapshot,
+  if (layout.bands.length > 0) {
+    const pillScale = contentXToScale(
+      layout,
+      contentXFromScreenX(
+        width - NOW_PILL_ANCHOR_PX,
+        snapshot,
+        snapshot.viewport,
+      ),
+    );
+    const pill = placeNowPill(
+      screenYFromTime(snapshot.nowMs, pillScale, snapshot, snapshot.viewport),
+      NOW_PILL_HEIGHT_PX,
       snapshot.viewport,
-    ),
-  );
-  const pill = placeNowPill(
-    screenYFromTime(snapshot.nowMs, pillScale, snapshot, snapshot.viewport),
-    NOW_PILL_HEIGHT_PX,
-    snapshot.viewport,
-  );
-  const pixelsPerDay = pixelsPerMs(pillScale, snapshot) * DAY_MS;
-  const nowText = formatNow(snapshot.nowMs, pixelsPerDay);
-  setText(nodes.nowLabel, nowText);
-  setText(nodes.caliperSizer, nowText);
-  setText(
-    nodes.viewedLabel,
-    formatViewed(snapshot.t0, snapshot.nowMs, pixelsPerDay),
-  );
-  const caliperTop = snapshot.viewport.centerY - NOW_PILL_HEIGHT_PX / 2;
-  nodes.caliper.style.transform = `translate3d(0, ${String(caliperTop)}px, 0)`;
-  nodes.nowPill.dataset.dir = pill.direction;
-  nodes.nowPill.style.transform = `translate3d(0, ${String(pill.top)}px, 0)`;
+    );
+    const pixelsPerDay = pixelsPerMs(pillScale, snapshot) * DAY_MS;
+    const nowText = formatNow(snapshot.nowMs, pixelsPerDay);
+    setText(nodes.nowLabel, nowText);
+    setText(nodes.caliperSizer, nowText);
+    setText(
+      nodes.viewedLabel,
+      formatViewed(snapshot.t0, snapshot.nowMs, pixelsPerDay),
+    );
+    const caliperTop = snapshot.viewport.centerY - NOW_PILL_HEIGHT_PX / 2;
+    nodes.caliper.style.transform = `translate3d(0, ${String(caliperTop)}px, 0)`;
+    nodes.nowPill.dataset.dir = pill.direction;
+    nodes.nowPill.style.transform = `translate3d(0, ${String(pill.top)}px, 0)`;
+    paintCrosshair(
+      nodes.crosshair,
+      snapshot.viewport,
+      snapshot.latch,
+      nodes.crosshair.caliperWidth(),
+    );
+  }
 
   for (const [trackId, node] of nodes.headerNodes) {
     const band = bandForTrack(layout, trackId);
@@ -157,12 +222,8 @@ export function paintScene(
       snapshot,
       snapshot.viewport,
     );
-    const left = Math.min(
-      Math.max(bandLeft, headersLeft),
-      right - NARROWEST_HEADER_PX,
-    );
-    const bandWidth = right - left;
-    node.style.transform = `translate3d(${String(left - headersLeft)}px, 0, 0)`;
+    const bandWidth = right - bandLeft;
+    node.style.transform = `translate3d(${String(bandLeft - headersLeft)}px, 0, 0)`;
     node.style.width = `${String(bandWidth)}px`;
     node.dataset.density =
       bandWidth < 72 ? "dot" : bandWidth < 128 ? "name" : "full";

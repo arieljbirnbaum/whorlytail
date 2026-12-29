@@ -3,14 +3,17 @@ import { instantMs } from "../domain/time.ts";
 import type { CycleMembership, CycleRow } from "../domain/types.ts";
 import { bandForTrack } from "../projection/layout.ts";
 import {
-  isochronePolyline,
   pixelsPerMs,
   screenXFromContentX,
   screenYFromTime,
   timeFromScreenY,
 } from "../projection/screen.ts";
 import type { ScaleLayout, TrackBand } from "../projection/types.ts";
-import type { CalendarColors, LabeledTickColors } from "./colors.ts";
+import {
+  type CalendarColors,
+  dimmedCalendarColors,
+  type LabeledTickColors,
+} from "./colors.ts";
 import {
   CARD_INSET_PX,
   railWidth,
@@ -128,7 +131,8 @@ function paintTrack(
   camera: CameraSnapshot,
   band: TrackBand,
   widestPillPx: number,
-  colors: CalendarColors,
+  palette: CalendarColors,
+  dimmed: boolean,
 ): void {
   const viewport = camera.viewport;
   const left = screenXFromContentX(band.contentLeft, camera, viewport);
@@ -136,6 +140,7 @@ function paintTrack(
   if (right < 0 || left > viewport.width) {
     return;
   }
+  const colors = dimmed ? dimmedCalendarColors(palette) : palette;
   context.fillStyle = colors.track;
   context.fillRect(left, viewport.top, right - left, viewport.height);
 
@@ -180,42 +185,27 @@ function paintTrack(
   }
 }
 
-function strokeViewedIsochrone(
-  context: CanvasRenderingContext2D,
-  camera: CameraSnapshot,
-  layout: ScaleLayout,
-  color: string,
-): void {
-  context.beginPath();
-  for (const point of isochronePolyline(
-    camera.t0,
-    camera,
-    layout,
-    camera.viewport,
-  )) {
-    context.lineTo(point.x, point.y);
-  }
-  context.strokeStyle = color;
-  context.lineWidth = 1;
-  context.stroke();
-}
-
 export function paintCalendar(
   context: CanvasRenderingContext2D,
   camera: CameraSnapshot,
   layout: ScaleLayout,
   widestPillPx: number,
   colors: CalendarColors,
+  dimmedTracks: ReadonlySet<string>,
 ): void {
   const viewport = camera.viewport;
   context.fillStyle = colors.gutter;
   context.fillRect(0, 0, viewport.width, viewport.height);
   context.textBaseline = "middle";
   for (const band of layout.bands) {
-    paintTrack(context, camera, band, widestPillPx, colors);
-  }
-  if (camera.latch !== "latched") {
-    strokeViewedIsochrone(context, camera, layout, colors.viewedIsochrone);
+    paintTrack(
+      context,
+      camera,
+      band,
+      widestPillPx,
+      colors,
+      dimmedTracks.has(band.trackId),
+    );
   }
 }
 

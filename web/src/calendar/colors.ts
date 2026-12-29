@@ -12,7 +12,6 @@ export type CalendarColors = {
   readonly major: LabeledTickColors;
   readonly standard: LabeledTickColors;
   readonly minorNotch: string;
-  readonly viewedIsochrone: string;
 };
 
 function readToken(host: Element, name: string): string | null {
@@ -50,7 +49,6 @@ export function readCalendarColors(host: Element): CalendarColors | null {
   const major = readLabeledTick(host, "major");
   const standard = readLabeledTick(host, "standard");
   const minorNotch = readToken(host, "--wt-tick-minor-notch");
-  const viewedIsochrone = readToken(host, "--wt-ink-faint");
   if (
     gutter === null ||
     track === null ||
@@ -58,8 +56,7 @@ export function readCalendarColors(host: Element): CalendarColors | null {
     tickPillSurface === null ||
     major === null ||
     standard === null ||
-    minorNotch === null ||
-    viewedIsochrone === null
+    minorNotch === null
   ) {
     return null;
   }
@@ -71,6 +68,30 @@ export function readCalendarColors(host: Element): CalendarColors | null {
     major,
     standard,
     minorNotch,
-    viewedIsochrone,
+  };
+}
+
+const DIMMED_STRENGTH = 0.4;
+
+function fade(color: string, toward: string): string {
+  const percent = String(DIMMED_STRENGTH * 100);
+  return `color-mix(in srgb, ${color} ${percent}%, ${toward})`;
+}
+
+export function dimmedCalendarColors(colors: CalendarColors): CalendarColors {
+  const dim = (color: string) => fade(color, colors.gutter);
+  const dimTier = (tier: LabeledTickColors): LabeledTickColors => ({
+    border: dim(tier.border),
+    ink: dim(tier.ink),
+    line: dim(tier.line),
+  });
+  return {
+    gutter: colors.gutter,
+    track: dim(colors.track),
+    railLine: dim(colors.railLine),
+    tickPillSurface: dim(colors.tickPillSurface),
+    major: dimTier(colors.major),
+    standard: dimTier(colors.standard),
+    minorNotch: dim(colors.minorNotch),
   };
 }

@@ -3,6 +3,8 @@
 
 export type IconName =
   | "chevron"
+  | "arrow-left"
+  | "arrow-right"
   | "now-arrow"
   | "caliper-jaw"
   | "mark"
@@ -45,6 +47,16 @@ export const ICON_REGISTRY: Readonly<Record<IconName, IconDefinition>> = {
     viewBox: "0 0 12 12",
     note: "Global rounded open chevron for all dropdowns, collapsibles, and drawer handles.",
     body: '<path d="M2.6 4.4L6 7.8l3.4-3.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  },
+  "arrow-left": {
+    viewBox: "0 0 16 16",
+    note: "Stemmed left arrow for direction and flow, such as outdenting a goal.",
+    body: '<path d="M13 8H3M7.4 3.6L3 8l4.4 4.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+  },
+  "arrow-right": {
+    viewBox: "0 0 16 16",
+    note: "Stemmed right arrow for direction and flow, such as indenting a goal.",
+    body: '<path d="M3 8h10M8.6 3.6L13 8l-4.4 4.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
   },
   "now-arrow": {
     viewBox: "0 0 16 16",
@@ -117,9 +129,9 @@ export const ICON_REGISTRY: Readonly<Record<IconName, IconDefinition>> = {
     body: '<path d="M6.4 2.8H4.2A1.4 1.4 0 0 0 2.8 4.2v7.6a1.4 1.4 0 0 0 1.4 1.4h2.2M10.4 5.2L13.2 8l-2.8 2.8M6.6 8h6.4" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>',
   },
   tray: {
-    viewBox: "0 0 16 16",
-    note: "Backlog Tray toggle / drawer badge.",
-    body: '<rect x="2.4" y="3" width="11.2" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.55"/><path d="M2.6 8.8h3.1l1.1 1.5h2.4l1.1-1.5h3.1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
+    viewBox: "0 0 18 18",
+    note: "Nested outliner on the Backlog Tray pull-tab.",
+    body: '<circle cx="3" cy="4" r="1.6" fill="currentColor"/><circle cx="7" cy="9" r="1.3" fill="currentColor"/><circle cx="7" cy="14" r="1.3" fill="currentColor"/><path d="M3 5.5V13a1 1 0 0 0 1 1h1.5M3 9h2.5M6.5 4h9M10 9h5.5M10 14h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
   },
   log: {
     viewBox: "0 0 16 16",
@@ -200,6 +212,8 @@ export const ICON_REGISTRY: Readonly<Record<IconName, IconDefinition>> = {
 
 export const ICON_NAMES: ReadonlyArray<IconName> = [
   "chevron",
+  "arrow-left",
+  "arrow-right",
   "now-arrow",
   "caliper-jaw",
   "mark",
