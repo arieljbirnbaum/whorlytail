@@ -1,4 +1,5 @@
 import {
+  type KeyboardEvent,
   type ReactNode,
   useCallback,
   useEffect,
@@ -25,6 +26,7 @@ import { useAppSelector } from "../store/hooks.ts";
 import type { WorkspaceRepository } from "../sync/workspaceRepository.ts";
 import { GoalList } from "./GoalList.tsx";
 import { TrayResizeHandle } from "./TrayResizeHandle.tsx";
+import { TrayTab } from "./TrayTab.tsx";
 import { useOutlineEditor } from "./useOutlineEditor.ts";
 import "./backlog.css";
 
@@ -58,12 +60,9 @@ export function BacklogWorkspace(props: {
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const trayRef = useRef<HTMLElement | null>(null);
   const drawerRef = useRef<HTMLDialogElement | null>(null);
-  const handleRef = useRef<HTMLButtonElement | null>(null);
-  const collapseRef = useRef<HTMLButtonElement | null>(null);
-  const expandRef = useRef<HTMLButtonElement | null>(null);
+  const tabRef = useRef<HTMLButtonElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const restoreFocusRef = useRef(false);
-  const collapseFocusRef = useRef(false);
 
   const editor = useOutlineEditor(props.repository);
   const { graph, finish } = editor;
@@ -102,7 +101,6 @@ export function BacklogWorkspace(props: {
   );
 
   const isOpen = desktop ? !tray.collapsed : drawerOpen;
-  const modal = !desktop && drawerOpen;
 
   if (desktop && drawerOpen) {
     setDrawerOpen(false);
@@ -114,46 +112,15 @@ export function BacklogWorkspace(props: {
   }, []);
 
   useLayoutEffect(() => {
-    const drawer = drawerRef.current;
-    if (modal && drawer !== null) {
-      if (!drawer.open) {
-        drawer.showModal();
-      }
-      drawer.focus({ preventScroll: true });
-      drawer.addEventListener("click", (event) => {
-        const box = drawer.getBoundingClientRect();
-        const outside =
-          event.clientX < box.left ||
-          event.clientX > box.right ||
-          event.clientY < box.top ||
-          event.clientY > box.bottom;
-        if (event.target === drawer && outside) {
-          closeDrawer();
-        }
-      });
+    if (drawerOpen) {
+      drawerRef.current?.focus({ preventScroll: true });
     } else if (restoreFocusRef.current) {
       restoreFocusRef.current = false;
       if (!desktop) {
-        handleRef.current?.focus({ preventScroll: true });
+        tabRef.current?.focus({ preventScroll: true });
       }
     }
-    return () => {
-      if (drawer?.open) {
-        drawer.close();
-      }
-    };
-  }, [modal, desktop, closeDrawer]);
-
-  useEffect(() => {
-    if (collapseFocusRef.current) {
-      collapseFocusRef.current = false;
-      if (tray.collapsed) {
-        expandRef.current?.focus();
-      } else {
-        collapseRef.current?.focus();
-      }
-    }
-  }, [tray.collapsed]);
+  }, [drawerOpen, desktop]);
 
   const activeShown = sections.some((section) =>
     section.rows.some((row) => row.goal.goal === activeGoal),
@@ -164,10 +131,25 @@ export function BacklogWorkspace(props: {
     }
   }, [activeGoal, activeShown, isOpen, finish]);
 
-  const toggleCollapsed = (collapsed: boolean) => {
-    collapseFocusRef.current = true;
-    setTray((current) => ({ ...current, collapsed }));
+  const closeOnEscape = (event: KeyboardEvent) => {
+    if (drawerOpen && event.key === "Escape") {
+      event.preventDefault();
+      closeDrawer();
+    }
   };
+
+  const toggleTray = () => {
+    if (desktop) {
+      setTray((current) => ({ ...current, collapsed: !current.collapsed }));
+    } else if (drawerOpen) {
+      closeDrawer();
+    } else {
+      setDrawerOpen(true);
+    }
+  };
+  const tabLabel = desktop
+    ? `${isOpen ? "Collapse" : "Expand"} Backlog`
+    : `${isOpen ? "Close" : "Open"} Backlog`;
 
   const searching = normalizeSearch(query).length > 0;
 
@@ -220,26 +202,6 @@ export function BacklogWorkspace(props: {
             </>
           ) : null}
         </div>
-        <button
-          ref={collapseRef}
-          type="button"
-          className="wt-tray-icon"
-          aria-label={desktop ? "Collapse Backlog" : "Close Backlog"}
-          title={desktop ? "Collapse Backlog" : "Close Backlog"}
-          aria-expanded={isOpen}
-          aria-controls={trayId}
-          onClick={() => {
-            if (desktop) {
-              toggleCollapsed(true);
-            } else {
-              closeDrawer();
-            }
-          }}
-        >
-          <span className="wt-turn-right">
-            <Icon name="chevron" sizePx={12} />
-          </span>
-        </button>
       </header>
 
       <div className="wt-tray-scroll">
@@ -291,111 +253,86 @@ export function BacklogWorkspace(props: {
       data-desktop={desktop}
       data-resizing={resizing}
     >
-      <div className="wt-workspace-calendar">{props.children}</div>
+      <div className="wt-workspace-calendar" inert={drawerOpen}>
+        {props.children}
+      </div>
 
-      {!desktop && !drawerOpen ? (
-        <button
-          ref={handleRef}
-          type="button"
-          className={
-            beacon === "addGoal" ? "wt-tray-handle wt-beacon" : "wt-tray-handle"
-          }
-          aria-label="Open Backlog"
-          aria-expanded={false}
-          aria-controls={trayId}
-          onClick={() => {
-            setDrawerOpen(true);
-          }}
-        >
-          <span className="wt-tray-handle-pill">
-            <span className="wt-turn-left">
-              <Icon name="chevron" sizePx={12} />
-            </span>
-            <span className="wt-tray-count">{visibleGoalCount}</span>
-          </span>
-        </button>
-      ) : null}
-
-      {desktop && !tray.collapsed ? (
-        <TrayResizeHandle
-          trayId={trayId}
-          workspaceRef={workspaceRef}
-          trayRef={trayRef}
-          resizing={resizing}
-          onResizing={setResizing}
+      {drawerOpen ? (
+        <div
+          className="wt-tray-scrim"
+          aria-hidden="true"
+          onClick={closeDrawer}
         />
       ) : null}
 
-      {desktop && tray.collapsed ? (
-        <div className="wt-tray-collapsed">
-          <button
-            ref={expandRef}
-            type="button"
-            className={
-              beacon === "addGoal" ? "wt-tray-icon wt-beacon" : "wt-tray-icon"
-            }
-            aria-label="Expand Backlog"
-            title="Expand Backlog"
-            aria-expanded={false}
-            aria-controls={trayId}
-            onClick={() => {
-              toggleCollapsed(false);
+      <div
+        key={desktop ? "desktop" : "drawer"}
+        className="wt-tray-dock"
+        data-open={isOpen}
+        style={desktop ? { width: isOpen ? tray.width : 0 } : undefined}
+      >
+        <TrayTab
+          ref={tabRef}
+          trayId={trayId}
+          label={tabLabel}
+          isOpen={isOpen}
+          beacon={beacon === "addGoal" && !isOpen}
+          onToggle={toggleTray}
+          onKeyDown={closeOnEscape}
+        />
+
+        {desktop && isOpen ? (
+          <TrayResizeHandle
+            trayId={trayId}
+            workspaceRef={workspaceRef}
+            trayRef={trayRef}
+            resizing={resizing}
+            onResizing={setResizing}
+          />
+        ) : null}
+
+        {desktop ? (
+          <aside
+            ref={(node) => {
+              trayRef.current = node;
+            }}
+            id={trayId}
+            className="wt-tray"
+            data-open={isOpen}
+            aria-label="Backlog"
+            inert={!isOpen}
+            style={{ width: tray.width }}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") {
+                return;
+              }
+              if (event.target === searchRef.current && query.length > 0) {
+                event.stopPropagation();
+                setQuery("");
+              } else {
+                setSelected(null);
+                setFocused(null);
+              }
             }}
           >
-            <span className="wt-turn-left">
-              <Icon name="chevron" sizePx={12} />
-            </span>
-          </button>
-        </div>
-      ) : null}
-
-      {desktop ? (
-        <aside
-          ref={(node) => {
-            trayRef.current = node;
-          }}
-          id={trayId}
-          className="wt-tray"
-          data-open={isOpen}
-          aria-label="Backlog"
-          inert={!isOpen}
-          style={{ width: tray.width }}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") {
-              return;
-            }
-            if (event.target === searchRef.current && query.length > 0) {
-              event.stopPropagation();
-              setQuery("");
-            } else {
-              setSelected(null);
-              setFocused(null);
-            }
-          }}
-        >
-          {contents}
-        </aside>
-      ) : drawerOpen ? (
-        <dialog
-          ref={drawerRef}
-          id={trayId}
-          className="wt-tray wt-tray-drawer"
-          data-open="true"
-          aria-label="Backlog"
-          tabIndex={-1}
-          onCancel={(event) => {
-            event.preventDefault();
-            closeDrawer();
-          }}
-          onClose={() => {
-            if (drawerRef.current !== null && !drawerRef.current.open) {
-              closeDrawer();
-            }
-          }}
-        >
-          {contents}
-        </dialog>
-      ) : null}
+            {contents}
+          </aside>
+        ) : (
+          <dialog
+            ref={drawerRef}
+            id={trayId}
+            className="wt-tray wt-tray-drawer"
+            data-open={isOpen}
+            open
+            inert={!isOpen}
+            aria-label="Backlog"
+            tabIndex={-1}
+            onKeyDown={closeOnEscape}
+          >
+            {contents}
+          </dialog>
+        )}
+      </div>
     </div>
   );
 }

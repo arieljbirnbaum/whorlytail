@@ -24,6 +24,7 @@ import type { DependencyEdge, GoalState } from "../domain/types.ts";
 import { Icon } from "../Icon.tsx";
 import { useAppSelector } from "../store/hooks.ts";
 import { planAccentSelectors } from "../store/planAccentsSlice.ts";
+import { OutlineConnectors } from "./OutlineConnectors.tsx";
 import type {
   ActiveEdit,
   OutlineAction,
@@ -64,6 +65,10 @@ function inputTextEnd(input: HTMLInputElement, value: string): number {
 }
 
 function textEnd(row: HTMLElement, editedTitle: string): number {
+  const disclosure = row.querySelector<HTMLElement>(".wt-goal-disclosure");
+  if (disclosure !== null) {
+    return disclosure.getBoundingClientRect().right;
+  }
   const input = row.querySelector<HTMLInputElement>(".wt-goal-input");
   if (input !== null) {
     return inputTextEnd(input, editedTitle);
@@ -252,17 +257,8 @@ function Disclosure(props: {
   );
 }
 
-function IndentGuides(props: { readonly depth: number }) {
-  if (props.depth === 0) {
-    return null;
-  }
-  return (
-    <span
-      className="wt-goal-guide"
-      aria-hidden="true"
-      style={{ width: `calc(${String(props.depth)} * var(--wt-grid-step))` }}
-    />
-  );
+function indentOf(depth: number) {
+  return { paddingLeft: `calc(${String(depth)} * var(--wt-grid-step))` };
 }
 
 export function GoalList(props: {
@@ -418,37 +414,12 @@ export function GoalList(props: {
     }
   };
 
-  const renderRow = (
-    row: GoalRow,
-    index: number,
-    siblings: readonly GoalRow[],
-  ) => {
+  const renderRow = (row: GoalRow) => {
     const id = row.goal.goal;
     const editing = active?.goal === id;
     const expanded = searching || !props.collapsed.has(id);
-    const leadsChildren = (siblings[index + 1]?.depth ?? 0) > row.depth;
-    const holdFocus = (event: MouseEvent) => {
-      event.preventDefault();
-    };
-    const editFromGlyph = () => {
-      if (editing) {
-        inputRef.current?.focus();
-      } else {
-        editRow(row);
-      }
-    };
     const glyph = (
-      <span
-        className="wt-goal-state"
-        data-state={row.goal.state}
-        data-leads={leadsChildren}
-        aria-hidden="true"
-        onMouseDown={holdFocus}
-        onClick={editFromGlyph}
-      >
-        {row.followsPrevious && row.predecessor !== activeGoal ? (
-          <span className="wt-goal-step" data-step aria-hidden="true" />
-        ) : null}
+      <span className="wt-goal-state" data-state={row.goal.state}>
         <Icon name={stateIcon(row.goal.state)} sizePx={14} />
       </span>
     );
@@ -482,45 +453,34 @@ export function GoalList(props: {
           data-visibility={row.visibility}
           data-selected={selected === id || editing}
           data-peer={peers.has(id)}
+          data-parent={row.hasChildren}
+          style={indentOf(row.depth)}
         >
-          <IndentGuides depth={row.depth} />
-          {glyph}
-          {row.hasChildren ? (
-            <Disclosure
-              name={row.goal.title}
-              expanded={expanded}
-              disabled={searching}
-              controls={null}
-              onMouseDown={keepEditor}
-              onToggle={() => {
-                toggle(id);
-              }}
-            />
-          ) : (
-            <span
-              className="wt-goal-disclosure"
-              aria-hidden="true"
-              onMouseDown={holdFocus}
-              onClick={editFromGlyph}
-            />
-          )}
           {editing && active !== null ? (
             <div className="wt-goal-body">
-              <input
-                ref={inputRef}
-                className="wt-goal-input"
-                aria-label="Goal title"
-                placeholder="Goal title"
-                value={active.title}
-                autoComplete="off"
-                enterKeyHint="next"
-                onChange={(event) => {
-                  editor.setTitle(event.target.value);
-                }}
-                onKeyDown={(event) => {
-                  onEditorKey(event, active);
-                }}
-              />
+              {glyph}
+              <span
+                className="wt-goal-field"
+                data-value={
+                  active.title.length > 0 ? active.title : "Goal title"
+                }
+              >
+                <input
+                  ref={inputRef}
+                  className="wt-goal-input"
+                  aria-label="Goal title"
+                  placeholder="Goal title"
+                  value={active.title}
+                  autoComplete="off"
+                  enterKeyHint="next"
+                  onChange={(event) => {
+                    editor.setTitle(event.target.value);
+                  }}
+                  onKeyDown={(event) => {
+                    onEditorKey(event, active);
+                  }}
+                />
+              </span>
             </div>
           ) : (
             <button
@@ -543,6 +503,7 @@ export function GoalList(props: {
                 }
               }}
             >
+              {glyph}
               <span className="wt-goal-title">
                 {row.goal.title.length === 0
                   ? "Untitled"
@@ -556,10 +517,37 @@ export function GoalList(props: {
               </span>
             </button>
           )}
+          {row.hasChildren ? (
+            <>
+              <Disclosure
+                name={row.goal.title}
+                expanded={expanded}
+                disabled={searching}
+                controls={null}
+                onMouseDown={keepEditor}
+                onToggle={() => {
+                  toggle(id);
+                }}
+              />
+              <span
+                className="wt-goal-rest"
+                aria-hidden="true"
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                }}
+                onClick={() => {
+                  if (editing) {
+                    inputRef.current?.focus();
+                  } else {
+                    editRow(row);
+                  }
+                }}
+              />
+            </>
+          ) : null}
         </div>
         {editing ? (
-          <div className="wt-goal-bar-row">
-            <IndentGuides depth={leadsChildren ? row.depth + 1 : row.depth} />
+          <div className="wt-goal-bar-row" style={indentOf(row.depth)}>
             <GoalMiniBar editor={editor} onAction={perform} />
           </div>
         ) : null}
@@ -592,6 +580,9 @@ export function GoalList(props: {
                   style={{ background: planAccentSolidVar(accent) }}
                 />
               </span>
+              <span id={headingId} className="wt-plan-section-name">
+                {section.plan.name}
+              </span>
               <Disclosure
                 name={section.plan.name}
                 expanded={section.expanded}
@@ -602,13 +593,19 @@ export function GoalList(props: {
                   toggle(plan);
                 }}
               />
-              <span id={headingId} className="wt-plan-section-name">
-                {section.plan.name}
-              </span>
             </h3>
             {section.expanded ? (
               <div id={bodyId}>
-                <ul className="wt-goal-rows">{section.rows.map(renderRow)}</ul>
+                <div className="wt-goal-outline">
+                  <ul className="wt-goal-rows">
+                    {section.rows.map(renderRow)}
+                  </ul>
+                  <OutlineConnectors
+                    rows={section.rows}
+                    edited={activeGoal}
+                    visibility={section.visibility}
+                  />
+                </div>
                 <button
                   type="button"
                   className={
@@ -626,7 +623,6 @@ export function GoalList(props: {
                   <span className="wt-goal-state">
                     <Icon name="plus" sizePx={12} />
                   </span>
-                  <span className="wt-goal-disclosure" aria-hidden="true" />
                   New goal
                 </button>
               </div>

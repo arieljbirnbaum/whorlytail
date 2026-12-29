@@ -38,6 +38,8 @@ All shared primitives consume `tokens.css` and `icons.svg` / `icons.ts`.
 - Lifecycle: strictly 1 active beacon at a time; self-extinguishes permanently on first activation of the target control.
 - Pattern B (Beacon + single micro-whisper) is forbidden unless explicitly approved for a genuinely ambiguous icon-only control.
 
-## 5. Edge Pull-Drawer Handles (Mobile `< 768px`)
-- OS-safe thumb-zone pill tab (`min-width: 28px`, `min-height: 56px`, touch target `>= 44×44px`) inset slightly from raw screen bezel so taps and drags never trigger iOS Safari / Android Chrome edge-swipe back/forward.
-- Carries rotated rounded open chevron (`>` / `<`) + optional badge (coral pip for off-screen unfinished work; entry count for Cycle Log / Tray).
+## 5. Edge Pull-Drawer Handles
+- Focus and Cycle Log on mobile (`< 768px`): OS-safe thumb-zone pill tab (`min-width: 28px`, `min-height: 56px`, touch target `>= 44×44px`) inset slightly from raw screen bezel so taps and drags never trigger iOS Safari / Android Chrome edge-swipe back/forward.
+- Those handles carry a rotated rounded open chevron (`>` / `<`) + optional badge (coral pip for off-screen unfinished work; entry count for Cycle Log).
+- The Backlog tray toggles from one `32×58px` `--wt-primary` pull-tab welded to its left edge on every viewport, with rounded left corners and a `44px`-wide touch target.
+- It carries the white nested-outliner icon above a rotated rounded open chevron that points left while closed and right while open.

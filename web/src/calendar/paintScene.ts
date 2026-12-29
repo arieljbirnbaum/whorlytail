@@ -54,9 +54,6 @@ export type SceneNodes = {
   readonly cardNodes: ReadonlyMap<string, HTMLElement>;
 };
 
-/** A header this narrow still shows its plan dot; past it, it slides away. */
-const NARROWEST_HEADER_PX = 24;
-
 export type CanvasBuffer = {
   width: number;
   height: number;
@@ -225,12 +222,8 @@ export function paintScene(
       snapshot,
       snapshot.viewport,
     );
-    const left = Math.min(
-      Math.max(bandLeft, headersLeft),
-      right - NARROWEST_HEADER_PX,
-    );
-    const bandWidth = right - left;
-    node.style.transform = `translate3d(${String(left - headersLeft)}px, 0, 0)`;
+    const bandWidth = right - bandLeft;
+    node.style.transform = `translate3d(${String(bandLeft - headersLeft)}px, 0, 0)`;
     node.style.width = `${String(bandWidth)}px`;
     node.dataset.density =
       bandWidth < 72 ? "dot" : bandWidth < 128 ? "name" : "full";

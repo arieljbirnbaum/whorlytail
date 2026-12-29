@@ -513,11 +513,9 @@ test("tablet and mobile drawers manage focus and dismiss", async ({ page }) => {
     await expect(handle).toBeVisible();
     await expect(tray(page)).toBeHidden();
     const handleBox = await box(handle);
-    expect(handleBox.width).toBeGreaterThanOrEqual(44);
-    expect(handleBox.height).toBeGreaterThanOrEqual(44);
-    expect(
-      viewport.width - handleBox.x - handleBox.width,
-    ).toBeGreaterThanOrEqual(8);
+    expect(handleBox.width).toBe(32);
+    expect(handleBox.height).toBe(58);
+    expect(viewport.width - handleBox.x - handleBox.width).toBe(0);
     expect((await box(page.locator(".wt-calendar"))).width).toBe(
       viewport.width,
     );
@@ -525,20 +523,12 @@ test("tablet and mobile drawers manage focus and dismiss", async ({ page }) => {
     await handle.click();
     const drawer = page.getByRole("dialog", { name: "Backlog" });
     await expect(drawer).toBeVisible();
-    await expect(drawer).toHaveJSProperty("open", true);
-    expect(await drawer.evaluate((node) => node.matches(":modal"))).toBe(true);
     await expect(drawer).toBeFocused();
+    await expect(page.locator(".wt-workspace-calendar")).toHaveAttribute(
+      "inert",
+    );
+    await expect(page.locator(".wt-topbar")).not.toHaveAttribute("inert");
 
-    for (const key of ["Shift+Tab", "Shift+Tab", "Tab", "Tab", "Tab"]) {
-      await page.keyboard.press(key);
-      expect(
-        await drawer.evaluate(
-          (node) =>
-            document.activeElement === document.body ||
-            node.contains(document.activeElement),
-        ),
-      ).toBe(true);
-    }
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
     await expect(handle).toBeFocused();

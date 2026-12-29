@@ -20,4 +20,4 @@ export async function referenceY(page: Page): Promise<number> {
   return (headers.bottom + host.bottom) / 2;
 }
 
-export const DESKTOP_CALENDAR_WIDTH = 1440 + 380 + 7;
+export const DESKTOP_CALENDAR_WIDTH = 1440 + 380;

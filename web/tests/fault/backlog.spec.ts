@@ -107,40 +107,21 @@ test("the outliner sits on the dot grid with and without the mini-bar", async ({
   );
   expect(child.x - parent.x).toBe(GRID);
   expect((parent.x + parent.width / 2 - origin.x) % GRID).toBe(GRID / 2);
-  const guide = await boxOf(
-    goal(page, SEED.goals.design).locator(".wt-goal-guide"),
-  );
-  expect(guide.width).toBe(GRID);
-  expect((guide.x - origin.x) % GRID).toBe(0);
-  expect(guide.x).toBe(parent.x);
   const sibling = await boxOf(
     goal(page, SEED.goals.calendar).locator(".wt-goal-state"),
   );
   expect(sibling.x).toBe(parent.x);
-  const lead = await goal(page, SEED.goals.draft)
-    .locator(".wt-goal-state")
-    .evaluate((node) => {
-      const stem = getComputedStyle(node, "::after");
-      return {
-        left: Number.parseFloat(stem.left),
-        bottom: stem.bottom,
-        width: stem.width,
-        color: stem.backgroundColor,
-      };
-    });
-  const guideColor = await token(page, "var(--wt-guide-line)");
-  expect(lead).toEqual({
-    left: GRID / 2 - 0.75,
-    bottom: "0px",
-    width: "1.5px",
-    color: guideColor,
-  });
-  expect(
-    await style(
-      goal(page, SEED.goals.design).locator(".wt-goal-guide"),
-      "background-image",
-    ),
-  ).toContain(guideColor);
+  const leafTitle = await boxOf(
+    goal(page, SEED.goals.calendar).locator(".wt-goal-title"),
+  );
+  const parentTitle = await boxOf(
+    goal(page, SEED.goals.draft).locator(".wt-goal-title"),
+  );
+  expect(leafTitle.x).toBe(sibling.right);
+  expect(parentTitle.x).toBe(leafTitle.x);
+  await expect(
+    goal(page, SEED.goals.calendar).locator(".wt-goal-disclosure"),
+  ).toHaveCount(0);
 
   await edit(page, SEED.goals.design);
   await expect(bar(page).getByRole("button")).toHaveText(["", "", ""]);
@@ -320,18 +301,14 @@ test("plan sections collapse and expand", async ({ page }) => {
   const goalChevron = await boxOf(
     goal(page, SEED.goals.draft).locator(".wt-goal-disclosure"),
   );
-  expect(chevron.x).toBe(goalChevron.x);
-  expect((await boxOf(header.locator(".wt-plan-section-mark"))).right).toBe(
-    chevron.x,
-  );
-  const parentGlyph = await boxOf(
-    goal(page, SEED.goals.draft).locator(".wt-goal-state"),
-  );
-  expect(goalChevron.x).toBe(parentGlyph.right);
+  const name = await boxOf(header.locator(".wt-plan-section-name"));
+  const mark = await boxOf(header.locator(".wt-plan-section-mark"));
+  expect(name.x).toBe(mark.right);
+  expect(chevron.x).toBe(name.right);
   const parentTitle = await boxOf(
     goal(page, SEED.goals.draft).locator(".wt-goal-title"),
   );
-  expect(parentTitle.x).toBe(goalChevron.right);
+  expect(goalChevron.x).toBe(parentTitle.right);
   await collapse.click();
   await expect(goal(page, SEED.goals.notes)).toHaveCount(0);
   await expect(
@@ -342,29 +319,118 @@ test("plan sections collapse and expand", async ({ page }) => {
   await expect(goal(page, SEED.goals.notes)).toBeVisible();
 });
 
-test("step connectors join sequential siblings only", async ({ page }) => {
+const guideOf = (page: Page, id: string) =>
+  tray(page).locator(`[data-guide="${id}"]`);
+const stepInto = (page: Page, id: string) =>
+  tray(page).locator(`[data-step="${id}"]`);
+
+async function pathBox(path: Locator) {
+  return path.evaluate((node) => {
+    if (!(node instanceof SVGPathElement) || node.ownerSVGElement === null) {
+      throw new Error("no path");
+    }
+    const origin = node.ownerSVGElement.getBoundingClientRect();
+    const box = node.getBBox();
+    const x = origin.left + box.x;
+    const y = origin.top + box.y;
+    return {
+      x,
+      y,
+      width: box.width,
+      right: x + box.width,
+      bottom: y + box.height,
+    };
+  });
+}
+
+async function glyphCenter(page: Page, id: string) {
+  const glyph = await boxOf(goal(page, id).locator(".wt-goal-state"));
+  return { x: glyph.x + glyph.width / 2, y: glyph.centerY };
+}
+
+test("guides turn into the first child and arrows join sequential siblings", async ({
+  page,
+}) => {
   await openPreview(page);
-  const step = goal(page, SEED.goals.build).locator("[data-step]");
+  const guide = guideOf(page, SEED.goals.draft);
+  const parent = await glyphCenter(page, SEED.goals.draft);
+  const child = await glyphCenter(page, SEED.goals.design);
+  const turn = await pathBox(guide);
+  expect(turn.x).toBeCloseTo(parent.x, 0);
+  expect(turn.y).toBeCloseTo(parent.y + 7, 0);
+  expect(turn.right).toBeCloseTo(child.x - 7, 0);
+  expect(turn.bottom).toBeCloseTo(child.y, 0);
+
+  const step = stepInto(page, SEED.goals.build);
   await expect(step).toHaveCount(1);
-  await expect(step).toHaveCSS("width", "1.5px");
-  await expect(
-    goal(page, SEED.goals.survey).locator("[data-step]"),
-  ).toHaveCount(0);
-  const glyph = await boxOf(
-    goal(page, SEED.goals.build).locator(".wt-goal-state"),
-  );
-  const stem = await boxOf(step);
-  expect(stem.x + stem.width / 2).toBeCloseTo(glyph.x + glyph.width / 2, 0);
+  await expect(stepInto(page, SEED.goals.survey)).toHaveCount(0);
+  await expect(stepInto(page, SEED.goals.publish)).toHaveCount(0);
+  const arrow = await pathBox(step);
+  const next = await glyphCenter(page, SEED.goals.build);
+  expect(arrow.x + arrow.width / 2).toBeCloseTo(next.x, 0);
+  expect(arrow.bottom).toBeCloseTo(next.y - 7, 0);
 
   await page.getByRole("button", { name: "Whorlytail", exact: true }).click();
   for (const theme of [
-    { label: "Peacock", guide: "rgb(207, 202, 192)" },
-    { label: "Bamboo", guide: "rgb(198, 212, 202)" },
-    { label: "Cobalt", guide: "rgb(197, 207, 224)" },
+    {
+      label: "Peacock",
+      guide: "rgb(200, 195, 184)",
+      arrow: "rgb(143, 139, 130)",
+    },
+    {
+      label: "Bamboo",
+      guide: "rgb(190, 204, 194)",
+      arrow: "rgb(132, 145, 137)",
+    },
+    {
+      label: "Cobalt",
+      guide: "rgb(189, 199, 216)",
+      arrow: "rgb(131, 140, 157)",
+    },
   ]) {
     await page.getByRole("button", { name: theme.label, exact: true }).click();
-    await expect(step).toHaveCSS("background-color", theme.guide);
+    await expect(guide).toHaveCSS("stroke", theme.guide);
+    await expect(step).toHaveCSS("stroke", theme.arrow);
   }
+});
+
+async function idOf(page: Page, title: string): Promise<string> {
+  const id = await titled(page, title).getAttribute("data-goal");
+  if (id === null) {
+    throw new Error(`missing ${title}`);
+  }
+  return id;
+}
+
+test("a sequence arrow passes the subgoals of its earlier step", async ({
+  page,
+}) => {
+  await openPreview(page);
+  await edit(page, SEED.goals.publish);
+  await input(page).press("Enter");
+  await input(page).fill("Inner one");
+  await input(page).press("Tab");
+  await input(page).press("Enter");
+  await input(page).fill("Inner two");
+  await input(page).press("Escape");
+  await edit(page, SEED.goals.publish);
+  await input(page).press("Enter");
+  await input(page).fill("After release");
+  await input(page).press("Escape");
+
+  const inner = await idOf(page, "Inner one");
+  const after = await idOf(page, "After release");
+  const parent = await glyphCenter(page, SEED.goals.publish);
+  const child = await glyphCenter(page, inner);
+  const next = await glyphCenter(page, after);
+  const turn = await pathBox(guideOf(page, SEED.goals.publish));
+  expect(turn.x).toBeCloseTo(parent.x, 0);
+  expect(turn.bottom).toBeCloseTo(child.y, 0);
+  const arrow = await pathBox(stepInto(page, after));
+  expect(arrow.x + arrow.width / 2).toBeCloseTo(parent.x, 0);
+  expect(arrow.y).toBeCloseTo(parent.y + 7, 0);
+  expect(arrow.bottom).toBeCloseTo(next.y - 7, 0);
+  await expect(stepInto(page, await idOf(page, "Inner two"))).toHaveCount(1);
 });
 
 test("arcs start beside the title and tint the connected goal", async ({
@@ -452,4 +518,120 @@ test("arrow keys move between visible rows and save the title", async ({
     "data-selected",
     "true",
   );
+});
+
+test("arcs leave a parent goal past its disclosure chevron", async ({
+  page,
+}) => {
+  await openPreview(page);
+  await edit(page, SEED.goals.calendar);
+  await input(page).press("Enter");
+  await input(page).fill("Under calendar");
+  await input(page).press("Tab");
+  await input(page).press("Escape");
+  await edit(page, SEED.goals.build);
+  await input(page).press("Escape");
+  const list = await boxOf(tray(page).locator(".wt-goal-list"));
+  const chevron = await boxOf(
+    goal(page, SEED.goals.calendar).locator(".wt-goal-disclosure"),
+  );
+  const path = await tray(page)
+    .locator(`[data-block-arc^="${SEED.goals.calendar}"] path`)
+    .getAttribute("d");
+  expect(list.x + Number(path?.split(" ")[1]) - chevron.right).toBeCloseTo(
+    10,
+    0,
+  );
+});
+
+test("every New goal row keeps the same muted ink", async ({ page }) => {
+  await openPreview(page);
+  const ink = await token(page, "var(--wt-ink-subtle)");
+  const rows = tray(page).locator(".wt-new-goal");
+  await rows.nth(1).hover();
+  for (const row of await rows.all()) {
+    await expect(row).toHaveCSS("color", ink);
+  }
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByRole("button", { name: "Open Backlog" }).click();
+  await rows.nth(1).hover();
+  for (const row of await rows.all()) {
+    await expect(row).toHaveCSS("color", ink);
+  }
+});
+
+test("the pull-tab rides the desktop tray's left edge", async ({ page }) => {
+  await openPreview(page);
+  const tab = page.locator(".wt-tray-tab");
+  await expect(tab).toHaveCount(1);
+  await expect(tray(page).locator(".wt-tray-header button")).toHaveCount(1);
+  const open = await boxOf(tab);
+  expect([open.width, open.height]).toEqual([32, 58]);
+  expect(open.right).toBe((await boxOf(tray(page))).x);
+  await expect(tab).toHaveCSS(
+    "background-color",
+    await token(page, "var(--wt-primary)"),
+  );
+  await expect(tab).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(tab.locator(".wt-tray-tab-chevron")).toHaveCSS(
+    "transform",
+    "matrix(0, -1, 1, 0, 0, 0)",
+  );
+
+  const divider = page.getByRole("separator", { name: "Resize Backlog" });
+  await divider.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(async () => (await boxOf(tab)).right).toBe(open.right - 16);
+  expect((await boxOf(tab)).right).toBe((await boxOf(tray(page))).x);
+
+  await tab.click();
+  await expect(tab).toHaveAccessibleName("Expand Backlog");
+  await expect.poll(async () => (await boxOf(tab)).right).toBe(1440);
+  await expect(tray(page)).toBeHidden();
+  await expect(tab.locator(".wt-tray-tab-chevron")).toHaveCSS(
+    "transform",
+    "matrix(0, 1, -1, 0, 0, 0)",
+  );
+  expect((await boxOf(page.locator(".wt-calendar"))).width).toBe(1440);
+  await tab.click();
+  await expect(tray(page)).toBeVisible();
+});
+
+test("the mobile drawer opens beneath the top bar with its pull-tab in reach", async ({
+  page,
+}) => {
+  await openPreview(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  const tab = page.locator(".wt-tray-tab");
+  await expect.poll(async () => (await boxOf(tab)).right).toBe(375);
+  await tab.click();
+  await expect(tab).toHaveAccessibleName("Close Backlog");
+  await expect
+    .poll(async () => {
+      const drawer = await boxOf(tray(page));
+      return drawer.right;
+    })
+    .toBe(375);
+  const drawer = await boxOf(tray(page));
+  const opened = await boxOf(tab);
+  expect(opened.right).toBe(drawer.x);
+  expect(opened.x).toBeGreaterThan(0);
+
+  const medallion = page.getByRole("button", { name: "Whorlytail" });
+  const disc = await boxOf(medallion);
+  const onTop = await medallion.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      box.left + box.width / 2,
+      box.bottom - 3,
+    );
+    return hit !== null && node.contains(hit);
+  });
+  expect(onTop).toBe(true);
+  expect((await boxOf(page.locator(".wt-tray-scrim"))).y).toBe(48);
+  expect(disc.bottom).toBeGreaterThan(48);
+
+  await tab.click();
+  await expect(tray(page)).toBeHidden();
+  await expect(tab).toBeFocused();
 });

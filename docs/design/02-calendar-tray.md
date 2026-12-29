@@ -23,14 +23,15 @@
 
 ## 3. Backlog Tray
 - **Desktop (`>= 1200px`):** Docked on the right rail (preserves full vertical time window).
-- **Mobile (`< 768px`):** Right-edge pull-drawer sliding over dimmed Calendar via OS-safe thumb-zone handle.
+- **Mobile (`< 768px`):** Right-edge pull-drawer sliding over dimmed Calendar. The drawer and its scrim stay beneath the top bar, and the drawer leaves room on its left for the pull-tab.
+- **Pull-tab:** One pull-tab on the tray's left edge opens and closes it and moves with the tray as it slides or resizes.
 - **Contents:** Dotted-paper background, gap-free search input, borderless goal outliner:
   - The outliner follows a 28px dot grid (`--wt-grid-step`) at 10% ink that scrolls with its rows. Dots sit on the row boundaries, so each line of text falls between them. Plan section headers, goal rows, `New goal` rows, and the mini-bar are 28px tall, and sections are 28px apart.
-  - Each nesting level indents 28px. Status glyphs and 1.5px vertical indent guides sit on the dot columns. A guide drops from beneath an expanded parent's glyph and runs down beside its subgoals. Guides and step stems use the opaque `--wt-guide-line`.
+  - Each nesting level indents 28px, and status glyphs sit on the dot columns. A soft `--wt-guide-line` containment guide drops from an expanded parent's glyph and turns into each independent direct child, treating a sequence of children as one child at its first step. The guide ends at the last such child.
   - Goals are grouped under a collapsible header for each visible Plan, and each section ends with a `New goal` row for that Plan.
-  - A goal row holds a status glyph, a disclosure chevron, and its title, so sibling glyphs share one column. Plan headers likewise put the chevron after the Plan dot.
-  - Linear goal sequences render flat (**no nested wrapper box**), with a short downward stem between consecutive steps.
-  - Non-tree `blocks` dependencies render as soft curved dashed Bezier arcs beside the ends of their titles while a goal is selected or focused. The goals connected to the selected one take a soft spark wash. Edges between a goal and its ancestors draw no arc.
+  - A goal row holds a status glyph and its title. Parents and Plan headers put the disclosure chevron after the title.
+  - Linear goal sequences render flat (**no nested wrapper box**), with a darker `--wt-sequence-line` downward arrow from each step into the next, passing any subgoals between them.
+  - Non-tree `blocks` dependencies render as soft curved dashed Bezier arcs beside the ends of their titles, or past a parent's chevron, while a goal is selected or focused. The goals connected to the selected one take a soft spark wash. Edges between a goal and its ancestors draw no arc.
 - **Editing:** Clicking or tapping a row selects it and edits its title in place. Leaving the row saves the title.
   - `Enter` adds the next goal in the sequence and focuses it.
   - `Tab` nests the goal under the sibling above it and drops any `blocks` edge between the goal and its new ancestors in the same edit.

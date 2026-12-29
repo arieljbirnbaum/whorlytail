@@ -170,6 +170,19 @@ export function highlightTitle(title: string, query: string): TitlePart[] {
   return parts;
 }
 
+function withVisibleSteps(rows: readonly GoalRow[]): GoalRow[] {
+  const previousAtDepth: GoalId[] = [];
+  return rows.map((row) => {
+    const before = previousAtDepth[row.depth];
+    previousAtDepth.length = row.depth;
+    previousAtDepth.push(row.goal.goal);
+    return {
+      ...row,
+      followsPrevious: row.predecessor !== null && before === row.predecessor,
+    };
+  });
+}
+
 export function buildGoalTree(
   graph: GoalGraph,
   visibilityOf: (plan: string) => PlanVisibility,
@@ -276,15 +289,7 @@ export function buildGoalTree(
   const filtered = searching
     ? ordered.filter((row) => included.has(row.goal.goal))
     : ordered;
-  const rows = filtered.map((row, index) => {
-    const before = filtered[index - 1];
-    return {
-      ...row,
-      followsPrevious:
-        before !== undefined &&
-        sequences.next.get(before.goal.goal) === row.goal.goal,
-    };
-  });
+  const rows = withVisibleSteps(filtered);
   const shown = new Set(rows.map((row) => row.goal.goal));
   const sequenceEdges = new Set(
     [...sequences.next].map(([blocker, blocked]) =>
@@ -333,14 +338,7 @@ export function planSections(
         plan,
         visibility,
         expanded,
-        rows: expanded
-          ? rows.map((row, index) => ({
-              ...row,
-              followsPrevious:
-                row.predecessor !== null &&
-                rows[index - 1]?.goal.goal === row.predecessor,
-            }))
-          : [],
+        rows: expanded ? withVisibleSteps(rows) : [],
       },
     ];
   });

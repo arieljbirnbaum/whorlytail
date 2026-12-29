@@ -19,7 +19,7 @@ The open-plan surface is a **hybrid**:
 | Layer | Owns |
 | --- | --- |
 | **Canvas2D** | Spatial calendar ground, track surfaces, per-track tick rails and gridlines |
-| **DOM / SVG** | Virtualized GPU-translated cycle cards, the `t₀` crosshair and the `Now` polyline above them, opaque sticky track headers, Now pill, `t₀` pill and caliper jaws, shell chrome, Focus band list chrome, **goal depth editor**, Review forms, account / plan list, a11y text entry |
+| **DOM / SVG** | Virtualized GPU-translated cycle cards, the `t₀` crosshair and the `Now` polyline above them, opaque track headers, Now pill, `t₀` pill and caliper jaws, shell chrome, Focus band list chrome, **goal depth editor**, Review forms, account / plan list, a11y text entry |
 
 **React + TypeScript + Vite** is the app composition root. **Redux Toolkit** holds
 normalized slices for plans, tracks, cycles, goals, schedule, and dependency edges.
@@ -43,7 +43,7 @@ mapping continuous and makes every isochrone an exact polyline: flat across each
 straight across each gutter, and flat out to the viewport edges.
 
 **Layers**, bottom to top: canvas, cycle cards, `t₀` crosshair (non-interactive), `Now` polyline (non-interactive, with a light
-halo), sticky track headers, `t₀` pill with its caliper jaws (non-interactive), `Now` pill.
+halo), track headers, `t₀` pill with its caliper jaws (non-interactive), `Now` pill.
 
 **Tick rail.** Every track reserves a rail on its left edge (44px, or 38px below a 640px
 viewport) and cards start past it, so labels are never covered. Neighbors that share a scale
@@ -52,8 +52,7 @@ other one scrolls away. As horizontal zoom narrows the gutters, the rail widens 
 widest label clear of the neighbor's cards. That width is measured on the canvas, and again
 whenever a font loads.
 
-**Track headers.** A header stays at the left edge while any of its track is in view, and
-slides out with the track's last 24px.
+**Track headers.** Each header spans its track column and slides with it.
 
 **Ticks.** Each rail is a graduated ruler. Tick times are local calendar boundaries: midnight,
 ISO Monday, the 1st of the month, the 1st of the quarter, and 1 January. A track labels one

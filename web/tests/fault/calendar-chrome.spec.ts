@@ -118,7 +118,7 @@ test("the bar is collapsed again after a turn to portrait and back", async ({
   await expect(chromeToggle(page)).toHaveAttribute("aria-expanded", "false");
 });
 
-test("a header stays at the left edge until its track has left", async ({
+test("a header slides with its track column past the left edge", async ({
   page,
 }) => {
   await page.setViewportSize({ width: DESKTOP_CALENDAR_WIDTH, height: 900 });
@@ -132,11 +132,8 @@ test("a header stays at the left edge until its track has left", async ({
   const start = await boxOf(first);
   await page.mouse.move(700, 500);
   await page.mouse.wheel(start.x + 100, 0);
-  await expect.poll(async () => (await boxOf(first)).x).toBeCloseTo(0, 0);
-  expect((await boxOf(first)).right).toBeCloseTo(
-    start.right - start.x - 100,
-    0,
-  );
+  await expect.poll(async () => (await boxOf(first)).x).toBeCloseTo(-100, 0);
+  expect((await boxOf(first)).width).toBeCloseTo(start.width, 0);
   await page.mouse.wheel(start.width - 100, 0);
   await expect
     .poll(async () => (await boxOf(first)).right)

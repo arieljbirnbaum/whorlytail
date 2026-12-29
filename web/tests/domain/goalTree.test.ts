@@ -23,6 +23,7 @@ import {
   withoutAncestors,
 } from "../../src/domain/goalTree.ts";
 import { goalIdIn } from "../../src/domain/ids.ts";
+import { outlineConnectors } from "../../src/domain/outlineConnectors.ts";
 import type { PlanTables } from "../../src/domain/planTables.ts";
 import type { BacklogCommand, DependencyEdge } from "../../src/domain/types.ts";
 import { workspaceFromPlans } from "../../src/domain/workspace.ts";
@@ -596,4 +597,109 @@ test("sequence steps follow the visible rows and arcs name their peers", () => {
     SEED.goals.calendar,
   ]);
   expect(connectedPeers(tree.arcs, null).size).toBe(0);
+});
+
+function outlineOf(tables: PlanTables) {
+  const graph = graphOfPlan(SEED.plans.studio, tables);
+  const tree = buildGoalTree(graph, showAll, "");
+  const rows = visibleRows(
+    planSections(graph.plans, tree, showAll, "", new Set()),
+  );
+  return { rows, ...outlineConnectors(rows) };
+}
+
+function linked(steps: OutlineEdit["steps"], tables: PlanTables): PlanTables {
+  return applied(tables, { plan: SEED.plans.studio, steps });
+}
+
+const blocks = (blocker: string, blocked: string) =>
+  ({
+    command: "addDependencyEdge",
+    edge: { blocker, blocked },
+  }) satisfies OutlineEdit["steps"][number];
+
+const nests = (child: string, parent: string) =>
+  ({
+    command: "setParent",
+    child,
+    parent,
+  }) satisfies OutlineEdit["steps"][number];
+
+test("a sequence arrow runs past subgoals that hang from a containment turn", () => {
+  const { tables, ids } = chain(5);
+  const id = (index: number) => present(ids[index]);
+  const [first, second, inner, innerNext, third] = [
+    id(0),
+    id(1),
+    id(2),
+    id(3),
+    id(4),
+  ];
+  const { rows, guides, arrows } = outlineOf(
+    linked(
+      [
+        blocks(first, second),
+        blocks(second, third),
+        nests(inner, second),
+        nests(innerNext, second),
+        blocks(inner, innerNext),
+      ],
+      tables,
+    ),
+  );
+  expect(rows.map((row) => row.goal.goal)).toEqual([
+    first,
+    second,
+    inner,
+    innerNext,
+    third,
+  ]);
+  expect(guides).toEqual([
+    {
+      parent: { goal: second, row: 1 },
+      column: 0,
+      turns: [{ goal: inner, row: 2 }],
+    },
+  ]);
+  expect(arrows).toEqual([
+    { from: { goal: first, row: 0 }, to: { goal: second, row: 1 }, column: 0 },
+    {
+      from: { goal: inner, row: 2 },
+      to: { goal: innerNext, row: 3 },
+      column: 1,
+    },
+    { from: { goal: second, row: 1 }, to: { goal: third, row: 4 }, column: 0 },
+  ]);
+});
+
+test("containment turns into each independent child and stops at the last", () => {
+  const { tables, ids } = chain(6);
+  const id = (index: number) => present(ids[index]);
+  const { rows, guides, arrows } = outlineOf(
+    linked(
+      [
+        nests(id(1), id(0)),
+        nests(id(2), id(0)),
+        nests(id(3), id(0)),
+        nests(id(4), id(0)),
+        blocks(id(3), id(4)),
+      ],
+      tables,
+    ),
+  );
+  expect(rows.map((row) => row.goal.goal)).toEqual(ids);
+  expect(guides).toEqual([
+    {
+      parent: { goal: id(0), row: 0 },
+      column: 0,
+      turns: [
+        { goal: id(1), row: 1 },
+        { goal: id(2), row: 2 },
+        { goal: id(3), row: 3 },
+      ],
+    },
+  ]);
+  expect(arrows).toEqual([
+    { from: { goal: id(3), row: 3 }, to: { goal: id(4), row: 4 }, column: 1 },
+  ]);
 });
