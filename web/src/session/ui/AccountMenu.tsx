@@ -17,13 +17,16 @@ export function AccountMenu(props: {
       <button
         type="button"
         className="wt-account-trigger"
+        data-mark={props.hasMark}
         aria-expanded={isOpen}
         popoverTarget={menuId}
       >
-        {props.hasMark ? <Icon name="mark" sizePx={22} /> : null}
+        {props.hasMark ? <Icon name="mark" sizePx={46} /> : null}
         <span className="wt-visually-hidden">Whorlytail</span>
-        <span className="wt-chevron" data-open={isOpen}>
-          <Icon name="chevron" sizePx={12} />
+        <span className="wt-account-pip">
+          <span className="wt-chevron" data-open={isOpen}>
+            <Icon name="chevron" sizePx={props.hasMark ? 10 : 12} />
+          </span>
         </span>
       </button>
       <div

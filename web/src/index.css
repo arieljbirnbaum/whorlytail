@@ -34,6 +34,7 @@ body,
 
 .wt-topbar {
   flex: 0 0 var(--wt-topbar-height);
+  min-height: 0;
   display: flex;
   align-items: center;
   gap: var(--wt-space-2);
@@ -48,6 +49,7 @@ body,
 .wt-topbar-content {
   display: flex;
   flex: 1 1 auto;
+  align-self: stretch;
   align-items: center;
   gap: var(--wt-space-3);
   min-width: 0;
@@ -86,6 +88,13 @@ body,
   --wt-corner-mark-width: 44px;
   --wt-track-header-height: 36px;
   --wt-track-headers-left: 0px;
+  --wt-medallion-size: 52px;
+  --wt-medallion-overhang: 8px;
+  --wt-medallion-drop: 7px;
+  --wt-medallion-bottom: calc(
+    var(--wt-topbar-height) +
+    var(--wt-medallion-overhang)
+  );
 }
 
 .wt-app[data-chrome="collapsed"] {
