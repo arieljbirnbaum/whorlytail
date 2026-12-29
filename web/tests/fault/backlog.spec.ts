@@ -603,7 +603,8 @@ test("the mobile drawer opens beneath the top bar with its pull-tab in reach", a
   await openPreview(page);
   await page.setViewportSize({ width: 375, height: 812 });
   const tab = page.locator(".wt-tray-tab");
-  await expect.poll(async () => (await boxOf(tab)).right).toBe(375);
+  await expect(tab).toHaveAccessibleName("Open Backlog");
+  expect((await boxOf(tab)).right).toBe(375);
   await tab.click();
   await expect(tab).toHaveAccessibleName("Close Backlog");
   await expect
