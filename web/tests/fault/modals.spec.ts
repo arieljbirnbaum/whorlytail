@@ -8,11 +8,13 @@ import {
   fillAndSave,
   modal,
   openCycle,
+  openDuration,
   openGoal,
   openPlan,
   openPlansMenu,
   pickDay,
   popover,
+  setDurationCount,
   setTime,
   undoToast,
 } from "../modals.ts";
@@ -215,7 +217,11 @@ test("cycle intervals propagate and cycles move between tracks", async ({
   page,
 }) => {
   await openCycle(page, cycles.gardenMonth);
-  await fillAndSave(field(page, "Duration"), "25 days");
+  const duration = await openDuration(page);
+  await duration.getByRole("button", { name: "Day", exact: true }).click();
+  await setDurationCount(duration, 25);
+  await page.keyboard.press("Escape");
+  await expect(duration).toBeHidden();
   await expect(modal(page).locator('[data-field="end"]')).toHaveAttribute(
     "data-pulse",
     /\d/,
@@ -230,7 +236,9 @@ test("cycle intervals propagate and cycles move between tracks", async ({
   await expect(modal(page).locator('[data-field="end"]')).toContainText(
     "Feb 26 · 08:00",
   );
-  await expect(field(page, "Duration")).toHaveValue("25 days");
+  await expect(modal(page).locator('[data-field="duration"]')).toContainText(
+    "25 days",
+  );
 
   await choose(page, button(page, "Track"), "Track", "Garden · Week");
   await expect(button(page, "Track")).toContainText("Garden · Week");
@@ -238,12 +246,58 @@ test("cycle intervals propagate and cycles move between tracks", async ({
 
 test("an overlapping interval is refused", async ({ page }) => {
   await openCycle(page, cycles.today);
-  await field(page, "Duration").fill("3 days");
-  await field(page, "Duration").blur();
-  await expect(modal(page).getByRole("alert")).toHaveText(
+  const duration = await openDuration(page);
+  const count = duration.getByRole("spinbutton", { name: "Duration count" });
+  await count.fill("3");
+  await count.press("Enter");
+  await expect(duration.getByRole("alert")).toHaveText(
     "It overlaps another cycle",
   );
-  await expect(field(page, "Duration")).toHaveValue("1 day");
+  await page.keyboard.press("Escape");
+  await expect(modal(page).locator('[data-field="duration"]')).toContainText(
+    "1 day",
+  );
+});
+
+test("the duration picker adjusts, anchors, and closes on Escape", async ({
+  page,
+}) => {
+  await openCycle(page, cycles.gardenWeek);
+  const trigger = modal(page).locator('[data-field="duration"]');
+  const start = modal(page).locator('[data-field="start"]');
+  const end = modal(page).locator('[data-field="end"]');
+  const openedStart = await start.textContent();
+  const openedEnd = await end.textContent();
+  const picker = await openDuration(page);
+  await expect(start).toHaveText(openedStart ?? "");
+  await expect(end).toHaveText(openedEnd ?? "");
+  await expect(
+    picker.getByRole("button", { name: "From Start", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(picker.getByRole("button", { name: "15m" })).toHaveCount(0);
+
+  await picker.getByRole("button", { name: "Day", exact: true }).click();
+  await setDurationCount(picker, 3);
+  await expect(trigger).toContainText("3 days");
+  await expect(start).toHaveText(openedStart ?? "");
+
+  await end.click();
+  const endPicker = popover(page, "End date");
+  await setTime(endPicker, 9, 0);
+  await page.keyboard.press("Escape");
+  await expect(endPicker).toBeHidden();
+  const anchored = await openDuration(page);
+  await expect(
+    anchored.getByRole("button", { name: "Until End", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  const keptEnd = await end.textContent();
+  await anchored.getByRole("button", { name: "1 day", exact: true }).click();
+  await expect(trigger).toContainText("1 day");
+  await expect(end).toHaveText(keptEnd ?? "");
+  await page.keyboard.press("Escape");
+  await expect(anchored).toBeHidden();
+  await expect(modal(page)).toHaveCount(1);
+  await expect(trigger).toBeFocused();
 });
 
 test("the picker resolves repeated and skipped times", async ({ page }) => {

@@ -131,6 +131,23 @@ export async function setTime(
   }
 }
 
+export async function openDuration(page: Page): Promise<Locator> {
+  await modal(page).locator('[data-field="duration"]').click();
+  const picker = popover(page, "Duration");
+  await expect(picker).toBeVisible();
+  return picker;
+}
+
+export async function setDurationCount(
+  picker: Locator,
+  count: number,
+): Promise<void> {
+  const field = picker.getByRole("spinbutton", { name: "Duration count" });
+  await field.fill(String(count));
+  await field.press("Enter");
+  await expect(field).toHaveAttribute("aria-valuenow", String(count));
+}
+
 export async function closeModal(page: Page): Promise<void> {
   await modal(page).getByRole("button", { name: "Close", exact: true }).click();
   await expect(modal(page)).toHaveCount(0);

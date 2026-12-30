@@ -1,0 +1,106 @@
+.wt-duration-picker {
+  --wt-popover-width: 280px;
+  width: var(--wt-popover-width);
+  padding: var(--wt-space-3);
+}
+
+.wt-duration-picker:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: var(--wt-space-2);
+}
+
+.wt-duration-stepper {
+  display: flex;
+  align-items: stretch;
+  height: 44px;
+  overflow: hidden;
+  border-radius: var(--wt-radius-sm);
+  background: var(--wt-primary-soft);
+  color: var(--wt-primary-on-soft);
+}
+
+.wt-duration-step {
+  display: flex;
+  flex: 0 0 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: var(--wt-text-lg);
+  font-weight: 800;
+}
+
+.wt-duration-step:disabled {
+  color: var(--wt-ink-faint);
+}
+
+.wt-duration-step:hover:not(:disabled) {
+  background: var(--wt-surface-hover);
+}
+
+.wt-duration-stepper input {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--wt-text-lg);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.wt-duration-units,
+.wt-duration-anchor {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--wt-radius-sm);
+  background: var(--wt-surface-subtle);
+}
+
+.wt-duration-units {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.wt-duration-anchor {
+  grid-template-columns: 1fr 1fr;
+}
+
+.wt-duration-unit,
+.wt-duration-anchor-edge {
+  min-height: 28px;
+  padding: 0 var(--wt-space-1);
+  border: 0;
+  border-radius: var(--wt-radius-sm);
+  background: transparent;
+  color: var(--wt-ink);
+  font-size: var(--wt-text-xs);
+  font-weight: 800;
+}
+
+.wt-duration-unit[aria-pressed="true"],
+.wt-duration-anchor-edge[aria-pressed="true"] {
+  background: var(--wt-surface);
+  color: var(--wt-primary-on-soft);
+  box-shadow: 0 0 0 1px var(--wt-border-strong);
+}
+
+.wt-duration-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--wt-space-1);
+}
+
+.wt-duration-chips .wt-picker-shortcut[aria-pressed="true"] {
+  background: var(--wt-primary);
+  color: var(--wt-primary-on-fill);
+}

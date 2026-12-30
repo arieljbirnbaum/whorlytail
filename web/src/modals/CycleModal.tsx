@@ -3,17 +3,15 @@ import {
   counted,
   cycleLabel,
   cycleScale,
-  durationMs,
-  durationText,
   type IntervalEdit,
   type IntervalField,
   keepingScales,
   namedTracks,
-  parseDuration,
   propagateInterval,
   rangeText,
   trackOf,
 } from "../domain/cycleEditing.ts";
+import { anchorAfterEdit, type DurationAnchor } from "../domain/duration.ts";
 import { goalIdIn } from "../domain/ids.ts";
 import { planAccentSolidVar } from "../domain/planAccent.ts";
 import type { PlacedCycle } from "../domain/planTables.ts";
@@ -28,10 +26,10 @@ import {
   IconButton,
   InlineCreate,
   MenuButton,
-  SavedField,
   usePopover,
 } from "./controls.tsx";
 import { DateTimePicker } from "./DateTimePicker.tsx";
+import { DurationField } from "./DurationPicker.tsx";
 import { goalOption, goalTitle } from "./GoalModal.tsx";
 import { type DeleteAction, ModalShell } from "./ModalShell.tsx";
 import { usePlanAccent, usePlanScope } from "./planScope.ts";
@@ -90,6 +88,7 @@ export function CycleModal(props: {
   const { editor, tables, latest, apply } = scope;
   const accent = usePlanAccent(listing);
   const [pulse, setPulse] = useState<Pulse | null>(null);
+  const [anchor, setAnchor] = useState<DurationAnchor>("start");
   const track = trackOf(tables, cycle.track);
   const scale = cycleScale(tables, cycle);
   const label = cycleLabel(tables, cycle);
@@ -122,6 +121,7 @@ export function CycleModal(props: {
         field: moved,
         count: (previous?.count ?? 0) + 1,
       }));
+      setAnchor((previous) => anchorAfterEdit(previous, edit.field));
     }
     return refused;
   };
@@ -227,30 +227,19 @@ export function CycleModal(props: {
           pulse={pulse}
           onChange={(value) => changeInterval({ field: "end", value })}
         />
-        <div
-          className="wt-form-cell"
-          data-field="duration"
-          data-pulse={pulse?.field === "duration" ? pulse.count % 2 : undefined}
-        >
-          <span className="wt-label">Duration</span>
-          <SavedField
-            label="Duration"
-            value={durationText(durationMs(cycle.interval))}
-            placeholder="Duration"
-            className="wt-modal-field"
-            multiline={false}
-            onSave={(text) => {
-              const parsed = parseDuration(text);
-              if (parsed === null) {
-                scope.setRefusal("Unreadable duration");
-                return;
-              }
-              if (parsed !== durationMs(cycle.interval)) {
-                changeInterval({ field: "duration", durationMs: parsed });
-              }
-            }}
-          />
-        </div>
+        <DurationField
+          interval={cycle.interval}
+          scale={scale}
+          anchor={anchor}
+          pulse={pulse}
+          onChange={(amount, nextAnchor) =>
+            changeInterval({
+              field: "duration",
+              amount,
+              anchor: nextAnchor,
+            })
+          }
+        />
       </div>
       {scope.refusal === null ? null : (
         <p className="wt-refusal" role="alert">

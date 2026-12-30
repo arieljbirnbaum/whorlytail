@@ -152,7 +152,8 @@ describe("cycle intervals", () => {
   it("moves the end with the duration", () => {
     const next = propagateInterval(interval, {
       field: "duration",
-      durationMs: 2 * DAY_MS,
+      amount: { count: 2, unit: "day" },
+      anchor: "start",
     });
     expect(next.moved).toBe("end");
     expect(durationMs(next.interval)).toBe(2 * DAY_MS);

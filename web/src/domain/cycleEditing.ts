@@ -1,4 +1,9 @@
 import { match } from "ts-pattern";
+import {
+  applyDuration,
+  type DurationAmount,
+  type DurationAnchor,
+} from "./duration.ts";
 import type { TrackId } from "./ids.ts";
 import type { PlacedCycle, PlanTables } from "./planTables.ts";
 import {
@@ -28,7 +33,11 @@ export type IntervalField = "start" | "end" | "duration";
 export type IntervalEdit =
   | { readonly field: "start"; readonly value: DateTime }
   | { readonly field: "end"; readonly value: DateTime }
-  | { readonly field: "duration"; readonly durationMs: number };
+  | {
+      readonly field: "duration";
+      readonly amount: DurationAmount;
+      readonly anchor: DurationAnchor;
+    };
 
 export type PropagatedInterval = {
   readonly interval: CycleInterval;
@@ -64,14 +73,8 @@ export function propagateInterval(
       moved: "duration",
     }))
     .with({ field: "duration" }, (change) => ({
-      interval: {
-        startTime: interval.startTime,
-        endTime: dateTimeAt(
-          instantMs(interval.startTime) + change.durationMs,
-          dateZone(interval.endTime),
-        ),
-      },
-      moved: "end",
+      interval: applyDuration(interval, change.amount, change.anchor),
+      moved: change.anchor === "start" ? "end" : "start",
     }))
     .exhaustive();
 }

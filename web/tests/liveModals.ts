@@ -225,7 +225,16 @@ export async function liveModalsPersist(
   await pickDay(page, start, 2027, "June", 1);
   await setTime(start, 6, 0);
   await page.keyboard.press("Escape");
-  await fillAndSave(field("Duration"), "2 days");
+  await modal(page).locator('[data-field="duration"]').click();
+  const duration = popover(page, "Duration");
+  await duration.getByRole("button", { name: "Day", exact: true }).click();
+  const durationCount = duration.getByRole("spinbutton", {
+    name: "Duration count",
+  });
+  await durationCount.fill("2");
+  await durationCount.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(duration).toBeHidden();
   await choose(page, button("Track"), "Track", "Live · Week");
   await expect
     .poll(async () => {
