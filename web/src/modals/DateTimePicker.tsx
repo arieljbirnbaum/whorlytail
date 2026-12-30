@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Temporal } from "temporal-polyfill";
 import type { TrackScale } from "../domain/scale.ts";
 import { type DateTime, instantMs } from "../domain/time.ts";
@@ -12,12 +12,16 @@ import {
   monthDays,
   readClock,
   sameDay,
-  type WallClock,
   wallClockAt,
   wallClockOf,
 } from "../domain/wallClock.ts";
 import { Icon } from "../Icon.tsx";
-import { Chevron, MenuButton, Popover } from "./controls.tsx";
+import {
+  Chevron,
+  MenuButton,
+  Popover,
+  type PopoverControl,
+} from "./controls.tsx";
 
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 const MONTHS = Array.from({ length: 12 }, (_, index) => index + 1);
@@ -122,30 +126,40 @@ function instanceText(instance: ClockInstance, isSkipped: boolean): string {
 
 export function DateTimePicker(props: {
   readonly label: string;
-  readonly anchor: HTMLElement;
+  readonly popover: PopoverControl;
   readonly value: DateTime | null;
   readonly fallback: DateTime;
   readonly scale: TrackScale;
   readonly onChange: (value: DateTime) => string | null;
   readonly onClear: (() => void) | null;
-  readonly onClose: () => void;
 }) {
   const shown = props.value ?? props.fallback;
   const zone = dateZone(shown);
-  const [requested, setRequested] = useState<WallClock>(() =>
+  const [requested, setRequested] = useState<Temporal.PlainDateTime>(() =>
     wallClockOf(shown),
   );
   const [month, setMonth] = useState({
     year: requested.year,
     month: requested.month,
   });
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const isOpen = props.popover.isOpen;
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    const clock = wallClockOf(shownRef.current);
+    setRequested(clock);
+    setMonth({ year: clock.year, month: clock.month });
+    setRefusal(null);
+  }, [isOpen]);
   const now = wallClockAt(Date.now(), zone);
   const reading = readClock(requested, zone);
   const currentMs = instantMs(shown);
 
-  const [refusal, setRefusal] = useState<string | null>(null);
-
-  const choose = (clock: WallClock) => {
+  const choose = (clock: Temporal.PlainDateTime) => {
     setMonth({ year: clock.year, month: clock.month });
     const refused = props.onChange(dateTimeOf(clock, zone, null));
     setRefusal(refused);
@@ -165,12 +179,7 @@ export function DateTimePicker(props: {
   const days = monthDays(month.year, month.month);
 
   return (
-    <Popover
-      label={props.label}
-      anchor={props.anchor}
-      className="wt-picker"
-      onClose={props.onClose}
-    >
+    <Popover label={props.label} popover={props.popover} className="wt-picker">
       <div className="wt-picker-head">
         <MenuButton
           label="Month"
@@ -231,6 +240,7 @@ export function DateTimePicker(props: {
             data-outside={day.month !== month.month}
             data-today={sameDay(day, now)}
             aria-pressed={sameDay(day, requested)}
+            data-date={`${String(day.year)}-${padded(day.month)}-${padded(day.day)}`}
             aria-label={dateText(day, {
               day: "numeric",
               month: "long",
@@ -319,7 +329,7 @@ export function DateTimePicker(props: {
             className="wt-picker-clear"
             onClick={() => {
               props.onClear?.();
-              props.onClose();
+              props.popover.hide();
             }}
           >
             Clear

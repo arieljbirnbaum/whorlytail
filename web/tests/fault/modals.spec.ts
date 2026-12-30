@@ -187,7 +187,7 @@ test("dependencies, schedule and due date change from the goal", async ({
   const picker = popover(page, "Due date");
   await pickDay(page, picker, 2027, "March", 10);
   await setTime(picker, 9, 15);
-  await expect(button(page, "Due")).toContainText("10 Mar · 09:15");
+  await expect(button(page, "Due")).toContainText("Mar 10 · 09:15");
   await picker.getByRole("button", { name: "Clear" }).click();
   await expect(button(page, "Due")).toContainText("None");
 });
@@ -226,9 +226,9 @@ test("cycle intervals propagate and cycles move between tracks", async ({
   await pickDay(page, picker, 2027, "February", 1);
   await setTime(picker, 8, 0);
   await page.keyboard.press("Escape");
-  await expect(picker).toHaveCount(0);
+  await expect(picker).toBeHidden();
   await expect(modal(page).locator('[data-field="end"]')).toContainText(
-    "26 Feb · 08:00",
+    "Feb 26 · 08:00",
   );
   await expect(field(page, "Duration")).toHaveValue("25 days");
 
@@ -258,13 +258,13 @@ test("the picker resolves repeated and skipped times", async ({ page }) => {
   await expect(instances.first()).toHaveAttribute("aria-pressed", "true");
   await instances.last().click();
   await expect(instances.last()).toHaveAttribute("aria-pressed", "true");
-  await expect(button(page, "Due")).toContainText("31 Oct · 02:30");
+  await expect(button(page, "Due")).toContainText("Oct 31 · 02:30");
 
   await pickDay(page, picker, 2027, "March", 28);
   const skipped = picker.getByRole("group", { name: "02:30 is skipped" });
   await expect(skipped.getByRole("button")).toHaveCount(2);
   await skipped.getByRole("button").first().click();
-  await expect(button(page, "Due")).toContainText("28 Mar · 01:30");
+  await expect(button(page, "Due")).toContainText("Mar 28 · 01:30");
 });
 
 test("a new cycle is created on its track", async ({ page }) => {
@@ -349,15 +349,9 @@ test("plans and tracks are created, edited and removed", async ({ page }) => {
     "Scale of Week 2",
     "Month",
   );
-  await expect(rows.locator(".wt-track-row-name")).toHaveText([
-    "Week",
-    "Month",
-  ]);
+  await expect(rows.locator(".wt-scale-select")).toHaveText(["Week", "Month"]);
   await button(page, "Move Month up").click();
-  await expect(rows.locator(".wt-track-row-name")).toHaveText([
-    "Month",
-    "Week",
-  ]);
+  await expect(rows.locator(".wt-scale-select")).toHaveText(["Month", "Week"]);
   await button(page, "Delete Month").click();
   await expect(rows).toHaveCount(1);
   await expect(undoToast(page)).toContainText('Deleted "Month"');

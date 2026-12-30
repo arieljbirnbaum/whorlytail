@@ -1,6 +1,15 @@
 .wt-popover {
+  --wt-popover-width: 260px;
   position: fixed;
   inset: auto;
+  top: calc(anchor(bottom) + var(--wt-space-1));
+  left: clamp(
+    var(--wt-space-2),
+    anchor(left),
+    calc(100vw - var(--wt-popover-width) - var(--wt-space-2))
+  );
+  position-try-fallbacks: flip-block, flip-inline;
+  width: var(--wt-popover-width);
   z-index: var(--wt-z-popover);
   max-width: calc(100vw - 12px);
   max-height: calc(100dvh - var(--wt-topbar-height) - 12px);
@@ -22,7 +31,7 @@
 }
 
 .wt-option-menu {
-  width: 260px;
+  width: var(--wt-popover-width);
 }
 
 .wt-option-list {

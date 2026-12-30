@@ -6,8 +6,8 @@ import {
   useState,
 } from "react";
 import { Icon } from "../Icon.tsx";
+import { useEscape } from "../ui/useEscape.ts";
 import { IconButton } from "./controls.tsx";
-import { useEscape } from "./useEscape.ts";
 
 export type DeleteAction =
   | {

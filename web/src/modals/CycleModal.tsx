@@ -23,6 +23,7 @@ import { dateTimeText } from "../domain/wallClock.ts";
 import { stateIcon } from "../goalState.ts";
 import { Icon } from "../Icon.tsx";
 import {
+  anchorStyle,
   Chevron,
   IconButton,
   InlineCreate,
@@ -59,25 +60,21 @@ function BoundField(props: {
         aria-label={`${props.label}: ${dateTimeText(props.value)}`}
         aria-haspopup="dialog"
         aria-expanded={picker.isOpen}
-        onClick={(event) => {
-          picker.toggle(event.currentTarget);
-        }}
+        popoverTarget={picker.id}
+        style={anchorStyle(picker.anchorName)}
       >
         <span>{dateTimeText(props.value)}</span>
         <Chevron isOpen={picker.isOpen} />
       </button>
-      {picker.anchor === null ? null : (
-        <DateTimePicker
-          label={`${props.label} date`}
-          anchor={picker.anchor}
-          value={props.value}
-          fallback={props.value}
-          scale={props.scale}
-          onChange={props.onChange}
-          onClear={null}
-          onClose={picker.close}
-        />
-      )}
+      <DateTimePicker
+        label={`${props.label} date`}
+        popover={picker}
+        value={props.value}
+        fallback={props.value}
+        scale={props.scale}
+        onChange={props.onChange}
+        onClear={null}
+      />
     </div>
   );
 }

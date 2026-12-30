@@ -21,6 +21,7 @@ import { dateTimeText, editingZone } from "../domain/wallClock.ts";
 import { GOAL_STATES, stateIcon, stateLabel } from "../goalState.ts";
 import { Icon } from "../Icon.tsx";
 import {
+  anchorStyle,
   Chevron,
   IconButton,
   InlineCreate,
@@ -391,16 +392,19 @@ export function GoalModal(props: {
           }}
         />
       </div>
-      <SavedField
-        label="Description"
-        value={goal.description}
-        placeholder="Description"
-        className="wt-modal-field wt-description"
-        multiline
-        onSave={(description) => {
-          saveGoal("description", description);
-        }}
-      />
+      <div className="wt-form-cell">
+        <span className="wt-label">Description</span>
+        <SavedField
+          label="Description"
+          value={goal.description}
+          placeholder=""
+          className="wt-modal-field wt-description"
+          multiline
+          onSave={(description) => {
+            saveGoal("description", description);
+          }}
+        />
+      </div>
       <div className="wt-outcome">
         <span className="wt-label">Outcome</span>
         <SavedField
@@ -499,9 +503,8 @@ export function GoalModal(props: {
           aria-label="Due"
           aria-haspopup="dialog"
           aria-expanded={duePicker.isOpen}
-          onClick={(event) => {
-            duePicker.toggle(event.currentTarget);
-          }}
+          popoverTarget={duePicker.id}
+          style={anchorStyle(duePicker.anchorName)}
         >
           <span className="wt-meta-text">
             <span className="wt-label">Due</span>
@@ -509,26 +512,23 @@ export function GoalModal(props: {
           </span>
           <Chevron isOpen={duePicker.isOpen} />
         </button>
-        {duePicker.anchor === null ? null : (
-          <DateTimePicker
-            label="Due date"
-            anchor={duePicker.anchor}
-            value={due}
-            fallback={defaultDue(editingZone(listing.effectiveTimeZone))}
-            scale={dueScale(tables, cycle)}
-            onChange={(value) =>
-              apply([{ command: "setDue", goal: id, due: value }])
-            }
-            onClear={
-              due === null
-                ? null
-                : () => {
-                    apply([{ command: "unsetDue", goal: id }]);
-                  }
-            }
-            onClose={duePicker.close}
-          />
-        )}
+        <DateTimePicker
+          label="Due date"
+          popover={duePicker}
+          value={due}
+          fallback={defaultDue(editingZone(listing.effectiveTimeZone))}
+          scale={dueScale(tables, cycle)}
+          onChange={(value) =>
+            apply([{ command: "setDue", goal: id, due: value }])
+          }
+          onClear={
+            due === null
+              ? null
+              : () => {
+                  apply([{ command: "unsetDue", goal: id }]);
+                }
+          }
+        />
       </div>
       {scope.refusal === null ? null : (
         <p className="wt-refusal" role="alert">

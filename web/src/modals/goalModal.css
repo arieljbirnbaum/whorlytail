@@ -57,11 +57,9 @@
 
 .wt-sequence {
   display: inline-flex;
+  gap: 6px;
   max-width: 100%;
   min-width: 0;
-  border-radius: var(--wt-radius-pill);
-  background: var(--wt-primary-soft);
-  overflow: hidden;
 }
 
 .wt-sequence-link {
@@ -72,7 +70,8 @@
   min-height: 28px;
   padding: 0 var(--wt-space-2);
   border: 0;
-  background: transparent;
+  border-radius: var(--wt-radius-pill);
+  background: var(--wt-primary-soft);
   color: var(--wt-primary-on-soft);
   font-size: var(--wt-text-xs);
   font-weight: 800;
@@ -87,10 +86,6 @@
 
 .wt-sequence-link svg {
   flex: 0 0 auto;
-}
-
-.wt-sequence-link + .wt-sequence-link {
-  border-left: 1px solid var(--wt-border-strong);
 }
 
 .wt-sequence-link:hover {

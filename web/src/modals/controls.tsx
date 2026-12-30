@@ -1,15 +1,13 @@
 import {
+  type CSSProperties,
   type ReactNode,
-  useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import type { IconName } from "../../../design/src/icons.ts";
 import { Icon } from "../Icon.tsx";
-import { useEscape } from "./useEscape.ts";
 
 export function IconButton(props: {
   readonly icon: IconName;
@@ -126,115 +124,85 @@ export function SavedField(props: {
   );
 }
 
-const POPOVER_GAP_PX = 6;
+export type PopoverControl = {
+  readonly id: string;
+  readonly anchorName: string;
+  readonly isOpen: boolean;
+  readonly setOpen: (isOpen: boolean) => void;
+  readonly hide: () => void;
+};
+
+export function anchorStyle(anchorName: string): CSSProperties {
+  return { anchorName };
+}
+
+function popoverStyle(positionAnchor: string): CSSProperties {
+  return { positionAnchor };
+}
+
+function hidePopover(id: string): void {
+  const node = document.getElementById(id);
+  if (node instanceof HTMLElement && node.matches(":popover-open")) {
+    node.hidePopover();
+  }
+}
 
 export function Popover(props: {
   readonly label: string;
-  readonly anchor: HTMLElement;
+  readonly popover: PopoverControl;
   readonly className: string;
-  readonly onClose: () => void;
   readonly children: ReactNode;
 }) {
-  const { anchor, onClose } = props;
+  const { popover } = props;
   const ref = useRef<HTMLDivElement | null>(null);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
+    if (!popover.isOpen) {
+      return;
+    }
     const node = ref.current;
     if (node === null) {
       return;
     }
-    node.showPopover();
-    const place = () => {
-      const box = anchor.getBoundingClientRect();
-      const width = node.offsetWidth;
-      const height = node.offsetHeight;
-      const left = Math.max(
-        POPOVER_GAP_PX,
-        Math.min(box.left, window.innerWidth - width - POPOVER_GAP_PX),
-      );
-      const ceiling =
-        (document.querySelector(".wt-topbar")?.getBoundingClientRect().bottom ??
-          0) + POPOVER_GAP_PX;
-      const below = box.bottom + POPOVER_GAP_PX;
-      const above = box.top - height - POPOVER_GAP_PX;
-      const lowest = Math.max(
-        ceiling,
-        window.innerHeight - height - POPOVER_GAP_PX,
-      );
-      const top = below <= lowest ? below : above >= ceiling ? above : lowest;
-      node.style.left = `${String(left)}px`;
-      node.style.top = `${String(top)}px`;
-    };
-    place();
-    const observer = new ResizeObserver(place);
-    observer.observe(node);
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
     const first = node.querySelector<HTMLElement>(
       "[data-autofocus], input, button:not(:disabled)",
     );
     (first ?? node).focus({ preventScroll: true });
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-      if (node.matches(":popover-open")) {
-        node.hidePopover();
-      }
-    };
-  }, [anchor]);
-
-  useEscape(() => {
-    onClose();
-    anchor.focus();
-  });
-
-  useEffect(() => {
-    const onPointerDown = (event: PointerEvent) => {
-      const { target } = event;
-      if (
-        target instanceof Node &&
-        !ref.current?.contains(target) &&
-        !anchor.contains(target)
-      ) {
-        onClose();
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown, true);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-    };
-  }, [anchor, onClose]);
+  }, [popover.isOpen]);
 
   return (
     <div
       ref={ref}
-      popover="manual"
+      id={popover.id}
+      popover="auto"
       role="dialog"
       aria-label={props.label}
       tabIndex={-1}
       className={`wt-popover ${props.className}`}
+      style={popoverStyle(popover.anchorName)}
+      onToggle={(event) => {
+        popover.setOpen(event.currentTarget.matches(":popover-open"));
+      }}
     >
       {props.children}
     </div>
   );
 }
 
-export function usePopover() {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const close = useCallback(() => {
-    setAnchor(null);
-  }, []);
+export function usePopover(): PopoverControl {
+  const rawId = useId();
+  const [isOpen, setOpen] = useState(false);
+  const id = `wt-popover-${rawId.replace(/:/g, "")}`;
   return {
-    anchor,
-    isOpen: anchor !== null,
-    toggle: (element: HTMLElement) => {
-      setAnchor((current) => (current === null ? element : null));
+    id,
+    anchorName: `--${id}`,
+    isOpen,
+    setOpen,
+    hide: () => {
+      hidePopover(id);
     },
-    close,
   };
 }
-
 export type MenuOption = {
   readonly id: string;
   readonly label: string;
@@ -248,10 +216,9 @@ const SEARCH_THRESHOLD = 8;
 
 export function OptionMenu(props: {
   readonly label: string;
-  readonly anchor: HTMLElement;
+  readonly popover: PopoverControl;
   readonly options: readonly MenuOption[];
   readonly emptyText: string;
-  readonly onClose: () => void;
 }) {
   const [query, setQuery] = useState("");
   const listId = useId();
@@ -259,12 +226,16 @@ export function OptionMenu(props: {
   const shown = props.options.filter((option) =>
     `${option.label} ${option.detail ?? ""}`.toLowerCase().includes(needle),
   );
+  useEffect(() => {
+    if (!props.popover.isOpen) {
+      setQuery("");
+    }
+  }, [props.popover.isOpen]);
   return (
     <Popover
       label={props.label}
-      anchor={props.anchor}
+      popover={props.popover}
       className="wt-option-menu"
-      onClose={props.onClose}
     >
       {props.options.length > SEARCH_THRESHOLD ? (
         <input
@@ -287,8 +258,7 @@ export function OptionMenu(props: {
               className="wt-option"
               aria-pressed={option.isSelected}
               onClick={() => {
-                props.onClose();
-                props.anchor.focus();
+                props.popover.hide();
                 option.onChoose();
               }}
             >
@@ -327,21 +297,17 @@ export function MenuButton(props: {
         aria-label={props.label}
         aria-haspopup="dialog"
         aria-expanded={popover.isOpen}
-        onClick={(event) => {
-          popover.toggle(event.currentTarget);
-        }}
+        popoverTarget={popover.id}
+        style={anchorStyle(popover.anchorName)}
       >
         {props.children}
       </button>
-      {popover.anchor === null ? null : (
-        <OptionMenu
-          label={props.label}
-          anchor={popover.anchor}
-          options={props.options()}
-          emptyText={props.emptyText}
-          onClose={popover.close}
-        />
-      )}
+      <OptionMenu
+        label={props.label}
+        popover={popover}
+        options={props.options()}
+        emptyText={props.emptyText}
+      />
     </>
   );
 }

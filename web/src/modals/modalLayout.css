@@ -38,10 +38,6 @@
     flex-basis: 100%;
   }
 
-  .wt-track-preview {
-    display: none;
-  }
-
   .wt-modal-field,
   .wt-outcome-field,
   .wt-menu-search {

@@ -15,13 +15,11 @@ import {
 export const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;
 
-export type WallClock = Temporal.PlainDateTime;
-
 export type ClockInstance = {
   readonly instantMs: number;
   readonly offset: string;
   readonly zoneName: string;
-  readonly shown: WallClock;
+  readonly shown: Temporal.PlainDateTime;
 };
 
 export type ClockReading =
@@ -42,7 +40,7 @@ export function dateZone(value: DateTime): string {
   return editingZone(zoneOf(value));
 }
 
-function clockOf(value: Temporal.PlainDateTime): WallClock {
+function clockOf(value: Temporal.PlainDateTime): Temporal.PlainDateTime {
   return value.round({ smallestUnit: "minute", roundingMode: "trunc" });
 }
 
@@ -52,16 +50,19 @@ function zoned(atMs: number, timeZone: string): Temporal.ZonedDateTime {
   );
 }
 
-export function wallClockAt(atMs: number, timeZone: string): WallClock {
+export function wallClockAt(
+  atMs: number,
+  timeZone: string,
+): Temporal.PlainDateTime {
   return clockOf(zoned(atMs, timeZone).toPlainDateTime());
 }
 
-export function wallClockOf(value: DateTime): WallClock {
+export function wallClockOf(value: DateTime): Temporal.PlainDateTime {
   return wallClockAt(instantMs(value), dateZone(value));
 }
 
 export function zoneNameAt(atMs: number, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
+  const parts = new Intl.DateTimeFormat(undefined, {
     timeZone: resolveZone(timeZone),
     timeZoneName: "short",
   }).formatToParts(atMs);
@@ -77,7 +78,10 @@ function instanceOf(value: Temporal.ZonedDateTime, timeZone: string) {
   };
 }
 
-export function readClock(clock: WallClock, timeZone: string): ClockReading {
+export function readClock(
+  clock: Temporal.PlainDateTime,
+  timeZone: string,
+): ClockReading {
   const zone = resolveZone(timeZone);
   const earlier = clock.toZonedDateTime(zone, { disambiguation: "earlier" });
   const later = clock.toZonedDateTime(zone, { disambiguation: "later" });
@@ -92,13 +96,13 @@ export function readClock(clock: WallClock, timeZone: string): ClockReading {
   };
 }
 
-function localText(clock: WallClock): string {
+function localText(clock: Temporal.PlainDateTime): string {
   return clock.toString({ smallestUnit: "second" });
 }
 
 /** An unambiguous time stays a wall time; a chosen instance is fixed. */
 export function dateTimeOf(
-  clock: WallClock,
+  clock: Temporal.PlainDateTime,
   timeZone: string,
   choice: "earlier" | "later" | null,
 ): DateTime {
@@ -119,16 +123,22 @@ export function dateTimeAt(atMs: number, timeZone: string): DateTime {
     : fixedDateTime(atMs, timeZone);
 }
 
-export function sameDay(left: WallClock, right: WallClock): boolean {
+export function sameDay(
+  left: Temporal.PlainDateTime,
+  right: Temporal.PlainDateTime,
+): boolean {
   return left.toPlainDate().equals(right.toPlainDate());
 }
 
-export function clockText(clock: WallClock): string {
+export function clockText(clock: Temporal.PlainDateTime): string {
   return clock.toPlainTime().toString({ smallestUnit: "minute" });
 }
 
-export function dateText(clock: WallClock, format: Intl.DateTimeFormatOptions) {
-  return clock.toLocaleString("en-GB", format);
+export function dateText(
+  clock: Temporal.PlainDateTime,
+  format: Intl.DateTimeFormatOptions,
+) {
+  return clock.toLocaleString(undefined, format);
 }
 
 export function dateTimeText(value: DateTime): string {
@@ -153,7 +163,10 @@ export function shortDateTimeText(value: DateTime): string {
   return `${day}, ${clockText(clock)}`;
 }
 
-export function monthDays(year: number, month: number): readonly WallClock[] {
+export function monthDays(
+  year: number,
+  month: number,
+): readonly Temporal.PlainDateTime[] {
   const first = Temporal.PlainDate.from({ year, month, day: 1 });
   const start = first.subtract({ days: first.dayOfWeek - 1 });
   const weeks = Math.ceil((first.dayOfWeek - 1 + first.daysInMonth) / 7);
@@ -173,7 +186,10 @@ export function scaleLength(scale: TrackScale): Temporal.DurationLike {
     .exhaustive();
 }
 
-export function periodStart(clock: WallClock, scale: TrackScale): WallClock {
+export function periodStart(
+  clock: Temporal.PlainDateTime,
+  scale: TrackScale,
+): Temporal.PlainDateTime {
   const date = clock.toPlainDate();
   const start = match(scale)
     .with("day", () => date)
@@ -189,11 +205,11 @@ export function periodStart(clock: WallClock, scale: TrackScale): WallClock {
 
 export type ClockShortcut = {
   readonly label: string;
-  readonly clock: WallClock;
+  readonly clock: Temporal.PlainDateTime;
 };
 
 export function clockShortcuts(
-  now: WallClock,
+  now: Temporal.PlainDateTime,
   scale: TrackScale,
 ): readonly ClockShortcut[] {
   const nextHour = now.with({ minute: 0 }).add({ hours: 1 });
@@ -203,8 +219,8 @@ export function clockShortcuts(
   return match(scale)
     .returnType<readonly ClockShortcut[]>()
     .with("day", () => [
+      { label: "Now", clock: now },
       { label: "Next hour", clock: nextHour },
-      { label: "18:00", clock: today.with({ hour: 18 }) },
       { label: "Tomorrow", clock: tomorrow },
     ])
     .with("week", () => [

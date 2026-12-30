@@ -1,6 +1,7 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Icon } from "../../Icon.tsx";
 import { useAppSelector } from "../../store/hooks.ts";
+import { useEscapeWhile } from "../../ui/useEscape.ts";
 import { EMAIL_FORM, LOG_IN_FORM } from "../accountForms.ts";
 import type { AccountService, EmailVerification } from "../accountService.ts";
 import { AccountForm, FormProblem } from "./AccountForm.tsx";
@@ -46,26 +47,10 @@ export function SignInAgainCard(props: {
     ({ sync }) =>
       sync.pendingCount + sync.unreadableEditCount + sync.conflicts.length,
   );
-  useEffect(() => {
-    const dismiss = (event: KeyboardEvent): void => {
-      if (
-        event.key !== "Escape" ||
-        event.isComposing ||
-        event.defaultPrevented ||
-        document.querySelector("dialog[open], :popover-open, .wt-modal") !==
-          null
-      ) {
-        return;
-      }
-      event.preventDefault();
-      onDismiss();
-      focusFirstVisible([".wt-sync-pill .wt-sync-action", ".wt-chrome-toggle"]);
-    };
-    document.addEventListener("keydown", dismiss);
-    return () => {
-      document.removeEventListener("keydown", dismiss);
-    };
-  }, [onDismiss]);
+  useEscapeWhile(true, () => {
+    onDismiss();
+    focusFirstVisible([".wt-sync-pill .wt-sync-action", ".wt-chrome-toggle"]);
+  });
   return (
     <NoticeCard
       title="Session expired"

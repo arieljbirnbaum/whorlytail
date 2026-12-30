@@ -12,37 +12,12 @@ import { trackIdIn } from "../domain/ids.ts";
 import { PLAN_ACCENTS, planAccentSolidVar } from "../domain/planAccent.ts";
 import type { PlanTables } from "../domain/planTables.ts";
 import { TRACK_SCALES } from "../domain/scale.ts";
-import { instantMs } from "../domain/time.ts";
 import type { PlanListing } from "../domain/types.ts";
 import { plansChange } from "../domain/undo.ts";
-import { dateText, wallClockOf } from "../domain/wallClock.ts";
 import { Icon } from "../Icon.tsx";
 import { Chevron, IconButton, MenuButton, SavedField } from "./controls.tsx";
 import { type Confirmation, ModalShell } from "./ModalShell.tsx";
 import { usePlanAccent, usePlanScope } from "./planScope.ts";
-
-const PREVIEW_COUNT = 3;
-
-function previewCycles(tables: PlanTables, track: NamedTrack): string[] {
-  const cycles = cyclesOn(tables, track.track);
-  const nowMs = Date.now();
-  const upcoming = cycles.findIndex(
-    ({ interval }) => instantMs(interval.endTime) > nowMs,
-  );
-  const first = Math.max(
-    0,
-    Math.min(
-      upcoming === -1 ? cycles.length : upcoming,
-      cycles.length - PREVIEW_COUNT,
-    ),
-  );
-  return cycles.slice(first, first + PREVIEW_COUNT).map(({ interval }) =>
-    dateText(wallClockOf(interval.startTime), {
-      day: "numeric",
-      month: "short",
-    }),
-  );
-}
 
 export function planBlastRadius(tables: PlanTables): string {
   return `Removes ${counted(tables.trackOrder.length, "track")}, ${counted(Object.keys(tables.cycles).length, "cycle")}, and ${counted(Object.keys(tables.goals).length, "goal")} in this plan.`;
@@ -213,17 +188,6 @@ export function PlanModal(props: { readonly listing: PlanListing }) {
                   >
                     <Icon name="arrow-right" sizePx={12} />
                   </button>
-                </span>
-                <span className="wt-track-row-name">{track.name}</span>
-                <span className="wt-track-preview">
-                  {previewCycles(tables, track).map((text, index) => (
-                    <span
-                      className="wt-track-preview-item"
-                      key={`${text}${String(index)}`}
-                    >
-                      {text}
-                    </span>
-                  ))}
                 </span>
                 <MenuButton
                   label={`Scale of ${track.name}`}

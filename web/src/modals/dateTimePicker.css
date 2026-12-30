@@ -1,5 +1,6 @@
 .wt-picker {
-  width: 300px;
+  --wt-popover-width: 300px;
+  width: var(--wt-popover-width);
   padding: var(--wt-space-3);
 }
 

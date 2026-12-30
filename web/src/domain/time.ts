@@ -103,13 +103,14 @@ export function instantMs(value: DateTime): number {
 }
 
 export function offsetLabel(offsetNanoseconds: number): string {
-  const minutes = Math.round(Math.abs(offsetNanoseconds) / 60e9);
-  if (minutes === 0) {
+  if (offsetNanoseconds === 0) {
     return "UTC";
   }
   const sign = offsetNanoseconds < 0 ? "−" : "+";
-  const rest = minutes % 60;
-  return `UTC${sign}${Math.floor(minutes / 60)}${
-    rest === 0 ? "" : `:${String(rest).padStart(2, "0")}`
-  }`;
+  const totalMinutes = Math.abs(offsetNanoseconds) / 60e9;
+  const hours = Math.trunc(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes === 0
+    ? `UTC${sign}${String(hours)}`
+    : `UTC${sign}${String(hours)}:${String(minutes).padStart(2, "0")}`;
 }

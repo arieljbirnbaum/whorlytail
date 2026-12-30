@@ -112,7 +112,15 @@ describe("wall clock", () => {
     const now = clock(2026, 12, 29, 13, 10);
     expect(periodStart(now, "week").toString()).toBe("2026-12-28T00:00:00");
     expect(periodStart(now, "quarter").toString()).toBe("2026-10-01T00:00:00");
+    expect(clockShortcuts(now, "day").map(({ label }) => label)).toEqual([
+      "Now",
+      "Next hour",
+      "Tomorrow",
+    ]);
     expect(clockShortcuts(now, "day")[0]?.clock.toString()).toBe(
+      "2026-12-29T13:10:00",
+    );
+    expect(clockShortcuts(now, "day")[1]?.clock.toString()).toBe(
       "2026-12-29T14:00:00",
     );
     expect(clockShortcuts(now, "month")[1]?.clock.toString()).toBe(

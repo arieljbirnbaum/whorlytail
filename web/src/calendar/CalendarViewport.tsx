@@ -661,12 +661,11 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
                 type="button"
                 className="wt-new-cycle"
                 data-new-cycle={track.track}
-                aria-label={`New cycle on ${plan?.name ?? ""} ${scaleLabel(track.scale)}`}
+                aria-label="New cycle"
                 title="New cycle"
                 onClick={onKeyboardClick}
               >
                 <Icon name="plus" sizePx={11} />
-                <span className="wt-new-cycle-label">New cycle</span>
               </button>
             </header>
           );

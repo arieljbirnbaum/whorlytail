@@ -2,7 +2,9 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 export const modal = (page: Page): Locator => page.locator(".wt-modal");
 export const popover = (page: Page, name: string): Locator =>
-  page.locator(".wt-popover").and(page.getByRole("dialog", { name }));
+  page
+    .locator(".wt-popover:popover-open")
+    .and(page.getByRole("dialog", { name }));
 export const undoToast = (page: Page): Locator =>
   page.locator(".wt-undo-toast");
 export const confirmation = (page: Page): Locator =>
@@ -53,13 +55,34 @@ export async function choose(
   await trigger.click();
   const list = popover(page, menu);
   await list.getByRole("button", { name: option, exact: true }).click();
-  await expect(list).toHaveCount(0);
+  await expect(list).toBeHidden();
 }
 
 export async function fillAndSave(field: Locator, text: string): Promise<void> {
   await field.fill(text);
   await field.blur();
   await expect(field).toHaveValue(text);
+}
+
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+const MONTH_NAMES: readonly string[] = MONTHS;
+
+function padded(value: number): string {
+  return String(value).padStart(2, "0");
 }
 
 export async function pickDay(
@@ -69,6 +92,7 @@ export async function pickDay(
   month: string,
   day: number,
 ): Promise<void> {
+  const monthIndex = MONTH_NAMES.indexOf(month) + 1;
   const yearButton = picker.getByRole("button", { name: "Year", exact: true });
   if ((await yearButton.textContent()) !== String(year)) {
     await choose(page, yearButton, "Year", String(year));
@@ -77,17 +101,17 @@ export async function pickDay(
     name: "Month",
     exact: true,
   });
-  await choose(
-    page,
-    monthButton,
-    "Month",
-    month === "September" ? "Sept" : month.slice(0, 3),
-  );
+  await monthButton.click();
+  const months = popover(page, "Month");
+  await months
+    .getByRole("button")
+    .nth(monthIndex - 1)
+    .click();
+  await expect(months).toBeHidden();
   await picker
-    .getByRole("button", {
-      name: `${String(day)} ${month} ${String(year)}`,
-      exact: true,
-    })
+    .locator(
+      `[data-date="${String(year)}-${padded(monthIndex)}-${padded(day)}"]`,
+    )
     .click();
 }
 
