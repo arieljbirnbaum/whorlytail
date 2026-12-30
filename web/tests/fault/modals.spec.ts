@@ -292,6 +292,26 @@ test("the duration picker adjusts, anchors, and closes on Escape", async ({
   await expect(trigger).toContainText("3 days");
   await expect(start).toHaveText(openedStart ?? "");
 
+  const count = picker.getByRole("spinbutton", { name: "Duration count" });
+  await count.fill("2");
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await expect(trigger).toContainText("2 days");
+  const reopened = await openDuration(page);
+  await reopened.getByRole("button", { name: "Mo", exact: true }).click();
+  const monthCount = reopened.getByRole("spinbutton", {
+    name: "Duration count",
+  });
+  await monthCount.fill("10000000");
+  await monthCount.press("Enter");
+  await expect(reopened.getByRole("alert")).toHaveText(
+    "That duration is out of range",
+  );
+  await expect(monthCount).toHaveAttribute("aria-valuenow", "2");
+  await page.keyboard.press("Escape");
+  await expect(reopened).toBeHidden();
+  await expect(trigger).toContainText("2 days");
+
   await end.click();
   const endPicker = popover(page, "End date");
   await setTime(endPicker, 9, 0);

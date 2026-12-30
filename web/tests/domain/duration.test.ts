@@ -64,6 +64,22 @@ describe("duration arithmetic", () => {
     expect(instantMs(end) - instantMs(start)).toBe(23 * HOUR_MS);
   });
 
+  it("keeps the wall clock across a fall-back day", () => {
+    const start = clock(2026, 10, 24, 9, 0);
+    const end = shiftByDuration(start, { count: 1, unit: "day" }, "forward");
+    expect(wall(end)).toBe("2026-10-25T09:00");
+    if (end === null) {
+      throw new Error("duration shift refused");
+    }
+    expect(instantMs(end) - instantMs(start)).toBe(25 * HOUR_MS);
+    expect(
+      readDuration({
+        startTime: start,
+        endTime: end,
+      }),
+    ).toEqual({ kind: "exact", amount: { count: 1, unit: "day" } });
+  });
+
   it("adds an exact hour across the skipped spring-forward hour", () => {
     const start = clock(2026, 3, 29, 1, 30);
     const end = shiftByDuration(start, { count: 1, unit: "hour" }, "forward");

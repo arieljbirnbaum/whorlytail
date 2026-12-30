@@ -106,6 +106,8 @@ function DurationPicker(props: {
       onBeforeToggle={(opening) => {
         if (opening) {
           flushSync(reset);
+        } else if (draftRef.current !== null) {
+          commitPending(amount.unit);
         }
       }}
     >

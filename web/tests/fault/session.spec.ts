@@ -7,6 +7,7 @@ import {
   SEED_USERNAME,
 } from "../../src/preview/seed.ts";
 import { expect, PWNED_RANGE, test } from "../browser.ts";
+import { modal, openCycle } from "../modals.ts";
 import { post, resetServer, signUpWithPlan } from "./account.ts";
 import { DEFAULT_PATH, PREVIEW_PATH } from "./builds.ts";
 
@@ -439,6 +440,23 @@ test("Escape cancels sign-out and dismisses the expired-session card", async ({
   await expect(card).toHaveCount(0);
   await expect(button(page, "Log in to sync")).toBeFocused();
   await expect(page.locator(".wt-sync-pill")).toContainText("1 queued");
+});
+
+test("the expired-session card stays usable with a modal open", async ({
+  page,
+}) => {
+  await openPreview(page);
+  await button(page, "Expire session").click();
+  const card = page.getByRole("region", { name: "Session expired" });
+  await expect(card).toBeVisible();
+  await openCycle(page, SEED.cycles.today);
+  await expect(card).toBeVisible();
+  await expect(modal(page)).toBeVisible();
+  await card.getByLabel(`Password for ${SEED_USERNAME}`).fill(SEED_PASSWORD);
+  await expect(card.getByRole("button", { name: "Log in" })).toBeEnabled();
+  await card.getByRole("button", { name: "Dismiss" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(modal(page)).toBeVisible();
 });
 
 test("Escape dismisses the expired-session card beside the closed mobile drawer", async ({
