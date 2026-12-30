@@ -81,28 +81,39 @@ export function shiftByDuration(
   value: DateTime,
   amount: DurationAmount,
   direction: "forward" | "backward",
-): DateTime {
+): DateTime | null {
   const zone = dateZone(value);
   const sign = direction === "forward" ? 1 : -1;
-  const shifted = zonedOf(value).add(durationLike(amount, sign));
-  return dateTimeAt(shifted.epochMilliseconds, zone);
+  try {
+    const shifted = zonedOf(value).add(durationLike(amount, sign));
+    return dateTimeAt(shifted.epochMilliseconds, zone);
+  } catch (error) {
+    if (error instanceof RangeError) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 export function applyDuration(
   interval: CycleInterval,
   amount: DurationAmount,
   anchor: DurationAnchor,
-): CycleInterval {
+): CycleInterval | null {
   return match(anchor)
-    .returnType<CycleInterval>()
-    .with("start", () => ({
-      startTime: interval.startTime,
-      endTime: shiftByDuration(interval.startTime, amount, "forward"),
-    }))
-    .with("end", () => ({
-      startTime: shiftByDuration(interval.endTime, amount, "backward"),
-      endTime: interval.endTime,
-    }))
+    .returnType<CycleInterval | null>()
+    .with("start", () => {
+      const endTime = shiftByDuration(interval.startTime, amount, "forward");
+      return endTime === null
+        ? null
+        : { startTime: interval.startTime, endTime };
+    })
+    .with("end", () => {
+      const startTime = shiftByDuration(interval.endTime, amount, "backward");
+      return startTime === null
+        ? null
+        : { startTime, endTime: interval.endTime };
+    })
     .exhaustive();
 }
 

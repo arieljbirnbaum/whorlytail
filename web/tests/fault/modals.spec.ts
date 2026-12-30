@@ -253,6 +253,17 @@ test("an overlapping interval is refused", async ({ page }) => {
   await expect(duration.getByRole("alert")).toHaveText(
     "It overlaps another cycle",
   );
+  await count.fill("-4");
+  await count.press("Enter");
+  await expect(duration.getByRole("alert")).toHaveText("Enter a whole number");
+  await count.fill("1.5");
+  await count.press("Enter");
+  await expect(duration.getByRole("alert")).toHaveText("Enter a whole number");
+  await count.fill("3");
+  await count.press("Enter");
+  await expect(duration.getByRole("alert")).toHaveText(
+    "It overlaps another cycle",
+  );
   await page.keyboard.press("Escape");
   await expect(modal(page).locator('[data-field="duration"]')).toContainText(
     "1 day",

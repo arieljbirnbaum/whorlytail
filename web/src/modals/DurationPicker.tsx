@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   durationMs,
   durationText,
@@ -24,12 +25,14 @@ import {
   usePopover,
 } from "./controls.tsx";
 
+const DURATION_COUNT_REFUSAL = "Enter a whole number";
+
 function parseCount(text: string): number | null {
   if (!/^\d+$/.test(text)) {
     return null;
   }
-  const count = Number.parseInt(text, 10);
-  return count >= 1 ? count : null;
+  const count = Number(text);
+  return Number.isSafeInteger(count) && count >= 1 ? count : null;
 }
 
 function DurationPicker(props: {
@@ -48,26 +51,28 @@ function DurationPicker(props: {
   const [anchor, setAnchor] = useState(props.anchor);
   const [draft, setDraft] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const isOpen = props.popover.isOpen;
   const intervalRef = useRef(props.interval);
   const anchorRef = useRef(props.anchor);
+  const draftRef = useRef<string | null>(null);
   intervalRef.current = props.interval;
   anchorRef.current = props.anchor;
 
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
+  const updateDraft = (text: string | null) => {
+    draftRef.current = text;
+    setDraft(text);
+  };
+
+  const reset = () => {
     setAmount(readDuration(intervalRef.current).amount);
     setAnchor(anchorRef.current);
-    setDraft(null);
+    updateDraft(null);
     setRefusal(null);
-  }, [isOpen]);
+  };
 
   const commit = (next: DurationAmount, nextAnchor: DurationAnchor) => {
     if (sameAmount(next, amount) && nextAnchor === anchor) {
       setAmount(next);
-      setDraft(null);
+      updateDraft(null);
       setRefusal(null);
       return;
     }
@@ -76,12 +81,21 @@ function DurationPicker(props: {
     if (refused === null) {
       setAmount(next);
       setAnchor(nextAnchor);
+      updateDraft(null);
     }
-    setDraft(null);
   };
 
-  const chooseCount = (count: number) => {
-    commit({ count, unit: amount.unit }, anchor);
+  const pendingCount = (): number | null =>
+    draftRef.current === null ? amount.count : parseCount(draftRef.current);
+
+  const commitPending = (unit: DurationAmount["unit"]): boolean => {
+    const count = pendingCount();
+    if (count === null) {
+      setRefusal(DURATION_COUNT_REFUSAL);
+      return false;
+    }
+    commit({ count, unit }, anchor);
+    return true;
   };
 
   return (
@@ -89,15 +103,28 @@ function DurationPicker(props: {
       label="Duration"
       popover={props.popover}
       className="wt-duration-picker"
+      onBeforeToggle={(opening) => {
+        if (opening) {
+          flushSync(reset);
+        }
+      }}
     >
       <div className="wt-duration-stepper">
         <button
           type="button"
           className="wt-duration-step"
           aria-label="Decrease duration"
-          disabled={amount.count <= 1}
+          disabled={(pendingCount() ?? amount.count) <= 1}
           onClick={() => {
-            chooseCount(amount.count - 1);
+            const count = pendingCount();
+            if (count === null) {
+              setRefusal(DURATION_COUNT_REFUSAL);
+              return;
+            }
+            commit(
+              { count: Math.max(1, count - 1), unit: amount.unit },
+              anchor,
+            );
           }}
         >
           −
@@ -115,24 +142,29 @@ function DurationPicker(props: {
             event.currentTarget.select();
           }}
           onChange={(event) => {
-            const text = event.currentTarget.value.replace(/\D/g, "");
-            setDraft(text);
-            const parsed = parseCount(text);
-            if (parsed !== null && parsed !== amount.count) {
-              chooseCount(parsed);
-            }
+            updateDraft(event.currentTarget.value);
           }}
           onBlur={() => {
-            setDraft(null);
+            if (draftRef.current !== null) {
+              commitPending(amount.unit);
+            }
           }}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
               event.preventDefault();
-              setDraft(null);
+              commitPending(amount.unit);
             } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
               event.preventDefault();
+              const count = pendingCount();
+              if (count === null) {
+                setRefusal(DURATION_COUNT_REFUSAL);
+                return;
+              }
               const direction = event.key === "ArrowUp" ? 1 : -1;
-              chooseCount(Math.max(1, amount.count + direction));
+              commit(
+                { count: Math.max(1, count + direction), unit: amount.unit },
+                anchor,
+              );
             }
           }}
         />
@@ -141,7 +173,12 @@ function DurationPicker(props: {
           className="wt-duration-step"
           aria-label="Increase duration"
           onClick={() => {
-            chooseCount(amount.count + 1);
+            const count = pendingCount();
+            if (count === null) {
+              setRefusal(DURATION_COUNT_REFUSAL);
+              return;
+            }
+            commit({ count: count + 1, unit: amount.unit }, anchor);
           }}
         >
           <Icon name="plus" sizePx={12} />
@@ -156,7 +193,7 @@ function DurationPicker(props: {
             className="wt-duration-unit"
             aria-pressed={amount.unit === unit}
             onClick={() => {
-              commit({ count: amount.count, unit }, anchor);
+              commitPending(unit);
             }}
           >
             {durationUnitLabel(unit)}

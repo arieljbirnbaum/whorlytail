@@ -151,6 +151,7 @@ export function Popover(props: {
   readonly label: string;
   readonly popover: PopoverControl;
   readonly className: string;
+  readonly onBeforeToggle: ((opening: boolean) => void) | null;
   readonly children: ReactNode;
 }) {
   const { popover } = props;
@@ -180,6 +181,14 @@ export function Popover(props: {
       tabIndex={-1}
       className={`wt-popover ${props.className}`}
       style={popoverStyle(popover.anchorName)}
+      onBeforeToggle={(event) => {
+        if (
+          props.onBeforeToggle !== null &&
+          event.target === event.currentTarget
+        ) {
+          props.onBeforeToggle(event.newState === "open");
+        }
+      }}
       onToggle={(event) => {
         popover.setOpen(event.currentTarget.matches(":popover-open"));
       }}
@@ -236,6 +245,7 @@ export function OptionMenu(props: {
       label={props.label}
       popover={props.popover}
       className="wt-option-menu"
+      onBeforeToggle={null}
     >
       {props.options.length > SEARCH_THRESHOLD ? (
         <input

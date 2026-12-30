@@ -3,6 +3,7 @@ import {
   counted,
   cycleLabel,
   cycleScale,
+  DURATION_OUT_OF_RANGE,
   type IntervalEdit,
   type IntervalField,
   keepingScales,
@@ -110,7 +111,12 @@ export function CycleModal(props: {
     if (stored === undefined) {
       return null;
     }
-    const { interval, moved } = propagateInterval(stored.interval, edit);
+    const propagated = propagateInterval(stored.interval, edit);
+    if (propagated === null) {
+      scope.setRefusal(DURATION_OUT_OF_RANGE);
+      return DURATION_OUT_OF_RANGE;
+    }
+    const { interval, moved } = propagated;
     const refused = applyKeepingScales([stored.track], {
       command: "setCycleInterval",
       cycle: id,

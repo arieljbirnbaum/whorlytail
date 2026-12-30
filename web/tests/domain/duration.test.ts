@@ -25,11 +25,23 @@ function clock(
   );
 }
 
-function wall(value: ReturnType<typeof clock>): string {
+function wall(value: ReturnType<typeof clock> | null): string {
+  if (value === null) {
+    throw new Error("duration shift refused");
+  }
   return Temporal.Instant.fromEpochMilliseconds(instantMs(value))
     .toZonedDateTimeISO(SEED_TIME_ZONE)
     .toPlainDateTime()
     .toString({ smallestUnit: "minute" });
+}
+
+function applied(
+  interval: ReturnType<typeof applyDuration>,
+): NonNullable<ReturnType<typeof applyDuration>> {
+  if (interval === null) {
+    throw new Error("duration apply refused");
+  }
+  return interval;
 }
 
 describe("duration anchor", () => {
@@ -46,6 +58,9 @@ describe("duration arithmetic", () => {
     const start = clock(2026, 3, 28, 9, 0);
     const end = shiftByDuration(start, { count: 1, unit: "day" }, "forward");
     expect(wall(end)).toBe("2026-03-29T09:00");
+    if (end === null) {
+      throw new Error("duration shift refused");
+    }
     expect(instantMs(end) - instantMs(start)).toBe(23 * HOUR_MS);
   });
 
@@ -53,6 +68,9 @@ describe("duration arithmetic", () => {
     const start = clock(2026, 3, 29, 1, 30);
     const end = shiftByDuration(start, { count: 1, unit: "hour" }, "forward");
     expect(wall(end)).toBe("2026-03-29T03:30");
+    if (end === null) {
+      throw new Error("duration shift refused");
+    }
     expect(instantMs(end) - instantMs(start)).toBe(HOUR_MS);
   });
 
@@ -63,6 +81,9 @@ describe("duration arithmetic", () => {
     ).toBe("2026-03-25T09:15");
     const week = shiftByDuration(start, { count: 1, unit: "week" }, "forward");
     expect(wall(week)).toBe("2026-04-01T09:00");
+    if (week === null) {
+      throw new Error("duration shift refused");
+    }
     expect(instantMs(week) - instantMs(start)).toBe(167 * HOUR_MS);
     expect(
       wall(
@@ -80,14 +101,14 @@ describe("duration arithmetic", () => {
       startTime: clock(2026, 12, 29, 9, 0),
       endTime: clock(2026, 12, 30, 9, 0),
     };
-    const fromStart = applyDuration(
-      interval,
-      { count: 2, unit: "day" },
-      "start",
+    const fromStart = applied(
+      applyDuration(interval, { count: 2, unit: "day" }, "start"),
     );
     expect(fromStart.startTime).toBe(interval.startTime);
     expect(wall(fromStart.endTime)).toBe("2026-12-31T09:00");
-    const untilEnd = applyDuration(interval, { count: 2, unit: "day" }, "end");
+    const untilEnd = applied(
+      applyDuration(interval, { count: 2, unit: "day" }, "end"),
+    );
     expect(untilEnd.endTime).toBe(interval.endTime);
     expect(wall(untilEnd.startTime)).toBe("2026-12-28T09:00");
   });
@@ -113,6 +134,13 @@ describe("duration arithmetic", () => {
     expect(reading.kind).toBe("exact");
     expect(reading.amount).toEqual({ count: 24, unit: "hour" });
     expect(applyDuration(mixed, reading.amount, "start")).toEqual(mixed);
+  });
+
+  it("refuses a calendar shift that leaves the representable range", () => {
+    const start = clock(2026, 12, 29, 9, 0);
+    expect(
+      shiftByDuration(start, { count: 10_000_000, unit: "month" }, "forward"),
+    ).toBeNull();
   });
 
   it("offers fine chips on the day scale", () => {

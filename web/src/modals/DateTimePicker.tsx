@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Temporal } from "temporal-polyfill";
 import type { TrackScale } from "../domain/scale.ts";
 import { type DateTime, instantMs } from "../domain/time.ts";
@@ -143,18 +144,14 @@ export function DateTimePicker(props: {
     month: requested.month,
   });
   const [refusal, setRefusal] = useState<string | null>(null);
-  const isOpen = props.popover.isOpen;
   const shownRef = useRef(shown);
   shownRef.current = shown;
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
+  const reset = () => {
     const clock = wallClockOf(shownRef.current);
     setRequested(clock);
     setMonth({ year: clock.year, month: clock.month });
     setRefusal(null);
-  }, [isOpen]);
+  };
   const now = wallClockAt(Date.now(), zone);
   const reading = readClock(requested, zone);
   const currentMs = instantMs(shown);
@@ -179,7 +176,16 @@ export function DateTimePicker(props: {
   const days = monthDays(month.year, month.month);
 
   return (
-    <Popover label={props.label} popover={props.popover} className="wt-picker">
+    <Popover
+      label={props.label}
+      popover={props.popover}
+      className="wt-picker"
+      onBeforeToggle={(opening) => {
+        if (opening) {
+          flushSync(reset);
+        }
+      }}
+    >
       <div className="wt-picker-head">
         <MenuButton
           label="Month"

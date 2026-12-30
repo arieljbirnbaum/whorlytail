@@ -6,7 +6,6 @@ import {
   durationText,
   freeInterval,
   namedTracks,
-  parseDuration,
   propagateInterval,
   removeTrackSteps,
 } from "../../src/domain/cycleEditing.ts";
@@ -138,6 +137,9 @@ describe("cycle intervals", () => {
   it("moves the end with the start", () => {
     const value = dateTimeOf(clock(2027, 1, 10, 8, 0), SEED_TIME_ZONE, null);
     const next = propagateInterval(interval, { field: "start", value });
+    if (next === null) {
+      throw new Error("start propagation refused");
+    }
     expect(next.moved).toBe("end");
     expect(durationMs(next.interval)).toBe(durationMs(interval));
   });
@@ -145,6 +147,9 @@ describe("cycle intervals", () => {
   it("changes the duration with the end", () => {
     const value = dateTimeOf(clock(2027, 1, 10, 8, 0), SEED_TIME_ZONE, null);
     const next = propagateInterval(interval, { field: "end", value });
+    if (next === null) {
+      throw new Error("end propagation refused");
+    }
     expect(next.moved).toBe("duration");
     expect(next.interval.startTime).toBe(interval.startTime);
   });
@@ -155,16 +160,24 @@ describe("cycle intervals", () => {
       amount: { count: 2, unit: "day" },
       anchor: "start",
     });
+    if (next === null) {
+      throw new Error("duration propagation refused");
+    }
     expect(next.moved).toBe("end");
     expect(durationMs(next.interval)).toBe(2 * DAY_MS);
   });
 
+  it("refuses a duration that falls outside the calendar", () => {
+    expect(
+      propagateInterval(interval, {
+        field: "duration",
+        amount: { count: 10_000_000, unit: "month" },
+        anchor: "start",
+      }),
+    ).toBeNull();
+  });
+
   it("reads and writes durations", () => {
-    expect(parseDuration("3 days")).toBe(3 * DAY_MS);
-    expect(parseDuration("1d 2h")).toBe(DAY_MS + 2 * HOUR_MS);
-    expect(parseDuration("2")).toBe(2 * DAY_MS);
-    expect(parseDuration("soon")).toBeNull();
-    expect(parseDuration("0h")).toBeNull();
     expect(durationText(DAY_MS + 2 * HOUR_MS)).toBe("1 day 2h");
   });
 

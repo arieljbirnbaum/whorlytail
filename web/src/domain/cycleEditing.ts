@@ -6,12 +6,7 @@ import {
 } from "./duration.ts";
 import type { TrackId } from "./ids.ts";
 import type { PlacedCycle, PlanTables } from "./planTables.ts";
-import {
-  DAY_MS,
-  NEW_TRACK_SCALE,
-  scaleOfDuration,
-  type TrackScale,
-} from "./scale.ts";
+import { NEW_TRACK_SCALE, scaleOfDuration, type TrackScale } from "./scale.ts";
 import { type DateTime, instantMs } from "./time.ts";
 import type { BacklogStep, CycleInterval } from "./types.ts";
 import {
@@ -19,7 +14,6 @@ import {
   dateTimeAt,
   dateTimeOf,
   dateZone,
-  HOUR_MS,
   MINUTE_MS,
   periodStart,
   scaleLength,
@@ -44,6 +38,8 @@ export type PropagatedInterval = {
   readonly moved: IntervalField;
 };
 
+export const DURATION_OUT_OF_RANGE = "That duration is out of range";
+
 export function durationMs(interval: CycleInterval): number {
   return instantMs(interval.endTime) - instantMs(interval.startTime);
 }
@@ -55,9 +51,9 @@ function shifted(value: DateTime, byMs: number): DateTime {
 export function propagateInterval(
   interval: CycleInterval,
   edit: IntervalEdit,
-): PropagatedInterval {
+): PropagatedInterval | null {
   return match(edit)
-    .returnType<PropagatedInterval>()
+    .returnType<PropagatedInterval | null>()
     .with({ field: "start" }, ({ value }) => ({
       interval: {
         startTime: value,
@@ -72,10 +68,15 @@ export function propagateInterval(
       interval: { startTime: interval.startTime, endTime: value },
       moved: "duration",
     }))
-    .with({ field: "duration" }, (change) => ({
-      interval: applyDuration(interval, change.amount, change.anchor),
-      moved: change.anchor === "start" ? "end" : "start",
-    }))
+    .with({ field: "duration" }, (change) => {
+      const next = applyDuration(interval, change.amount, change.anchor);
+      return next === null
+        ? null
+        : {
+            interval: next,
+            moved: change.anchor === "start" ? "end" : "start",
+          };
+    })
     .exhaustive();
 }
 
@@ -94,48 +95,6 @@ export function durationText(lengthMs: number): string {
     minutes > 0 ? `${String(minutes)}m` : null,
   ].filter((part) => part !== null);
   return parts.length === 0 ? "0m" : parts.join(" ");
-}
-
-const DURATION_UNITS: ReadonlyMap<string, number> = new Map([
-  ["w", 7 * DAY_MS],
-  ["wk", 7 * DAY_MS],
-  ["week", 7 * DAY_MS],
-  ["weeks", 7 * DAY_MS],
-  ["d", DAY_MS],
-  ["day", DAY_MS],
-  ["days", DAY_MS],
-  ["h", HOUR_MS],
-  ["hr", HOUR_MS],
-  ["hrs", HOUR_MS],
-  ["hour", HOUR_MS],
-  ["hours", HOUR_MS],
-  ["m", MINUTE_MS],
-  ["min", MINUTE_MS],
-  ["mins", MINUTE_MS],
-  ["minute", MINUTE_MS],
-  ["minutes", MINUTE_MS],
-]);
-
-export function parseDuration(text: string): number | null {
-  const normalized = text.trim().toLowerCase();
-  if (/^\d+(\.\d+)?$/.test(normalized)) {
-    const days = Number(normalized) * DAY_MS;
-    return days > 0 ? days : null;
-  }
-  const pattern = /(\d+(?:\.\d+)?)\s*([a-z]+)/g;
-  let total = 0;
-  let consumed = "";
-  for (const found of normalized.matchAll(pattern)) {
-    const unit = DURATION_UNITS.get(found[2] ?? "");
-    if (unit === undefined) {
-      return null;
-    }
-    total += Number(found[1]) * unit;
-    consumed += found[0];
-  }
-  const leftover =
-    normalized.replace(/\s+/g, "").length - consumed.replace(/\s+/g, "").length;
-  return leftover === 0 && total > 0 ? Math.round(total) : null;
 }
 
 export function cyclesOn(tables: PlanTables, track: TrackId): PlacedCycle[] {
