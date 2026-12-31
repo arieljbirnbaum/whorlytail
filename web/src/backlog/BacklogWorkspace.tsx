@@ -8,7 +8,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import {
   buildGoalTree,
@@ -16,7 +15,6 @@ import {
   planSections,
   withoutAncestors,
 } from "../domain/goalTree.ts";
-import { useSurface } from "../focus/surface.tsx";
 import { Icon } from "../Icon.tsx";
 import { useWorkspaceEditor } from "../modals/WorkspaceEditor.tsx";
 import {
@@ -24,28 +22,18 @@ import {
   usePlanPreferences,
   useTrayPreferences,
 } from "../preferences/ViewPreferences.tsx";
+import { useSurface } from "../shell/surface.tsx";
 import { useAppSelector } from "../store/hooks.ts";
+import { DESKTOP_QUERY, useMediaQuery } from "../ui/useMediaQuery.ts";
 import { GoalList } from "./GoalList.tsx";
 import { TrayResizeHandle } from "./TrayResizeHandle.tsx";
 import { TrayTab } from "./TrayTab.tsx";
 import { useOutlineEditor } from "./useOutlineEditor.ts";
 import "./backlog.css";
 
-const DESKTOP = window.matchMedia("(min-width: 1200px)");
-
-function subscribeToDesktop(onChange: () => void): () => void {
-  DESKTOP.addEventListener("change", onChange);
-  return () => {
-    DESKTOP.removeEventListener("change", onChange);
-  };
-}
-
 export function BacklogWorkspace(props: { readonly children: ReactNode }) {
   const trayId = useId();
-  const desktop = useSyncExternalStore(
-    subscribeToDesktop,
-    () => DESKTOP.matches,
-  );
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const { surface } = useSurface();
   const trayAllowed = surface === "calendar";
   const { visibilityOf, allPlansHidden } = usePlanPreferences();

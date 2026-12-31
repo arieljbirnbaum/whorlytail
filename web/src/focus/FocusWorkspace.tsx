@@ -6,90 +6,56 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { scaleLabel } from "../domain/scale.ts";
 import { Icon } from "../Icon.tsx";
 import { useWorkspaceEditor } from "../modals/WorkspaceEditor.tsx";
-import { tablesOf } from "../replica/optimistic.ts";
-import { morphDurationMs } from "../scene/board.ts";
+import { useSurface } from "../shell/surface.tsx";
 import { cycleMembershipSelectors } from "../store/cycleMembershipsSlice.ts";
-import { cycleSelectors } from "../store/cyclesSlice.ts";
-import { goalSelectors } from "../store/goalsSlice.ts";
 import { useAppSelector } from "../store/hooks.ts";
-import { scheduleSelectors } from "../store/scheduleSlice.ts";
-import { trackSelectors } from "../store/tracksSlice.ts";
+import { PEEK_DRAG_PX, TAP_SLOP_PX } from "../ui/pointer.ts";
 import { useEscapeWhile } from "../ui/useEscape.ts";
+import {
+  DESKTOP_QUERY,
+  MOBILE_QUERY,
+  useMediaQuery,
+} from "../ui/useMediaQuery.ts";
+import { useViewportWidth } from "../ui/useViewportWidth.ts";
 import { CycleLog } from "./CycleLog.tsx";
 import {
   buildChronographLayout,
+  type ChronographGeometry,
   chronographHostWidth,
+  chronographLayoutWidth,
+  chronographPeekedWidth,
+  chronographRestingWidth,
   peekAfterRelease,
+  unfinishedOffscreen,
 } from "./chronographLayout.ts";
 import { remarkCount } from "./cycleLog.ts";
 import { FocusStream } from "./FocusStream.tsx";
-import { buildFocusBoard, unfinishedCycleIds } from "./focusLanes.ts";
-import { useSurface } from "./surface.tsx";
+import { useSharedFocusModel } from "./useFocusModel.tsx";
 import "./focus.css";
 
-const MOBILE = window.matchMedia("(max-width: 767px)");
-const DESKTOP = window.matchMedia("(min-width: 1200px)");
-const LIVE_CLOCK_MS = 1_000;
-
-function subscribeMedia(
-  query: MediaQueryList,
-  onChange: () => void,
-): () => void {
-  query.addEventListener("change", onChange);
-  return () => {
-    query.removeEventListener("change", onChange);
-  };
-}
-
-export function useLiveNow(enabled: boolean): number {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-    setNowMs(Date.now());
-    const clock = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, LIVE_CLOCK_MS);
-    return () => {
-      window.clearInterval(clock);
-    };
-  }, [enabled]);
-  return nowMs;
-}
-
-export function FocusWorkspace(props: { readonly children: ReactNode }) {
-  const { surface, peek, setPeek } = useSurface();
-  const nowMs = useLiveNow(surface === "focus");
+export function FocusWorkspace(props: {
+  readonly children: (chronograph: ChronographGeometry) => ReactNode;
+}) {
+  const { surface, peek, nowMs, setPeek } = useSurface();
   const editor = useWorkspaceEditor();
-  const mobile = useSyncExternalStore(
-    (onChange) => subscribeMedia(MOBILE, onChange),
-    () => MOBILE.matches,
-  );
-  const desktop = useSyncExternalStore(
-    (onChange) => subscribeMedia(DESKTOP, onChange),
-    () => DESKTOP.matches,
+  const mobile = useMediaQuery(MOBILE_QUERY);
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const viewportWidth = useViewportWidth();
+  const model = useSharedFocusModel();
+  const memberships = useAppSelector((state) =>
+    cycleMembershipSelectors.selectAll(state.cycleMemberships),
   );
   const [logOpen, setLogOpen] = useState(desktop);
   const [composerFocus, setComposerFocus] = useState(false);
-  const workspaceRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
     readonly pointerId: number;
     readonly startX: number;
     readonly startPeek: number;
   } | null>(null);
-
-  useEffect(() => {
-    workspaceRef.current?.style.setProperty(
-      "--wt-morph-ms",
-      `${String(morphDurationMs())}ms`,
-    );
-  }, []);
 
   useEffect(() => {
     if (surface === "focus") {
@@ -106,79 +72,32 @@ export function FocusWorkspace(props: { readonly children: ReactNode }) {
     setLogOpen(false);
   });
 
-  const tracks = useAppSelector((state) =>
-    trackSelectors.selectAll(state.tracks),
-  );
-  const cycles = useAppSelector((state) =>
-    cycleSelectors.selectAll(state.cycles),
-  );
-  const memberships = useAppSelector((state) =>
-    cycleMembershipSelectors.selectAll(state.cycleMemberships),
-  );
-  const goals = useAppSelector((state) => goalSelectors.selectAll(state.goals));
-  const schedule = useAppSelector((state) =>
-    scheduleSelectors.selectAll(state.schedule),
-  );
-
-  const board = useMemo(() => {
-    const tracksById = new Map(tracks.map((track) => [track.track, track]));
-    const membershipsByCycle = new Map(
-      memberships.map((entry) => [entry.cycle, entry]),
-    );
-    const goalsById = new Map(goals.map((goal) => [goal.goal, goal]));
-    const inputs = cycles.flatMap((cycle) => {
-      const membership = membershipsByCycle.get(cycle.cycle);
-      const track =
-        membership === undefined ? undefined : tracksById.get(membership.track);
-      if (track === undefined) {
-        return [];
-      }
-      return [
-        {
-          cycle,
-          plan: track.plan,
-          track: track.track,
-          review: tablesOf(editor.contents, track.plan).cycleReviews[
-            cycle.cycle
-          ],
-        },
-      ];
-    });
-    return {
-      focus: buildFocusBoard(inputs, goalsById, schedule, nowMs),
-      unfinished: unfinishedCycleIds(inputs, goalsById, schedule, nowMs),
-    };
-  }, [cycles, memberships, tracks, goals, schedule, editor.contents, nowMs]);
-
   const geometry = useMemo(
     () =>
       buildChronographLayout(
-        tracks.map((track) => ({
+        model.tracks.map((track) => ({
           id: track.track,
           scale: track.scale,
           order: track.order,
         })),
-        mobile ? 72 : 420,
+        chronographLayoutWidth(mobile),
         peek,
         mobile,
       ),
-    [tracks, mobile, peek],
+    [model.tracks, mobile, peek],
   );
 
-  const restingWidth = mobile ? 56 : 420;
-  const peekedWidth = mobile ? 320 : 720;
   const hostWidth =
     surface === "calendar"
       ? undefined
       : chronographHostWidth(
-          typeof window === "undefined" ? 1440 : window.innerWidth,
+          viewportWidth,
           peek,
-          restingWidth,
-          peekedWidth,
+          chronographRestingWidth(mobile),
+          chronographPeekedWidth(mobile),
         );
 
-  const unfinishedOffscreen =
-    geometry.spilledScale !== null && board.unfinished.size > 0;
+  const pip = unfinishedOffscreen(geometry, model.unfinished, memberships);
   const logs = remarkCount(editor.contents);
 
   const onHandlePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
@@ -196,7 +115,10 @@ export function FocusWorkspace(props: { readonly children: ReactNode }) {
     }
     const next = Math.min(
       1,
-      Math.max(0, drag.startPeek + (event.clientX - drag.startX) / 220),
+      Math.max(
+        0,
+        drag.startPeek + (event.clientX - drag.startX) / PEEK_DRAG_PX,
+      ),
     );
     setPeek(next);
   };
@@ -206,7 +128,7 @@ export function FocusWorkspace(props: { readonly children: ReactNode }) {
     if (drag === null || drag.pointerId !== event.pointerId) {
       return;
     }
-    const moved = Math.abs(event.clientX - drag.startX) > 6;
+    const moved = Math.abs(event.clientX - drag.startX) > TAP_SLOP_PX;
     if (!moved) {
       setPeek(peek > 0 ? 0 : 1);
       return;
@@ -214,9 +136,10 @@ export function FocusWorkspace(props: { readonly children: ReactNode }) {
     setPeek(peekAfterRelease(peek));
   };
 
+  const canvas: ReactNode = props.children(geometry);
+
   return (
     <div
-      ref={workspaceRef}
       className="wt-focus-workspace"
       data-surface={surface}
       data-mobile={mobile}
@@ -230,7 +153,7 @@ export function FocusWorkspace(props: { readonly children: ReactNode }) {
             : { width: `${String(hostWidth)}px` }
         }
       >
-        {props.children}
+        {canvas}
         {surface === "focus" ? (
           <>
             {geometry.spilledScale === null ? null : (
@@ -254,9 +177,7 @@ export function FocusWorkspace(props: { readonly children: ReactNode }) {
               <span className="wt-chronograph-handle-chevron">
                 <Icon name="chevron" sizePx={12} />
               </span>
-              {unfinishedOffscreen ? (
-                <span className="wt-chronograph-pip" />
-              ) : null}
+              {pip ? <span className="wt-chronograph-pip" /> : null}
             </button>
           </>
         ) : null}
@@ -271,7 +192,7 @@ export function FocusWorkspace(props: { readonly children: ReactNode }) {
               onClick={closePeek}
             />
           ) : null}
-          <FocusStream nowMs={nowMs} />
+          <FocusStream board={model.board} />
           {mobile ? (
             <button
               type="button"
@@ -330,47 +251,4 @@ export function FocusWorkspace(props: { readonly children: ReactNode }) {
       ) : null}
     </div>
   );
-}
-
-export function useFocusEmpty(nowMs: number): boolean {
-  const editor = useWorkspaceEditor();
-  const cycles = useAppSelector((state) =>
-    cycleSelectors.selectAll(state.cycles),
-  );
-  const memberships = useAppSelector((state) =>
-    cycleMembershipSelectors.selectAll(state.cycleMemberships),
-  );
-  const tracks = useAppSelector((state) =>
-    trackSelectors.selectAll(state.tracks),
-  );
-  const goals = useAppSelector((state) => goalSelectors.selectAll(state.goals));
-  const schedule = useAppSelector((state) =>
-    scheduleSelectors.selectAll(state.schedule),
-  );
-  return useMemo(() => {
-    const tracksById = new Map(tracks.map((track) => [track.track, track]));
-    const membershipsByCycle = new Map(
-      memberships.map((entry) => [entry.cycle, entry]),
-    );
-    const goalsById = new Map(goals.map((goal) => [goal.goal, goal]));
-    const inputs = cycles.flatMap((cycle) => {
-      const membership = membershipsByCycle.get(cycle.cycle);
-      const track =
-        membership === undefined ? undefined : tracksById.get(membership.track);
-      if (track === undefined) {
-        return [];
-      }
-      return [
-        {
-          cycle,
-          plan: track.plan,
-          track: track.track,
-          review: tablesOf(editor.contents, track.plan).cycleReviews[
-            cycle.cycle
-          ],
-        },
-      ];
-    });
-    return buildFocusBoard(inputs, goalsById, schedule, nowMs).empty;
-  }, [cycles, memberships, tracks, goals, schedule, editor.contents, nowMs]);
 }

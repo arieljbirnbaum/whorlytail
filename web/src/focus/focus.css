@@ -1,4 +1,6 @@
 .wt-focus-workspace {
+  --wt-morph-ms: 260ms;
+  --wt-morph-ease: cubic-bezier(0.22, 1, 0.36, 1);
   position: relative;
   display: flex;
   flex: 1 1 auto;
@@ -14,7 +16,7 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  transition: width var(--wt-morph-ms, 260ms) cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width var(--wt-morph-ms) var(--wt-morph-ease);
 }
 
 .wt-chronograph-column .wt-calendar {
@@ -396,7 +398,7 @@
   z-index: var(--wt-z-drawer);
   width: min(320px, calc(100% - 56px));
   transform: translateX(100%);
-  transition: transform var(--wt-morph-ms, 260ms) cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform var(--wt-morph-ms) var(--wt-morph-ease);
 }
 
 .wt-cycle-log-drawer[data-open="true"] {
@@ -454,6 +456,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .wt-focus-workspace {
+    --wt-morph-ms: 0ms;
+  }
+
   .wt-chronograph-column,
   .wt-cycle-log-drawer {
     transition: none;

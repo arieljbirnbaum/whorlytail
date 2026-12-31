@@ -1,8 +1,8 @@
+import { goalTitle } from "../domain/goalTitle.ts";
 import type { Goal } from "../domain/types.ts";
 import { GOAL_STATES, stateIcon, stateLabel } from "../goalState.ts";
 import { Icon } from "../Icon.tsx";
 import { MenuButton } from "../modals/controls.tsx";
-import { goalTitle } from "../modals/GoalModal.tsx";
 
 export function GoalStateGlyph(props: {
   readonly goal: Goal;

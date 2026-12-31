@@ -5,11 +5,14 @@ import {
   tablesFromSnapshot,
 } from "../../src/domain/planTables.ts";
 import {
+  activeCycle,
   appendRemarkChange,
+  cycleChoices,
   remarksOn,
   removeRemarkChange,
 } from "../../src/focus/cycleLog.ts";
 import { seededPlans } from "../../src/preview/seed.ts";
+import type { Contents } from "../../src/replica/optimistic.ts";
 
 const NOW = Date.UTC(2026, 11, 31, 12);
 
@@ -75,5 +78,26 @@ describe("cycle log mutations", () => {
         trackScales: [],
       }).cycleReviews,
     ).toEqual({});
+  });
+
+  it("names picker rows by plan, scale, and date, and preselects the active cycle", () => {
+    const plans = seededPlans(NOW);
+    const contents: Contents = {
+      accountTimeZone: "Europe/Berlin",
+      plans: Object.fromEntries(
+        plans.map((plan) => [plan.listing.plan, plan.listing]),
+      ),
+      tables: Object.fromEntries(
+        plans.map((plan) => [plan.listing.plan, plan.tables]),
+      ),
+    };
+    const titles = cycleChoices(contents).map((choice) => choice.title);
+    expect(new Set(titles).size).toBe(titles.length);
+    expect(titles.some((title) => title.includes("Studio"))).toBe(true);
+    expect(titles.some((title) => title.includes("Days"))).toBe(true);
+    const active = activeCycle(contents, NOW);
+    expect(active).not.toBeNull();
+    expect(active?.startMs).toBeLessThanOrEqual(NOW);
+    expect(active === null ? 0 : active.endMs).toBeGreaterThan(NOW);
   });
 });

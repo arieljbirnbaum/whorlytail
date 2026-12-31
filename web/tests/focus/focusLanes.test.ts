@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { DAY_MS, WEEK_MS } from "../../src/domain/scale.ts";
 import { fixedDateTime } from "../../src/domain/time.ts";
 import type { CycleRow, Goal } from "../../src/domain/types.ts";
-import { buildFocusBoard, initialAnchor } from "../../src/focus/focusLanes.ts";
+import {
+  buildFocusBoard,
+  cycleIsUnfinished,
+  initialAnchor,
+  unfinishedCycleIds,
+} from "../../src/focus/focusLanes.ts";
 
 const NOW = Date.UTC(2026, 11, 31, 12);
 const ZONE = "Europe/Berlin";
@@ -103,5 +108,18 @@ describe("focus lanes", () => {
       }),
     ).toBe("now");
     expect(initialAnchor({ empty: true, anchor: null, groups: [] })).toBeNull();
+  });
+
+  it("does not treat an empty past cycle as unfinished", () => {
+    const emptyPast = cycle("empty-past", NOW - WEEK_MS, NOW - DAY_MS);
+    expect(cycleIsUnfinished(emptyPast, [], undefined, NOW)).toBe(false);
+    expect(
+      unfinishedCycleIds(
+        [{ cycle: emptyPast, plan: "p", track: "t", review: undefined }],
+        new Map(),
+        [],
+        NOW,
+      ).size,
+    ).toBe(0);
   });
 });

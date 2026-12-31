@@ -102,13 +102,15 @@ test("tracks run coarse to fine with equal cards and a mobile peek", async ({
     "Weeks",
     "Days",
   ]);
-  const widths = await page
-    .locator("[data-cycle-card]")
-    .evaluateAll((cards) =>
-      cards
-        .map((card) => Math.round(card.getBoundingClientRect().width))
-        .filter((width) => width > 0),
-    );
+  const cards = page.locator("[data-cycle-card]");
+  await expect(cards.first()).toBeAttached();
+  const visibleCards = cards.filter({ visible: true });
+  await expect(visibleCards.first()).toBeVisible();
+  expect(await visibleCards.count()).toBeGreaterThan(0);
+  expect(await cards.count()).toBeGreaterThan(await visibleCards.count());
+  const widths = await visibleCards.evaluateAll((nodes) =>
+    nodes.map((card) => Math.round(card.getBoundingClientRect().width)),
+  );
   expect(new Set(widths)).toEqual(new Set([252 - 44 - 12]));
 
   await page.setViewportSize({ width: 375, height: 812 });

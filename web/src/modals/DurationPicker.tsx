@@ -195,14 +195,7 @@ function DurationPicker(props: {
             className="wt-duration-unit"
             aria-pressed={amount.unit === unit}
             onClick={() => {
-              const count = pendingCount();
-              if (count === null) {
-                setRefusal(DURATION_COUNT_REFUSAL);
-                return;
-              }
-              setAmount({ count, unit });
-              updateDraft(null);
-              setRefusal(null);
+              commitPending(unit);
             }}
           >
             {durationUnitLabel(unit)}

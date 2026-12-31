@@ -107,7 +107,6 @@ export class CameraController {
     };
   }
 
-  /** Keeps a surviving track in place when the visible tracks change. */
   rememberView(): Camera {
     return this.camera;
   }
@@ -122,6 +121,7 @@ export class CameraController {
     this.emit();
   }
 
+  /** Keeps a surviving track in place when the visible tracks change. */
   setLayout(layout: ScaleLayout): void {
     if (this.layout === layout) {
       return;

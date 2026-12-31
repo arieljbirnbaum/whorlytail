@@ -7,11 +7,8 @@ import {
   useState,
 } from "react";
 import { z } from "zod";
-import { useSurface } from "../focus/surface.tsx";
-import { goalSelectors } from "../store/goalsSlice.ts";
 import { useAppSelector } from "../store/hooks.ts";
 import { planSelectors } from "../store/plansSlice.ts";
-import { scheduleSelectors } from "../store/scheduleSlice.ts";
 import {
   createPreferenceStore,
   type PreferenceUpdate,
@@ -71,11 +68,12 @@ type TrayPreferences = {
 type BeaconPreferences = {
   readonly beacon: BeaconTarget | null;
   readonly dismissBeacon: (target: BeaconTarget) => void;
+  readonly calendarSeen: boolean;
 };
 
 const PlansContext = createContext<PlanPreferences | null>(null);
 const TrayContext = createContext<TrayPreferences | null>(null);
-const BeaconContext = createContext<BeaconPreferences | null>(null);
+export const BeaconContext = createContext<BeaconPreferences | null>(null);
 
 function required<Value>(value: Value | null): Value {
   if (value === null) {
@@ -122,16 +120,7 @@ export function ViewPreferencesProvider(props: {
 
   const plans = useAppSelector((state) => planSelectors.selectAll(state.plans));
   const goalCount = useAppSelector((state) => state.goals.ids.length);
-  const scheduledCount = useAppSelector((state) => {
-    const goals = new Set(
-      goalSelectors.selectAll(state.goals).map((goal) => goal.goal),
-    );
-    return scheduleSelectors
-      .selectAll(state.schedule)
-      .filter((placement) => goals.has(placement.goal)).length;
-  });
   const isKnown = useAppSelector((state) => state.sync.isWorkspaceKnown);
-  const { surface } = useSurface();
   const visibility = usePreference(stores.visibility);
   const tray = usePreference(stores.tray);
   const seen = usePreference(stores.beacons);
@@ -160,14 +149,7 @@ export function ViewPreferencesProvider(props: {
     plans.every((plan) => visibilityOf(plan.plan) === "hide");
 
   let beacon: BeaconTarget | null = null;
-  if (
-    surface === "focus" &&
-    isKnown &&
-    scheduledCount === 0 &&
-    !seen.calendar
-  ) {
-    beacon = "calendar";
-  } else if (allPlansHidden) {
+  if (allPlansHidden) {
     beacon = seen.plans ? null : "plans";
   } else if (isKnown && goalCount === 0 && plans.length > 0 && !seen.addGoal) {
     beacon = "addGoal";
@@ -186,8 +168,8 @@ export function ViewPreferencesProvider(props: {
     [tray, stores],
   );
   const beaconValue = useMemo(
-    () => ({ beacon, dismissBeacon }),
-    [beacon, dismissBeacon],
+    () => ({ beacon, dismissBeacon, calendarSeen: seen.calendar }),
+    [beacon, dismissBeacon, seen.calendar],
   );
 
   return (

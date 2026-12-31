@@ -4,16 +4,18 @@ import { useWorkspaceEditor } from "../modals/WorkspaceEditor.tsx";
 import { useEscapeWhile } from "../ui/useEscape.ts";
 import {
   activeCycle,
-  allRemarks,
   appendRemarkChange,
   type CycleLogChoice,
   cycleChoices,
   remarksForChoice,
   removeRemarkChange,
+  sameCycleChoice,
 } from "./cycleLog.ts";
 
 function stamp(atMs: number): string {
-  return new Date(atMs).toLocaleTimeString("en-GB", {
+  return new Date(atMs).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
     hour: "2-digit",
     minute: "2-digit",
   });
@@ -33,16 +35,16 @@ export function CycleLog(props: {
     [editor.contents],
   );
   const fallback = activeCycle(editor.contents, props.nowMs);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const selected =
-    choices.find(
-      (choice) => `${choice.plan}:${choice.cycle}` === selectedKey,
-    ) ?? fallback;
+  const [selected, setSelected] = useState<CycleLogChoice | null>(null);
+  const current =
+    (selected === null
+      ? undefined
+      : choices.find((choice) => sameCycleChoice(choice, selected))) ??
+    fallback;
   const [draft, setDraft] = useState("");
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const remarks =
-    selected === null ? [] : remarksForChoice(editor.contents, selected);
-  const entries = allRemarks(editor.contents);
+    current === null ? [] : remarksForChoice(editor.contents, current);
 
   useEscapeWhile(props.mobile && props.open, props.onClose);
 
@@ -53,19 +55,19 @@ export function CycleLog(props: {
   }, [props.open, props.composerFocus]);
 
   useEffect(() => {
-    if (fallback !== null && selectedKey === null) {
-      setSelectedKey(`${fallback.plan}:${fallback.cycle}`);
+    if (fallback !== null && selected === null) {
+      setSelected(fallback);
     }
-  }, [fallback, selectedKey]);
+  }, [fallback, selected]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const text = draft.trim();
-    if (selected === null || text.length === 0) {
+    if (current === null || text.length === 0) {
       return;
     }
     const refused = editor.edit([
-      appendRemarkChange(selected.plan, selected.cycle, {
+      appendRemarkChange(current.plan, current.cycle, {
         atMs: Date.now(),
         text,
       }),
@@ -73,10 +75,6 @@ export function CycleLog(props: {
     if (refused === null) {
       setDraft("");
     }
-  };
-
-  const choose = (choice: CycleLogChoice) => {
-    setSelectedKey(`${choice.plan}:${choice.cycle}`);
   };
 
   const body = (
@@ -92,29 +90,25 @@ export function CycleLog(props: {
           <Icon name="chevron" sizePx={12} />
         </button>
       </header>
-      {selected === null ? (
+      {current === null ? (
         <p className="wt-cycle-log-empty">No cycles yet</p>
       ) : (
         <>
           <label className="wt-cycle-log-cycle">
             <span className="wt-visually-hidden">Cycle</span>
             <select
-              value={`${selected.plan}:${selected.cycle}`}
+              value={current.key}
               onChange={(event) => {
                 const next = choices.find(
-                  (choice) =>
-                    `${choice.plan}:${choice.cycle}` === event.target.value,
+                  (choice) => choice.key === event.target.value,
                 );
                 if (next !== undefined) {
-                  choose(next);
+                  setSelected(next);
                 }
               }}
             >
               {choices.map((choice) => (
-                <option
-                  key={`${choice.plan}:${choice.cycle}`}
-                  value={`${choice.plan}:${choice.cycle}`}
-                >
+                <option key={choice.key} value={choice.key}>
                   {choice.title}
                 </option>
               ))}
@@ -137,22 +131,15 @@ export function CycleLog(props: {
             </button>
           </form>
           <ol className="wt-cycle-log-list">
-            {(props.mobile
-              ? entries
-              : remarks.map((remark) => ({
-                  plan: selected.plan,
-                  cycle: selected.cycle,
-                  remark,
-                }))
-            ).map((entry) => (
+            {remarks.map((remark) => (
               <li
-                key={`${entry.cycle}:${String(entry.remark.atMs)}:${entry.remark.text}`}
+                key={`${current.cycle}:${String(remark.atMs)}:${remark.text}`}
                 className="wt-cycle-log-entry"
               >
-                <p>{entry.remark.text}</p>
+                <p>{remark.text}</p>
                 <div className="wt-cycle-log-meta">
-                  <time dateTime={new Date(entry.remark.atMs).toISOString()}>
-                    {stamp(entry.remark.atMs)}
+                  <time dateTime={new Date(remark.atMs).toISOString()}>
+                    {stamp(remark.atMs)}
                   </time>
                   <button
                     type="button"
@@ -160,11 +147,7 @@ export function CycleLog(props: {
                     aria-label="Delete note"
                     onClick={() => {
                       editor.edit([
-                        removeRemarkChange(
-                          entry.plan,
-                          entry.cycle,
-                          entry.remark,
-                        ),
+                        removeRemarkChange(current.plan, current.cycle, remark),
                       ]);
                     }}
                   >

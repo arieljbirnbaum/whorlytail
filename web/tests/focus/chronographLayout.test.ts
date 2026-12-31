@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { TrackScale } from "../../src/domain/scale.ts";
 import {
   buildChronographLayout,
+  CHRONOGRAPH_PEEKED_DESKTOP_PX,
+  CHRONOGRAPH_RESTING_DESKTOP_PX,
+  chronographHostWidth,
   chronographX0,
+  PEEK_MAX_VIEWPORT_FRACTION,
+  PEEK_PHASE1_GROWTH_PX,
   peekAfterRelease,
   TAPER_MAX_PX,
   TAPER_MIN_PX,
@@ -55,5 +60,37 @@ describe("chronograph taper and peek", () => {
   it("snaps shut below the peek threshold", () => {
     expect(peekAfterRelease(0.2)).toBe(0);
     expect(peekAfterRelease(0.5)).toBe(1);
+  });
+
+  it("grows the host through the named peek phases", () => {
+    expect(
+      chronographHostWidth(
+        1440,
+        0,
+        CHRONOGRAPH_RESTING_DESKTOP_PX,
+        CHRONOGRAPH_PEEKED_DESKTOP_PX,
+      ),
+    ).toBe(CHRONOGRAPH_RESTING_DESKTOP_PX);
+    expect(
+      chronographHostWidth(
+        1440,
+        0.5,
+        CHRONOGRAPH_RESTING_DESKTOP_PX,
+        CHRONOGRAPH_PEEKED_DESKTOP_PX,
+      ),
+    ).toBe(CHRONOGRAPH_RESTING_DESKTOP_PX + PEEK_PHASE1_GROWTH_PX);
+    expect(
+      chronographHostWidth(
+        1440,
+        1,
+        CHRONOGRAPH_RESTING_DESKTOP_PX,
+        CHRONOGRAPH_PEEKED_DESKTOP_PX,
+      ),
+    ).toBe(
+      Math.min(
+        1440 * PEEK_MAX_VIEWPORT_FRACTION,
+        CHRONOGRAPH_PEEKED_DESKTOP_PX,
+      ),
+    );
   });
 });

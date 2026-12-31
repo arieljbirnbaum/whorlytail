@@ -1,10 +1,14 @@
 import { instantMs } from "../domain/time.ts";
 import type {
+  CycleMembership,
   CycleReview,
   CycleRow,
   Goal,
   SchedulePlacement,
+  TrackLayout,
 } from "../domain/types.ts";
+import type { Contents } from "../replica/optimistic.ts";
+import { tablesOf } from "../replica/optimistic.ts";
 
 export type FocusLane = "finished" | "unfinished" | "now" | "next" | "later";
 
@@ -36,6 +40,8 @@ export type FocusCycleInput = {
   readonly review: CycleReview | undefined;
 };
 
+export type CycleWindow = "past" | "now" | "future";
+
 const LANE_ORDER: readonly FocusLane[] = [
   "finished",
   "unfinished",
@@ -48,10 +54,7 @@ function isSettled(goal: Goal): boolean {
   return goal.state === "completed" || goal.state === "cancelled";
 }
 
-function cycleWindow(
-  cycle: CycleRow,
-  nowMs: number,
-): "past" | "now" | "future" {
+export function cycleWindow(cycle: CycleRow, nowMs: number): CycleWindow {
   const startMs = instantMs(cycle.interval.startTime);
   const endMs = instantMs(cycle.interval.endTime);
   if (endMs <= nowMs) {
@@ -69,13 +72,13 @@ export function cycleIsUnfinished(
   review: CycleReview | undefined,
   nowMs: number,
 ): boolean {
-  if (cycleWindow(cycle, nowMs) !== "past") {
+  if (cycleWindow(cycle, nowMs) !== "past" || goals.length === 0) {
     return false;
   }
   if (review?.finished === true) {
     return goals.some((goal) => !isSettled(goal));
   }
-  return goals.length === 0 ? true : goals.some((goal) => !isSettled(goal));
+  return goals.some((goal) => !isSettled(goal));
 }
 
 export function initialAnchor(board: FocusBoard): FocusLane | null {
@@ -94,12 +97,38 @@ export function initialAnchor(board: FocusBoard): FocusLane | null {
   return null;
 }
 
-export function buildFocusBoard(
-  cycles: readonly FocusCycleInput[],
+export function assembleFocusInputs(
+  cycles: readonly CycleRow[],
+  memberships: readonly CycleMembership[],
+  tracks: readonly TrackLayout[],
+  contents: Contents,
+): readonly FocusCycleInput[] {
+  const tracksById = new Map(tracks.map((track) => [track.track, track]));
+  const membershipsByCycle = new Map(
+    memberships.map((entry) => [entry.cycle, entry]),
+  );
+  return cycles.flatMap((cycle) => {
+    const membership = membershipsByCycle.get(cycle.cycle);
+    const track =
+      membership === undefined ? undefined : tracksById.get(membership.track);
+    if (track === undefined) {
+      return [];
+    }
+    return [
+      {
+        cycle,
+        plan: track.plan,
+        track: track.track,
+        review: tablesOf(contents, track.plan).cycleReviews[cycle.cycle],
+      },
+    ];
+  });
+}
+
+export function groupGoalsByCycle(
   goalsById: ReadonlyMap<string, Goal>,
   schedule: readonly SchedulePlacement[],
-  nowMs: number,
-): FocusBoard {
+): ReadonlyMap<string, readonly Goal[]> {
   const goalsByCycle = new Map<string, Goal[]>();
   for (const placement of schedule) {
     const goal = goalsById.get(placement.goal);
@@ -113,6 +142,16 @@ export function buildFocusBoard(
       existing.push(goal);
     }
   }
+  return goalsByCycle;
+}
+
+export function buildFocusBoard(
+  cycles: readonly FocusCycleInput[],
+  goalsById: ReadonlyMap<string, Goal>,
+  schedule: readonly SchedulePlacement[],
+  nowMs: number,
+): FocusBoard {
+  const goalsByCycle = groupGoalsByCycle(goalsById, schedule);
 
   const futureStarts = cycles
     .filter((entry) => cycleWindow(entry.cycle, nowMs) === "future")
@@ -204,7 +243,11 @@ export function buildFocusBoard(
     empty: groups.length === 0,
     anchor: null,
   };
-  return { ...board, anchor: initialAnchor(board) };
+  return {
+    groups: board.groups,
+    empty: board.empty,
+    anchor: initialAnchor(board),
+  };
 }
 
 export function unfinishedCycleIds(
@@ -213,19 +256,7 @@ export function unfinishedCycleIds(
   schedule: readonly SchedulePlacement[],
   nowMs: number,
 ): ReadonlySet<string> {
-  const goalsByCycle = new Map<string, Goal[]>();
-  for (const placement of schedule) {
-    const goal = goalsById.get(placement.goal);
-    if (goal === undefined) {
-      continue;
-    }
-    const existing = goalsByCycle.get(placement.cycle);
-    if (existing === undefined) {
-      goalsByCycle.set(placement.cycle, [goal]);
-    } else {
-      existing.push(goal);
-    }
-  }
+  const goalsByCycle = groupGoalsByCycle(goalsById, schedule);
   const ids = new Set<string>();
   for (const entry of cycles) {
     if (

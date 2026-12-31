@@ -7,6 +7,14 @@ export const TAPER_MIN_PX = 42;
 export const TAPER_MAX_PX = 168;
 export const PEEK_SNAP = 0.34;
 export const PEEK_PHASE_SPLIT = 0.5;
+export const PEEK_PHASE1_GROWTH_PX = 72;
+export const PEEK_MAX_VIEWPORT_FRACTION = 0.72;
+export const CHRONOGRAPH_LAYOUT_MOBILE_PX = 72;
+export const CHRONOGRAPH_LAYOUT_DESKTOP_PX = 420;
+export const CHRONOGRAPH_RESTING_MOBILE_PX = 56;
+export const CHRONOGRAPH_RESTING_DESKTOP_PX = 420;
+export const CHRONOGRAPH_PEEKED_MOBILE_PX = 320;
+export const CHRONOGRAPH_PEEKED_DESKTOP_PX = 720;
 
 export type ChronographTrack = {
   readonly id: string;
@@ -20,10 +28,25 @@ export type ChronographGeometry = {
   readonly restingX0: number;
   readonly peekedX0: number;
   readonly spilledScale: TrackScale | null;
+  readonly spilledTrackIds: ReadonlySet<string>;
 };
 
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
+}
+
+export function chronographLayoutWidth(mobile: boolean): number {
+  return mobile ? CHRONOGRAPH_LAYOUT_MOBILE_PX : CHRONOGRAPH_LAYOUT_DESKTOP_PX;
+}
+
+export function chronographRestingWidth(mobile: boolean): number {
+  return mobile
+    ? CHRONOGRAPH_RESTING_MOBILE_PX
+    : CHRONOGRAPH_RESTING_DESKTOP_PX;
+}
+
+export function chronographPeekedWidth(mobile: boolean): number {
+  return mobile ? CHRONOGRAPH_PEEKED_MOBILE_PX : CHRONOGRAPH_PEEKED_DESKTOP_PX;
 }
 
 export function taperedWidth(
@@ -55,12 +78,19 @@ export function chronographHostWidth(
     const phase = progress / PEEK_PHASE_SPLIT;
     return (
       restingWidth +
-      (Math.min(peekedWidth, restingWidth + 72) - restingWidth) * phase
+      (Math.min(peekedWidth, restingWidth + PEEK_PHASE1_GROWTH_PX) -
+        restingWidth) *
+        phase
     );
   }
   const phase = (progress - PEEK_PHASE_SPLIT) / (1 - PEEK_PHASE_SPLIT);
-  const start = Math.min(peekedWidth, restingWidth + 72);
-  return start + (Math.min(viewportWidth * 0.72, peekedWidth) - start) * phase;
+  const start = Math.min(peekedWidth, restingWidth + PEEK_PHASE1_GROWTH_PX);
+  return (
+    start +
+    (Math.min(viewportWidth * PEEK_MAX_VIEWPORT_FRACTION, peekedWidth) -
+      start) *
+      phase
+  );
 }
 
 export function buildChronographLayout(
@@ -108,7 +138,20 @@ export function buildChronographLayout(
   const first = ordered[0];
   const spilledScale =
     overflowPx > 8 && first !== undefined ? first.scale : null;
-  return { layout, overflowPx, restingX0, peekedX0, spilledScale };
+  const visibleLeft = restingX0 - viewportWidth / 2;
+  const spilledTrackIds = new Set(
+    bands
+      .filter((band) => band.contentLeft < visibleLeft)
+      .map((band) => band.trackId),
+  );
+  return {
+    layout,
+    overflowPx,
+    restingX0,
+    peekedX0,
+    spilledScale,
+    spilledTrackIds,
+  };
 }
 
 export function chronographX0(
@@ -127,4 +170,18 @@ export function chronographX0(
 
 export function peekAfterRelease(peek: number): number {
   return peek >= PEEK_SNAP ? 1 : 0;
+}
+
+export function unfinishedOffscreen(
+  geometry: ChronographGeometry,
+  unfinished: ReadonlySet<string>,
+  memberships: readonly { readonly cycle: string; readonly track: string }[],
+): boolean {
+  if (geometry.spilledTrackIds.size === 0 && geometry.spilledScale === null) {
+    return false;
+  }
+  return memberships.some(
+    (entry) =>
+      unfinished.has(entry.cycle) && geometry.spilledTrackIds.has(entry.track),
+  );
 }

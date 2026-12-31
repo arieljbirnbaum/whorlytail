@@ -3,6 +3,7 @@ import type { NowLatch } from "../camera/nowLatch.ts";
 import { DAY_MS } from "../domain/scale.ts";
 import { instantMs } from "../domain/time.ts";
 import type { CycleMembership, CycleRow } from "../domain/types.ts";
+import { cycleWindow } from "../focus/focusLanes.ts";
 import { bandForTrack, contentXToScale } from "../projection/layout.ts";
 import {
   contentXFromScreenX,
@@ -275,11 +276,12 @@ export function paintScene(
         1,
         Math.max(0, (snapshot.nowMs - startMs) / span),
       );
+      const window = cycleWindow(cycle, snapshot.nowMs);
       const chrono: CycleChrono = model.unfinishedCycles.has(cycle.cycle)
         ? "unfinished"
-        : endMs <= snapshot.nowMs
+        : window === "past"
           ? "past"
-          : startMs > snapshot.nowMs
+          : window === "future"
             ? "future"
             : "active";
       node.dataset.chrono = chrono;

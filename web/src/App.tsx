@@ -7,12 +7,8 @@ import {
 import { BacklogWorkspace } from "./backlog/BacklogWorkspace.tsx";
 import { PlansMenu } from "./backlog/PlansMenu.tsx";
 import { CalendarViewport } from "./calendar/CalendarViewport.tsx";
-import {
-  FocusWorkspace,
-  useFocusEmpty,
-  useLiveNow,
-} from "./focus/FocusWorkspace.tsx";
-import { SurfaceProvider, useSurface } from "./focus/surface.tsx";
+import { FocusWorkspace } from "./focus/FocusWorkspace.tsx";
+import { FocusModelProvider } from "./focus/useFocusModel.tsx";
 import { Icon } from "./Icon.tsx";
 import { HistoryButtons, ModalHost, UndoToast } from "./modals/ModalHost.tsx";
 import { WorkspaceEditorProvider } from "./modals/WorkspaceEditor.tsx";
@@ -30,6 +26,8 @@ import {
   SignInAgainCard,
 } from "./session/ui/sessionNotices.tsx";
 import { useSignOut } from "./session/ui/useSignOut.tsx";
+import { BeaconPolicy } from "./shell/BeaconPolicy.tsx";
+import { SurfaceProvider, useSurface } from "./shell/surface.tsx";
 import { useAppSelector } from "./store/hooks.ts";
 import { ConflictCard } from "./sync/ui/ConflictCard.tsx";
 import { RollbackToast } from "./sync/ui/RollbackToast.tsx";
@@ -59,7 +57,12 @@ function Workspace(props: { readonly initialNowMs: number }) {
   if (hasTracks) {
     return (
       <FocusWorkspace>
-        <CalendarViewport initialNowMs={props.initialNowMs} />
+        {(chronograph) => (
+          <CalendarViewport
+            initialNowMs={props.initialNowMs}
+            chronograph={chronograph}
+          />
+        )}
       </FocusWorkspace>
     );
   }
@@ -131,7 +134,11 @@ export function App(props: AppProps) {
         username={props.username}
       >
         <WorkspaceEditorProvider repository={props.repository}>
-          <AppContent {...props} />
+          <FocusModelProvider>
+            <BeaconPolicy>
+              <AppContent {...props} />
+            </BeaconPolicy>
+          </FocusModelProvider>
         </WorkspaceEditorProvider>
       </ViewPreferencesProvider>
     </SurfaceProvider>
@@ -173,10 +180,7 @@ function AppContent(props: AppProps) {
   const indicator = useSyncIndicator();
   const { surface, setSurface } = useSurface();
   const { beacon, dismissBeacon } = useBeaconPreferences();
-  const nowMs = useLiveNow(surface === "focus");
-  const focusEmpty = useFocusEmpty(nowMs);
-  const calendarBeacon =
-    surface === "focus" && focusEmpty && beacon === "calendar";
+  const calendarBeacon = surface === "focus" && beacon === "calendar";
   const toggleStatus =
     indicator === null
       ? ""

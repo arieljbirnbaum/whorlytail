@@ -13,6 +13,7 @@ import {
   trackOf,
 } from "../domain/cycleEditing.ts";
 import { anchorAfterEdit, type DurationAnchor } from "../domain/duration.ts";
+import { goalTitle } from "../domain/goalTitle.ts";
 import { goalIdIn } from "../domain/ids.ts";
 import { planAccentSolidVar } from "../domain/planAccent.ts";
 import type { PlacedCycle } from "../domain/planTables.ts";
@@ -31,7 +32,7 @@ import {
 } from "./controls.tsx";
 import { DateTimePicker } from "./DateTimePicker.tsx";
 import { DurationField } from "./DurationPicker.tsx";
-import { goalOption, goalTitle } from "./GoalModal.tsx";
+import { goalOption } from "./GoalModal.tsx";
 import { type DeleteAction, ModalShell } from "./ModalShell.tsx";
 import { usePlanAccent, usePlanScope } from "./planScope.ts";
 
