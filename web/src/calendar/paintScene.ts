@@ -14,7 +14,7 @@ import {
   screenYFromTime,
 } from "../projection/screen.ts";
 import type { ScaleLayout, Viewport } from "../projection/types.ts";
-import type { CalendarColors } from "./colors.ts";
+import { type CalendarColors, resolveCssColor } from "./colors.ts";
 import { cardLod } from "./lod.ts";
 import {
   NOW_PILL_ANCHOR_PX,
@@ -34,6 +34,8 @@ export type SceneModel = {
   readonly surface: "calendar" | "focus";
   readonly unfinishedCycles: ReadonlySet<string>;
   readonly fluidByCycle: ReadonlyMap<string, string>;
+  readonly fluidByTrack: ReadonlyMap<string, string>;
+  readonly ribbon: boolean;
 };
 
 export type CrosshairNodes = {
@@ -163,6 +165,10 @@ export function paintScene(
   resizeCanvasBuffer(nodes.canvas, buffer, width, height, ratio);
   const context = requireContext(nodes.canvas);
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const trackFills = new Map<string, string>();
+  for (const [trackId, fill] of model.fluidByTrack) {
+    trackFills.set(trackId, resolveCssColor(nodes.canvas, fill));
+  }
   paintCalendar(
     context,
     snapshot,
@@ -171,6 +177,9 @@ export function paintScene(
     colors,
     model.dimmedTracks,
     model.surface === "focus",
+    trackFills,
+    snapshot.viewport.width < 768 ? "#F0ECE3" : "#F2EEE5",
+    model.ribbon,
   );
 
   const nowPoints = isochronePolyline(
@@ -235,7 +244,13 @@ export function paintScene(
     node.style.transform = `translate3d(${String(bandLeft - headersLeft)}px, 0, 0)`;
     node.style.width = `${String(bandWidth)}px`;
     node.dataset.density =
-      bandWidth < 72 ? "dot" : bandWidth < 128 ? "name" : "full";
+      model.surface === "focus"
+        ? "full"
+        : bandWidth < 72
+          ? "dot"
+          : bandWidth < 128
+            ? "name"
+            : "full";
   }
 
   for (const cycle of model.cycles) {
@@ -245,6 +260,10 @@ export function paintScene(
       if (node !== undefined) {
         node.style.display = "none";
       }
+      continue;
+    }
+    if (model.ribbon) {
+      node.style.display = "none";
       continue;
     }
     const rect = cycleScreenRect(
@@ -299,6 +318,13 @@ export function paintScene(
       const fluid = model.fluidByCycle.get(cycle.cycle);
       if (fluid !== undefined) {
         node.style.setProperty("--wt-fluid", fluid);
+      }
+      const left = node.querySelector(".wt-cycle-left");
+      if (left instanceof HTMLElement) {
+        const remainMs = endMs - snapshot.nowMs;
+        const hours = Math.max(1, Math.ceil(remainMs / 3_600_000));
+        left.textContent =
+          chrono === "active" && remainMs > 0 ? `${String(hours)}h left` : "";
       }
     } else {
       delete node.dataset.chrono;

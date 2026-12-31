@@ -8,10 +8,7 @@ import {
   useState,
 } from "react";
 import { Icon } from "../Icon.tsx";
-import { useWorkspaceEditor } from "../modals/WorkspaceEditor.tsx";
 import { useSurface } from "../shell/surface.tsx";
-import { cycleMembershipSelectors } from "../store/cycleMembershipsSlice.ts";
-import { useAppSelector } from "../store/hooks.ts";
 import { PEEK_DRAG_PX, TAP_SLOP_PX } from "../ui/pointer.ts";
 import { useEscapeWhile } from "../ui/useEscape.ts";
 import {
@@ -29,9 +26,7 @@ import {
   chronographPeekedWidth,
   chronographRestingWidth,
   peekAfterRelease,
-  unfinishedOffscreen,
 } from "./chronographLayout.ts";
-import { remarkCount } from "./cycleLog.ts";
 import { FocusStream } from "./FocusStream.tsx";
 import { useSharedFocusModel } from "./useFocusModel.tsx";
 import "./focus.css";
@@ -40,14 +35,10 @@ export function FocusWorkspace(props: {
   readonly children: (chronograph: ChronographGeometry) => ReactNode;
 }) {
   const { surface, peek, nowMs, setPeek } = useSurface();
-  const editor = useWorkspaceEditor();
   const mobile = useMediaQuery(MOBILE_QUERY);
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const viewportWidth = useViewportWidth();
   const model = useSharedFocusModel();
-  const memberships = useAppSelector((state) =>
-    cycleMembershipSelectors.selectAll(state.cycleMemberships),
-  );
   const [logOpen, setLogOpen] = useState(desktop);
   const [composerFocus, setComposerFocus] = useState(false);
   const dragRef = useRef<{
@@ -97,8 +88,6 @@ export function FocusWorkspace(props: {
     [hostWidth, model.tracks, mobile, peek],
   );
 
-  const pip = unfinishedOffscreen(geometry, model.unfinished, memberships);
-  const logs = remarkCount(editor.contents);
   const showChronographHandle = mobile || peek > 0;
 
   const onHandlePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
@@ -182,9 +171,6 @@ export function FocusWorkspace(props: {
             <span className="wt-chronograph-handle-chevron">
               <Icon name="chevron" sizePx={12} />
             </span>
-            {pip && (!mobile || peek > 0) ? (
-              <span className="wt-chronograph-pip" />
-            ) : null}
           </button>
         ) : null}
         {surface === "focus" && !mobile && peek === 0 ? (
@@ -221,10 +207,10 @@ export function FocusWorkspace(props: {
                 setLogOpen(!logOpen);
               }}
             >
+              <Icon name="log" sizePx={16} />
               <span className="wt-cycle-log-handle-chevron">
                 <Icon name="chevron" sizePx={12} />
               </span>
-              <span className="wt-cycle-log-count">{logs}</span>
             </button>
           ) : logOpen ? null : (
             <button

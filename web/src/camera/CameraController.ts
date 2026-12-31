@@ -64,6 +64,7 @@ export class CameraController {
   private pointers: Map<number, ScreenPoint>;
   private sized: boolean;
   private disposed: boolean;
+  private chronographX0: number | null;
 
   constructor(layout: ScaleLayout, nowMs: number) {
     this.layout = layout;
@@ -80,6 +81,7 @@ export class CameraController {
     this.pointers = new Map();
     this.sized = false;
     this.disposed = false;
+    this.chronographX0 = null;
   }
 
   getSnapshot(): CameraSnapshot {
@@ -117,8 +119,13 @@ export class CameraController {
   }
 
   placeChronograph(x0: number): void {
+    this.chronographX0 = x0;
     this.camera = { ...this.camera, zs: 1, x0 };
     this.emit();
+  }
+
+  clearChronograph(): void {
+    this.chronographX0 = null;
   }
 
   /** Keeps a surviving track in place when the visible tracks change. */
@@ -173,6 +180,11 @@ export class CameraController {
         ? camera.x0
         : camera.x0 + moved.contentLeft - anchor.contentLeft;
 
+    if (this.chronographX0 !== null) {
+      this.camera = { ...camera, zs: 1, x0: this.chronographX0 };
+      this.emit();
+      return;
+    }
     const halfWidth = viewport.width / 2 / camera.zs;
     const margin = 12 / camera.zs;
     if (layout.contentMax - layout.contentMin + 2 * margin <= 2 * halfWidth) {
@@ -203,6 +215,9 @@ export class CameraController {
     if (!this.sized) {
       this.camera = this.firstView(this.camera);
       this.sized = true;
+    }
+    if (this.chronographX0 !== null) {
+      this.camera = { ...this.camera, zs: 1, x0: this.chronographX0 };
     }
     this.emit();
   }

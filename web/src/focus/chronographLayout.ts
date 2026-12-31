@@ -2,6 +2,8 @@ import { scaleDurationMs, type TrackScale } from "../domain/scale.ts";
 import type { ScaleLayout, TrackBand } from "../projection/types.ts";
 
 export const CHRONOGRAPH_GUTTER = 10;
+export const CHRONOGRAPH_RESTING_GUTTER = 6;
+export const CHRONOGRAPH_RIBBON_GUTTER = 3;
 export const TAPER_RATIO = 0.72;
 export const TAPER_MIN_PX = 42;
 export const TAPER_MAX_PX = 168;
@@ -10,12 +12,14 @@ export const PEEK_PHASE_SPLIT = 0.5;
 export const PEEK_PHASE1_GROWTH_PX = 72;
 export const PEEK_MAX_VIEWPORT_FRACTION = 0.72;
 export const CHRONOGRAPH_LAYOUT_MOBILE_PX = 96;
-export const CHRONOGRAPH_LAYOUT_DESKTOP_PX = 420;
+export const CHRONOGRAPH_LAYOUT_DESKTOP_PX = 248;
 export const CHRONOGRAPH_RESTING_MOBILE_PX = 36;
-export const CHRONOGRAPH_LEGIBLE_PX = 140;
-export const CHRONOGRAPH_RESTING_DESKTOP_PX = 420;
+export const CHRONOGRAPH_LEGIBLE_PX = 56;
+export const CHRONOGRAPH_RESTING_DESKTOP_PX = 248;
 export const CHRONOGRAPH_PEEKED_MOBILE_PX = 320;
 export const CHRONOGRAPH_PEEKED_DESKTOP_PX = 720;
+const DESKTOP_RESTING_TUBES: readonly number[] = [82, 34, 24, 16, 10];
+const MOBILE_RIBBON_TUBES: readonly number[] = [6, 6, 5, 4, 3];
 
 export type ChronographTrack = {
   readonly id: string;
@@ -38,9 +42,21 @@ function clamp01(value: number): number {
 
 export function chronographLayoutWidth(mobile: boolean, peek: number): number {
   if (!mobile) {
-    return CHRONOGRAPH_LAYOUT_DESKTOP_PX;
+    return peek > 0
+      ? CHRONOGRAPH_PEEKED_DESKTOP_PX
+      : CHRONOGRAPH_LAYOUT_DESKTOP_PX;
   }
-  return peek > 0 ? CHRONOGRAPH_PEEKED_MOBILE_PX : CHRONOGRAPH_LAYOUT_MOBILE_PX;
+  return peek > 0
+    ? CHRONOGRAPH_PEEKED_MOBILE_PX
+    : CHRONOGRAPH_RESTING_MOBILE_PX;
+}
+
+function restingTubeWidth(
+  distanceFromInnermost: number,
+  mobile: boolean,
+): number {
+  const tubes = mobile ? MOBILE_RIBBON_TUBES : DESKTOP_RESTING_TUBES;
+  return tubes[distanceFromInnermost] ?? (mobile ? 3 : 8);
 }
 
 export function chronographRestingWidth(mobile: boolean): number {
@@ -105,13 +121,20 @@ export function buildChronographLayout(
 ): ChronographGeometry {
   const ordered = [...tracks].sort((left, right) => left.order - right.order);
   const ratio = taperRatioAtPeek(peek);
-  const restingRibbon = mobile && peek === 0;
-  const wMax = restingRibbon
-    ? Math.max(22, Math.min(28, viewportWidth - 8))
-    : TAPER_MAX_PX;
-  const wMin = restingRibbon ? 12 : TAPER_MIN_PX;
+  const resting = peek === 0;
+  const gutter = resting
+    ? mobile
+      ? CHRONOGRAPH_RIBBON_GUTTER
+      : CHRONOGRAPH_RESTING_GUTTER
+    : CHRONOGRAPH_GUTTER;
+  const wMax = resting ? restingTubeWidth(0, mobile) : TAPER_MAX_PX;
+  const wMin = resting
+    ? restingTubeWidth(ordered.length - 1, mobile)
+    : TAPER_MIN_PX;
   const widths = ordered.map((_, index) =>
-    taperedWidth(ordered.length - 1 - index, wMax, wMin, ratio),
+    resting
+      ? restingTubeWidth(ordered.length - 1 - index, mobile)
+      : taperedWidth(ordered.length - 1 - index, wMax, wMin, ratio),
   );
   const bands: TrackBand[] = [];
   let cursor = 0;
@@ -125,14 +148,14 @@ export function buildChronographLayout(
       contentLeft,
       contentRight,
     });
-    cursor = contentRight + CHRONOGRAPH_GUTTER;
+    cursor = contentRight + gutter;
   }
   const last = bands[bands.length - 1];
   const contentMax = last === undefined ? 0 : last.contentRight;
   const layout: ScaleLayout = {
     bands,
     bandWidth: wMax,
-    gutterWidth: CHRONOGRAPH_GUTTER,
+    gutterWidth: gutter,
     contentMin: 0,
     contentMax,
   };

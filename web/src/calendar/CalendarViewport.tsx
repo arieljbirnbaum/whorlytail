@@ -44,7 +44,12 @@ import { planAccentSelectors } from "../store/planAccentsSlice.ts";
 import { planSelectors } from "../store/plansSlice.ts";
 import { scheduleSelectors } from "../store/scheduleSlice.ts";
 import { TAP_SLOP_PX } from "../ui/pointer.ts";
-import { mediaMatches, REDUCED_MOTION_QUERY } from "../ui/useMediaQuery.ts";
+import {
+  MOBILE_QUERY,
+  mediaMatches,
+  REDUCED_MOTION_QUERY,
+  useMediaQuery,
+} from "../ui/useMediaQuery.ts";
 import { CaliperJaw } from "./CaliperJaw.tsx";
 import { readCalendarColors } from "./colors.ts";
 import { NowArrow } from "./NowArrow.tsx";
@@ -135,7 +140,12 @@ export function CalendarViewport(props: {
   const { visibilityOf, allPlansHidden } = usePlanPreferences();
   const editor = useWorkspaceEditor();
   const { surface, peek } = useSurface();
+  const mobile = useMediaQuery(MOBILE_QUERY);
   const surfaceRef = useRef(surface);
+  const peekRef = useRef(peek);
+  const chronographRef = useRef(props.chronograph);
+  peekRef.current = peek;
+  chronographRef.current = props.chronograph;
   const tapHandlerRef = useRef<(target: HTMLElement) => void>(() => undefined);
   const tracks = useVisibleTracks();
   const focus = useSharedFocusModel();
@@ -207,6 +217,13 @@ export function CalendarViewport(props: {
       return membership !== undefined && visibleTracks.has(membership.track);
     });
     const fluidByCycle = new Map<string, string>();
+    const fluidByTrack = new Map<string, string>();
+    for (const track of tracks) {
+      fluidByTrack.set(
+        track.track,
+        planAccentSolidVar(accentsByPlan.get(track.plan) ?? "slate"),
+      );
+    }
     for (const cycle of visibleCycles) {
       const membership = membershipsByCycle.get(cycle.cycle);
       const track =
@@ -225,6 +242,8 @@ export function CalendarViewport(props: {
       surface,
       unfinishedCycles: focus.unfinished,
       fluidByCycle,
+      fluidByTrack,
+      ribbon: surface === "focus" && mobile && peek === 0,
     };
   }, [
     cycles,
@@ -236,6 +255,8 @@ export function CalendarViewport(props: {
     tracksById,
     accentsByPlan,
     focus.unfinished,
+    mobile,
+    peek,
   ]);
   const modelRef = useRef(model);
 
@@ -245,6 +266,11 @@ export function CalendarViewport(props: {
       initialNowRef.current,
     );
     cameraRef.current = camera;
+    if (surfaceRef.current === "focus") {
+      camera.placeChronograph(
+        chronographX0(chronographRef.current, peekRef.current),
+      );
+    }
     const host = hostRef.current;
     const canvas = canvasRef.current;
     const nowHalo = nowHaloRef.current;
@@ -471,8 +497,15 @@ export function CalendarViewport(props: {
   }, []);
 
   useLayoutEffect(() => {
-    cameraRef.current?.setLayout(layout);
-  }, [layout]);
+    const camera = cameraRef.current;
+    if (camera === null) {
+      return;
+    }
+    camera.setLayout(layout);
+    if (surfaceRef.current === "focus") {
+      camera.placeChronograph(chronographX0(props.chronograph, peek));
+    }
+  }, [layout, peek, props.chronograph]);
 
   useLayoutEffect(() => {
     const camera = cameraRef.current;
@@ -488,6 +521,7 @@ export function CalendarViewport(props: {
       camera.placeChronograph(chronographX0(props.chronograph, peek));
       return;
     }
+    camera.clearChronograph();
     const saved = calendarViewRef.current;
     if (previous === "focus" && saved !== null) {
       camera.restoreView(saved);
@@ -660,6 +694,7 @@ export function CalendarViewport(props: {
                   },
                 )}
               </p>
+              <span className="wt-cycle-left" />
               <ul className="wt-cycle-items">
                 {cycleGoals.map((goal) => (
                   <li key={goal.goal}>
@@ -705,12 +740,14 @@ export function CalendarViewport(props: {
         {tracks.map((track) => {
           const plan = plansById.get(track.plan);
           const accent = accentsByPlan.get(track.plan) ?? "slate";
+          const innermost = tracks.every((entry) => entry.order <= track.order);
           return (
             <header
               key={track.track}
               className="wt-track-header"
               data-track-header={track.track}
               data-visibility={visibilityOf(track.plan)}
+              data-innermost={innermost}
             >
               <span
                 className="wt-plan-dot"
@@ -721,7 +758,9 @@ export function CalendarViewport(props: {
               </span>
               <span className="wt-track-scale">
                 {surface === "focus"
-                  ? scaleGlyph(track.scale)
+                  ? innermost
+                    ? `· ${scaleGlyph(track.scale)}`
+                    : scaleGlyph(track.scale)
                   : scaleLabel(track.scale)}
               </span>
               {surface === "calendar" ? (

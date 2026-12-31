@@ -33,7 +33,10 @@ describe("chronograph taper and peek", () => {
     expect(taperedWidth(1, TAPER_MAX_PX, TAPER_MIN_PX, TAPER_RATIO)).toBe(
       TAPER_MAX_PX * TAPER_RATIO,
     );
-    const resting = buildChronographLayout(TRACKS, 420, 0, false);
+    const resting = buildChronographLayout(TRACKS, 248, 0, false);
+    expect(
+      resting.layout.bands.map((band) => band.contentRight - band.contentLeft),
+    ).toEqual([24, 34, 82]);
     const widths = resting.layout.bands.map(
       (band) => band.contentRight - band.contentLeft,
     );
@@ -41,13 +44,32 @@ describe("chronograph taper and peek", () => {
     expect(widths[1]).toBeGreaterThan(widths[0] ?? 0);
   });
 
+  it("fits every mobile ribbon tube inside the 36px resting host", () => {
+    const ribbon = buildChronographLayout(
+      [
+        { id: "quarter", scale: "quarter", order: 0 },
+        { id: "month", scale: "month", order: 1 },
+        { id: "week", scale: "week", order: 2 },
+        { id: "week-b", scale: "week", order: 3 },
+        { id: "day", scale: "day", order: 4 },
+      ],
+      36,
+      0,
+      true,
+    );
+    expect(ribbon.overflowPx).toBe(0);
+    expect(
+      ribbon.layout.bands.map((band) => band.contentRight - band.contentLeft),
+    ).toEqual([3, 4, 5, 6, 6]);
+  });
+
   it("slides overflow in during phase 1 and widens coarse tracks in phase 2", () => {
-    const tight = buildChronographLayout(TRACKS, 180, 0, false);
+    const tight = buildChronographLayout(TRACKS, 120, 0, false);
     expect(tight.overflowPx).toBeGreaterThan(0);
     expect(tight.spilledScale).toBe("month");
     expect(chronographX0(tight, 0)).toBe(tight.restingX0);
     expect(chronographX0(tight, 0.5)).toBe(tight.peekedX0);
-    const peeked = buildChronographLayout(TRACKS, 180, 1, false);
+    const peeked = buildChronographLayout(TRACKS, 120, 1, false);
     const restWidths = tight.layout.bands.map(
       (band) => band.contentRight - band.contentLeft,
     );

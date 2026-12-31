@@ -137,6 +137,8 @@ function paintTrack(
   palette: CalendarColors,
   dimmed: boolean,
   chronograph: boolean,
+  trackFill: string,
+  ribbon: boolean,
 ): void {
   const viewport = camera.viewport;
   const left = screenXFromContentX(band.contentLeft, camera, viewport);
@@ -145,12 +147,22 @@ function paintTrack(
     return;
   }
   const colors = dimmed ? dimmedCalendarColors(palette) : palette;
-  context.fillStyle = colors.track;
-  context.fillRect(left, viewport.top, right - left, viewport.height);
-
   if (chronograph) {
+    const width = Math.max(1, right - left);
+    const bottomPad = ribbon ? 48 : 8;
+    const top = viewport.top;
+    const height = Math.max(1, viewport.height - top - bottomPad);
+    context.beginPath();
+    context.roundRect(left, top, width, height, width / 2);
+    context.fillStyle = trackFill;
+    context.globalAlpha = ribbon ? 1 : 0.28;
+    context.fill();
+    context.globalAlpha = 1;
     return;
   }
+
+  context.fillStyle = colors.track;
+  context.fillRect(left, viewport.top, right - left, viewport.height);
 
   const laneLeft = left + railWidth(viewport, camera.zs, widestPillPx);
   const hairlineX = crisp(laneLeft);
@@ -201,9 +213,12 @@ export function paintCalendar(
   colors: CalendarColors,
   dimmedTracks: ReadonlySet<string>,
   chronograph: boolean,
+  trackFills: ReadonlyMap<string, string>,
+  chronographSurface: string,
+  ribbon: boolean,
 ): void {
   const viewport = camera.viewport;
-  context.fillStyle = colors.gutter;
+  context.fillStyle = chronograph ? chronographSurface : colors.gutter;
   context.fillRect(0, 0, viewport.width, viewport.height);
   context.textBaseline = "middle";
   for (const band of layout.bands) {
@@ -215,6 +230,8 @@ export function paintCalendar(
       colors,
       dimmedTracks.has(band.trackId),
       chronograph,
+      trackFills.get(band.trackId) ?? colors.track,
+      ribbon,
     );
   }
 }

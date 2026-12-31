@@ -87,21 +87,6 @@ export function FocusStream(props: { readonly board: FocusBoard }) {
                     className="wt-focus-band"
                     data-lane-group={group.lane}
                   >
-                    <header className="wt-focus-band-label">
-                      <button
-                        type="button"
-                        className="wt-focus-cycle"
-                        onClick={() => {
-                          editor.open({
-                            kind: "cycle",
-                            plan: group.plan,
-                            cycle: group.cycle.cycle,
-                          });
-                        }}
-                      >
-                        {planName(group.plan)} · {cycleCaption(group)}
-                      </button>
-                    </header>
                     <ul className="wt-focus-items">
                       {group.items.map((item) => (
                         <li key={item.goal.goal} className="wt-focus-row">
@@ -123,6 +108,19 @@ export function FocusStream(props: { readonly board: FocusBoard }) {
                             }}
                           >
                             {goalTitle(item.goal)}
+                          </button>
+                          <button
+                            type="button"
+                            className="wt-focus-cycle"
+                            onClick={() => {
+                              editor.open({
+                                kind: "cycle",
+                                plan: group.plan,
+                                cycle: group.cycle.cycle,
+                              });
+                            }}
+                          >
+                            {planName(group.plan)} · {cycleCaption(group)}
                           </button>
                         </li>
                       ))}

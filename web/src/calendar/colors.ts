@@ -41,6 +41,15 @@ function readLabeledTick(
   return { border, ink, line };
 }
 
+export function resolveCssColor(host: Element, value: string): string {
+  if (!(value.startsWith("var(") && value.endsWith(")"))) {
+    return value;
+  }
+  const name = value.slice(4, -1).trim();
+  const resolved = readToken(host, name);
+  return resolved === null ? value : resolved;
+}
+
 export function readCalendarColors(host: Element): CalendarColors | null {
   const gutter = readToken(host, "--wt-calendar-gutter");
   const track = readToken(host, "--wt-calendar-track");

@@ -233,6 +233,10 @@ body,
   stroke-width: 2px;
 }
 
+.wt-cycle-left {
+  display: none;
+}
+
 .wt-cycle-title,
 .wt-cycle-when,
 .wt-cycle-items {

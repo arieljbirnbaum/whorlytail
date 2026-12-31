@@ -76,6 +76,57 @@ test("Chronograph peek opens from the handle and Escape snaps it shut", async ({
   await expect(page.locator(".wt-new-cycle")).toHaveCount(0);
   await expect(page.locator(".wt-chronograph-spill")).toHaveCount(0);
   await expect(page.locator(".wt-chronograph-handle")).toHaveCount(0);
+  const visibleScales = await page
+    .locator(".wt-track-header")
+    .evaluateAll((nodes) =>
+      nodes.flatMap((node) => {
+        const rect = node.getBoundingClientRect();
+        const scale = node.querySelector(".wt-track-scale");
+        if (
+          rect.right <= 0 ||
+          rect.left >= window.innerWidth ||
+          !(scale instanceof HTMLElement) ||
+          getComputedStyle(scale).display === "none"
+        ) {
+          return [];
+        }
+        return [scale.textContent];
+      }),
+    );
+  expect(visibleScales).toEqual(expect.arrayContaining(["Q", "M", "W", "· D"]));
+  await expect(
+    page.locator('.wt-cycle-card[data-legible="true"] .wt-cycle-goal').first(),
+  ).toBeVisible();
+  const clippedLabels = await page
+    .locator(".wt-cycle-card")
+    .evaluateAll((nodes) =>
+      nodes.flatMap((node) => {
+        if (!(node instanceof HTMLElement) || node.dataset.legible !== "true") {
+          return [];
+        }
+        const labels = [
+          ...node.querySelectorAll(
+            ".wt-cycle-title, .wt-cycle-when, .wt-cycle-items",
+          ),
+        ];
+        return labels.flatMap((label) => {
+          if (
+            !(label instanceof HTMLElement) ||
+            getComputedStyle(label).display === "none"
+          ) {
+            return [];
+          }
+          return label.scrollWidth > label.clientWidth + 1
+            ? [label.textContent]
+            : [];
+        });
+      }),
+    );
+  expect(clippedLabels).toEqual([]);
+  await expect(page.locator(".wt-now-pill")).toBeHidden();
+  await expect(page.locator(".wt-now-line")).toHaveAttribute("points", /\d/);
+  const dayCards = page.locator('.wt-cycle-card[data-legible="true"]');
+  expect(await dayCards.count()).toBeGreaterThan(0);
   await expect(
     page.getByRole("button", { name: "Collapse Cycle Log" }),
   ).toHaveCount(1);
@@ -140,6 +191,37 @@ test.describe("mobile touch", () => {
     await expect(page.getByRole("button", { name: "Quick log" })).toHaveCount(
       0,
     );
+    const logTab = await boxOf(
+      page.getByRole("button", { name: "Open Cycle Log" }),
+    );
+    expect(logTab.x).toBeGreaterThanOrEqual(0);
+    expect(logTab.x + logTab.width).toBeLessThanOrEqual(375);
+    expect(logTab.width).toBeGreaterThanOrEqual(28);
+    expect(logTab.height).toBeGreaterThanOrEqual(54);
+    await expect(
+      page.getByRole("button", { name: "Open Cycle Log" }).locator("svg"),
+    ).toHaveCount(2);
+    const tubeXs = await page
+      .locator("[data-track-header]")
+      .evaluateAll((nodes) =>
+        nodes.flatMap((node) => {
+          if (!(node instanceof HTMLElement)) {
+            return [];
+          }
+          const width = Number.parseFloat(node.style.width);
+          return width > 0 ? [width] : [];
+        }),
+      );
+    expect([...tubeXs].sort((left, right) => left - right)).toEqual([
+      3, 4, 5, 6, 6,
+    ]);
+    const handle = await boxOf(
+      page.getByRole("button", { name: "Open Chronograph" }),
+    );
+    expect(handle.width).toBe(24);
+    expect(handle.height).toBe(24);
+    expect(handle.x).toBeGreaterThanOrEqual(4);
+    expect(handle.y + handle.height).toBeLessThanOrEqual(812);
     await expect(
       page.getByRole("button", { name: "Open Chronograph" }),
     ).toBeVisible();
@@ -161,6 +243,8 @@ test.describe("mobile touch", () => {
       "data-peek",
       "true",
     );
+    await expect(page.locator(".wt-focus-lane-title").first()).toBeHidden();
+    await expect(page.getByText("Unfinished", { exact: true })).toBeHidden();
     await page
       .getByRole("button", { name: "Close Chronograph" })
       .first()
@@ -214,5 +298,10 @@ test("narrow toolbar keeps Calendar and Focus without horizontal overflow", asyn
     await focus.click();
     await expect(calendar.locator(".wt-surface-switch-label")).toBeHidden();
     await expect(focus.locator(".wt-surface-switch-label")).toBeVisible();
+    const logTab = await boxOf(
+      page.getByRole("button", { name: "Open Cycle Log" }),
+    );
+    expect(logTab.x + logTab.width).toBeLessThanOrEqual(width);
+    expect(logTab.x).toBeGreaterThanOrEqual(0);
   }
 });
