@@ -35,6 +35,7 @@ import { SyncPill } from "./sync/ui/SyncPill.tsx";
 import { TrackSkeleton } from "./sync/ui/TrackSkeleton.tsx";
 import { useSyncIndicator } from "./sync/ui/useSyncIndicator.ts";
 import type { WorkspaceRepository } from "./sync/workspaceRepository.ts";
+import { NARROW_QUERY, useMediaQuery } from "./ui/useMediaQuery.ts";
 
 const SHORT_VIEWPORT = window.matchMedia("(max-height: 500px)");
 const TOPBAR_CONTENT_ID = "wt-topbar-content";
@@ -180,6 +181,7 @@ function AppContent(props: AppProps) {
   const indicator = useSyncIndicator();
   const { surface, setSurface } = useSurface();
   const { beacon, dismissBeacon } = useBeaconPreferences();
+  const narrow = useMediaQuery(NARROW_QUERY);
   const calendarBeacon = surface === "focus" && beacon === "calendar";
   const toggleStatus =
     indicator === null
@@ -225,6 +227,7 @@ function AppContent(props: AppProps) {
               type="button"
               data-surface="calendar"
               aria-pressed={surface === "calendar"}
+              aria-label="Calendar"
               className={calendarBeacon ? "wt-beacon" : undefined}
               onClick={() => {
                 if (calendarBeacon) {
@@ -233,17 +236,28 @@ function AppContent(props: AppProps) {
                 setSurface("calendar");
               }}
             >
-              Calendar
+              {narrow ? (
+                <span className="wt-surface-switch-icon">
+                  <Icon name="calendar" sizePx={14} />
+                </span>
+              ) : null}
+              <span className="wt-surface-switch-label">Calendar</span>
             </button>
             <button
               type="button"
               data-surface="focus"
               aria-pressed={surface === "focus"}
+              aria-label="Focus"
               onClick={() => {
                 setSurface("focus");
               }}
             >
-              Focus
+              {narrow ? (
+                <span className="wt-surface-switch-icon">
+                  <Icon name="focus" sizePx={14} />
+                </span>
+              ) : null}
+              <span className="wt-surface-switch-label">Focus</span>
             </button>
           </fieldset>
           <SyncPill

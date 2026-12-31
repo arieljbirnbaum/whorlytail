@@ -573,6 +573,7 @@ describe("tick rail", () => {
           snapshot,
           duplicateLayout,
           68,
+          false,
         );
         if (rect === null) {
           throw new Error("missing card rect");
@@ -643,6 +644,7 @@ describe("cycle seams", () => {
       },
       layout,
       68,
+      false,
     );
     if (rect === null) {
       throw new Error("missing card rect");

@@ -21,6 +21,7 @@ body,
   height: 100%;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
 }
 
 .wt-visually-hidden {

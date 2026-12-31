@@ -7,7 +7,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { scaleLabel } from "../domain/scale.ts";
 import { Icon } from "../Icon.tsx";
 import { useWorkspaceEditor } from "../modals/WorkspaceEditor.tsx";
 import { useSurface } from "../shell/surface.tsx";
@@ -56,6 +55,7 @@ export function FocusWorkspace(props: {
     readonly startX: number;
     readonly startPeek: number;
   } | null>(null);
+  const draggedRef = useRef(false);
 
   useEffect(() => {
     if (surface === "focus") {
@@ -72,21 +72,6 @@ export function FocusWorkspace(props: {
     setLogOpen(false);
   });
 
-  const geometry = useMemo(
-    () =>
-      buildChronographLayout(
-        model.tracks.map((track) => ({
-          id: track.track,
-          scale: track.scale,
-          order: track.order,
-        })),
-        chronographLayoutWidth(mobile),
-        peek,
-        mobile,
-      ),
-    [model.tracks, mobile, peek],
-  );
-
   const hostWidth =
     surface === "calendar"
       ? undefined
@@ -97,11 +82,28 @@ export function FocusWorkspace(props: {
           chronographPeekedWidth(mobile),
         );
 
+  const geometry = useMemo(
+    () =>
+      buildChronographLayout(
+        model.tracks.map((track) => ({
+          id: track.track,
+          scale: track.scale,
+          order: track.order,
+        })),
+        hostWidth ?? chronographLayoutWidth(mobile, peek),
+        peek,
+        mobile,
+      ),
+    [hostWidth, model.tracks, mobile, peek],
+  );
+
   const pip = unfinishedOffscreen(geometry, model.unfinished, memberships);
   const logs = remarkCount(editor.contents);
+  const showChronographHandle = mobile || peek > 0;
 
   const onHandlePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId);
+    draggedRef.current = false;
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -113,6 +115,10 @@ export function FocusWorkspace(props: {
     if (drag === null || drag.pointerId !== event.pointerId) {
       return;
     }
+    if (Math.abs(event.clientX - drag.startX) <= TAP_SLOP_PX) {
+      return;
+    }
+    draggedRef.current = true;
     const next = Math.min(
       1,
       Math.max(
@@ -123,17 +129,24 @@ export function FocusWorkspace(props: {
     setPeek(next);
   };
   const onHandlePointerUp = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
     const drag = dragRef.current;
     dragRef.current = null;
     if (drag === null || drag.pointerId !== event.pointerId) {
       return;
     }
-    const moved = Math.abs(event.clientX - drag.startX) > TAP_SLOP_PX;
-    if (!moved) {
-      setPeek(peek > 0 ? 0 : 1);
+    if (draggedRef.current) {
+      setPeek(peekAfterRelease(peek));
+    }
+  };
+  const onHandleClick = () => {
+    if (draggedRef.current) {
+      draggedRef.current = false;
       return;
     }
-    setPeek(peekAfterRelease(peek));
+    setPeek(peek > 0 ? 0 : 1);
   };
 
   const canvas: ReactNode = props.children(geometry);
@@ -154,32 +167,36 @@ export function FocusWorkspace(props: {
         }
       >
         {canvas}
-        {surface === "focus" ? (
-          <>
-            {geometry.spilledScale === null ? null : (
-              <p className="wt-chronograph-spill">
-                <span className="wt-chronograph-spill-chevron">
-                  <Icon name="chevron" sizePx={11} />
-                </span>
-                {scaleLabel(geometry.spilledScale)}
-              </p>
-            )}
-            <button
-              type="button"
-              className="wt-chronograph-handle"
-              aria-label={peek > 0 ? "Close Chronograph" : "Open Chronograph"}
-              aria-expanded={peek > 0}
-              onPointerDown={onHandlePointerDown}
-              onPointerMove={onHandlePointerMove}
-              onPointerUp={onHandlePointerUp}
-              onPointerCancel={onHandlePointerUp}
-            >
-              <span className="wt-chronograph-handle-chevron">
-                <Icon name="chevron" sizePx={12} />
-              </span>
-              {pip ? <span className="wt-chronograph-pip" /> : null}
-            </button>
-          </>
+        {surface === "focus" && showChronographHandle ? (
+          <button
+            type="button"
+            className="wt-chronograph-handle"
+            aria-label={peek > 0 ? "Close Chronograph" : "Open Chronograph"}
+            aria-expanded={peek > 0}
+            onPointerDown={onHandlePointerDown}
+            onPointerMove={onHandlePointerMove}
+            onPointerUp={onHandlePointerUp}
+            onPointerCancel={onHandlePointerUp}
+            onClick={onHandleClick}
+          >
+            <span className="wt-chronograph-handle-chevron">
+              <Icon name="chevron" sizePx={12} />
+            </span>
+            {pip && (!mobile || peek > 0) ? (
+              <span className="wt-chronograph-pip" />
+            ) : null}
+          </button>
+        ) : null}
+        {surface === "focus" && !mobile && peek === 0 ? (
+          <button
+            type="button"
+            className="wt-visually-hidden"
+            aria-label="Open Chronograph"
+            aria-expanded={false}
+            onClick={() => {
+              setPeek(1);
+            }}
+          />
         ) : null}
       </div>
       {surface === "focus" ? (
@@ -200,7 +217,7 @@ export function FocusWorkspace(props: {
               aria-label="Open Cycle Log"
               aria-expanded={logOpen}
               onClick={() => {
-                setComposerFocus(false);
+                setComposerFocus(!logOpen);
                 setLogOpen(!logOpen);
               }}
             >
@@ -209,13 +226,13 @@ export function FocusWorkspace(props: {
               </span>
               <span className="wt-cycle-log-count">{logs}</span>
             </button>
-          ) : (
+          ) : logOpen ? null : (
             <button
               type="button"
               className="wt-cycle-log-rail-toggle"
-              aria-label={logOpen ? "Collapse Cycle Log" : "Expand Cycle Log"}
+              aria-label="Expand Cycle Log"
               onClick={() => {
-                setLogOpen(!logOpen);
+                setLogOpen(true);
               }}
             >
               <Icon name="chevron" sizePx={12} />
@@ -234,19 +251,6 @@ export function FocusWorkspace(props: {
               setComposerFocus(false);
             }}
           />
-          {mobile ? (
-            <button
-              type="button"
-              className="wt-quick-log"
-              onClick={() => {
-                setLogOpen(true);
-                setComposerFocus(true);
-              }}
-            >
-              <Icon name="log" sizePx={14} />
-              Quick log
-            </button>
-          ) : null}
         </>
       ) : null}
     </div>

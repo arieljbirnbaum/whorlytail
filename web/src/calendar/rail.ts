@@ -6,6 +6,9 @@ const RAIL_WIDTH_PX = 44;
 const NARROW_RAIL_WIDTH_PX = 38;
 
 export const CARD_INSET_PX = 6;
+export const CHRONOGRAPH_RAIL_PX = 8;
+export const CHRONOGRAPH_CARD_INSET_PX = 3;
+export const CHRONOGRAPH_MIN_CARD_PX = 6;
 export const TICK_NOTCH_PX = 4;
 export const TICK_PILL_HEIGHT_PX = 17;
 const TICK_PILL_GAP_PX = 3;

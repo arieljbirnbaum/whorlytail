@@ -11,7 +11,7 @@ import type { NowLatch } from "../camera/nowLatch.ts";
 import { freeInterval, keepingScales } from "../domain/cycleEditing.ts";
 import { cycleIdIn } from "../domain/ids.ts";
 import { planAccentSolidVar } from "../domain/planAccent.ts";
-import { scaleLabel } from "../domain/scale.ts";
+import { scaleGlyph, scaleLabel } from "../domain/scale.ts";
 import { instantMs } from "../domain/time.ts";
 import type {
   Goal,
@@ -719,17 +719,23 @@ export function CalendarViewport(props: {
               <span className="wt-track-name">
                 {plan === undefined ? track.track : plan.name}
               </span>
-              <span className="wt-track-scale">{scaleLabel(track.scale)}</span>
-              <button
-                type="button"
-                className="wt-new-cycle"
-                data-new-cycle={track.track}
-                aria-label="New cycle"
-                title="New cycle"
-                onClick={onKeyboardClick}
-              >
-                <Icon name="plus" sizePx={11} />
-              </button>
+              <span className="wt-track-scale">
+                {surface === "focus"
+                  ? scaleGlyph(track.scale)
+                  : scaleLabel(track.scale)}
+              </span>
+              {surface === "calendar" ? (
+                <button
+                  type="button"
+                  className="wt-new-cycle"
+                  data-new-cycle={track.track}
+                  aria-label="New cycle"
+                  title="New cycle"
+                  onClick={onKeyboardClick}
+                >
+                  <Icon name="plus" sizePx={11} />
+                </button>
+              ) : null}
             </header>
           );
         })}

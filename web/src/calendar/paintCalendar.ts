@@ -16,6 +16,9 @@ import {
 } from "./colors.ts";
 import {
   CARD_INSET_PX,
+  CHRONOGRAPH_CARD_INSET_PX,
+  CHRONOGRAPH_MIN_CARD_PX,
+  CHRONOGRAPH_RAIL_PX,
   railWidth,
   TICK_NOTCH_PX,
   TICK_PILL_HEIGHT_PX,
@@ -133,6 +136,7 @@ function paintTrack(
   widestPillPx: number,
   palette: CalendarColors,
   dimmed: boolean,
+  chronograph: boolean,
 ): void {
   const viewport = camera.viewport;
   const left = screenXFromContentX(band.contentLeft, camera, viewport);
@@ -143,6 +147,10 @@ function paintTrack(
   const colors = dimmed ? dimmedCalendarColors(palette) : palette;
   context.fillStyle = colors.track;
   context.fillRect(left, viewport.top, right - left, viewport.height);
+
+  if (chronograph) {
+    return;
+  }
 
   const laneLeft = left + railWidth(viewport, camera.zs, widestPillPx);
   const hairlineX = crisp(laneLeft);
@@ -192,6 +200,7 @@ export function paintCalendar(
   widestPillPx: number,
   colors: CalendarColors,
   dimmedTracks: ReadonlySet<string>,
+  chronograph: boolean,
 ): void {
   const viewport = camera.viewport;
   context.fillStyle = colors.gutter;
@@ -205,6 +214,7 @@ export function paintCalendar(
       widestPillPx,
       colors,
       dimmedTracks.has(band.trackId),
+      chronograph,
     );
   }
 }
@@ -215,15 +225,18 @@ export function cycleScreenRect(
   camera: CameraSnapshot,
   layout: ScaleLayout,
   widestPillPx: number,
+  chronograph: boolean,
 ): { left: number; top: number; width: number; height: number } | null {
   const viewport = camera.viewport;
   const band = bandForTrack(layout, membership.track);
+  const inset = chronograph ? CHRONOGRAPH_CARD_INSET_PX : CARD_INSET_PX;
+  const rail = chronograph
+    ? CHRONOGRAPH_RAIL_PX
+    : railWidth(viewport, camera.zs, widestPillPx);
   const left =
-    screenXFromContentX(band.contentLeft, camera, viewport) +
-    railWidth(viewport, camera.zs, widestPillPx) +
-    CARD_INSET_PX;
+    screenXFromContentX(band.contentLeft, camera, viewport) + rail + inset;
   const right =
-    screenXFromContentX(band.contentRight, camera, viewport) - CARD_INSET_PX;
+    screenXFromContentX(band.contentRight, camera, viewport) - inset;
   const top = screenYFromTime(
     instantMs(cycle.interval.startTime),
     band.scale,
@@ -238,7 +251,7 @@ export function cycleScreenRect(
   );
   const width = right - left;
   const height = Math.max(MIN_CARD_HEIGHT_PX, bottom - top - 2 * CARD_SEAM_PX);
-  if (width < 24) {
+  if (width < (chronograph ? CHRONOGRAPH_MIN_CARD_PX : 24)) {
     return null;
   }
   return { left, top: top + CARD_SEAM_PX, width, height };

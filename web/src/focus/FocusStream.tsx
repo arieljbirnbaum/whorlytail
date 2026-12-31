@@ -10,6 +10,14 @@ import { planSelectors } from "../store/plansSlice.ts";
 import type { FocusBoard, FocusLane, FocusLaneGroup } from "./focusLanes.ts";
 import { GoalStateGlyph } from "./GoalStateGlyph.tsx";
 
+const LANES: readonly FocusLane[] = [
+  "finished",
+  "unfinished",
+  "now",
+  "next",
+  "later",
+];
+
 function laneTitle(lane: FocusLane): string {
   return match(lane)
     .with("finished", () => "Finished")
@@ -65,55 +73,65 @@ export function FocusStream(props: { readonly board: FocusBoard }) {
         </div>
       ) : (
         <div className="wt-focus-scroll" ref={scrollerRef}>
-          {board.groups.map((group) => (
-            <section
-              key={`${group.lane}:${group.cycle.cycle}`}
-              className="wt-focus-band"
-              data-lane={group.lane}
-            >
-              <header className="wt-focus-band-label">
-                <span>{laneTitle(group.lane)}</span>
-                <button
-                  type="button"
-                  className="wt-focus-cycle"
-                  onClick={() => {
-                    editor.open({
-                      kind: "cycle",
-                      plan: group.plan,
-                      cycle: group.cycle.cycle,
-                    });
-                  }}
-                >
-                  {planName(group.plan)} · {cycleCaption(group)}
-                </button>
-              </header>
-              <ul className="wt-focus-items">
-                {group.items.map((item) => (
-                  <li key={item.goal.goal} className="wt-focus-row">
-                    <GoalStateGlyph
-                      goal={item.goal}
-                      onChange={(state) => {
-                        setState(item.goal, item.plan, state);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="wt-focus-goal"
-                      onClick={() => {
-                        editor.open({
-                          kind: "goal",
-                          plan: item.plan,
-                          goal: item.goal.goal,
-                        });
-                      }}
-                    >
-                      {goalTitle(item.goal)}
-                    </button>
-                  </li>
+          {LANES.map((lane) => {
+            const groups = board.groups.filter((group) => group.lane === lane);
+            if (groups.length === 0) {
+              return null;
+            }
+            return (
+              <section key={lane} className="wt-focus-lane" data-lane={lane}>
+                <h2 className="wt-focus-lane-title">{laneTitle(lane)}</h2>
+                {groups.map((group) => (
+                  <section
+                    key={`${group.lane}:${group.cycle.cycle}`}
+                    className="wt-focus-band"
+                    data-lane-group={group.lane}
+                  >
+                    <header className="wt-focus-band-label">
+                      <button
+                        type="button"
+                        className="wt-focus-cycle"
+                        onClick={() => {
+                          editor.open({
+                            kind: "cycle",
+                            plan: group.plan,
+                            cycle: group.cycle.cycle,
+                          });
+                        }}
+                      >
+                        {planName(group.plan)} · {cycleCaption(group)}
+                      </button>
+                    </header>
+                    <ul className="wt-focus-items">
+                      {group.items.map((item) => (
+                        <li key={item.goal.goal} className="wt-focus-row">
+                          <GoalStateGlyph
+                            goal={item.goal}
+                            onChange={(state) => {
+                              setState(item.goal, item.plan, state);
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="wt-focus-goal"
+                            onClick={() => {
+                              editor.open({
+                                kind: "goal",
+                                plan: item.plan,
+                                goal: item.goal.goal,
+                              });
+                            }}
+                          >
+                            {goalTitle(item.goal)}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 ))}
-              </ul>
-            </section>
-          ))}
+              </section>
+            );
+          })}
         </div>
       )}
     </section>

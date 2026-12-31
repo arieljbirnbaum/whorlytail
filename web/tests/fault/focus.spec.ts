@@ -49,9 +49,14 @@ test("Focus lanes stay vertical and open goal and cycle editors", async ({
         node instanceof HTMLElement ? node.dataset.lane : undefined,
       ),
     );
-  expect(lanes).toEqual(
-    expect.arrayContaining(["finished", "unfinished", "now", "next", "later"]),
-  );
+  expect(lanes).toEqual(["finished", "unfinished", "now", "next", "later"]);
+  await expect(page.locator(".wt-focus-lane-title")).toHaveText([
+    "Finished",
+    "Unfinished",
+    "Now",
+    "Next",
+    "Later",
+  ]);
   await expect(page.locator('[data-lane="unfinished"]').first()).toBeVisible();
   await page
     .locator(".wt-focus-goal")
@@ -68,7 +73,18 @@ test("Chronograph peek opens from the handle and Escape snaps it shut", async ({
 }) => {
   await openPreview(page, { width: 1440, height: 900 });
   await openFocus(page);
-  await page.getByRole("button", { name: "Open Chronograph" }).click();
+  await expect(page.locator(".wt-new-cycle")).toHaveCount(0);
+  await expect(page.locator(".wt-chronograph-spill")).toHaveCount(0);
+  await expect(page.locator(".wt-chronograph-handle")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Collapse Cycle Log" }),
+  ).toHaveCount(1);
+  await expect(page.locator(".wt-cycle-log-rail-toggle")).toHaveCount(0);
+  const openChronograph = page.getByRole("button", {
+    name: "Open Chronograph",
+  });
+  await openChronograph.focus();
+  await page.keyboard.press("Enter");
   await expect(page.locator(".wt-focus-workspace")).toHaveAttribute(
     "data-peek",
     "true",
@@ -109,37 +125,94 @@ test("Empty Focus shows the quiet card and Calendar beacon", async ({
   await expect(page.getByRole("heading", { name: "Cycle Log" })).toBeVisible();
 });
 
-test("mobile Focus keeps a horizontal Chronograph sliver and Cycle Log drawer", async ({
+test.describe("mobile touch", () => {
+  test.use({ hasTouch: true });
+
+  test("mobile Focus keeps a horizontal Chronograph sliver and Cycle Log drawer", async ({
+    page,
+  }) => {
+    await openPreview(page, { width: 375, height: 812 });
+    await openFocus(page);
+    const calendar = await boxOf(page.locator(".wt-calendar"));
+    expect(calendar.width).toBeLessThan(48);
+    expect(calendar.height).toBeGreaterThan(calendar.width);
+    await expect(page.locator(".wt-new-cycle")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Quick log" })).toHaveCount(
+      0,
+    );
+    await expect(
+      page.getByRole("button", { name: "Open Chronograph" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Open Cycle Log" }).click();
+    await expect(page.locator(".wt-cycle-log-drawer")).toHaveAttribute(
+      "data-open",
+      "true",
+    );
+    await expect(
+      page.getByRole("textbox", { name: "Cycle note" }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".wt-cycle-log-drawer")).toHaveAttribute(
+      "data-open",
+      "false",
+    );
+    await page.getByRole("button", { name: "Open Chronograph" }).click();
+    await expect(page.locator(".wt-focus-workspace")).toHaveAttribute(
+      "data-peek",
+      "true",
+    );
+    await page
+      .getByRole("button", { name: "Close Chronograph" })
+      .first()
+      .click();
+    await expect(page.locator(".wt-focus-workspace")).toHaveAttribute(
+      "data-peek",
+      "false",
+    );
+    await page.getByRole("button", { name: "Open Chronograph" }).tap();
+    await expect(page.locator(".wt-focus-workspace")).toHaveAttribute(
+      "data-peek",
+      "true",
+    );
+    await page.locator(".wt-chronograph-scrim").click({
+      position: { x: 350, y: 400 },
+    });
+    await expect(page.locator(".wt-focus-workspace")).toHaveAttribute(
+      "data-peek",
+      "false",
+    );
+    await page.getByRole("button", { name: "Open Chronograph" }).tap();
+    const headers = page.locator("[data-track-header]");
+    const first = await boxOf(headers.nth(0));
+    const last = await boxOf(headers.nth(4));
+    expect(Math.abs(first.y - last.y)).toBeLessThan(4);
+    expect(SEED.cycles.today.length).toBeGreaterThan(0);
+  });
+});
+
+test("narrow toolbar keeps Calendar and Focus without horizontal overflow", async ({
   page,
 }) => {
-  await openPreview(page, { width: 375, height: 812 });
-  await openFocus(page);
-  const calendar = await boxOf(page.locator(".wt-calendar"));
-  expect(calendar.width).toBeLessThan(120);
-  expect(calendar.height).toBeGreaterThan(calendar.width);
-  await expect(
-    page.getByRole("button", { name: "Open Chronograph" }),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Quick log" })).toBeVisible();
-  await page.getByRole("button", { name: "Quick log" }).click();
-  await expect(page.locator(".wt-cycle-log-drawer")).toHaveAttribute(
-    "data-open",
-    "true",
-  );
-  await expect(page.getByRole("textbox", { name: "Cycle note" })).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(page.locator(".wt-cycle-log-drawer")).toHaveAttribute(
-    "data-open",
-    "false",
-  );
-  await page.getByRole("button", { name: "Open Chronograph" }).click();
-  await expect(page.locator(".wt-focus-workspace")).toHaveAttribute(
-    "data-peek",
-    "true",
-  );
-  const headers = page.locator("[data-track-header]");
-  const first = await boxOf(headers.nth(0));
-  const last = await boxOf(headers.nth(4));
-  expect(Math.abs(first.y - last.y)).toBeLessThan(4);
-  expect(SEED.cycles.today.length).toBeGreaterThan(0);
+  for (const width of [360, 375]) {
+    await openPreview(page, { width, height: 812 });
+    const overflow = await page.evaluate(() => {
+      const root = document.documentElement;
+      return root.scrollWidth - root.clientWidth;
+    });
+    expect(overflow).toBeLessThanOrEqual(0);
+    const calendar = page.getByRole("button", {
+      name: "Calendar",
+      exact: true,
+    });
+    const focus = page.getByRole("button", { name: "Focus", exact: true });
+    await expect(calendar).toBeVisible();
+    await expect(focus).toBeVisible();
+    await expect(calendar.locator(".wt-surface-switch-label")).toBeVisible();
+    await expect(focus.locator(".wt-surface-switch-label")).toBeHidden();
+    await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Redo" })).toBeVisible();
+    await focus.click();
+    await expect(calendar.locator(".wt-surface-switch-label")).toBeHidden();
+    await expect(focus.locator(".wt-surface-switch-label")).toBeVisible();
+  }
 });

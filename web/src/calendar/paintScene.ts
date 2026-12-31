@@ -3,6 +3,7 @@ import type { NowLatch } from "../camera/nowLatch.ts";
 import { DAY_MS } from "../domain/scale.ts";
 import { instantMs } from "../domain/time.ts";
 import type { CycleMembership, CycleRow } from "../domain/types.ts";
+import { CHRONOGRAPH_LEGIBLE_PX } from "../focus/chronographLayout.ts";
 import { cycleWindow } from "../focus/focusLanes.ts";
 import { bandForTrack, contentXToScale } from "../projection/layout.ts";
 import {
@@ -169,6 +170,7 @@ export function paintScene(
     widestPillPx,
     colors,
     model.dimmedTracks,
+    model.surface === "focus",
   );
 
   const nowPoints = isochronePolyline(
@@ -251,6 +253,7 @@ export function paintScene(
       snapshot,
       layout,
       widestPillPx,
+      model.surface === "focus",
     );
     if (
       rect === null ||
@@ -265,6 +268,13 @@ export function paintScene(
     const lod = cardLod(rect.width, rect.height);
     node.style.display = "flex";
     node.dataset.lod = lod;
+    const clipped =
+      rect.left < 0 || rect.left + rect.width > snapshot.viewport.width;
+    node.dataset.legible =
+      model.surface === "focus" &&
+      (rect.width < CHRONOGRAPH_LEGIBLE_PX || clipped)
+        ? "false"
+        : "true";
     node.style.width = `${String(rect.width)}px`;
     node.style.height = `${String(rect.height)}px`;
     node.style.transform = `translate3d(${String(rect.left)}px, ${String(rect.top)}px, 0)`;

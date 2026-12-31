@@ -9,9 +9,10 @@ export const PEEK_SNAP = 0.34;
 export const PEEK_PHASE_SPLIT = 0.5;
 export const PEEK_PHASE1_GROWTH_PX = 72;
 export const PEEK_MAX_VIEWPORT_FRACTION = 0.72;
-export const CHRONOGRAPH_LAYOUT_MOBILE_PX = 72;
+export const CHRONOGRAPH_LAYOUT_MOBILE_PX = 96;
 export const CHRONOGRAPH_LAYOUT_DESKTOP_PX = 420;
-export const CHRONOGRAPH_RESTING_MOBILE_PX = 56;
+export const CHRONOGRAPH_RESTING_MOBILE_PX = 36;
+export const CHRONOGRAPH_LEGIBLE_PX = 140;
 export const CHRONOGRAPH_RESTING_DESKTOP_PX = 420;
 export const CHRONOGRAPH_PEEKED_MOBILE_PX = 320;
 export const CHRONOGRAPH_PEEKED_DESKTOP_PX = 720;
@@ -35,8 +36,11 @@ function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
-export function chronographLayoutWidth(mobile: boolean): number {
-  return mobile ? CHRONOGRAPH_LAYOUT_MOBILE_PX : CHRONOGRAPH_LAYOUT_DESKTOP_PX;
+export function chronographLayoutWidth(mobile: boolean, peek: number): number {
+  if (!mobile) {
+    return CHRONOGRAPH_LAYOUT_DESKTOP_PX;
+  }
+  return peek > 0 ? CHRONOGRAPH_PEEKED_MOBILE_PX : CHRONOGRAPH_LAYOUT_MOBILE_PX;
 }
 
 export function chronographRestingWidth(mobile: boolean): number {
@@ -101,10 +105,11 @@ export function buildChronographLayout(
 ): ChronographGeometry {
   const ordered = [...tracks].sort((left, right) => left.order - right.order);
   const ratio = taperRatioAtPeek(peek);
-  const wMax = mobile
-    ? Math.max(TAPER_MIN_PX + 18, Math.min(96, viewportWidth - 16))
+  const restingRibbon = mobile && peek === 0;
+  const wMax = restingRibbon
+    ? Math.max(22, Math.min(28, viewportWidth - 8))
     : TAPER_MAX_PX;
-  const wMin = mobile ? 28 : TAPER_MIN_PX;
+  const wMin = restingRibbon ? 12 : TAPER_MIN_PX;
   const widths = ordered.map((_, index) =>
     taperedWidth(ordered.length - 1 - index, wMax, wMin, ratio),
   );
@@ -134,7 +139,7 @@ export function buildChronographLayout(
   const overflowPx = Math.max(0, contentMax - viewportWidth);
   const restingX0 =
     overflowPx === 0 ? contentMax / 2 : contentMax - viewportWidth / 2;
-  const peekedX0 = contentMax / 2;
+  const peekedX0 = restingX0;
   const first = ordered[0];
   const spilledScale =
     overflowPx > 8 && first !== undefined ? first.scale : null;
