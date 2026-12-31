@@ -244,6 +244,7 @@ export function CalendarViewport(props: {
       fluidByCycle,
       fluidByTrack,
       ribbon: surface === "focus" && mobile && peek === 0,
+      mobile,
     };
   }, [
     cycles,

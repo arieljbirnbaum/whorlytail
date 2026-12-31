@@ -19,7 +19,7 @@ export const CHRONOGRAPH_RESTING_DESKTOP_PX = 248;
 export const CHRONOGRAPH_PEEKED_MOBILE_PX = 320;
 export const CHRONOGRAPH_PEEKED_DESKTOP_PX = 720;
 const DESKTOP_RESTING_TUBES: readonly number[] = [82, 34, 24, 16, 10];
-const MOBILE_RIBBON_TUBES: readonly number[] = [6, 6, 5, 4, 3];
+const MOBILE_RIBBON_TUBES: readonly number[] = [8, 6, 5, 4];
 
 export type ChronographTrack = {
   readonly id: string;
@@ -56,7 +56,7 @@ function restingTubeWidth(
   mobile: boolean,
 ): number {
   const tubes = mobile ? MOBILE_RIBBON_TUBES : DESKTOP_RESTING_TUBES;
-  return tubes[distanceFromInnermost] ?? (mobile ? 3 : 8);
+  return tubes[distanceFromInnermost] ?? (mobile ? 1 : 8);
 }
 
 export function chronographRestingWidth(mobile: boolean): number {

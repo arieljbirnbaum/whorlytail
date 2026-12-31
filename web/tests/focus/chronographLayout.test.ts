@@ -60,7 +60,25 @@ describe("chronograph taper and peek", () => {
     expect(ribbon.overflowPx).toBe(0);
     expect(
       ribbon.layout.bands.map((band) => band.contentRight - band.contentLeft),
-    ).toEqual([3, 4, 5, 6, 6]);
+    ).toEqual([1, 4, 5, 6, 8]);
+  });
+
+  it("uses the 4 / 5 / 6 / 8 ribbon widths when four tracks fit", () => {
+    const ribbon = buildChronographLayout(
+      [
+        { id: "month", scale: "month", order: 0 },
+        { id: "week", scale: "week", order: 1 },
+        { id: "week-b", scale: "week", order: 2 },
+        { id: "day", scale: "day", order: 3 },
+      ],
+      36,
+      0,
+      true,
+    );
+    expect(ribbon.overflowPx).toBe(0);
+    expect(
+      ribbon.layout.bands.map((band) => band.contentRight - band.contentLeft),
+    ).toEqual([4, 5, 6, 8]);
   });
 
   it("slides overflow in during phase 1 and widens coarse tracks in phase 2", () => {

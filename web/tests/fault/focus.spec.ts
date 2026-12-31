@@ -21,6 +21,26 @@ async function openFocus(page: Page) {
   );
 }
 
+async function chronographFill(page: Page): Promise<readonly number[]> {
+  return page.locator(".wt-calendar-canvas").evaluate((node) => {
+    if (!(node instanceof HTMLCanvasElement)) {
+      return [];
+    }
+    const context = node.getContext("2d");
+    if (context === null || node.clientWidth === 0) {
+      return [];
+    }
+    const ratio = node.width / node.clientWidth;
+    const data = context.getImageData(
+      Math.round(2 * ratio),
+      Math.round((node.clientHeight - 4) * ratio),
+      1,
+      1,
+    ).data;
+    return [data[0] ?? 0, data[1] ?? 0, data[2] ?? 0];
+  });
+}
+
 test("Calendar and Focus morph the live canvas and keep the top bar", async ({
   page,
 }) => {
@@ -124,6 +144,7 @@ test("Chronograph peek opens from the handle and Escape snaps it shut", async ({
     );
   expect(clippedLabels).toEqual([]);
   await expect(page.locator(".wt-now-pill")).toBeHidden();
+  expect(await chronographFill(page)).toEqual([242, 238, 229]);
   await expect(page.locator(".wt-now-line")).toHaveAttribute("points", /\d/);
   const dayCards = page.locator('.wt-cycle-card[data-legible="true"]');
   expect(await dayCards.count()).toBeGreaterThan(0);
@@ -187,6 +208,7 @@ test.describe("mobile touch", () => {
     const calendar = await boxOf(page.locator(".wt-calendar"));
     expect(calendar.width).toBeLessThan(48);
     expect(calendar.height).toBeGreaterThan(calendar.width);
+    expect(await chronographFill(page)).toEqual([240, 236, 227]);
     await expect(page.locator(".wt-new-cycle")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Quick log" })).toHaveCount(
       0,
@@ -213,7 +235,7 @@ test.describe("mobile touch", () => {
         }),
       );
     expect([...tubeXs].sort((left, right) => left - right)).toEqual([
-      3, 4, 5, 6, 6,
+      1, 4, 5, 6, 8,
     ]);
     const handle = await boxOf(
       page.getByRole("button", { name: "Open Chronograph" }),

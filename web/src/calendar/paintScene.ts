@@ -36,6 +36,7 @@ export type SceneModel = {
   readonly fluidByCycle: ReadonlyMap<string, string>;
   readonly fluidByTrack: ReadonlyMap<string, string>;
   readonly ribbon: boolean;
+  readonly mobile: boolean;
 };
 
 export type CrosshairNodes = {
@@ -178,7 +179,7 @@ export function paintScene(
     model.dimmedTracks,
     model.surface === "focus",
     trackFills,
-    snapshot.viewport.width < 768 ? "#F0ECE3" : "#F2EEE5",
+    model.mobile ? "#F0ECE3" : "#F2EEE5",
     model.ribbon,
   );
 
