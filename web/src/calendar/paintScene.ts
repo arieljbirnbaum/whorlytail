@@ -1,6 +1,7 @@
 import type { CameraController } from "../camera/CameraController.ts";
 import type { NowLatch } from "../camera/nowLatch.ts";
 import { DAY_MS } from "../domain/scale.ts";
+import { instantMs } from "../domain/time.ts";
 import type { CycleMembership, CycleRow } from "../domain/types.ts";
 import { bandForTrack, contentXToScale } from "../projection/layout.ts";
 import {
@@ -21,11 +22,16 @@ import {
 import { cycleScreenRect, paintCalendar } from "./paintCalendar.ts";
 import { formatNow, formatViewed } from "./ticks.ts";
 
+export type CycleChrono = "active" | "past" | "future" | "unfinished";
+
 export type SceneModel = {
   readonly cycles: readonly CycleRow[];
   readonly layout: ScaleLayout;
   readonly membershipsByCycle: ReadonlyMap<string, CycleMembership>;
   readonly dimmedTracks: ReadonlySet<string>;
+  readonly surface: "calendar" | "focus";
+  readonly unfinishedCycles: ReadonlySet<string>;
+  readonly fluidByCycle: ReadonlyMap<string, string>;
 };
 
 export type CrosshairNodes = {
@@ -261,5 +267,31 @@ export function paintScene(
     node.style.width = `${String(rect.width)}px`;
     node.style.height = `${String(rect.height)}px`;
     node.style.transform = `translate3d(${String(rect.left)}px, ${String(rect.top)}px, 0)`;
+    if (model.surface === "focus") {
+      const startMs = instantMs(cycle.interval.startTime);
+      const endMs = instantMs(cycle.interval.endTime);
+      const span = Math.max(1, endMs - startMs);
+      const elapsed = Math.min(
+        1,
+        Math.max(0, (snapshot.nowMs - startMs) / span),
+      );
+      const chrono: CycleChrono = model.unfinishedCycles.has(cycle.cycle)
+        ? "unfinished"
+        : endMs <= snapshot.nowMs
+          ? "past"
+          : startMs > snapshot.nowMs
+            ? "future"
+            : "active";
+      node.dataset.chrono = chrono;
+      node.style.setProperty("--wt-elapsed", `${String(elapsed * 100)}%`);
+      const fluid = model.fluidByCycle.get(cycle.cycle);
+      if (fluid !== undefined) {
+        node.style.setProperty("--wt-fluid", fluid);
+      }
+    } else {
+      delete node.dataset.chrono;
+      node.style.removeProperty("--wt-elapsed");
+      node.style.removeProperty("--wt-fluid");
+    }
   }
 }

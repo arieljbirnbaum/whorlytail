@@ -3,6 +3,7 @@ import { DAY_MS, MONTH_MS, QUARTER_MS, WEEK_MS } from "../domain/scale.ts";
 import { fixedDateTime } from "../domain/time.ts";
 import type {
   CycleInterval,
+  CycleReview,
   PlanListing,
   PlanSnapshot,
 } from "../domain/types.ts";
@@ -41,6 +42,7 @@ export const SEED = {
     tomorrow: `${STUDIO}/cycle/${numbered(103)}`,
     lastWeek: `${STUDIO}/cycle/${numbered(104)}`,
     thisWeek: `${STUDIO}/cycle/${numbered(105)}`,
+    laterWeek: `${STUDIO}/cycle/${numbered(106)}`,
     gardenWeek: `${GARDEN}/cycle/${numbered(201)}`,
     gardenMonth: `${GARDEN}/cycle/${numbered(202)}`,
     atlasPast: `${ATLAS}/cycle/${numbered(301)}`,
@@ -85,7 +87,7 @@ function seededPlan(
   createdAtMs: number,
   contents: Pick<
     PlanSnapshot,
-    "goals" | "blocks" | "parents" | "tracks" | "schedule"
+    "goals" | "blocks" | "parents" | "tracks" | "schedule" | "cycleReviews"
   >,
 ): SeededPlan {
   return {
@@ -100,11 +102,18 @@ function seededPlan(
     tables: tablesFromSnapshot({
       ...contents,
       dues: [],
-      cycleReviews: [],
       goalOutcomes: [],
       trackScales: [],
     }),
   };
+}
+
+function review(
+  cycle: string,
+  remarks: CycleReview["remarks"],
+  finished: boolean,
+): CycleReview {
+  return { cycle, outcome: "", remarks, finished };
 }
 
 export function seededPlans(nowMs: number): readonly SeededPlan[] {
@@ -196,6 +205,10 @@ export function seededPlans(nowMs: number): readonly SeededPlan[] {
               cycle: cycles.thisWeek,
               interval: interval(nowMs, nowMs + WEEK_MS),
             },
+            {
+              cycle: cycles.laterWeek,
+              interval: interval(nowMs + 2 * WEEK_MS, nowMs + 3 * WEEK_MS),
+            },
           ],
         },
         {
@@ -218,6 +231,30 @@ export function seededPlans(nowMs: number): readonly SeededPlan[] {
         { goal: goals.focus, cycle: cycles.today },
         { goal: goals.review, cycle: cycles.tomorrow },
         { goal: goals.calendar, cycle: cycles.thisWeek },
+        { goal: goals.draft, cycle: cycles.laterWeek },
+      ],
+      cycleReviews: [
+        review(
+          cycles.thisWeek,
+          [
+            {
+              atMs: nowMs - 3_600_000,
+              text: "Calendar preview is ready for the afternoon review.",
+            },
+          ],
+          false,
+        ),
+        review(
+          cycles.today,
+          [
+            {
+              atMs: nowMs - 1_800_000,
+              text: "Studio focus block started after ship notes landed.",
+            },
+          ],
+          false,
+        ),
+        review(cycles.yesterday, [], true),
       ],
     }),
     seededPlan(GARDEN, "Garden", nowMs - 60 * DAY_MS, {
@@ -290,6 +327,18 @@ export function seededPlans(nowMs: number): readonly SeededPlan[] {
         },
       ],
       schedule: [{ goal: goals.tend, cycle: cycles.gardenWeek }],
+      cycleReviews: [
+        review(
+          cycles.gardenWeek,
+          [
+            {
+              atMs: nowMs - 7_200_000,
+              text: "Beds watered; seedlings look even across the south row.",
+            },
+          ],
+          false,
+        ),
+      ],
     }),
     seededPlan(ATLAS, "Atlas", nowMs - 40 * DAY_MS, {
       goals: [
@@ -332,7 +381,11 @@ export function seededPlans(nowMs: number): readonly SeededPlan[] {
           ],
         },
       ],
-      schedule: [{ goal: goals.quarter, cycle: cycles.atlasNow }],
+      schedule: [
+        { goal: goals.quarter, cycle: cycles.atlasNow },
+        { goal: goals.survey, cycle: cycles.atlasPast },
+      ],
+      cycleReviews: [],
     }),
   ];
 }

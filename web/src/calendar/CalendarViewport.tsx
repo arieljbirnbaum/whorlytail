@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { CameraController } from "../camera/CameraController.ts";
 import type { NowLatch } from "../camera/nowLatch.ts";
@@ -20,11 +21,21 @@ import type {
 } from "../domain/types.ts";
 import { planChange } from "../domain/undo.ts";
 import { editingZone } from "../domain/wallClock.ts";
+import {
+  buildChronographLayout,
+  chronographX0,
+} from "../focus/chronographLayout.ts";
+import {
+  type FocusCycleInput,
+  unfinishedCycleIds,
+} from "../focus/focusLanes.ts";
+import { useSurface } from "../focus/surface.tsx";
 import { Icon, iconHref } from "../Icon.tsx";
 import { useWorkspaceEditor } from "../modals/WorkspaceEditor.tsx";
 import { subscribeToTheme } from "../preferences/theme.ts";
 import { usePlanPreferences } from "../preferences/ViewPreferences.tsx";
 import { buildScaleLayout } from "../projection/layout.ts";
+import type { Camera } from "../projection/types.ts";
 import { tablesOf } from "../replica/optimistic.ts";
 import { cycleMembershipSelectors } from "../store/cycleMembershipsSlice.ts";
 import { cycleSelectors } from "../store/cyclesSlice.ts";
@@ -50,6 +61,15 @@ import {
 
 const LIVE_CLOCK_MS = 1_000;
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)");
+const MOBILE_FOCUS = window.matchMedia("(max-width: 767px)");
+
+function subscribeMobileFocus(onChange: () => void): () => void {
+  MOBILE_FOCUS.addEventListener("change", onChange);
+  return () => {
+    MOBILE_FOCUS.removeEventListener("change", onChange);
+  };
+}
+
 const LATCH_STATUS_ID = "wt-latch-status";
 const TAP_SLOP_PX = 6;
 
@@ -107,6 +127,7 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
   const viewedLabelRef = useRef<HTMLSpanElement | null>(null);
   const headerRef = useRef<HTMLDivElement | null>(null);
   const cameraRef = useRef<CameraController | null>(null);
+  const calendarViewRef = useRef<Camera | null>(null);
   const [latch, setLatch] = useState<NowLatch["kind"]>("open");
   const initialNowRef = useRef(props.initialNowMs);
   const paintRef = useRef<(() => void) | null>(null);
@@ -123,6 +144,12 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
   );
   const { visibilityOf, allPlansHidden } = usePlanPreferences();
   const editor = useWorkspaceEditor();
+  const { surface, peek } = useSurface();
+  const surfaceRef = useRef(surface);
+  const mobileFocus = useSyncExternalStore(
+    subscribeMobileFocus,
+    () => MOBILE_FOCUS.matches,
+  );
   const tapHandlerRef = useRef<(target: HTMLElement) => void>(() => undefined);
   const tracks = useMemo(
     () => allTracks.filter((track) => visibilityOf(track.plan) !== "hide"),
@@ -148,16 +175,29 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
     scheduleSelectors.selectAll(state.schedule),
   );
 
+  const layoutTracks = useMemo(
+    () =>
+      tracks.map((track) => ({
+        id: track.track,
+        scale: track.scale,
+        order: track.order,
+      })),
+    [tracks],
+  );
+  const chronograph = useMemo(
+    () =>
+      buildChronographLayout(
+        layoutTracks,
+        mobileFocus ? 72 : 420,
+        peek,
+        mobileFocus,
+      ),
+    [layoutTracks, mobileFocus, peek],
+  );
   const layout = useMemo(
     () =>
-      buildScaleLayout(
-        tracks.map((track) => ({
-          id: track.track,
-          scale: track.scale,
-          order: track.order,
-        })),
-      ),
-    [tracks],
+      surface === "focus" ? chronograph.layout : buildScaleLayout(layoutTracks),
+    [surface, chronograph, layoutTracks],
   );
 
   const plansById = useMemo(
@@ -186,16 +226,70 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
 
   const model = useMemo<SceneModel>(() => {
     const visibleTracks = new Set(tracks.map((track) => track.track));
+    const visibleCycles = cycles.filter((cycle) => {
+      const membership = membershipsByCycle.get(cycle.cycle);
+      return membership !== undefined && visibleTracks.has(membership.track);
+    });
+    const goalsById = new Map(goals.map((goal) => [goal.goal, goal]));
+    const inputs: FocusCycleInput[] = visibleCycles.flatMap((cycle) => {
+      const membership = membershipsByCycle.get(cycle.cycle);
+      const track =
+        membership === undefined ? undefined : tracksById.get(membership.track);
+      if (track === undefined) {
+        return [];
+      }
+      return [
+        {
+          cycle,
+          plan: track.plan,
+          track: track.track,
+          review: (() => {
+            const tables = editor.contents.tables[track.plan];
+            return tables === undefined
+              ? undefined
+              : tables.cycleReviews[cycle.cycle];
+          })(),
+        },
+      ];
+    });
+    const fluidByCycle = new Map<string, string>();
+    for (const cycle of visibleCycles) {
+      const membership = membershipsByCycle.get(cycle.cycle);
+      const track =
+        membership === undefined ? undefined : tracksById.get(membership.track);
+      const accent =
+        track === undefined
+          ? "slate"
+          : (accentsByPlan.get(track.plan) ?? "slate");
+      fluidByCycle.set(cycle.cycle, planAccentSolidVar(accent));
+    }
     return {
-      cycles: cycles.filter((cycle) => {
-        const membership = membershipsByCycle.get(cycle.cycle);
-        return membership !== undefined && visibleTracks.has(membership.track);
-      }),
+      cycles: visibleCycles,
       layout,
       membershipsByCycle,
       dimmedTracks,
+      surface,
+      unfinishedCycles: unfinishedCycleIds(
+        inputs,
+        goalsById,
+        schedule,
+        Date.now(),
+      ),
+      fluidByCycle,
     };
-  }, [cycles, layout, membershipsByCycle, tracks, dimmedTracks]);
+  }, [
+    cycles,
+    layout,
+    membershipsByCycle,
+    tracks,
+    dimmedTracks,
+    surface,
+    goals,
+    tracksById,
+    editor.contents,
+    schedule,
+    accentsByPlan,
+  ]);
   const modelRef = useRef(model);
 
   useEffect(() => {
@@ -434,6 +528,27 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
   }, [layout]);
 
   useLayoutEffect(() => {
+    const camera = cameraRef.current;
+    if (camera === null) {
+      return;
+    }
+    const previous = surfaceRef.current;
+    surfaceRef.current = surface;
+    if (surface === "focus") {
+      if (previous !== "focus") {
+        calendarViewRef.current = camera.rememberView();
+      }
+      camera.placeChronograph(chronographX0(chronograph, peek));
+      return;
+    }
+    const saved = calendarViewRef.current;
+    if (previous === "focus" && saved !== null) {
+      camera.restoreView(saved);
+      calendarViewRef.current = null;
+    }
+  }, [surface, peek, chronograph]);
+
+  useLayoutEffect(() => {
     modelRef.current = model;
     const overlay = overlayRef.current;
     const headers = headerRef.current;
@@ -547,6 +662,7 @@ export function CalendarViewport(props: { readonly initialNowMs: number }) {
       className="wt-calendar"
       ref={hostRef}
       data-empty={layout.bands.length === 0}
+      data-surface={surface}
     >
       <canvas className="wt-calendar-canvas" ref={canvasRef} />
       <div className="wt-cycle-overlay" ref={overlayRef}>

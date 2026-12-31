@@ -108,6 +108,20 @@ export class CameraController {
   }
 
   /** Keeps a surviving track in place when the visible tracks change. */
+  rememberView(): Camera {
+    return this.camera;
+  }
+
+  restoreView(camera: Camera): void {
+    this.camera = camera;
+    this.emit();
+  }
+
+  placeChronograph(x0: number): void {
+    this.camera = { ...this.camera, zs: 1, x0 };
+    this.emit();
+  }
+
   setLayout(layout: ScaleLayout): void {
     if (this.layout === layout) {
       return;

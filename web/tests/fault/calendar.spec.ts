@@ -105,7 +105,9 @@ test("tracks run coarse to fine with equal cards and a mobile peek", async ({
   const widths = await page
     .locator("[data-cycle-card]")
     .evaluateAll((cards) =>
-      cards.map((card) => Math.round(card.getBoundingClientRect().width)),
+      cards
+        .map((card) => Math.round(card.getBoundingClientRect().width))
+        .filter((width) => width > 0),
     );
   expect(new Set(widths)).toEqual(new Set([252 - 44 - 12]));
 

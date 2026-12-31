@@ -199,7 +199,7 @@ describe("the outbox", () => {
     expect(
       accountOf(world).plans[STUDIO]?.tables.cycleReviews[SEED.cycles.today]
         ?.remarks,
-    ).toHaveLength(1);
+    ).toHaveLength(2);
   });
 
   test("a new plan and an edit inside it are sent in turn", async () => {

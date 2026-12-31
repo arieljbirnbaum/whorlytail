@@ -7,8 +7,11 @@ import {
   useState,
 } from "react";
 import { z } from "zod";
+import { useSurface } from "../focus/surface.tsx";
+import { goalSelectors } from "../store/goalsSlice.ts";
 import { useAppSelector } from "../store/hooks.ts";
 import { planSelectors } from "../store/plansSlice.ts";
+import { scheduleSelectors } from "../store/scheduleSlice.ts";
 import {
   createPreferenceStore,
   type PreferenceUpdate,
@@ -38,9 +41,14 @@ const DEFAULT_TRAY: TrayLayout = { width: 380, collapsed: false };
 const beaconSchema = z.strictObject({
   plans: z.boolean(),
   addGoal: z.boolean(),
+  calendar: z.boolean(),
 });
 type Beacons = z.infer<typeof beaconSchema>;
-const NO_BEACONS_SEEN: Beacons = { plans: false, addGoal: false };
+const NO_BEACONS_SEEN: Beacons = {
+  plans: false,
+  addGoal: false,
+  calendar: false,
+};
 
 export type BeaconTarget = keyof Beacons;
 
@@ -114,7 +122,16 @@ export function ViewPreferencesProvider(props: {
 
   const plans = useAppSelector((state) => planSelectors.selectAll(state.plans));
   const goalCount = useAppSelector((state) => state.goals.ids.length);
+  const scheduledCount = useAppSelector((state) => {
+    const goals = new Set(
+      goalSelectors.selectAll(state.goals).map((goal) => goal.goal),
+    );
+    return scheduleSelectors
+      .selectAll(state.schedule)
+      .filter((placement) => goals.has(placement.goal)).length;
+  });
   const isKnown = useAppSelector((state) => state.sync.isWorkspaceKnown);
+  const { surface } = useSurface();
   const visibility = usePreference(stores.visibility);
   const tray = usePreference(stores.tray);
   const seen = usePreference(stores.beacons);
@@ -143,7 +160,14 @@ export function ViewPreferencesProvider(props: {
     plans.every((plan) => visibilityOf(plan.plan) === "hide");
 
   let beacon: BeaconTarget | null = null;
-  if (allPlansHidden) {
+  if (
+    surface === "focus" &&
+    isKnown &&
+    scheduledCount === 0 &&
+    !seen.calendar
+  ) {
+    beacon = "calendar";
+  } else if (allPlansHidden) {
     beacon = seen.plans ? null : "plans";
   } else if (isKnown && goalCount === 0 && plans.length > 0 && !seen.addGoal) {
     beacon = "addGoal";

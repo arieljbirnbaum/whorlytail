@@ -16,6 +16,7 @@ import {
   planSections,
   withoutAncestors,
 } from "../domain/goalTree.ts";
+import { useSurface } from "../focus/surface.tsx";
 import { Icon } from "../Icon.tsx";
 import { useWorkspaceEditor } from "../modals/WorkspaceEditor.tsx";
 import {
@@ -45,6 +46,8 @@ export function BacklogWorkspace(props: { readonly children: ReactNode }) {
     subscribeToDesktop,
     () => DESKTOP.matches,
   );
+  const { surface } = useSurface();
+  const trayAllowed = surface === "calendar";
   const { visibilityOf, allPlansHidden } = usePlanPreferences();
   const { tray, setTray } = useTrayPreferences();
   const { beacon, dismissBeacon } = useBeaconPreferences();
@@ -97,7 +100,7 @@ export function BacklogWorkspace(props: { readonly children: ReactNode }) {
     [graph.goalPlans, visibilityOf],
   );
 
-  const isOpen = desktop ? !tray.collapsed : drawerOpen;
+  const isOpen = trayAllowed && (desktop ? !tray.collapsed : drawerOpen);
 
   if (desktop && drawerOpen) {
     setDrawerOpen(false);
@@ -242,6 +245,18 @@ export function BacklogWorkspace(props: { readonly children: ReactNode }) {
       </div>
     </>
   );
+
+  if (!trayAllowed) {
+    return (
+      <div
+        className="wt-workspace"
+        data-desktop={desktop}
+        data-resizing={false}
+      >
+        <div className="wt-workspace-calendar">{props.children}</div>
+      </div>
+    );
+  }
 
   return (
     <div

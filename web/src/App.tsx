@@ -7,10 +7,19 @@ import {
 import { BacklogWorkspace } from "./backlog/BacklogWorkspace.tsx";
 import { PlansMenu } from "./backlog/PlansMenu.tsx";
 import { CalendarViewport } from "./calendar/CalendarViewport.tsx";
+import {
+  FocusWorkspace,
+  useFocusEmpty,
+  useLiveNow,
+} from "./focus/FocusWorkspace.tsx";
+import { SurfaceProvider, useSurface } from "./focus/surface.tsx";
 import { Icon } from "./Icon.tsx";
 import { HistoryButtons, ModalHost, UndoToast } from "./modals/ModalHost.tsx";
 import { WorkspaceEditorProvider } from "./modals/WorkspaceEditor.tsx";
-import { ViewPreferencesProvider } from "./preferences/ViewPreferences.tsx";
+import {
+  useBeaconPreferences,
+  ViewPreferencesProvider,
+} from "./preferences/ViewPreferences.tsx";
 import type {
   AccountService,
   EmailVerification,
@@ -48,7 +57,11 @@ function Workspace(props: { readonly initialNowMs: number }) {
   );
   const isLoading = useAppSelector((state) => state.sync.isActive);
   if (hasTracks) {
-    return <CalendarViewport initialNowMs={props.initialNowMs} />;
+    return (
+      <FocusWorkspace>
+        <CalendarViewport initialNowMs={props.initialNowMs} />
+      </FocusWorkspace>
+    );
   }
   return isSynced ? (
     <p className="wt-empty-workspace">No tracks yet</p>
@@ -112,14 +125,16 @@ type AppProps = {
 
 export function App(props: AppProps) {
   return (
-    <ViewPreferencesProvider
-      deployment={props.deployment}
-      username={props.username}
-    >
-      <WorkspaceEditorProvider repository={props.repository}>
-        <AppContent {...props} />
-      </WorkspaceEditorProvider>
-    </ViewPreferencesProvider>
+    <SurfaceProvider>
+      <ViewPreferencesProvider
+        deployment={props.deployment}
+        username={props.username}
+      >
+        <WorkspaceEditorProvider repository={props.repository}>
+          <AppContent {...props} />
+        </WorkspaceEditorProvider>
+      </ViewPreferencesProvider>
+    </SurfaceProvider>
   );
 }
 
@@ -156,6 +171,12 @@ function AppContent(props: AppProps) {
   const signOut = useSignOut(accounts.signOut);
   const chrome = short ? (expanded ? "expanded" : "collapsed") : "full";
   const indicator = useSyncIndicator();
+  const { surface, setSurface } = useSurface();
+  const { beacon, dismissBeacon } = useBeaconPreferences();
+  const nowMs = useLiveNow(surface === "focus");
+  const focusEmpty = useFocusEmpty(nowMs);
+  const calendarBeacon =
+    surface === "focus" && focusEmpty && beacon === "calendar";
   const toggleStatus =
     indicator === null
       ? ""
@@ -194,6 +215,33 @@ function AppContent(props: AppProps) {
         >
           <AccountMenu hasMark={!short} onSignOut={signOut.request} />
           <PlansMenu />
+          <fieldset className="wt-surface-switch">
+            <legend className="wt-visually-hidden">Surface</legend>
+            <button
+              type="button"
+              data-surface="calendar"
+              aria-pressed={surface === "calendar"}
+              className={calendarBeacon ? "wt-beacon" : undefined}
+              onClick={() => {
+                if (calendarBeacon) {
+                  dismissBeacon("calendar");
+                }
+                setSurface("calendar");
+              }}
+            >
+              Calendar
+            </button>
+            <button
+              type="button"
+              data-surface="focus"
+              aria-pressed={surface === "focus"}
+              onClick={() => {
+                setSurface("focus");
+              }}
+            >
+              Focus
+            </button>
+          </fieldset>
           <SyncPill
             indicator={indicator}
             conflictCardId={CONFLICT_CARD_ID}

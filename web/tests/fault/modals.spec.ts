@@ -175,7 +175,7 @@ test("dependencies, schedule and due date change from the goal", async ({
 
   await button(page, "Cycle").click();
   const options = popover(page, "Cycle");
-  await expect(options.getByRole("button")).toHaveCount(5);
+  await expect(options.getByRole("button")).toHaveCount(6);
   await options.getByRole("button").nth(1).click();
   await expect(card(page, cycles.thisWeek)).toContainText(
     "Publish release notes",
@@ -359,7 +359,7 @@ test("a new cycle is created on its track", async ({ page }) => {
   ).toBeVisible();
   await expect(button(page, "Track")).toContainText("Garden · Week");
   await closeModal(page);
-  await expect(page.locator("[data-cycle-card]")).toHaveCount(10);
+  await expect(page.locator("[data-cycle-card]")).toHaveCount(11);
 });
 
 test("single deletes are instant and undoable", async ({ page }) => {
