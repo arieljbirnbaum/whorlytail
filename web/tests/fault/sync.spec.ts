@@ -134,19 +134,36 @@ test("reduced motion pulses the sync icon instead of turning it", async ({
   );
 });
 
-test("the pill sits at the right end of the top bar", async ({ page }) => {
+test("the pill sits at the right end of the top bar before undo", async ({
+  page,
+}) => {
   await openPreview(page);
   await button(page, "Offline").click();
   await expect(pill(page)).toBeVisible();
-  const gap = await pill(page).evaluate((element) => {
+  const gaps = await pill(page).evaluate((element) => {
     const bar = element.closest(".wt-topbar");
-    return bar === null
-      ? Number.NaN
-      : bar.getBoundingClientRect().right -
-          Number.parseFloat(getComputedStyle(bar).paddingRight) -
-          element.getBoundingClientRect().right;
+    const history = bar?.querySelector(".wt-history");
+    const content = element.parentElement;
+    if (
+      bar === null ||
+      history === null ||
+      history === undefined ||
+      content === null
+    ) {
+      return [Number.NaN];
+    }
+    return [
+      bar.getBoundingClientRect().right -
+        Number.parseFloat(getComputedStyle(bar).paddingRight) -
+        history.getBoundingClientRect().right,
+      history.getBoundingClientRect().left -
+        Number.parseFloat(getComputedStyle(content).columnGap) -
+        element.getBoundingClientRect().right,
+    ];
   });
-  expect(Math.abs(gap)).toBeLessThan(1);
+  for (const gap of gaps) {
+    expect(Math.abs(gap)).toBeLessThan(1);
+  }
 });
 
 test("the conflict pill closes and reopens the card", async ({ page }) => {

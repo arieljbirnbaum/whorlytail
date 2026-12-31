@@ -47,6 +47,7 @@ import Whorlytail.Wire.Plan
   ( WireCycleRemark,
     WireInterval,
     WirePlacement (..),
+    WireTrackScale,
     wireCycleRemarkCodec,
     wireIntervalCodec,
   )
@@ -64,6 +65,8 @@ data WireBacklogCommand
   | WireAddTrack Text Int
   | WireRemoveTrack Text
   | WireMoveTrack Text Int
+  | WireSetTrackScale Text WireTrackScale
+  | WireUnsetTrackScale Text
   | WireAddCycle Text Text WireInterval
   | WireRemoveCycle Text
   | WireSetCycleInterval Text WireInterval
@@ -94,6 +97,8 @@ commandKeys = \case
   "addTrack" -> Just ["command", "track", "index"]
   "removeTrack" -> Just ["command", "track"]
   "moveTrack" -> Just ["command", "track", "index"]
+  "setTrackScale" -> Just ["command", "track", "scale"]
+  "unsetTrackScale" -> Just ["command", "track"]
   "addCycle" -> Just ["command", "track", "cycle", "interval"]
   "removeCycle" -> Just ["command", "cycle"]
   "setCycleInterval" -> Just ["command", "cycle", "interval"]
@@ -164,6 +169,10 @@ backlogCommandUnion = CommandUnion {commandEncoder = enc, commandDecoders = dec}
         <$> trackField .= fst
         <*> indexField .= snd
     moveTrackFields = addTrackFields
+    setTrackScaleFields =
+      (,)
+        <$> trackField .= fst
+        <*> requiredField "scale" "Track scale" .= snd
     addCycleFields =
       (,,)
         <$> trackField .= (\(trackId, _, _) -> trackId)
@@ -206,6 +215,8 @@ backlogCommandUnion = CommandUnion {commandEncoder = enc, commandDecoders = dec}
       WireAddTrack trackId index -> ("addTrack", mapToEncoder (trackId, index) addTrackFields)
       WireRemoveTrack trackId -> ("removeTrack", mapToEncoder trackId trackField)
       WireMoveTrack trackId index -> ("moveTrack", mapToEncoder (trackId, index) moveTrackFields)
+      WireSetTrackScale trackId scale -> ("setTrackScale", mapToEncoder (trackId, scale) setTrackScaleFields)
+      WireUnsetTrackScale trackId -> ("unsetTrackScale", mapToEncoder trackId trackField)
       WireAddCycle trackId cycleId bounds ->
         ("addCycle", mapToEncoder (trackId, cycleId, bounds) addCycleFields)
       WireRemoveCycle cycleId -> ("removeCycle", mapToEncoder cycleId cycleField)
@@ -243,6 +254,8 @@ backlogCommandUnion = CommandUnion {commandEncoder = enc, commandDecoders = dec}
           ("addTrack", ("addTrack", mapToDecoder (uncurry WireAddTrack) addTrackFields)),
           ("removeTrack", ("removeTrack", mapToDecoder WireRemoveTrack trackField)),
           ("moveTrack", ("moveTrack", mapToDecoder (uncurry WireMoveTrack) moveTrackFields)),
+          ("setTrackScale", ("setTrackScale", mapToDecoder (uncurry WireSetTrackScale) setTrackScaleFields)),
+          ("unsetTrackScale", ("unsetTrackScale", mapToDecoder WireUnsetTrackScale trackField)),
           ("addCycle", ("addCycle", mapToDecoder (\(t, c, i) -> WireAddCycle t c i) addCycleFields)),
           ("removeCycle", ("removeCycle", mapToDecoder WireRemoveCycle cycleField)),
           ( "setCycleInterval",
@@ -309,6 +322,8 @@ parseCommand source extra = withObject "BacklogCommand" $ \o -> do
         "addTrack" -> WireAddTrack <$> o .: "track" <*> o .: "index"
         "removeTrack" -> WireRemoveTrack <$> o .: "track"
         "moveTrack" -> WireMoveTrack <$> o .: "track" <*> o .: "index"
+        "setTrackScale" -> WireSetTrackScale <$> o .: "track" <*> o .: "scale"
+        "unsetTrackScale" -> WireUnsetTrackScale <$> o .: "track"
         "addCycle" ->
           WireAddCycle
             <$> o .: "track"

@@ -43,6 +43,9 @@ import Whorlytail.Plan
     finishCycle,
     moveCycle,
     moveTrack,
+    TrackScale,
+    setTrackScale,
+    unsetTrackScale,
     removeCycleRemark,
     removeCycle,
     removeTrack,
@@ -71,6 +74,7 @@ import Whorlytail.Wire.Plan
   ( WireCycleRemark (..),
     WireInterval (..),
     WirePlacement (..),
+    WireTrackScale (..),
   )
 import Whorlytail.Wire.Time
   ( WireDateTime,
@@ -102,6 +106,8 @@ data BacklogCommand r where
   AddTrack :: TrackId -> Int -> BacklogCommand (Either PlanCommandRefusal ())
   RemoveTrack :: TrackId -> BacklogCommand (Either PlanCommandRefusal ())
   MoveTrack :: TrackId -> Int -> BacklogCommand (Either PlanCommandRefusal ())
+  SetTrackScale :: TrackId -> TrackScale -> BacklogCommand (Either PlanCommandRefusal ())
+  UnsetTrackScale :: TrackId -> BacklogCommand ()
   AddCycle :: TrackId -> CycleId -> WireInterval -> BacklogCommand (Either PlanCommandRefusal ())
   RemoveCycle :: CycleId -> BacklogCommand ()
   SetCycleInterval :: CycleId -> WireInterval -> BacklogCommand (Either PlanCommandRefusal ())
@@ -147,6 +153,9 @@ applyBacklogCommand command = case command of
     refusedPlan (\plan -> mapLeft RefusedTrackNotEmpty (removeTrack trackId plan))
   MoveTrack trackId index ->
     refusedPlan (\plan -> mapMoveTrackError (moveTrack trackId index plan))
+  SetTrackScale trackId scale ->
+    refusedPlan (\plan -> mapLeft RefusedTrackNotFound (setTrackScale trackId scale plan))
+  UnsetTrackScale trackId -> total (unsetTrackScale trackId)
   AddCycle trackId cycleId wireInterval ->
     refusedPlan (addCycleResolved trackId cycleId wireInterval)
   RemoveCycle cycleId -> total (removeCycle cycleId)
@@ -295,6 +304,10 @@ foldBulk index pending plan (SomeBacklogCommand command : rest) =
       applyPlanStep index pending plan rest (RemoveTrack trackId)
     MoveTrack trackId trackIndex ->
       applyPlanStep index pending plan rest (MoveTrack trackId trackIndex)
+    SetTrackScale trackId scale ->
+      applyPlanStep index pending plan rest (SetTrackScale trackId scale)
+    UnsetTrackScale trackId ->
+      applyTotalStep index pending plan rest (UnsetTrackScale trackId)
     AddCycle trackId cycleId interval ->
       applyPlanStep index pending plan rest (AddCycle trackId cycleId interval)
     RemoveCycle cycleId ->
@@ -389,6 +402,8 @@ toWire ids = \case
   AddTrack trackId index -> WireAddTrack (renderTrackId ids trackId) index
   RemoveTrack trackId -> WireRemoveTrack (renderTrackId ids trackId)
   MoveTrack trackId index -> WireMoveTrack (renderTrackId ids trackId) index
+  SetTrackScale trackId scale -> WireSetTrackScale (renderTrackId ids trackId) (WireTrackScale scale)
+  UnsetTrackScale trackId -> WireUnsetTrackScale (renderTrackId ids trackId)
   AddCycle trackId cycleId interval ->
     WireAddCycle (renderTrackId ids trackId) (renderCycleId ids cycleId) interval
   RemoveCycle cycleId -> WireRemoveCycle (renderCycleId ids cycleId)
@@ -481,6 +496,10 @@ fromWire ids position = \case
     SomeBacklogCommand . RemoveTrack <$> resolveTrack ids track
   WireMoveTrack track index ->
     SomeBacklogCommand <$> (MoveTrack <$> resolveTrack ids track <*> pure index)
+  WireSetTrackScale track (WireTrackScale scale) ->
+    SomeBacklogCommand <$> (SetTrackScale <$> resolveTrack ids track <*> pure scale)
+  WireUnsetTrackScale track ->
+    SomeBacklogCommand . UnsetTrackScale <$> resolveTrack ids track
   WireAddCycle track cycleText interval ->
     SomeBacklogCommand
       <$> ( AddCycle

@@ -11,6 +11,9 @@ module Whorlytail.Api.RejectionName
     renamePlanRejectionName,
     setPlanTimeZoneRejectionName,
     clearPlanTimeZoneRejectionName,
+    setPlanAccentRejectionName,
+    clearPlanAccentRejectionName,
+    deletePlanRejectionName,
   )
 where
 
@@ -63,6 +66,15 @@ setPlanTimeZoneRejectionName rejection = case rejection of
 
 clearPlanTimeZoneRejectionName :: ClearPlanTimeZoneRejection -> WireRejectionName
 clearPlanTimeZoneRejectionName ClearPlanTimeZoneUnknownPlan = WireUnknownPlan
+
+setPlanAccentRejectionName :: SetPlanAccentRejection -> WireRejectionName
+setPlanAccentRejectionName PlanAccentUnknownPlan = WireUnknownPlan
+
+clearPlanAccentRejectionName :: ClearPlanAccentRejection -> WireRejectionName
+clearPlanAccentRejectionName ClearPlanAccentUnknownPlan = WireUnknownPlan
+
+deletePlanRejectionName :: DeletePlanRejection -> WireRejectionName
+deletePlanRejectionName DeletePlanUnknownPlan = WireUnknownPlan
 
 passwordRejectionName :: PasswordRejection -> WireRejectionName
 passwordRejectionName rejection = case rejection of

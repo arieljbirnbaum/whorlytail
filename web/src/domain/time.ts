@@ -65,6 +65,14 @@ function resolveWall({ local, timeZone }: WallDateTime): number {
   }).epochMilliseconds;
 }
 
+export function zoneOf(value: DateTime): string {
+  return "fixed" in value ? value.fixed.timeZone : value.wall.timeZone;
+}
+
+export function wallDateTime(local: string, timeZone: string): DateTime {
+  return { wall: { local, timeZone } };
+}
+
 export function fixedDateTime(instantMs: number, timeZone: string): DateTime {
   return {
     fixed: {
@@ -92,4 +100,17 @@ export function instantMs(value: DateTime): number {
   const resolved = resolve(value);
   resolvedInstants.set(value, resolved);
   return resolved;
+}
+
+export function offsetLabel(offsetNanoseconds: number): string {
+  if (offsetNanoseconds === 0) {
+    return "UTC";
+  }
+  const sign = offsetNanoseconds < 0 ? "−" : "+";
+  const totalMinutes = Math.abs(offsetNanoseconds) / 60e9;
+  const hours = Math.trunc(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes === 0
+    ? `UTC${sign}${String(hours)}`
+    : `UTC${sign}${String(hours)}:${String(minutes).padStart(2, "0")}`;
 }

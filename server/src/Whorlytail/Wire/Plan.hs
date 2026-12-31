@@ -12,6 +12,8 @@ module Whorlytail.Wire.Plan
     WireCycleReview (..),
     WireGoalOutcome (..),
     WirePlanSnapshot (..),
+    WireTrackScale (..),
+    WireTrackScaleRow (..),
     intervalKeys,
     placementKeys,
     cycleRowKeys,
@@ -41,6 +43,9 @@ import Autodocodec
     JSONCodec,
     JSONObjectCodec,
     listCodec,
+    parseJSONViaCodec,
+    boundedEnumCodec,
+    dimapCodec,
     object,
     requiredField,
     requiredFieldWith,
@@ -51,6 +56,7 @@ import Data.Aeson.Types (Parser)
 import Data.Int (Int64)
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
+import Whorlytail.Plan (TrackScale, renderTrackScale)
 import Whorlytail.Wire (parseJSONClosedVia, parseJSONClosedViaCodec, unexpectedFields)
 import Whorlytail.Wire.Backlog
   ( WireDependencyEdge (..),
@@ -277,6 +283,34 @@ instance HasObjectCodec WireGoalOutcome where
 instance FromJSON WireGoalOutcome where
   parseJSON = parseJSONClosedViaCodec goalOutcomeKeys
 
+newtype WireTrackScale = WireTrackScale TrackScale
+  deriving stock (Eq, Show)
+
+instance HasCodec WireTrackScale where
+  codec = dimapCodec WireTrackScale (\(WireTrackScale scale) -> scale) (boundedEnumCodec renderTrackScale)
+
+instance FromJSON WireTrackScale where
+  parseJSON = parseJSONViaCodec
+
+data WireTrackScaleRow = WireTrackScaleRow
+  { wireScaleTrack :: Text,
+    wireScaleValue :: WireTrackScale
+  }
+  deriving (Eq, Show)
+  deriving (ToJSON) via Autodocodec WireTrackScaleRow
+
+instance HasCodec WireTrackScaleRow where
+  codec = object "TrackScaleRow" objectCodec
+
+instance HasObjectCodec WireTrackScaleRow where
+  objectCodec =
+    WireTrackScaleRow
+      <$> requiredField "track" "Track with a chosen scale" .= wireScaleTrack
+      <*> requiredField "scale" "Chosen track scale" .= wireScaleValue
+
+instance FromJSON WireTrackScaleRow where
+  parseJSON = parseJSONClosedViaCodec ["track", "scale"]
+
 data WirePlanSnapshot = WirePlanSnapshot
   { wireSnapshotGoals :: [WireGoal],
     wireSnapshotBlocks :: [WireDependencyEdge],
@@ -285,7 +319,8 @@ data WirePlanSnapshot = WirePlanSnapshot
     wireSnapshotSchedule :: [WirePlacement],
     wireSnapshotDues :: [WireDueRow],
     wireSnapshotCycleReviews :: [WireCycleReview],
-    wireSnapshotGoalOutcomes :: [WireGoalOutcome]
+    wireSnapshotGoalOutcomes :: [WireGoalOutcome],
+    wireSnapshotTrackScales :: [WireTrackScaleRow]
   }
   deriving (Eq, Show)
   deriving (ToJSON) via Autodocodec WirePlanSnapshot
@@ -299,7 +334,8 @@ planSnapshotKeys =
     "schedule",
     "dues",
     "cycleReviews",
-    "goalOutcomes"
+    "goalOutcomes",
+    "trackScales"
   ]
 
 wirePlanSnapshotCodec :: JSONCodec WirePlanSnapshot
@@ -319,6 +355,7 @@ instance HasObjectCodec WirePlanSnapshot where
       <*> requiredField "dues" "Goal due points" .= wireSnapshotDues
       <*> requiredField "cycleReviews" "Cycle Review notes" .= wireSnapshotCycleReviews
       <*> requiredField "goalOutcomes" "Goal outcome notes" .= wireSnapshotGoalOutcomes
+      <*> requiredField "trackScales" "Chosen track scales" .= wireSnapshotTrackScales
 
 instance FromJSON WirePlanSnapshot where
   parseJSON = withObject "PlanSnapshot" $ \o -> do
@@ -332,6 +369,7 @@ instance FromJSON WirePlanSnapshot where
       <*> o .: "dues"
       <*> o .: "cycleReviews"
       <*> o .: "goalOutcomes"
+      <*> o .: "trackScales"
 
 -- | Decode a stored snapshot. Older rows may omit Review fields; live wire requires them.
 parseStoredPlanSnapshot :: Value -> Parser WirePlanSnapshot
@@ -339,6 +377,7 @@ parseStoredPlanSnapshot = withObject "PlanSnapshot" $ \o -> do
   unexpectedFields planSnapshotKeys o
   cycleReviews <- o .:? "cycleReviews"
   goalOutcomes <- o .:? "goalOutcomes"
+  trackScales <- o .:? "trackScales"
   WirePlanSnapshot
     <$> o .: "goals"
     <*> o .: "blocks"
@@ -348,3 +387,4 @@ parseStoredPlanSnapshot = withObject "PlanSnapshot" $ \o -> do
     <*> o .: "dues"
     <*> pure (fromMaybe [] cycleReviews)
     <*> pure (fromMaybe [] goalOutcomes)
+    <*> pure (fromMaybe [] trackScales)

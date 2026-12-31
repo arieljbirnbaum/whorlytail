@@ -59,6 +59,7 @@ library
   exposed-modules:
     Whorlytail.Backlog
     Whorlytail.Plan
+    Whorlytail.PlanAccent
     Whorlytail.Time
     Whorlytail.Time.Zone
 

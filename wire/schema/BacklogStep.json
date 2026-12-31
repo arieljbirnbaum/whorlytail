@@ -348,6 +348,44 @@
       "additionalProperties": false,
       "properties": {
         "command": {
+          "const": "setTrackScale"
+        },
+        "scale": {
+          "$comment": "Track scale",
+          "oneOf": [
+            {
+              "const": "day"
+            },
+            {
+              "const": "week"
+            },
+            {
+              "const": "month"
+            },
+            {
+              "const": "quarter"
+            },
+            {
+              "const": "year"
+            }
+          ]
+        },
+        "track": {
+          "$comment": "Track id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "scale",
+        "track"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
           "const": "moveTrack"
         },
         "index": {
@@ -484,6 +522,23 @@
       "required": [
         "command",
         "goal"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "unsetTrackScale"
+        },
+        "track": {
+          "$comment": "Track id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command",
+        "track"
       ],
       "type": "object"
     },

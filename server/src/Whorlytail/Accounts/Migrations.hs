@@ -116,6 +116,13 @@ migrations =
         \  created_at INTEGER NOT NULL,\
         \  expires_at INTEGER NOT NULL)",
         "CREATE INDEX password_resets_by_account ON password_resets (account_id)"
+      ],
+    -- A plan's database file is named after its generation, so a plan created again under the same id
+    -- never opens the files of the one before. Plans from before have no generation and keep their name.
+    unconditionally
+      [ "ALTER TABLE plans ADD COLUMN accent TEXT \
+        \CHECK (accent IN ('teal', 'emerald', 'cobalt', 'plum', 'berry', 'amber', 'terracotta', 'slate'))",
+        "ALTER TABLE plans ADD COLUMN generation TEXT CHECK (length(generation) = 32)"
       ]
   ]
 

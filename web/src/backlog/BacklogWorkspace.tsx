@@ -17,13 +17,13 @@ import {
   withoutAncestors,
 } from "../domain/goalTree.ts";
 import { Icon } from "../Icon.tsx";
+import { useWorkspaceEditor } from "../modals/WorkspaceEditor.tsx";
 import {
   useBeaconPreferences,
   usePlanPreferences,
   useTrayPreferences,
 } from "../preferences/ViewPreferences.tsx";
 import { useAppSelector } from "../store/hooks.ts";
-import type { WorkspaceRepository } from "../sync/workspaceRepository.ts";
 import { GoalList } from "./GoalList.tsx";
 import { TrayResizeHandle } from "./TrayResizeHandle.tsx";
 import { TrayTab } from "./TrayTab.tsx";
@@ -39,10 +39,7 @@ function subscribeToDesktop(onChange: () => void): () => void {
   };
 }
 
-export function BacklogWorkspace(props: {
-  readonly repository: WorkspaceRepository;
-  readonly children: ReactNode;
-}) {
+export function BacklogWorkspace(props: { readonly children: ReactNode }) {
   const trayId = useId();
   const desktop = useSyncExternalStore(
     subscribeToDesktop,
@@ -64,7 +61,7 @@ export function BacklogWorkspace(props: {
   const searchRef = useRef<HTMLInputElement | null>(null);
   const restoreFocusRef = useRef(false);
 
-  const editor = useOutlineEditor(props.repository);
+  const editor = useOutlineEditor(useWorkspaceEditor().record);
   const { graph, finish } = editor;
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const isKnown = useAppSelector((state) => state.sync.isWorkspaceKnown);

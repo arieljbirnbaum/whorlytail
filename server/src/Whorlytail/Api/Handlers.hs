@@ -144,7 +144,7 @@ rpc env authorization cookie posted =
           let context = uriContext env session
           SomePlanCommand command <- decodeRequest (parsePlanCommand context) payload
           (key, expected) <- decodeRequest (lift . parseWrite) payload
-          liftIO (commitWorkingCommand (accountsDb env) (sessionAccount session) (keyText key) expected (\conn -> runPlanOn conn (sessionAccount session) command))
+          liftIO (commitPlanCommand (accountsDb env) (tenantsDir env) (sessionAccount session) (keyText key) expected command)
             >>= finishWorking
         "profile" -> do
           SomeProfileCommand command <- decodeRequest (lift . parseProfileCommand) payload

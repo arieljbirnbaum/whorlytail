@@ -2,6 +2,42 @@
   "$comment": "PlanListing",
   "additionalProperties": false,
   "properties": {
+    "accent": {
+      "$comment": "Chosen plan accent, or null",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "oneOf": [
+            {
+              "const": "teal"
+            },
+            {
+              "const": "emerald"
+            },
+            {
+              "const": "cobalt"
+            },
+            {
+              "const": "plum"
+            },
+            {
+              "const": "berry"
+            },
+            {
+              "const": "amber"
+            },
+            {
+              "const": "terracotta"
+            },
+            {
+              "const": "slate"
+            }
+          ]
+        }
+      ]
+    },
     "createdAt": {
       "$comment": "Creation timestamp",
       "type": "string"
@@ -31,6 +67,7 @@
     }
   },
   "required": [
+    "accent",
     "effectiveTimeZone",
     "timeZone",
     "createdAt",

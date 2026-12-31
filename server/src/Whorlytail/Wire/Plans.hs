@@ -4,7 +4,8 @@
 
 -- | Account-level plan command, query, and listing wire shapes owned by autodocodec.
 module Whorlytail.Wire.Plans
-  ( WirePlanCommand (..),
+  ( WirePlanAccent (..),
+    WirePlanCommand (..),
     WirePlanQuery (..),
     WirePlanListing (..),
     planCommandUnion,
@@ -22,8 +23,10 @@ import Autodocodec
     HasCodec (..),
     HasObjectCodec (..),
     JSONCodec,
+    boundedEnumCodec,
     dimapCodec,
     mapToDecoder,
+    maybeCodec,
     mapToEncoder,
     object,
     parseJSONViaCodec,
@@ -38,14 +41,24 @@ import Data.Aeson.Types (Parser)
 import Data.HashMap.Strict qualified as HashMap
 import Data.List.NonEmpty (NonEmpty ((:|)))
 import Data.Text (Text)
+import Whorlytail.PlanAccent (PlanAccent, renderPlanAccent)
 import Whorlytail.Wire (parseJSONClosedViaCodec, unexpectedFields)
 import Whorlytail.Wire.Union (CommandUnion (..), commandUnionCodec)
+
+newtype WirePlanAccent = WirePlanAccent PlanAccent
+  deriving stock (Eq, Show)
+
+instance HasCodec WirePlanAccent where
+  codec = dimapCodec WirePlanAccent (\(WirePlanAccent accent) -> accent) (boundedEnumCodec renderPlanAccent)
 
 data WirePlanCommand
   = WireCreatePlan Text Text
   | WireRenamePlan Text Text
   | WireSetPlanTimeZone Text Text
   | WireClearPlanTimeZone Text
+  | WireSetPlanAccent Text WirePlanAccent
+  | WireClearPlanAccent Text
+  | WireDeletePlan Text
   deriving stock (Eq, Show)
   deriving (ToJSON) via Autodocodec WirePlanCommand
 
@@ -55,6 +68,9 @@ planCommandKeys = \case
   "renamePlan" -> Just ["command", "plan", "name"]
   "setPlanTimeZone" -> Just ["command", "plan", "timeZone"]
   "clearPlanTimeZone" -> Just ["command", "plan"]
+  "setPlanAccent" -> Just ["command", "plan", "accent"]
+  "clearPlanAccent" -> Just ["command", "plan"]
+  "deletePlan" -> Just ["command", "plan"]
   _ -> Nothing
 
 instance HasCodec WirePlanCommand where
@@ -77,6 +93,10 @@ planCommandUnion = CommandUnion {commandEncoder = enc, commandDecoders = dec}
       (,)
         <$> planField .= fst
         <*> timeZoneField .= snd
+    accentPlanFields =
+      (,)
+        <$> planField .= fst
+        <*> requiredField "accent" "Plan accent" .= snd
     enc = \case
       WireCreatePlan plan name -> ("createPlan", mapToEncoder (plan, name) namedPlanFields)
       WireRenamePlan plan name -> ("renamePlan", mapToEncoder (plan, name) namedPlanFields)
@@ -84,6 +104,9 @@ planCommandUnion = CommandUnion {commandEncoder = enc, commandDecoders = dec}
         ("setPlanTimeZone", mapToEncoder (plan, zone) zonePlanFields)
       WireClearPlanTimeZone plan ->
         ("clearPlanTimeZone", mapToEncoder plan planField)
+      WireSetPlanAccent plan accent -> ("setPlanAccent", mapToEncoder (plan, accent) accentPlanFields)
+      WireClearPlanAccent plan -> ("clearPlanAccent", mapToEncoder plan planField)
+      WireDeletePlan plan -> ("deletePlan", mapToEncoder plan planField)
     dec =
       HashMap.fromList
         [ ("createPlan", ("createPlan", mapToDecoder (uncurry WireCreatePlan) namedPlanFields)),
@@ -93,7 +116,10 @@ planCommandUnion = CommandUnion {commandEncoder = enc, commandDecoders = dec}
           ),
           ( "clearPlanTimeZone",
             ("clearPlanTimeZone", mapToDecoder WireClearPlanTimeZone planField)
-          )
+          ),
+          ("setPlanAccent", ("setPlanAccent", mapToDecoder (uncurry WireSetPlanAccent) accentPlanFields)),
+          ("clearPlanAccent", ("clearPlanAccent", mapToDecoder WireClearPlanAccent planField)),
+          ("deletePlan", ("deletePlan", mapToDecoder WireDeletePlan planField))
         ]
 
 parseWirePlanCommand :: [Key] -> Object -> Parser WirePlanCommand
@@ -136,13 +162,14 @@ data WirePlanListing = WirePlanListing
     wireListedName :: Text,
     wireListedCreatedAt :: Text,
     wireListedTimeZone :: Maybe Text,
-    wireListedEffectiveTimeZone :: Text
+    wireListedEffectiveTimeZone :: Text,
+    wireListedAccent :: Maybe WirePlanAccent
   }
   deriving stock (Eq, Show)
   deriving (ToJSON) via Autodocodec WirePlanListing
 
 planListingKeys :: [Key]
-planListingKeys = ["plan", "name", "createdAt", "timeZone", "effectiveTimeZone"]
+planListingKeys = ["plan", "name", "createdAt", "timeZone", "effectiveTimeZone", "accent"]
 
 instance HasCodec WirePlanListing where
   codec = object "PlanListing" objectCodec
@@ -155,6 +182,7 @@ instance HasObjectCodec WirePlanListing where
       <*> requiredField "createdAt" "Creation timestamp" .= wireListedCreatedAt
       <*> requiredField "timeZone" "Plan zone override, or null" .= wireListedTimeZone
       <*> requiredField "effectiveTimeZone" "Zone new dates start in" .= wireListedEffectiveTimeZone
+      <*> requiredFieldWith "accent" (maybeCodec codec) "Chosen plan accent, or null" .= wireListedAccent
 
 instance FromJSON WirePlanListing where
   parseJSON = parseJSONClosedViaCodec planListingKeys

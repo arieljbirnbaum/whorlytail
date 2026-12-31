@@ -1,0 +1,19 @@
+{
+  "oneOf": [
+    {
+      "const": "day"
+    },
+    {
+      "const": "week"
+    },
+    {
+      "const": "month"
+    },
+    {
+      "const": "quarter"
+    },
+    {
+      "const": "year"
+    }
+  ]
+}

@@ -63,7 +63,10 @@
     {
       "command": "clearPlanTimeZone",
       "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001"
-    }
+    },
+    {"command": "setPlanAccent", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "accent": "teal"},
+    {"command": "clearPlanAccent", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001"},
+    {"command": "deletePlan", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001"}
   ],
   "PlanQuery": [{ "query": "listPlans" }],
   "BacklogQuery": [
@@ -133,7 +136,9 @@
     {
       "command": "unfinishCycle",
       "cycle": "00000000-0000-0000-0000-000000000020"
-    }
+    },
+    {"command": "setTrackScale", "track": "00000000-0000-0000-0000-000000000010", "scale": "week"},
+    {"command": "unsetTrackScale", "track": "00000000-0000-0000-0000-000000000010"}
   ],
   "DependencyEdge": [
     {
@@ -197,9 +202,14 @@
     {"plan": {"command": "finishCycle", "cycle": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/cycle/00000000-0000-0000-0000-000000000020", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-20", "version": 20}},
     {"plan": {"command": "unfinishCycle", "cycle": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/cycle/00000000-0000-0000-0000-000000000020", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-21", "version": 21}},
     {"plan": {"command": "bulk", "commands": [{"command": "setGoal", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000003", "title": "Pack", "description": ""}, {"command": "setDue", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000003", "due": {"wall": {"local": "2026-12-12T00:00:00", "timeZone": "Europe/Berlin"}}}], "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-22", "version": 22}},
-    {"plan": {"command": "removeCycle", "cycle": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/cycle/00000000-0000-0000-0000-000000000020", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-23", "version": 23}},
-    {"plan": {"command": "removeTrack", "track": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/track/00000000-0000-0000-0000-000000000010", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-24", "version": 24}},
-    {"plan": {"command": "removeGoal", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-25", "version": 25}},
+    {"plan": {"command": "setTrackScale", "track": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/track/00000000-0000-0000-0000-000000000010", "scale": "week", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-32", "version": 23}},
+    {"plan": {"command": "unsetTrackScale", "track": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/track/00000000-0000-0000-0000-000000000010", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-33", "version": 24}},
+    {"plan": {"command": "removeCycle", "cycle": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/cycle/00000000-0000-0000-0000-000000000020", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-23", "version": 25}},
+    {"plan": {"command": "removeTrack", "track": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/track/00000000-0000-0000-0000-000000000010", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-24", "version": 26}},
+    {"plan": {"command": "removeGoal", "goal": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001/goal/00000000-0000-0000-0000-000000000001", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-25", "version": 27}},
+    {"plans": {"command": "setPlanAccent", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "accent": "teal", "idempotencyKey": "key-30", "version": 5}},
+    {"plans": {"command": "clearPlanAccent", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-31", "version": 6}},
+    {"plans": {"command": "deletePlan", "plan": "whorlytail://alice@whorlytail.test/plan/00000000-0000-0000-0000-000000000001", "idempotencyKey": "key-34", "version": 7}},
     {"logOut": {}}
   ]
 }

@@ -40,6 +40,16 @@ function rowKey(row: RowReference): string {
   return `${row.table}:${row.id}`;
 }
 
+/** The server stamps a new plan's creation time itself. */
+function editableListings(plans: Contents["plans"]): Rows<unknown> {
+  return Object.fromEntries(
+    Object.entries(plans).map(([plan, { createdAt: _createdAt, ...rest }]) => [
+      plan,
+      rest,
+    ]),
+  );
+}
+
 function changedRows(before: Contents, after: Contents): RowMap {
   const plans = new Set([
     ...Object.keys(before.tables),
@@ -47,8 +57,8 @@ function changedRows(before: Contents, after: Contents): RowMap {
   ]);
   const rows = [
     ...diffTables(
-      { [PLAN_LIST_TABLE]: before.plans },
-      { [PLAN_LIST_TABLE]: after.plans },
+      { [PLAN_LIST_TABLE]: editableListings(before.plans) },
+      { [PLAN_LIST_TABLE]: editableListings(after.plans) },
     ),
     ...[...plans].flatMap((plan) => {
       const beforeTables = before.tables[plan] ?? EMPTY_PLAN_TABLES;
@@ -66,6 +76,18 @@ function changedRows(before: Contents, after: Contents): RowMap {
 
 export function hasSameRows(before: Contents, after: Contents): boolean {
   return changedRows(before, after).size === 0;
+}
+
+/** Whether `current` still holds the rows that `expected` left, where `next` would write. */
+export function isUntouched(
+  expected: Contents,
+  current: Contents,
+  next: Contents,
+): boolean {
+  return !intersects(
+    changedRows(expected, current),
+    changedRows(current, next),
+  );
 }
 
 function intersects(left: RowMap, right: RowMap): boolean {

@@ -82,6 +82,7 @@ import Whorlytail.Plan
     scheduleMap,
     setCycleOutcome,
     setGoalOutcome,
+    setTrackScale,
     trackOrder,
     tracks,
   )
@@ -108,6 +109,8 @@ import Whorlytail.Wire.Plan
     WirePlacement (..),
     WirePlanSnapshot (..),
     WireTrackRow (..),
+    WireTrackScale (..),
+    WireTrackScaleRow (..),
     parseStoredPlanSnapshot,
   )
 import Whorlytail.Wire.Time (encodeDateTime, resolveWireDateTime)
@@ -369,6 +372,7 @@ data PlanDecodeError e
   | InvalidPlanCycleOverlap TrackId CycleId CycleId
   | UnknownCycleInReview CycleId
   | UnknownGoalInOutcome GoalId
+  | UnknownTrackInScale TrackId
   deriving (Eq, Show)
 
 encodePlan :: PlanIds e -> Plan -> Value
@@ -418,6 +422,10 @@ planSnapshot ids plan =
               wireOutcomeText = outcome
             }
         | (goalId, outcome) <- Map.toList (goalOutcomeMap plan)
+        ],
+      wireSnapshotTrackScales =
+        [ WireTrackScaleRow (renderTrackId ids trackId) (WireTrackScale scale)
+        | (trackId, scale) <- Map.toList (trackScaleMap plan)
         ]
     }
 
@@ -438,7 +446,8 @@ decodePlan ids value = do
   withSchedule <- foldM (addScheduleRow ids) withTracks (wireSnapshotSchedule wire)
   withDues <- foldM (addDueRow ids) withSchedule (wireSnapshotDues wire)
   withReviews <- foldM (addCycleReviewRow ids) withDues (wireSnapshotCycleReviews wire)
-  foldM (addGoalOutcomeRow ids) withReviews (wireSnapshotGoalOutcomes wire)
+  withOutcomes <- foldM (addGoalOutcomeRow ids) withReviews (wireSnapshotGoalOutcomes wire)
+  foldM (addTrackScaleRow ids) withOutcomes (wireSnapshotTrackScales wire)
   where
     mapBacklogError (UndecodableBacklog err) = UndecodablePlan err
     mapBacklogError (InvalidBacklog err) = InvalidPlanBacklog err
@@ -532,6 +541,11 @@ addGoalOutcomeRow ids plan row = do
     first UndecodablePlan (decodeWith (except . resolveGoalId (planGoalIds ids)) (wireOutcomeGoal row))
   either (const (Left (UnknownGoalInOutcome goalId))) Right $
     setGoalOutcome goalId (wireOutcomeText row) plan
+
+addTrackScaleRow :: PlanIds e -> Plan -> WireTrackScaleRow -> Either (PlanDecodeError e) Plan
+addTrackScaleRow ids plan (WireTrackScaleRow track (WireTrackScale scale)) = do
+  trackId <- first UndecodablePlan (decodeWith (except . resolveTrackId ids) track)
+  either (const (Left (UnknownTrackInScale trackId))) Right (setTrackScale trackId scale plan)
 
 decodeInterval :: WireInterval -> Either (PlanDecodeError e) CycleInterval
 decodeInterval (WireInterval start end) = do

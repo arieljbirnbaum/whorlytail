@@ -1,0 +1,28 @@
+{
+  "oneOf": [
+    {
+      "const": "teal"
+    },
+    {
+      "const": "emerald"
+    },
+    {
+      "const": "cobalt"
+    },
+    {
+      "const": "plum"
+    },
+    {
+      "const": "berry"
+    },
+    {
+      "const": "amber"
+    },
+    {
+      "const": "terracotta"
+    },
+    {
+      "const": "slate"
+    }
+  ]
+}

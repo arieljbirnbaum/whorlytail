@@ -1,7 +1,10 @@
 import { match } from "ts-pattern";
 import { z } from "zod";
 import { applyBacklogCommand } from "../domain/applyBacklogCommand.ts";
-import { applyPlanCommand } from "../domain/applyPlanCommand.ts";
+import {
+  applyPlanCommand,
+  listedContents,
+} from "../domain/applyPlanCommand.ts";
 import { EMPTY_PLAN_TABLES, snapshotFromTables } from "../domain/planTables.ts";
 import { rowsBy, withRow } from "../domain/rows.ts";
 import { isKnownTimeZone } from "../domain/time.ts";
@@ -309,14 +312,17 @@ export function createSimulatedServer(
       updateAccount(username, {
         version: account.version + 1,
         listings: result.plans,
-        plans: withRow(
-          account.plans,
-          plan,
-          account.plans[plan] ?? {
+        plans: listedContents(
+          result.plans,
+          withRow(
+            account.plans,
             plan,
-            version: 0,
-            tables: EMPTY_PLAN_TABLES,
-          },
+            account.plans[plan] ?? {
+              plan,
+              version: 0,
+              tables: EMPTY_PLAN_TABLES,
+            },
+          ),
         ),
       });
       return reply(200, { accepted: null, version: account.version + 1 });

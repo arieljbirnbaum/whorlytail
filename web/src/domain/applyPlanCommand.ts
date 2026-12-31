@@ -1,6 +1,6 @@
 import { match } from "ts-pattern";
 import type { Rejection } from "../protocol/client.ts";
-import { type Rows, withRow } from "./rows.ts";
+import { type Rows, withoutRow, withRow } from "./rows.ts";
 import { isKnownTimeZone } from "./time.ts";
 import type { PlanCommand, PlanListing } from "./types.ts";
 
@@ -48,6 +48,7 @@ export function applyPlanCommand(
           createdAt: new Date(context.nowMs).toISOString(),
           timeZone: null,
           effectiveTimeZone: context.accountTimeZone,
+          accent: null,
         }),
       };
     })
@@ -70,5 +71,26 @@ export function applyPlanCommand(
         effectiveTimeZone: context.accountTimeZone,
       })),
     )
+    .with({ command: "setPlanAccent" }, ({ plan, accent }) =>
+      updateListing(plans, plan, (listing) => ({ ...listing, accent })),
+    )
+    .with({ command: "clearPlanAccent" }, ({ plan }) =>
+      updateListing(plans, plan, (listing) => ({ ...listing, accent: null })),
+    )
+    .with({ command: "deletePlan" }, ({ plan }) =>
+      plans[plan] === undefined
+        ? { kind: "rejected", rejection: "unknownPlan" }
+        : { kind: "applied", plans: withoutRow(plans, plan) },
+    )
     .exhaustive();
+}
+
+/** A plan's contents go with its listing. */
+export function listedContents<T>(
+  plans: Rows<PlanListing>,
+  contents: Rows<T>,
+): Rows<T> {
+  return Object.keys(contents)
+    .filter((plan) => plans[plan] === undefined)
+    .reduce((kept, plan) => withoutRow(kept, plan), contents);
 }

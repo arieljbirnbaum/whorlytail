@@ -20,8 +20,10 @@ import {
 } from "../domain/goalTree.ts";
 import { planAccentSolidVar } from "../domain/planAccent.ts";
 import { dependencyId } from "../domain/planTables.ts";
-import type { DependencyEdge, GoalState } from "../domain/types.ts";
+import type { DependencyEdge } from "../domain/types.ts";
+import { stateIcon } from "../goalState.ts";
 import { Icon } from "../Icon.tsx";
+import { useWorkspaceEditor } from "../modals/WorkspaceEditor.tsx";
 import { useAppSelector } from "../store/hooks.ts";
 import { planAccentSelectors } from "../store/planAccentsSlice.ts";
 import { OutlineConnectors } from "./OutlineConnectors.tsx";
@@ -37,16 +39,6 @@ type Arc = {
   readonly endX: number;
   readonly endY: number;
 };
-
-function stateIcon(state: GoalState): IconName {
-  return match(state)
-    .returnType<IconName>()
-    .with("needsAction", () => "state-todo")
-    .with("inProgress", () => "state-active")
-    .with("completed", () => "state-done")
-    .with("cancelled", () => "state-dropped")
-    .exhaustive();
-}
 
 const ARC_GAP_PX = 10;
 const ARC_BEND_PX = 28;
@@ -186,6 +178,7 @@ function outlineActionFor(event: KeyboardEvent): OutlineAction | null {
 function GoalMiniBar(props: {
   readonly editor: OutlineEditor;
   readonly onAction: (action: OutlineAction) => void;
+  readonly onDetails: () => void;
 }) {
   const { available, active } = props.editor;
   const actions: readonly {
@@ -233,6 +226,19 @@ function GoalMiniBar(props: {
           <Icon name={icon} sizePx={12} />
         </button>
       ))}
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label="Goal details"
+        title="Goal details"
+        disabled={(active?.title.trim().length ?? 0) === 0}
+        onMouseDown={(event) => {
+          event.preventDefault();
+        }}
+        onClick={props.onDetails}
+      >
+        <Icon name="edit" sizePx={12} />
+      </button>
     </div>
   );
 }
@@ -298,6 +304,7 @@ export function GoalList(props: {
   const rows = visibleRows(sections);
   const peers = connectedPeers(tree.arcs, active?.goal ?? selected);
   const accents = useAppSelector((state) => state.planAccents);
+  const workspace = useWorkspaceEditor();
   const searching = query.trim().length > 0;
 
   const activeGoal = active?.goal ?? null;
@@ -373,7 +380,20 @@ export function GoalList(props: {
     props.onToggleCollapsed(id);
   };
 
+  const openDetails = (editing: ActiveEdit) => {
+    if (editing.title.trim().length === 0) {
+      return;
+    }
+    editor.finish();
+    workspace.open({ kind: "goal", plan: editing.plan, goal: editing.goal });
+  };
+
   const onEditorKey = (event: KeyboardEvent, editing: ActiveEdit) => {
+    if (event.key === "Enter" && event.altKey) {
+      event.preventDefault();
+      openDetails(editing);
+      return;
+    }
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -552,7 +572,15 @@ export function GoalList(props: {
         </div>
         {editing ? (
           <div className="wt-goal-bar-row" style={indentOf(row.depth)}>
-            <GoalMiniBar editor={editor} onAction={perform} />
+            <GoalMiniBar
+              editor={editor}
+              onAction={perform}
+              onDetails={() => {
+                if (active !== null) {
+                  openDetails(active);
+                }
+              }}
+            />
           </div>
         ) : null}
       </li>

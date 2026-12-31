@@ -1,8 +1,13 @@
 import type { GoalPlan, TrackId } from "./ids.ts";
-import { PLAN_ACCENTS } from "./planAccent.ts";
+import { assignedAccent, type PlanAccent } from "./planAccent.ts";
 import type { PlacedCycle, PlanTables } from "./planTables.ts";
 import type { Rows } from "./rows.ts";
-import { scaleDurationMs, scaleOfDuration, type TrackScale } from "./scale.ts";
+import {
+  NEW_TRACK_SCALE,
+  scaleDurationMs,
+  scaleOfDuration,
+  type TrackScale,
+} from "./scale.ts";
 import { instantMs } from "./time.ts";
 import type {
   CycleMembership,
@@ -29,8 +34,6 @@ export type WorkspaceSnapshot = {
   readonly goalPlans: readonly GoalPlan[];
 };
 
-const EMPTY_TRACK_SCALE: TrackScale = "week";
-
 function medianDurationMs(cycles: readonly PlacedCycle[]): number | null {
   const durations = cycles
     .map(
@@ -41,21 +44,26 @@ function medianDurationMs(cycles: readonly PlacedCycle[]): number | null {
   return durations[Math.floor(durations.length / 2)] ?? null;
 }
 
-type ScaledTrack = { readonly track: TrackId; readonly scale: TrackScale };
+type ScaledTrack = {
+  readonly track: TrackId;
+  readonly scale: TrackScale;
+  readonly index: number;
+};
 
 /** An empty track looks like the track beside it. */
-function scaledTracks(tables: PlanTables): readonly ScaledTrack[] {
+export function scaledTracks(tables: PlanTables): readonly ScaledTrack[] {
   const cycles = Object.values(tables.cycles);
   const measured = tables.trackOrder.map((track) => {
     const duration = medianDurationMs(
       cycles.filter((cycle) => cycle.track === track),
     );
-    return duration === null ? null : scaleOfDuration(duration);
+    const measuredScale = duration === null ? null : scaleOfDuration(duration);
+    return tables.trackScales[track]?.scale ?? measuredScale;
   });
-  let neighbour = measured.find((scale) => scale !== null) ?? EMPTY_TRACK_SCALE;
+  let neighbour = measured.find((scale) => scale !== null) ?? NEW_TRACK_SCALE;
   return tables.trackOrder.map((track, index) => {
     neighbour = measured[index] ?? neighbour;
-    return { track, scale: neighbour };
+    return { track, scale: neighbour, index };
   });
 }
 
@@ -64,9 +72,24 @@ function byCreation(left: PlanListing, right: PlanListing): number {
   return difference === 0 ? left.plan.localeCompare(right.plan) : difference;
 }
 
+function accentAt(listing: PlanListing, index: number): PlanAccent {
+  return listing.accent ?? assignedAccent(index);
+}
+
+/** The accent that `workspaceFromPlans` gives a plan. */
+export function planAccentOf(
+  plans: Rows<PlanListing>,
+  listing: PlanListing,
+): PlanAccent {
+  const index = Object.values(plans)
+    .toSorted(byCreation)
+    .findIndex(({ plan }) => plan === listing.plan);
+  return accentAt(listing, Math.max(index, 0));
+}
+
 /**
- * The wire has no track scale and no plan accent. Both follow from the data, so
- * every client shows the same plan the same way.
+ * An unchosen track scale or plan accent follows from the data, so every client
+ * shows the same plan the same way.
  */
 export function workspaceFromPlans(
   plans: Rows<PlanListing>,
@@ -81,10 +104,10 @@ export function workspaceFromPlans(
 
   return {
     plans: oldestFirst,
-    planAccents: oldestFirst.flatMap(({ plan }, index) => {
-      const accent = PLAN_ACCENTS[index % PLAN_ACCENTS.length];
-      return accent === undefined ? [] : [{ plan, accent }];
-    }),
+    planAccents: oldestFirst.map((listing, index) => ({
+      plan: listing.plan,
+      accent: accentAt(listing, index),
+    })),
     tracks: contents
       .toReversed()
       .flatMap(({ plan, tables }) =>

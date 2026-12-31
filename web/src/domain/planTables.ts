@@ -10,6 +10,7 @@ import type {
   ParentEdge,
   PlanSnapshot,
   SchedulePlacement,
+  TrackScaleRow,
 } from "./types.ts";
 
 export type PlacedCycle = CycleRow & { readonly track: TrackId };
@@ -25,6 +26,7 @@ export type PlanTables = {
   readonly dues: Rows<DueRow>;
   readonly cycleReviews: Rows<CycleReview>;
   readonly goalOutcomes: Rows<GoalOutcome>;
+  readonly trackScales: Rows<TrackScaleRow>;
 };
 
 export const EMPTY_PLAN_TABLES: PlanTables = {
@@ -37,6 +39,7 @@ export const EMPTY_PLAN_TABLES: PlanTables = {
   dues: {},
   cycleReviews: {},
   goalOutcomes: {},
+  trackScales: {},
 };
 
 export function dependencyId(edge: DependencyEdge): string {
@@ -59,6 +62,7 @@ export function tablesFromSnapshot(snapshot: PlanSnapshot): PlanTables {
     dues: rowsBy(snapshot.dues, (due) => due.goal),
     cycleReviews: rowsBy(snapshot.cycleReviews, (review) => review.cycle),
     goalOutcomes: rowsBy(snapshot.goalOutcomes, (outcome) => outcome.goal),
+    trackScales: rowsBy(snapshot.trackScales, (scale) => scale.track),
   };
 }
 
@@ -78,5 +82,6 @@ export function snapshotFromTables(tables: PlanTables): PlanSnapshot {
     dues: Object.values(tables.dues),
     cycleReviews: Object.values(tables.cycleReviews),
     goalOutcomes: Object.values(tables.goalOutcomes),
+    trackScales: Object.values(tables.trackScales),
   };
 }

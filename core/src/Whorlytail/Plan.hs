@@ -3,6 +3,8 @@
 module Whorlytail.Plan
   ( TrackId,
     CycleId,
+    TrackScale (..),
+    renderTrackScale,
     CycleInterval (..),
     CycleRemark (..),
     CycleReview (..),
@@ -37,6 +39,9 @@ module Whorlytail.Plan
     addTrack,
     removeTrack,
     moveTrack,
+    setTrackScale,
+    unsetTrackScale,
+    trackScaleOf,
     addCycle,
     removeCycle,
     setCycleInterval,
@@ -84,6 +89,17 @@ type TrackId = Uid Track
 
 type CycleId = Uid Cycle
 
+data TrackScale = DayScale | WeekScale | MonthScale | QuarterScale | YearScale
+  deriving (Eq, Show, Enum, Bounded)
+
+renderTrackScale :: TrackScale -> Text
+renderTrackScale scale = case scale of
+  DayScale -> "day"
+  WeekScale -> "week"
+  MonthScale -> "month"
+  QuarterScale -> "quarter"
+  YearScale -> "year"
+
 data CycleInterval = CycleInterval
   { startTime :: DateTime,
     endTime :: DateTime
@@ -124,7 +140,8 @@ data Plan = Plan
     -- | Goal → due point.
     dueMap :: Map GoalId DateTime,
     cycleReviewMap :: Map CycleId CycleReview,
-    goalOutcomeMap :: Map GoalId Text
+    goalOutcomeMap :: Map GoalId Text,
+    trackScaleMap :: Map TrackId TrackScale
   }
   deriving (Show)
 
@@ -138,7 +155,8 @@ emptyPlan =
       scheduleMap = Map.empty,
       dueMap = Map.empty,
       cycleReviewMap = Map.empty,
-      goalOutcomeMap = Map.empty
+      goalOutcomeMap = Map.empty,
+      trackScaleMap = Map.empty
     }
 
 newtype TrackNotFoundError = TrackNotFound TrackId
@@ -271,7 +289,23 @@ removeTrack :: TrackId -> Plan -> Either RemoveTrackError Plan
 removeTrack trackId plan
   | trackId `notElem` trackOrder plan = Right plan
   | any ((== trackId) . fst) (Map.elems (cycleMap plan)) = Left (TrackNotEmpty trackId)
-  | otherwise = Right plan {trackOrder = delete trackId (trackOrder plan)}
+  | otherwise =
+      Right
+        plan
+          { trackOrder = delete trackId (trackOrder plan),
+            trackScaleMap = Map.delete trackId (trackScaleMap plan)
+          }
+
+trackScaleOf :: Plan -> TrackId -> Maybe TrackScale
+trackScaleOf plan trackId = Map.lookup trackId (trackScaleMap plan)
+
+setTrackScale :: TrackId -> TrackScale -> Plan -> Either TrackNotFoundError Plan
+setTrackScale trackId scale plan
+  | trackId `notElem` trackOrder plan = Left (TrackNotFound trackId)
+  | otherwise = Right plan {trackScaleMap = Map.insert trackId scale (trackScaleMap plan)}
+
+unsetTrackScale :: TrackId -> Plan -> Plan
+unsetTrackScale trackId plan = plan {trackScaleMap = Map.delete trackId (trackScaleMap plan)}
 
 moveTrack :: TrackId -> Int -> Plan -> Either MoveTrackError Plan
 moveTrack trackId index plan

@@ -1,6 +1,7 @@
 import { match, P } from "ts-pattern";
 import type { PlanTables } from "../domain/planTables.ts";
 import { sameValue } from "../domain/rows.ts";
+import { scaleLabel } from "../domain/scale.ts";
 import { type DateTime, instantMs } from "../domain/time.ts";
 import type {
   BacklogCommand,
@@ -72,6 +73,7 @@ function planRowFields(
     : [
         field("Name", listing.name),
         field("Time zone", listing.effectiveTimeZone),
+        field("Accent", listing.accent ?? ""),
       ];
 }
 
@@ -146,6 +148,12 @@ function rowFields(
         ),
       ];
     })
+    .with("trackScales", () => {
+      const chosen = tables.trackScales[id];
+      return [
+        field("Scale", chosen === undefined ? "" : scaleLabel(chosen.scale)),
+      ];
+    })
     .with(TRACK_ORDER_TABLE, () => [
       field("Tracks", String(tables.trackOrder.length)),
     ])
@@ -199,6 +207,8 @@ function backlogSubject(
       { command: "addTrack" },
       { command: "removeTrack" },
       { command: "moveTrack" },
+      { command: "setTrackScale" },
+      { command: "unsetTrackScale" },
       () => "Track",
     )
     .with({ command: "addCycle" }, ({ interval }) => intervalText(interval))

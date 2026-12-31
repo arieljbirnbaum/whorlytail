@@ -26,7 +26,11 @@ module Whorlytail.Accounts.Db
     readAccount,
     setAccountTimeZoneOn,
     setPlanTimeZoneOn,
-    planIsOwnedBy,
+    setPlanAccentOn,
+    clearPlanAccentOn,
+    deletePlanOn,
+    planStorage,
+    planStorages,
     deleteAccount,
     lookupVerifiedEmail,
     lookupAccountEmail,
@@ -67,6 +71,7 @@ import Database.SQLite.Simple.FromField qualified as FromField
 import Whorlytail.Accounts.Migrations (MigrationError, migrate)
 import Whorlytail.Accounts.SessionPolicy (ExpiryCutoffs (..), SessionPolicy, SessionTimes (..), expiryCutoffs)
 import Whorlytail.Accounts.Types
+import Whorlytail.PlanAccent (PlanAccent, parsePlanAccent, renderPlanAccent)
 import Whorlytail.Sqlite (prepareConnection)
 import Whorlytail.Time.Zone (ZoneName, parseZoneName, renderZoneName)
 
@@ -100,6 +105,18 @@ instance FromField ZoneColumn where
     case parseZoneName name of
       Right zone -> Ok (ZoneColumn zone)
       Left _ -> returnError FromField.ConversionFailed field "time zone is not in the bundled tz database"
+
+newtype AccentColumn = AccentColumn PlanAccent
+
+instance ToField AccentColumn where
+  toField (AccentColumn accent) = toField (renderPlanAccent accent)
+
+instance FromField AccentColumn where
+  fromField field = do
+    name <- fromField field
+    case parsePlanAccent name of
+      Just accent -> Ok (AccentColumn accent)
+      Nothing -> returnError FromField.ConversionFailed field "plan accent is unknown"
 
 -- An instant is stored as whole seconds since the epoch
 newtype InstantColumn = InstantColumn UTCTime
@@ -302,7 +319,7 @@ createPlanOn conn (AccountId owner) planId (PlanName name) = do
     [] -> do
       execute
         conn
-        "INSERT INTO plans (id, account_id, name, created_at) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+        "INSERT INTO plans (id, account_id, name, created_at, generation) VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), lower(hex(randomblob(16))))"
         (PlanIdBlob planId, owner, name)
       pure (Right WriteChanged)
     -- Retrying the same creation is accepted; anything else claiming the id is refused
@@ -343,6 +360,27 @@ setPlanTimeZoneOn conn (AccountId owner) planId override = do
   execute conn "UPDATE plans SET time_zone = ? WHERE id = ? AND account_id = ?" (fmap ZoneColumn override, PlanIdBlob planId, owner)
   (== 1) <$> changes conn
 
+setPlanAccentOn :: Connection -> AccountId -> PlanId -> PlanAccent -> IO (Either SetPlanAccentRejection WriteEffect)
+setPlanAccentOn conn owner planId accent = do
+  found <- writePlanAccent conn owner planId (Just accent)
+  pure (if found then Right WriteChanged else Left PlanAccentUnknownPlan)
+
+clearPlanAccentOn :: Connection -> AccountId -> PlanId -> IO (Either ClearPlanAccentRejection WriteEffect)
+clearPlanAccentOn conn owner planId = do
+  found <- writePlanAccent conn owner planId Nothing
+  pure (if found then Right WriteChanged else Left ClearPlanAccentUnknownPlan)
+
+writePlanAccent :: Connection -> AccountId -> PlanId -> Maybe PlanAccent -> IO Bool
+writePlanAccent conn (AccountId owner) planId accent = do
+  execute conn "UPDATE plans SET accent = ? WHERE id = ? AND account_id = ?" (fmap AccentColumn accent, PlanIdBlob planId, owner)
+  (== 1) <$> changes conn
+
+deletePlanOn :: Connection -> AccountId -> PlanId -> IO (Either DeletePlanRejection WriteEffect)
+deletePlanOn conn (AccountId owner) planId = do
+  execute conn "DELETE FROM plans WHERE id = ? AND account_id = ?" (PlanIdBlob planId, owner)
+  deleted <- changes conn
+  pure (if deleted == 1 then Right WriteChanged else Left DeletePlanUnknownPlan)
+
 listPlans :: AccountsDb -> AccountId -> IO [PlanSummary]
 listPlans db account = snd <$> listPlansAt db account
 
@@ -350,11 +388,11 @@ listPlansAt :: AccountsDb -> AccountId -> IO (Int64, [PlanSummary])
 listPlansAt db (AccountId owner) =
   withAccounts db $ \conn -> withImmediateTransaction conn $ do
     revision <- currentRevision conn owner
-    rows <- query conn "SELECT id, name, created_at, time_zone FROM plans WHERE account_id = ? ORDER BY created_at, id" (Only owner)
+    rows <- query conn "SELECT id, name, created_at, time_zone, accent FROM plans WHERE account_id = ? ORDER BY created_at, id" (Only owner)
     pure
       ( revision,
-        [ PlanSummary planId (PlanName name) createdAt (fmap (\(ZoneColumn zone) -> zone) override)
-        | (PlanIdBlob planId, name, createdAt :: Text, override) <- rows
+        [ PlanSummary planId (PlanName name) createdAt (fmap (\(ZoneColumn zone) -> zone) override) (fmap (\(AccentColumn accent) -> accent) chosen)
+        | (PlanIdBlob planId, name, createdAt :: Text, override, chosen) <- rows
         ]
       )
 
@@ -495,11 +533,19 @@ bumpRevision conn owner = do
 accountInt :: AccountId -> Int64
 accountInt (AccountId owner) = owner
 
-planIsOwnedBy :: AccountsDb -> AccountId -> PlanId -> IO Bool
-planIsOwnedBy db (AccountId owner) planId =
+planStorage :: AccountsDb -> AccountId -> PlanId -> IO (Maybe PlanStorage)
+planStorage db (AccountId owner) planId =
   withAccounts db $ \conn -> do
-    rows <- query conn "SELECT 1 FROM plans WHERE id = ? AND account_id = ?" (PlanIdBlob planId, owner)
-    pure (not (null (rows :: [Only Int64])))
+    rows <- query conn "SELECT generation FROM plans WHERE id = ? AND account_id = ?" (PlanIdBlob planId, owner)
+    pure $ case rows of
+      [Only generation] -> Just (PlanStorage planId generation)
+      _ -> Nothing
+
+planStorages :: AccountsDb -> AccountId -> IO [PlanStorage]
+planStorages db (AccountId owner) =
+  withAccounts db $ \conn -> do
+    rows <- query conn "SELECT id, generation FROM plans WHERE account_id = ?" (Only owner)
+    pure [PlanStorage planId generation | (PlanIdBlob planId, generation) <- rows]
 
 -- Deletes the account and everything this database holds about it, in one transaction. What the account has
 -- elsewhere is dealt with by beforeCommit, which runs inside the transaction once the rows are gone: if it

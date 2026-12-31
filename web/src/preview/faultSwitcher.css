@@ -9,6 +9,10 @@
   font-weight: 700;
 }
 
+.wt-app:has(.wt-modal) .wt-faults {
+  display: none;
+}
+
 .wt-faults button {
   height: 28px;
   padding: 0 var(--wt-space-3);

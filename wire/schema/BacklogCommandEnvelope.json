@@ -501,6 +501,61 @@
       "additionalProperties": false,
       "properties": {
         "command": {
+          "const": "setTrackScale"
+        },
+        "idempotencyKey": {
+          "$comment": "Client write key",
+          "type": "string"
+        },
+        "plan": {
+          "$comment": "Plan URI",
+          "type": "string"
+        },
+        "scale": {
+          "$comment": "Track scale",
+          "oneOf": [
+            {
+              "const": "day"
+            },
+            {
+              "const": "week"
+            },
+            {
+              "const": "month"
+            },
+            {
+              "const": "quarter"
+            },
+            {
+              "const": "year"
+            }
+          ]
+        },
+        "track": {
+          "$comment": "Track id",
+          "type": "string"
+        },
+        "version": {
+          "$comment": "Expected resource version",
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "command",
+        "version",
+        "idempotencyKey",
+        "plan",
+        "scale",
+        "track"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
           "const": "moveTrack"
         },
         "idempotencyKey": {
@@ -756,6 +811,40 @@
         "idempotencyKey",
         "plan",
         "goal"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "const": "unsetTrackScale"
+        },
+        "idempotencyKey": {
+          "$comment": "Client write key",
+          "type": "string"
+        },
+        "plan": {
+          "$comment": "Plan URI",
+          "type": "string"
+        },
+        "track": {
+          "$comment": "Track id",
+          "type": "string"
+        },
+        "version": {
+          "$comment": "Expected resource version",
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "command",
+        "version",
+        "idempotencyKey",
+        "plan",
+        "track"
       ],
       "type": "object"
     },
@@ -1422,6 +1511,44 @@
                 "additionalProperties": false,
                 "properties": {
                   "command": {
+                    "const": "setTrackScale"
+                  },
+                  "scale": {
+                    "$comment": "Track scale",
+                    "oneOf": [
+                      {
+                        "const": "day"
+                      },
+                      {
+                        "const": "week"
+                      },
+                      {
+                        "const": "month"
+                      },
+                      {
+                        "const": "quarter"
+                      },
+                      {
+                        "const": "year"
+                      }
+                    ]
+                  },
+                  "track": {
+                    "$comment": "Track id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "command",
+                  "scale",
+                  "track"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "command": {
                     "const": "moveTrack"
                   },
                   "index": {
@@ -1558,6 +1685,23 @@
                 "required": [
                   "command",
                   "goal"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "command": {
+                    "const": "unsetTrackScale"
+                  },
+                  "track": {
+                    "$comment": "Track id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "command",
+                  "track"
                 ],
                 "type": "object"
               },

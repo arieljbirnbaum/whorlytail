@@ -55,6 +55,11 @@ export function planUri(
   return `whorlytail://${encoded}@${serverName}/plan/${id}`;
 }
 
+/** The server that a plan's URI names. */
+export function serverNameOf(plan: string): string | null {
+  return /^whorlytail:\/\/[^@/]+@([^/]+)\/plan\/[^/]+$/.exec(plan)?.[1] ?? null;
+}
+
 /** A track per period, each with its current cycle, in one all-or-nothing edit. */
 export function starterTracks(
   plan: string,

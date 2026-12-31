@@ -1,0 +1,33 @@
+.wt-interval {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.7fr;
+  gap: var(--wt-space-2);
+}
+
+.wt-modal-field-button[data-pulse],
+.wt-form-cell[data-pulse] .wt-modal-field {
+  animation: wt-pulse 250ms var(--wt-ease-out);
+}
+
+.wt-modal-field-button[data-pulse="1"],
+.wt-form-cell[data-pulse="1"] .wt-modal-field {
+  animation-name: wt-pulse-again;
+}
+
+@keyframes wt-pulse {
+  0%,
+  40% {
+    background: var(--wt-primary-soft);
+    border-color: var(--wt-primary);
+    box-shadow: 0 0 0 3px var(--wt-primary-soft);
+  }
+}
+
+@keyframes wt-pulse-again {
+  0%,
+  40% {
+    background: var(--wt-primary-soft);
+    border-color: var(--wt-primary);
+    box-shadow: 0 0 0 3px var(--wt-primary-soft);
+  }
+}

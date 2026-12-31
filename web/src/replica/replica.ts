@@ -14,6 +14,7 @@ import {
   PlanCommand,
   PlanListing,
   SchedulePlacement,
+  TrackScaleRow,
 } from "../protocol/schema.generated.ts";
 
 const planTablesSchema: z.ZodType<PlanTables> = z.strictObject({
@@ -33,6 +34,7 @@ const planTablesSchema: z.ZodType<PlanTables> = z.strictObject({
   dues: z.record(z.string(), DueRow),
   cycleReviews: z.record(z.string(), CycleReview),
   goalOutcomes: z.record(z.string(), GoalOutcome),
+  trackScales: z.record(z.string(), TrackScaleRow),
 });
 
 export const accountRecordSchema = z.strictObject({

@@ -51,6 +51,8 @@ backlogCommandOutcome ids command result = case command of
   AddTrack {} -> refused (encodePlanCommandRefusal ids) result
   RemoveTrack {} -> refused (encodePlanCommandRefusal ids) result
   MoveTrack {} -> refused (encodePlanCommandRefusal ids) result
+  SetTrackScale {} -> refused (encodePlanCommandRefusal ids) result
+  UnsetTrackScale {} -> accepted
   AddCycle {} -> refused (encodePlanCommandRefusal ids) result
   RemoveCycle {} -> accepted
   SetCycleInterval {} -> refused (encodePlanCommandRefusal ids) result

@@ -294,6 +294,10 @@ decode with closed parsers; publish sealed schema.
 
 There is no track title and no `renameTrack`.
 
+`setTrackScale` (`track`, `scale`) stores a chosen scale for a track: `day`, `week`, `month`,
+`quarter` or `year`. `unsetTrackScale` (`track`) drops it, and so does `removeTrack`. The plan
+snapshot lists chosen scales in `trackScales`. A track without one takes its scale from its cycles.
+
 ### Cycles
 
 | Command            | Fields                       | Behaviour                                                                                        |
@@ -495,3 +499,11 @@ server wire/RPC/persistence slice, not after alpha.
 | `due?` / `setDue` / `unsetDue`             | `dues` query; `setDue` / `unsetDue`                                              |
 | `cycleOf?` / `trackOf?` / `goalsInCycle`   | Derived client-side from `schedule` + `tracks`                                   |
 | `Plan.cycleAt?`                            | Derived client-side                                                              |
+
+## Plan accent and deletion
+
+`setPlanAccent` (`plan`, `accent`) stores one of the plan accent colours, and `clearPlanAccent`
+(`plan`) drops it. The plan listing reports it as `accent`, null when unchosen. `deletePlan`
+(`plan`) removes the plan and its contents, so a plan created again under the same id starts empty.
+Each creation of a plan gets its own database file, and files that no plan names are removed after
+a plan command commits.

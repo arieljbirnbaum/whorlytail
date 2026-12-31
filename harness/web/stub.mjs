@@ -372,6 +372,11 @@ async function rpc(req, username, kind, finish) {
     createPlan(username, kind.fields, finish);
     return;
   }
+  if (kind.name === "plans" && typeof kind.fields.command === "string") {
+    await delay(state.writeDelayMs);
+    changePlan(username, kind.fields, finish);
+    return;
+  }
   if (kind.name === "plan" && typeof kind.fields.command === "string") {
     await delay(state.writeDelayMs);
     planWrite(username, kind.fields, finish);
@@ -420,6 +425,7 @@ function createPlan(username, fields, finish) {
       name,
       createdAt: new Date().toISOString(),
       timeZone: null,
+      accent: null,
       version: 0,
       goals: new Map(),
       blocks: new Map(),
@@ -430,10 +436,56 @@ function createPlan(username, fields, finish) {
       dues: new Map(),
       cycleReviews: new Map(),
       goalOutcomes: new Map(),
+      trackScales: new Map(),
       receipts: new Map(),
     });
     account.revision += 1;
   }
+  account.receipts.set(key, account.revision);
+  finish(200, { accepted: null, version: account.revision });
+}
+
+function wireEnum(name) {
+  const schema = JSON.parse(readFileSync(new URL(`../../wire/schema/${name}.json`, import.meta.url), "utf8"));
+  return schema.oneOf.map((option) => option.const);
+}
+
+const PLAN_ACCENTS = wireEnum("PlanAccent");
+const TRACK_SCALES = wireEnum("TrackScale");
+
+function changePlan(username, fields, finish) {
+  const account = state.accounts.get(username);
+  const key = checkedKey(fields.idempotencyKey);
+  const version = versionOf(fields.version);
+  const changes = {
+    renamePlan: typeof fields.name === "string" ? (plan) => { plan.name = fields.name; } : null,
+    setPlanTimeZone: typeof fields.timeZone === "string" ? (plan) => { plan.timeZone = fields.timeZone; } : null,
+    clearPlanTimeZone: (plan) => { plan.timeZone = null; },
+    setPlanAccent: PLAN_ACCENTS.includes(fields.accent) ? (plan) => { plan.accent = fields.accent; } : null,
+    clearPlanAccent: (plan) => { plan.accent = null; },
+    deletePlan: () => { account.plans.delete(fields.plan); },
+  };
+  const change = Object.hasOwn(changes, fields.command) ? changes[fields.command] : null;
+  if (account === undefined || change === null || key === null || version === null) {
+    finish(400, { error: { malformedRequest: "plans" } });
+    return;
+  }
+  const stored = account.receipts.get(key);
+  if (stored !== undefined) {
+    finish(200, { accepted: null, version: stored });
+    return;
+  }
+  if (version !== account.revision) {
+    finish(412, { error: { versionMismatch: { version: account.revision } } });
+    return;
+  }
+  const plan = account.plans.get(fields.plan);
+  if (plan === undefined) {
+    finish(404, { rejected: "unknownPlan", version: account.revision });
+    return;
+  }
+  change(plan);
+  account.revision += 1;
   account.receipts.set(key, account.revision);
   finish(200, { accepted: null, version: account.revision });
 }
@@ -529,7 +581,8 @@ async function query(username, kind, finish) {
         name: record.name,
         createdAt: record.createdAt,
         timeZone: record.timeZone,
-        effectiveTimeZone: account.timeZone,
+        effectiveTimeZone: record.timeZone ?? account.timeZone,
+        accent: record.accent,
       }))
       .sort((left, right) => {
         if (left.createdAt < right.createdAt) return -1;
@@ -717,6 +770,7 @@ async function query(username, kind, finish) {
         dues: encodeDueList(located.plan.dues),
         cycleReviews: encodeCycleReviewList(located.plan.cycleReviews),
         goalOutcomes: encodeGoalOutcomeList(located.plan.goalOutcomes),
+        trackScales: [...located.plan.trackScales.entries()].map(([track, scale]) => ({ track, scale })),
       }),
     );
     return;
@@ -767,6 +821,8 @@ function applyGoalCommand(planUri, plan, fields) {
     fields.command === "addTrack" ||
     fields.command === "removeTrack" ||
     fields.command === "moveTrack" ||
+    fields.command === "setTrackScale" ||
+    fields.command === "unsetTrackScale" ||
     fields.command === "addCycle" ||
     fields.command === "removeCycle" ||
     fields.command === "setCycleInterval" ||
@@ -923,6 +979,7 @@ function snapshotPlan(plan) {
       ]),
     ),
     goalOutcomes: new Map(plan.goalOutcomes),
+    trackScales: new Map(plan.trackScales),
   };
 }
 
@@ -936,6 +993,7 @@ function restorePlan(plan, snapshot) {
   plan.dues = snapshot.dues;
   plan.cycleReviews = snapshot.cycleReviews;
   plan.goalOutcomes = snapshot.goalOutcomes;
+  plan.trackScales = snapshot.trackScales;
 }
 
 function applyPlanStructureCommand(planUri, plan, fields) {
@@ -974,6 +1032,27 @@ function applyPlanStructureCommand(planUri, plan, fields) {
       }
     }
     plan.trackOrder = plan.trackOrder.filter((track) => track !== fields.track);
+    plan.trackScales.delete(fields.track);
+    return { kind: "applied" };
+  }
+  if (fields.command === "setTrackScale" || fields.command === "unsetTrackScale") {
+    if (
+      typeof fields.track !== "string" ||
+      !fields.track.startsWith(`${planUri}/track/`)
+    ) {
+      return { kind: "malformed", message: fields.command };
+    }
+    if (fields.command === "unsetTrackScale") {
+      plan.trackScales.delete(fields.track);
+      return { kind: "applied" };
+    }
+    if (!TRACK_SCALES.includes(fields.scale)) {
+      return { kind: "malformed", message: "setTrackScale" };
+    }
+    if (!plan.trackOrder.includes(fields.track)) {
+      return { kind: "refused", rejected: { trackNotFound: fields.track } };
+    }
+    plan.trackScales.set(fields.track, fields.scale);
     return { kind: "applied" };
   }
   if (fields.command === "moveTrack") {
