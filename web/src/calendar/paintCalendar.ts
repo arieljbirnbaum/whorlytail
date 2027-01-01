@@ -16,6 +16,9 @@ import {
 } from "./colors.ts";
 import {
   CARD_INSET_PX,
+  CHRONOGRAPH_CARD_INSET_PX,
+  CHRONOGRAPH_MIN_CARD_PX,
+  CHRONOGRAPH_RAIL_PX,
   railWidth,
   TICK_NOTCH_PX,
   TICK_PILL_HEIGHT_PX,
@@ -133,6 +136,9 @@ function paintTrack(
   widestPillPx: number,
   palette: CalendarColors,
   dimmed: boolean,
+  chronograph: boolean,
+  trackFill: string,
+  ribbon: boolean,
 ): void {
   const viewport = camera.viewport;
   const left = screenXFromContentX(band.contentLeft, camera, viewport);
@@ -141,6 +147,32 @@ function paintTrack(
     return;
   }
   const colors = dimmed ? dimmedCalendarColors(palette) : palette;
+  if (chronograph) {
+    const width = Math.max(1, right - left);
+    const bottomPad = ribbon ? 48 : 8;
+    const top = viewport.top;
+    const height = Math.max(1, viewport.height - top - bottomPad);
+    const radius = width >= 24 ? 8 : width / 2;
+    context.beginPath();
+    context.roundRect(left, top, width, height, radius);
+    context.fillStyle = trackFill;
+    if (ribbon) {
+      context.save();
+      context.clip();
+      const nowY = screenYFromTime(camera.nowMs, band.scale, camera, viewport);
+      context.globalAlpha = 0.28;
+      context.fillRect(left, top, width, height);
+      context.globalAlpha = 1;
+      context.fillRect(left, nowY, width, Math.max(0, top + height - nowY));
+      context.restore();
+    } else {
+      context.globalAlpha = 0.28;
+      context.fill();
+      context.globalAlpha = 1;
+    }
+    return;
+  }
+
   context.fillStyle = colors.track;
   context.fillRect(left, viewport.top, right - left, viewport.height);
 
@@ -192,9 +224,13 @@ export function paintCalendar(
   widestPillPx: number,
   colors: CalendarColors,
   dimmedTracks: ReadonlySet<string>,
+  chronograph: boolean,
+  trackFills: ReadonlyMap<string, string>,
+  chronographSurface: string,
+  ribbon: boolean,
 ): void {
   const viewport = camera.viewport;
-  context.fillStyle = colors.gutter;
+  context.fillStyle = chronograph ? chronographSurface : colors.gutter;
   context.fillRect(0, 0, viewport.width, viewport.height);
   context.textBaseline = "middle";
   for (const band of layout.bands) {
@@ -205,6 +241,9 @@ export function paintCalendar(
       widestPillPx,
       colors,
       dimmedTracks.has(band.trackId),
+      chronograph,
+      trackFills.get(band.trackId) ?? colors.track,
+      ribbon,
     );
   }
 }
@@ -215,15 +254,18 @@ export function cycleScreenRect(
   camera: CameraSnapshot,
   layout: ScaleLayout,
   widestPillPx: number,
+  chronograph: boolean,
 ): { left: number; top: number; width: number; height: number } | null {
   const viewport = camera.viewport;
   const band = bandForTrack(layout, membership.track);
+  const inset = chronograph ? CHRONOGRAPH_CARD_INSET_PX : CARD_INSET_PX;
+  const rail = chronograph
+    ? CHRONOGRAPH_RAIL_PX
+    : railWidth(viewport, camera.zs, widestPillPx);
   const left =
-    screenXFromContentX(band.contentLeft, camera, viewport) +
-    railWidth(viewport, camera.zs, widestPillPx) +
-    CARD_INSET_PX;
+    screenXFromContentX(band.contentLeft, camera, viewport) + rail + inset;
   const right =
-    screenXFromContentX(band.contentRight, camera, viewport) - CARD_INSET_PX;
+    screenXFromContentX(band.contentRight, camera, viewport) - inset;
   const top = screenYFromTime(
     instantMs(cycle.interval.startTime),
     band.scale,
@@ -238,7 +280,7 @@ export function cycleScreenRect(
   );
   const width = right - left;
   const height = Math.max(MIN_CARD_HEIGHT_PX, bottom - top - 2 * CARD_SEAM_PX);
-  if (width < 24) {
+  if (width < (chronograph ? CHRONOGRAPH_MIN_CARD_PX : 24)) {
     return null;
   }
   return { left, top: top + CARD_SEAM_PX, width, height };

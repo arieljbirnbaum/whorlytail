@@ -13,6 +13,7 @@ import {
   reparentSteps,
   unlinkParentSteps,
 } from "../domain/goalLinks.ts";
+import { goalTitle } from "../domain/goalTitle.ts";
 import { type GoalId, goalIdIn, type PlanId } from "../domain/ids.ts";
 import { planAccentSolidVar } from "../domain/planAccent.ts";
 import type { PlanTables } from "../domain/planTables.ts";
@@ -33,10 +34,6 @@ import {
 import { DateTimePicker, defaultDue } from "./DateTimePicker.tsx";
 import { ModalShell } from "./ModalShell.tsx";
 import { usePlanAccent, usePlanScope } from "./planScope.ts";
-
-export function goalTitle(goal: Goal): string {
-  return goal.title.length === 0 ? "Untitled" : goal.title;
-}
 
 export function goalOption(goal: Goal, onChoose: () => void): MenuOption {
   return {

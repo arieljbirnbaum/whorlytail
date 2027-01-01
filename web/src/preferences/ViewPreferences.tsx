@@ -38,9 +38,14 @@ const DEFAULT_TRAY: TrayLayout = { width: 380, collapsed: false };
 const beaconSchema = z.strictObject({
   plans: z.boolean(),
   addGoal: z.boolean(),
+  calendar: z.boolean(),
 });
 type Beacons = z.infer<typeof beaconSchema>;
-const NO_BEACONS_SEEN: Beacons = { plans: false, addGoal: false };
+const NO_BEACONS_SEEN: Beacons = {
+  plans: false,
+  addGoal: false,
+  calendar: false,
+};
 
 export type BeaconTarget = keyof Beacons;
 
@@ -63,11 +68,12 @@ type TrayPreferences = {
 type BeaconPreferences = {
   readonly beacon: BeaconTarget | null;
   readonly dismissBeacon: (target: BeaconTarget) => void;
+  readonly calendarSeen: boolean;
 };
 
 const PlansContext = createContext<PlanPreferences | null>(null);
 const TrayContext = createContext<TrayPreferences | null>(null);
-const BeaconContext = createContext<BeaconPreferences | null>(null);
+export const BeaconContext = createContext<BeaconPreferences | null>(null);
 
 function required<Value>(value: Value | null): Value {
   if (value === null) {
@@ -162,8 +168,8 @@ export function ViewPreferencesProvider(props: {
     [tray, stores],
   );
   const beaconValue = useMemo(
-    () => ({ beacon, dismissBeacon }),
-    [beacon, dismissBeacon],
+    () => ({ beacon, dismissBeacon, calendarSeen: seen.calendar }),
+    [beacon, dismissBeacon, seen.calendar],
   );
 
   return (

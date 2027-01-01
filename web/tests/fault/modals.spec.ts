@@ -175,7 +175,7 @@ test("dependencies, schedule and due date change from the goal", async ({
 
   await button(page, "Cycle").click();
   const options = popover(page, "Cycle");
-  await expect(options.getByRole("button")).toHaveCount(5);
+  await expect(options.getByRole("button")).toHaveCount(6);
   await options.getByRole("button").nth(1).click();
   await expect(card(page, cycles.thisWeek)).toContainText(
     "Publish release notes",
@@ -299,6 +299,8 @@ test("the duration picker adjusts, anchors, and closes on Escape", async ({
   await expect(trigger).toContainText("2 days");
   const reopened = await openDuration(page);
   await reopened.getByRole("button", { name: "Mo", exact: true }).click();
+  await expect(trigger).not.toContainText("2 days");
+  const committed = (await trigger.textContent()) ?? "";
   const monthCount = reopened.getByRole("spinbutton", {
     name: "Duration count",
   });
@@ -310,7 +312,7 @@ test("the duration picker adjusts, anchors, and closes on Escape", async ({
   await expect(monthCount).toHaveAttribute("aria-valuenow", "2");
   await page.keyboard.press("Escape");
   await expect(reopened).toBeHidden();
-  await expect(trigger).toContainText("2 days");
+  await expect(trigger).toHaveText(committed);
 
   await end.click();
   const endPicker = popover(page, "End date");
@@ -359,7 +361,7 @@ test("a new cycle is created on its track", async ({ page }) => {
   ).toBeVisible();
   await expect(button(page, "Track")).toContainText("Garden · Week");
   await closeModal(page);
-  await expect(page.locator("[data-cycle-card]")).toHaveCount(10);
+  await expect(page.locator("[data-cycle-card]")).toHaveCount(11);
 });
 
 test("single deletes are instant and undoable", async ({ page }) => {

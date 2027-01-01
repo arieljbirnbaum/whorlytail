@@ -34,7 +34,9 @@ export type IconName =
   | "state-dropped"
   | "eye-show"
   | "eye-dim"
-  | "eye-hide";
+  | "eye-hide"
+  | "calendar"
+  | "focus";
 
 export interface IconDefinition {
   readonly viewBox: string;
@@ -208,6 +210,16 @@ export const ICON_REGISTRY: Readonly<Record<IconName, IconDefinition>> = {
     note: "Plan visibility: Hide (never pair with text strikethrough).",
     body: '<path d="M2.2 2.2l11.6 11.6M6.5 4.1A6.6 6.6 0 0 1 8 3.8c3.9 0 6.2 4.2 6.2 4.2a11.4 11.4 0 0 1-2.1 2.6M9.6 11.8c-.5.2-1 .4-1.6.4-3.9 0-6.2-4.2-6.2-4.2a11.4 11.4 0 0 1 2.2-2.7" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>',
   },
+  calendar: {
+    viewBox: "0 0 16 16",
+    note: "Calendar surface in the top-bar switcher.",
+    body: '<rect x="2.4" y="3.4" width="11.2" height="10.2" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.55"/><path d="M2.4 6.4h11.2M5.4 2.4v2.2M10.6 2.4v2.2" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round"/>',
+  },
+  focus: {
+    viewBox: "0 0 16 16",
+    note: "Focus surface in the top-bar switcher.",
+    body: '<circle cx="8" cy="8" r="5.4" fill="none" stroke="currentColor" stroke-width="1.55"/><circle cx="8" cy="8" r="2.1" fill="currentColor"/>',
+  },
 };
 
 export const ICON_NAMES: ReadonlyArray<IconName> = [
@@ -244,4 +256,6 @@ export const ICON_NAMES: ReadonlyArray<IconName> = [
   "eye-show",
   "eye-dim",
   "eye-hide",
+  "calendar",
+  "focus",
 ];

@@ -7,10 +7,15 @@ import {
 import { BacklogWorkspace } from "./backlog/BacklogWorkspace.tsx";
 import { PlansMenu } from "./backlog/PlansMenu.tsx";
 import { CalendarViewport } from "./calendar/CalendarViewport.tsx";
+import { FocusWorkspace } from "./focus/FocusWorkspace.tsx";
+import { FocusModelProvider } from "./focus/useFocusModel.tsx";
 import { Icon } from "./Icon.tsx";
 import { HistoryButtons, ModalHost, UndoToast } from "./modals/ModalHost.tsx";
 import { WorkspaceEditorProvider } from "./modals/WorkspaceEditor.tsx";
-import { ViewPreferencesProvider } from "./preferences/ViewPreferences.tsx";
+import {
+  useBeaconPreferences,
+  ViewPreferencesProvider,
+} from "./preferences/ViewPreferences.tsx";
 import type {
   AccountService,
   EmailVerification,
@@ -21,6 +26,8 @@ import {
   SignInAgainCard,
 } from "./session/ui/sessionNotices.tsx";
 import { useSignOut } from "./session/ui/useSignOut.tsx";
+import { BeaconPolicy } from "./shell/BeaconPolicy.tsx";
+import { SurfaceProvider, useSurface } from "./shell/surface.tsx";
 import { useAppSelector } from "./store/hooks.ts";
 import { ConflictCard } from "./sync/ui/ConflictCard.tsx";
 import { RollbackToast } from "./sync/ui/RollbackToast.tsx";
@@ -28,6 +35,7 @@ import { SyncPill } from "./sync/ui/SyncPill.tsx";
 import { TrackSkeleton } from "./sync/ui/TrackSkeleton.tsx";
 import { useSyncIndicator } from "./sync/ui/useSyncIndicator.ts";
 import type { WorkspaceRepository } from "./sync/workspaceRepository.ts";
+import { NARROW_QUERY, useMediaQuery } from "./ui/useMediaQuery.ts";
 
 const SHORT_VIEWPORT = window.matchMedia("(max-height: 500px)");
 const TOPBAR_CONTENT_ID = "wt-topbar-content";
@@ -48,7 +56,16 @@ function Workspace(props: { readonly initialNowMs: number }) {
   );
   const isLoading = useAppSelector((state) => state.sync.isActive);
   if (hasTracks) {
-    return <CalendarViewport initialNowMs={props.initialNowMs} />;
+    return (
+      <FocusWorkspace>
+        {(chronograph) => (
+          <CalendarViewport
+            initialNowMs={props.initialNowMs}
+            chronograph={chronograph}
+          />
+        )}
+      </FocusWorkspace>
+    );
   }
   return isSynced ? (
     <p className="wt-empty-workspace">No tracks yet</p>
@@ -112,14 +129,20 @@ type AppProps = {
 
 export function App(props: AppProps) {
   return (
-    <ViewPreferencesProvider
-      deployment={props.deployment}
-      username={props.username}
-    >
-      <WorkspaceEditorProvider repository={props.repository}>
-        <AppContent {...props} />
-      </WorkspaceEditorProvider>
-    </ViewPreferencesProvider>
+    <SurfaceProvider>
+      <ViewPreferencesProvider
+        deployment={props.deployment}
+        username={props.username}
+      >
+        <WorkspaceEditorProvider repository={props.repository}>
+          <FocusModelProvider>
+            <BeaconPolicy>
+              <AppContent {...props} />
+            </BeaconPolicy>
+          </FocusModelProvider>
+        </WorkspaceEditorProvider>
+      </ViewPreferencesProvider>
+    </SurfaceProvider>
   );
 }
 
@@ -156,6 +179,10 @@ function AppContent(props: AppProps) {
   const signOut = useSignOut(accounts.signOut);
   const chrome = short ? (expanded ? "expanded" : "collapsed") : "full";
   const indicator = useSyncIndicator();
+  const { surface, setSurface } = useSurface();
+  const { beacon, dismissBeacon } = useBeaconPreferences();
+  const narrow = useMediaQuery(NARROW_QUERY);
+  const calendarBeacon = surface === "focus" && beacon === "calendar";
   const toggleStatus =
     indicator === null
       ? ""
@@ -194,6 +221,45 @@ function AppContent(props: AppProps) {
         >
           <AccountMenu hasMark={!short} onSignOut={signOut.request} />
           <PlansMenu />
+          <fieldset className="wt-surface-switch">
+            <legend className="wt-visually-hidden">Surface</legend>
+            <button
+              type="button"
+              data-surface="calendar"
+              aria-pressed={surface === "calendar"}
+              aria-label="Calendar"
+              className={calendarBeacon ? "wt-beacon" : undefined}
+              onClick={() => {
+                if (calendarBeacon) {
+                  dismissBeacon("calendar");
+                }
+                setSurface("calendar");
+              }}
+            >
+              {narrow ? (
+                <span className="wt-surface-switch-icon">
+                  <Icon name="calendar" sizePx={14} />
+                </span>
+              ) : null}
+              <span className="wt-surface-switch-label">Calendar</span>
+            </button>
+            <button
+              type="button"
+              data-surface="focus"
+              aria-pressed={surface === "focus"}
+              aria-label="Focus"
+              onClick={() => {
+                setSurface("focus");
+              }}
+            >
+              {narrow ? (
+                <span className="wt-surface-switch-icon">
+                  <Icon name="focus" sizePx={14} />
+                </span>
+              ) : null}
+              <span className="wt-surface-switch-label">Focus</span>
+            </button>
+          </fieldset>
           <SyncPill
             indicator={indicator}
             conflictCardId={CONFLICT_CARD_ID}

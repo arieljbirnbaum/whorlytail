@@ -38,6 +38,21 @@ export function scaleLabel(scale: TrackScale): string {
   }
 }
 
+export function scaleGlyph(scale: TrackScale): string {
+  switch (scale) {
+    case "day":
+      return "D";
+    case "week":
+      return "W";
+    case "month":
+      return "M";
+    case "quarter":
+      return "Q";
+    case "year":
+      return "Y";
+  }
+}
+
 export const TRACK_SCALES: readonly TrackScale[] = TrackScale.options;
 
 export const NEW_TRACK_SCALE: TrackScale = "week";
