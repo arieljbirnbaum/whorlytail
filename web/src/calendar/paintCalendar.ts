@@ -152,12 +152,24 @@ function paintTrack(
     const bottomPad = ribbon ? 48 : 8;
     const top = viewport.top;
     const height = Math.max(1, viewport.height - top - bottomPad);
+    const radius = width >= 24 ? 8 : width / 2;
     context.beginPath();
-    context.roundRect(left, top, width, height, width / 2);
+    context.roundRect(left, top, width, height, radius);
     context.fillStyle = trackFill;
-    context.globalAlpha = ribbon ? 1 : 0.28;
-    context.fill();
-    context.globalAlpha = 1;
+    if (ribbon) {
+      context.save();
+      context.clip();
+      const nowY = screenYFromTime(camera.nowMs, band.scale, camera, viewport);
+      context.globalAlpha = 0.28;
+      context.fillRect(left, top, width, height);
+      context.globalAlpha = 1;
+      context.fillRect(left, nowY, width, Math.max(0, top + height - nowY));
+      context.restore();
+    } else {
+      context.globalAlpha = 0.28;
+      context.fill();
+      context.globalAlpha = 1;
+    }
     return;
   }
 

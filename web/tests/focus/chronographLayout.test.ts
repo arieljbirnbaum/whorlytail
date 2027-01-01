@@ -9,6 +9,7 @@ import {
   PEEK_MAX_VIEWPORT_FRACTION,
   PEEK_PHASE1_GROWTH_PX,
   peekAfterRelease,
+  selectRestingRibbonTracks,
   TAPER_MAX_PX,
   TAPER_MIN_PX,
   TAPER_RATIO,
@@ -44,23 +45,114 @@ describe("chronograph taper and peek", () => {
     expect(widths[1]).toBeGreaterThan(widths[0] ?? 0);
   });
 
-  it("fits every mobile ribbon tube inside the 36px resting host", () => {
-    const ribbon = buildChronographLayout(
+  it("keeps the innermost ongoing ribbon tubes that fit at legible widths", () => {
+    const chosen = selectRestingRibbonTracks(
       [
-        { id: "quarter", scale: "quarter", order: 0 },
-        { id: "month", scale: "month", order: 1 },
-        { id: "week", scale: "week", order: 2 },
-        { id: "week-b", scale: "week", order: 3 },
-        { id: "day", scale: "day", order: 4 },
+        {
+          id: "quarter",
+          scale: "quarter",
+          order: 0,
+          dimmed: false,
+          ongoing: true,
+        },
+        {
+          id: "month",
+          scale: "month",
+          order: 1,
+          dimmed: false,
+          ongoing: true,
+        },
+        {
+          id: "week",
+          scale: "week",
+          order: 2,
+          dimmed: true,
+          ongoing: true,
+        },
+        {
+          id: "week-b",
+          scale: "week",
+          order: 3,
+          dimmed: false,
+          ongoing: true,
+        },
+        {
+          id: "day",
+          scale: "day",
+          order: 4,
+          dimmed: false,
+          ongoing: true,
+        },
+        {
+          id: "idle",
+          scale: "day",
+          order: 5,
+          dimmed: false,
+          ongoing: false,
+        },
       ],
       36,
-      0,
-      true,
     );
+    expect(chosen.map((track) => track.id)).toEqual([
+      "quarter",
+      "month",
+      "week-b",
+      "day",
+    ]);
+    const ribbon = buildChronographLayout(chosen, 36, 0, true);
     expect(ribbon.overflowPx).toBe(0);
     expect(
       ribbon.layout.bands.map((band) => band.contentRight - band.contentLeft),
-    ).toEqual([1, 4, 5, 6, 8]);
+    ).toEqual([4, 5, 6, 8]);
+  });
+
+  it("drops the outermost shown track when five ongoing tracks cannot fit", () => {
+    const chosen = selectRestingRibbonTracks(
+      [
+        {
+          id: "quarter",
+          scale: "quarter",
+          order: 0,
+          dimmed: false,
+          ongoing: true,
+        },
+        {
+          id: "month",
+          scale: "month",
+          order: 1,
+          dimmed: false,
+          ongoing: true,
+        },
+        {
+          id: "week",
+          scale: "week",
+          order: 2,
+          dimmed: false,
+          ongoing: true,
+        },
+        {
+          id: "week-b",
+          scale: "week",
+          order: 3,
+          dimmed: false,
+          ongoing: true,
+        },
+        {
+          id: "day",
+          scale: "day",
+          order: 4,
+          dimmed: false,
+          ongoing: true,
+        },
+      ],
+      36,
+    );
+    expect(chosen.map((track) => track.id)).toEqual([
+      "month",
+      "week",
+      "week-b",
+      "day",
+    ]);
   });
 
   it("uses the 4 / 5 / 6 / 8 ribbon widths when four tracks fit", () => {

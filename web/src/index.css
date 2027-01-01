@@ -171,7 +171,9 @@ body,
   box-shadow: var(--wt-cycle-shadow);
   overflow: hidden;
   pointer-events: auto;
-  transition: box-shadow var(--wt-dur-fast) var(--wt-ease-out);
+  transition:
+    box-shadow var(--wt-dur-fast) var(--wt-ease-out),
+    opacity var(--wt-morph-ms, 0ms) var(--wt-morph-ease, ease);
   will-change: transform;
 }
 
@@ -319,6 +321,7 @@ body,
   height: var(--wt-track-header-height);
   overflow: hidden;
   background: var(--wt-canvas);
+  transition: opacity var(--wt-morph-ms, 0ms) var(--wt-morph-ease, ease);
 }
 
 .wt-track-header {

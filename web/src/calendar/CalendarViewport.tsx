@@ -23,6 +23,7 @@ import { editingZone } from "../domain/wallClock.ts";
 import {
   type ChronographGeometry,
   chronographX0,
+  interpolateScaleLayout,
 } from "../focus/chronographLayout.ts";
 import {
   useSharedFocusModel,
@@ -33,7 +34,7 @@ import { useWorkspaceEditor } from "../modals/WorkspaceEditor.tsx";
 import { subscribeToTheme } from "../preferences/theme.ts";
 import { usePlanPreferences } from "../preferences/ViewPreferences.tsx";
 import { buildScaleLayout } from "../projection/layout.ts";
-import type { Camera } from "../projection/types.ts";
+import type { Camera, ScaleLayout } from "../projection/types.ts";
 import { tablesOf } from "../replica/optimistic.ts";
 import { useSurface } from "../shell/surface.tsx";
 import { cycleMembershipSelectors } from "../store/cycleMembershipsSlice.ts";
@@ -178,13 +179,20 @@ export function CalendarViewport(props: {
       })),
     [tracks],
   );
-  const layout = useMemo(
+  const targetLayout = useMemo(
     () =>
       surface === "focus"
         ? props.chronograph.layout
         : buildScaleLayout(layoutTracks),
     [surface, props.chronograph, layoutTracks],
   );
+  const [displayedLayout, setDisplayedLayout] = useState<ScaleLayout | null>(
+    null,
+  );
+  const layout = displayedLayout ?? targetLayout;
+  const displayedLayoutRef = useRef(layout);
+  displayedLayoutRef.current = layout;
+  const morphFrameRef = useRef(0);
 
   const plansById = useMemo(
     () => indexById(plans, (plan) => plan.plan),
@@ -496,6 +504,41 @@ export function CalendarViewport(props: {
       cameraRef.current = null;
     };
   }, []);
+
+  useLayoutEffect(() => {
+    const from = displayedLayoutRef.current;
+    const reduce = mediaMatches(REDUCED_MOTION_QUERY) || (peek > 0 && peek < 1);
+    const unchanged =
+      from.bands.length === targetLayout.bands.length &&
+      from.bands.every((band, index) => {
+        const next = targetLayout.bands[index];
+        return (
+          next !== undefined &&
+          band.trackId === next.trackId &&
+          band.contentLeft === next.contentLeft &&
+          band.contentRight === next.contentRight
+        );
+      });
+    if (reduce || unchanged) {
+      setDisplayedLayout(targetLayout);
+      return;
+    }
+    const started = performance.now();
+    const step = (now: number) => {
+      const raw = Math.min(1, (now - started) / 260);
+      const eased = 1 - (1 - raw) ** 3;
+      if (raw < 1) {
+        setDisplayedLayout(interpolateScaleLayout(from, targetLayout, eased));
+        morphFrameRef.current = requestAnimationFrame(step);
+        return;
+      }
+      setDisplayedLayout(targetLayout);
+    };
+    morphFrameRef.current = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(morphFrameRef.current);
+    };
+  }, [peek, targetLayout]);
 
   useLayoutEffect(() => {
     const camera = cameraRef.current;

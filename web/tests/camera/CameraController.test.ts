@@ -191,6 +191,19 @@ describe("unlatching by drag", () => {
     expect(camera.getSnapshot().latch).toBe("open");
   });
 
+  it("keeps Chronograph framing while a diagonal drag moves time", () => {
+    const camera = openCamera();
+    camera.placeChronograph(12);
+    const before = camera.getSnapshot();
+    camera.pointerDown(1, 720, 400);
+    camera.pointerMove(1, 680, 460);
+    camera.pointerUp(1);
+    const after = camera.getSnapshot();
+    expect(after.x0).toBe(12);
+    expect(after.zs).toBe(1);
+    expect(after.t0).not.toBe(before.t0);
+  });
+
   it("lets a vertical drag interrupt the spring", () => {
     const camera = awayCamera();
     camera.latchToNow("spring");

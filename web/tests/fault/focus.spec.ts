@@ -19,6 +19,7 @@ async function openFocus(page: Page) {
     "data-surface",
     "focus",
   );
+  await page.waitForTimeout(320);
 }
 
 async function chronographFill(page: Page): Promise<readonly number[]> {
@@ -52,6 +53,9 @@ test("Calendar and Focus morph the live canvas and keep the top bar", async ({
   await expect(canvas).toBeVisible();
   await expect(page.locator(".wt-topbar")).toBeVisible();
   await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  await expect
+    .poll(async () => (await boxOf(page.locator(".wt-calendar"))).width)
+    .toBeLessThan(calendarWidth);
   const focusWidth = (await boxOf(page.locator(".wt-calendar"))).width;
   expect(focusWidth).toBeLessThan(calendarWidth);
   await expect(page.locator("[data-lane]").first()).toBeVisible();
@@ -143,7 +147,8 @@ test("Chronograph peek opens from the handle and Escape snaps it shut", async ({
       }),
     );
   expect(clippedLabels).toEqual([]);
-  await expect(page.locator(".wt-now-pill")).toBeHidden();
+  await expect(page.locator(".wt-now-pill")).toBeVisible();
+  await expect(page.locator(".wt-now-pill")).toContainText("Now ·");
   expect(await chronographFill(page)).toEqual([242, 238, 229]);
   await expect(page.locator(".wt-now-line")).toHaveAttribute("points", /\d/);
   const dayCards = page.locator('.wt-cycle-card[data-legible="true"]');
@@ -205,6 +210,9 @@ test.describe("mobile touch", () => {
   }) => {
     await openPreview(page, { width: 375, height: 812 });
     await openFocus(page);
+    await expect
+      .poll(async () => (await boxOf(page.locator(".wt-calendar"))).width)
+      .toBeLessThan(48);
     const calendar = await boxOf(page.locator(".wt-calendar"));
     expect(calendar.width).toBeLessThan(48);
     expect(calendar.height).toBeGreaterThan(calendar.width);
@@ -223,20 +231,21 @@ test.describe("mobile touch", () => {
     await expect(
       page.getByRole("button", { name: "Open Cycle Log" }).locator("svg"),
     ).toHaveCount(2);
-    const tubeXs = await page
-      .locator("[data-track-header]")
-      .evaluateAll((nodes) =>
-        nodes.flatMap((node) => {
-          if (!(node instanceof HTMLElement)) {
-            return [];
-          }
-          const width = Number.parseFloat(node.style.width);
-          return width > 0 ? [width] : [];
-        }),
-      );
-    expect([...tubeXs].sort((left, right) => left - right)).toEqual([
-      1, 4, 5, 6, 8,
-    ]);
+    await expect
+      .poll(async () =>
+        page.locator("[data-track-header]").evaluateAll((nodes) =>
+          nodes
+            .flatMap((node) => {
+              if (!(node instanceof HTMLElement)) {
+                return [];
+              }
+              const width = Number.parseFloat(node.style.width);
+              return width > 0 ? [width] : [];
+            })
+            .sort((left, right) => left - right),
+        ),
+      )
+      .toEqual([4, 5, 6, 8]);
     const handle = await boxOf(
       page.getByRole("button", { name: "Open Chronograph" }),
     );
@@ -288,11 +297,109 @@ test.describe("mobile touch", () => {
       "false",
     );
     await page.getByRole("button", { name: "Open Chronograph" }).tap();
+    await expect(page.locator("[data-track-header]")).toHaveCount(5);
+    await expect
+      .poll(async () => {
+        const headers = page.locator("[data-track-header]");
+        const first = await boxOf(headers.nth(0));
+        const last = await boxOf(headers.nth(4));
+        return Math.abs(first.y - last.y);
+      })
+      .toBeLessThan(4);
     const headers = page.locator("[data-track-header]");
     const first = await boxOf(headers.nth(0));
     const last = await boxOf(headers.nth(4));
     expect(Math.abs(first.y - last.y)).toBeLessThan(4);
     expect(SEED.cycles.today.length).toBeGreaterThan(0);
+  });
+});
+
+async function viewedLabel(page: Page): Promise<string> {
+  return page
+    .locator(".wt-viewed-pill")
+    .evaluate((node) => node.textContent ?? "");
+}
+
+test("Chronograph peek pans vertically on desktop and stays put", async ({
+  page,
+}) => {
+  await openPreview(page, { width: 1440, height: 900 });
+  await openFocus(page);
+  const openChronograph = page.getByRole("button", {
+    name: "Open Chronograph",
+  });
+  await openChronograph.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".wt-focus-workspace")).toHaveAttribute(
+    "data-peek",
+    "true",
+  );
+  await expect
+    .poll(async () => (await boxOf(page.locator(".wt-calendar"))).width)
+    .toBeGreaterThan(248);
+  await page.waitForTimeout(320);
+  const calendar = page.locator(".wt-calendar");
+  const box = await boxOf(calendar);
+  const before = await viewedLabel(page);
+  const headerBefore = await boxOf(page.locator("[data-track-header]").last());
+  await calendar.hover({
+    position: { x: Math.round(box.width * 0.7), y: Math.round(box.height / 2) },
+  });
+  await page.mouse.wheel(0, 240);
+  await expect.poll(async () => viewedLabel(page)).not.toBe(before);
+  const wheeled = await viewedLabel(page);
+  await page.waitForTimeout(400);
+  expect(await viewedLabel(page)).toBe(wheeled);
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(
+    box.x + box.width * 0.7 + 36,
+    box.y + box.height / 2 + 160,
+  );
+  await page.mouse.up();
+  await expect.poll(async () => viewedLabel(page)).not.toBe(wheeled);
+  const dragged = await viewedLabel(page);
+  const headerAfter = await boxOf(page.locator("[data-track-header]").last());
+  expect(Math.abs(headerAfter.x - headerBefore.x)).toBeLessThan(2);
+  await page.waitForTimeout(400);
+  expect(await viewedLabel(page)).toBe(dragged);
+});
+
+test.describe("mobile peek pan", () => {
+  test.use({ hasTouch: true });
+
+  test("Chronograph peek pans vertically on mobile and stays put", async ({
+    page,
+  }) => {
+    await openPreview(page, { width: 360, height: 800 });
+    await openFocus(page);
+    await page.getByRole("button", { name: "Open Chronograph" }).tap();
+    await expect(page.locator(".wt-focus-workspace")).toHaveAttribute(
+      "data-peek",
+      "true",
+    );
+    await expect
+      .poll(async () => (await boxOf(page.locator(".wt-calendar"))).width)
+      .toBeGreaterThan(100);
+    await page.waitForTimeout(320);
+    const calendar = page.locator(".wt-calendar");
+    const box = await boxOf(calendar);
+    const before = await viewedLabel(page);
+    const headerBefore = await boxOf(
+      page.locator("[data-track-header]").last(),
+    );
+    const startX = box.x + box.width * 0.55;
+    const startY = box.y + box.height / 2;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 28, startY + 150);
+    await page.mouse.up();
+    await expect.poll(async () => viewedLabel(page)).not.toBe(before);
+    const panned = await viewedLabel(page);
+    const headerAfter = await boxOf(page.locator("[data-track-header]").last());
+    expect(Math.abs(headerAfter.x - headerBefore.x)).toBeLessThan(2);
+    await page.waitForTimeout(400);
+    expect(await viewedLabel(page)).toBe(panned);
   });
 });
 

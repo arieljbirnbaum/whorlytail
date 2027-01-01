@@ -319,8 +319,12 @@ export class CameraController {
 
   /** While `Now` is latched or springing in, only the latch moves time. */
   private moveCamera(next: Camera): void {
-    this.camera =
+    const timed =
       this.latch.kind === "open" ? next : { ...next, t0: this.camera.t0 };
+    this.camera =
+      this.chronographX0 === null
+        ? timed
+        : { ...timed, zs: 1, x0: this.chronographX0 };
   }
 
   private wheelPan(pan: WheelPan, cursor: ScreenPoint, timeMs: number): void {

@@ -3,11 +3,13 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import { Icon } from "../Icon.tsx";
+import { usePlanPreferences } from "../preferences/ViewPreferences.tsx";
 import { useSurface } from "../shell/surface.tsx";
 import { PEEK_DRAG_PX, TAP_SLOP_PX } from "../ui/pointer.ts";
 import { useEscapeWhile } from "../ui/useEscape.ts";
@@ -20,14 +22,17 @@ import { useViewportWidth } from "../ui/useViewportWidth.ts";
 import { CycleLog } from "./CycleLog.tsx";
 import {
   buildChronographLayout,
+  CHRONOGRAPH_RESTING_MOBILE_PX,
   type ChronographGeometry,
   chronographHostWidth,
   chronographLayoutWidth,
   chronographPeekedWidth,
   chronographRestingWidth,
   peekAfterRelease,
+  selectRestingRibbonTracks,
 } from "./chronographLayout.ts";
 import { FocusStream } from "./FocusStream.tsx";
+import { cycleWindow } from "./focusLanes.ts";
 import { useSharedFocusModel } from "./useFocusModel.tsx";
 import "./focus.css";
 
@@ -39,6 +44,9 @@ export function FocusWorkspace(props: {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const viewportWidth = useViewportWidth();
   const model = useSharedFocusModel();
+  const { visibilityOf } = usePlanPreferences();
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
+  const [workspaceWidth, setWorkspaceWidth] = useState(() => window.innerWidth);
   const [logOpen, setLogOpen] = useState(desktop);
   const [composerFocus, setComposerFocus] = useState(false);
   const dragRef = useRef<{
@@ -63,9 +71,25 @@ export function FocusWorkspace(props: {
     setLogOpen(false);
   });
 
+  useLayoutEffect(() => {
+    const workspace = workspaceRef.current;
+    if (workspace === null) {
+      return;
+    }
+    const update = () => {
+      setWorkspaceWidth(workspace.clientWidth);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(workspace);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
   const hostWidth =
     surface === "calendar"
-      ? undefined
+      ? workspaceWidth
       : chronographHostWidth(
           viewportWidth,
           peek,
@@ -73,20 +97,45 @@ export function FocusWorkspace(props: {
           chronographPeekedWidth(mobile),
         );
 
-  const geometry = useMemo(
-    () =>
-      buildChronographLayout(
-        model.tracks.map((track) => ({
-          id: track.track,
-          scale: track.scale,
-          order: track.order,
-        })),
-        hostWidth ?? chronographLayoutWidth(mobile, peek),
-        peek,
-        mobile,
-      ),
-    [hostWidth, model.tracks, mobile, peek],
-  );
+  const geometry = useMemo(() => {
+    const ongoingKey = model.inputs
+      .filter((input) => cycleWindow(input.cycle, nowMs) === "now")
+      .map((input) => input.track)
+      .join(",");
+    const ongoing = new Set(
+      ongoingKey.length === 0 ? [] : ongoingKey.split(","),
+    );
+    const choices = model.tracks.map((track) => ({
+      id: track.track,
+      scale: track.scale,
+      order: track.order,
+      dimmed: visibilityOf(track.plan) === "dim",
+      ongoing: ongoing.has(track.track),
+    }));
+    const tracks =
+      surface === "focus" && mobile && peek === 0
+        ? selectRestingRibbonTracks(choices, CHRONOGRAPH_RESTING_MOBILE_PX)
+        : choices.map((track) => ({
+            id: track.id,
+            scale: track.scale,
+            order: track.order,
+          }));
+    return buildChronographLayout(
+      tracks,
+      hostWidth > 0 ? hostWidth : chronographLayoutWidth(mobile, peek),
+      peek,
+      mobile,
+    );
+  }, [
+    hostWidth,
+    mobile,
+    model.inputs,
+    model.tracks,
+    nowMs,
+    peek,
+    surface,
+    visibilityOf,
+  ]);
 
   const showChronographHandle = mobile || peek > 0;
 
@@ -142,6 +191,7 @@ export function FocusWorkspace(props: {
 
   return (
     <div
+      ref={workspaceRef}
       className="wt-focus-workspace"
       data-surface={surface}
       data-mobile={mobile}
@@ -149,11 +199,7 @@ export function FocusWorkspace(props: {
     >
       <div
         className="wt-chronograph-column"
-        style={
-          hostWidth === undefined
-            ? undefined
-            : { width: `${String(hostWidth)}px` }
-        }
+        style={{ width: `${String(Math.max(hostWidth, 1))}px` }}
       >
         {canvas}
         {surface === "focus" && showChronographHandle ? (

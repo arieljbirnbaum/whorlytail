@@ -5,7 +5,7 @@ import { instantMs } from "../domain/time.ts";
 import type { CycleMembership, CycleRow } from "../domain/types.ts";
 import { CHRONOGRAPH_LEGIBLE_PX } from "../focus/chronographLayout.ts";
 import { cycleWindow } from "../focus/focusLanes.ts";
-import { bandForTrack, contentXToScale } from "../projection/layout.ts";
+import { contentXToScale } from "../projection/layout.ts";
 import {
   contentXFromScreenX,
   isochronePolyline,
@@ -230,7 +230,13 @@ export function paintScene(
   }
 
   for (const [trackId, node] of nodes.headerNodes) {
-    const band = bandForTrack(layout, trackId);
+    const band = layout.bands.find((entry) => entry.trackId === trackId);
+    if (band === undefined) {
+      node.style.visibility = "hidden";
+      node.style.width = "0px";
+      continue;
+    }
+    node.style.visibility = "visible";
     const bandLeft = screenXFromContentX(
       band.contentLeft,
       snapshot,
@@ -264,6 +270,10 @@ export function paintScene(
       continue;
     }
     if (model.ribbon) {
+      node.style.display = "none";
+      continue;
+    }
+    if (!layout.bands.some((band) => band.trackId === membership.track)) {
       node.style.display = "none";
       continue;
     }

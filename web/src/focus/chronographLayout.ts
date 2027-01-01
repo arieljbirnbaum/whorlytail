@@ -27,6 +27,11 @@ export type ChronographTrack = {
   readonly order: number;
 };
 
+export type ChronographTrackChoice = ChronographTrack & {
+  readonly dimmed: boolean;
+  readonly ongoing: boolean;
+};
+
 export type ChronographGeometry = {
   readonly layout: ScaleLayout;
   readonly overflowPx: number;
@@ -56,7 +61,73 @@ function restingTubeWidth(
   mobile: boolean,
 ): number {
   const tubes = mobile ? MOBILE_RIBBON_TUBES : DESKTOP_RESTING_TUBES;
-  return tubes[distanceFromInnermost] ?? (mobile ? 1 : 8);
+  return tubes[distanceFromInnermost] ?? (mobile ? 4 : 8);
+}
+
+function ribbonContentWidth(count: number): number {
+  if (count <= 0) {
+    return 0;
+  }
+  let width = (count - 1) * CHRONOGRAPH_RIBBON_GUTTER;
+  for (let distance = 0; distance < count; distance += 1) {
+    width += restingTubeWidth(distance, true);
+  }
+  return width;
+}
+
+export function selectRestingRibbonTracks(
+  tracks: readonly ChronographTrackChoice[],
+  hostWidth: number,
+): readonly ChronographTrack[] {
+  const ranked = tracks
+    .filter((track) => track.ongoing)
+    .sort((left, right) => {
+      if (left.dimmed !== right.dimmed) {
+        return left.dimmed ? 1 : -1;
+      }
+      return right.order - left.order;
+    });
+  let count = ranked.length;
+  while (count > 0 && ribbonContentWidth(count) > hostWidth) {
+    count -= 1;
+  }
+  const chosen = new Set(ranked.slice(0, count).map((track) => track.id));
+  return tracks
+    .filter((track) => chosen.has(track.id))
+    .map((track) => ({
+      id: track.id,
+      scale: track.scale,
+      order: track.order,
+    }));
+}
+
+export function interpolateScaleLayout(
+  from: ScaleLayout,
+  to: ScaleLayout,
+  progress: number,
+): ScaleLayout {
+  const amount = Math.min(1, Math.max(0, progress));
+  const fromById = new Map(from.bands.map((band) => [band.trackId, band]));
+  const bands = to.bands.map((band) => {
+    const start = fromById.get(band.trackId) ?? band;
+    return {
+      trackId: band.trackId,
+      scale: band.scale,
+      contentLeft:
+        start.contentLeft + (band.contentLeft - start.contentLeft) * amount,
+      contentRight:
+        start.contentRight + (band.contentRight - start.contentRight) * amount,
+    };
+  });
+  const last = bands[bands.length - 1];
+  return {
+    bands,
+    bandWidth: from.bandWidth + (to.bandWidth - from.bandWidth) * amount,
+    gutterWidth:
+      from.gutterWidth + (to.gutterWidth - from.gutterWidth) * amount,
+    contentMin: from.contentMin + (to.contentMin - from.contentMin) * amount,
+    contentMax: last === undefined ? to.contentMax : last.contentRight,
+  };
 }
 
 export function chronographRestingWidth(mobile: boolean): number {
